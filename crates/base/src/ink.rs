@@ -6,15 +6,19 @@
 //! layout box its ink box, the way CSS's `text-box-trim` with `text-box-edge: cap alphabetic`
 //! does for text.
 //!
-//! The element keeps painting and taking clicks over its whole box, while flex layout, gaps and
-//! its parent's padding see only its ink. In a row of trimmed children, `items_center` aligns
-//! ink centres and `items_end` aligns ink bottoms, which for text is its baseline. [`between`]
-//! centres an element between the inks of two others.
+//! The element keeps painting and taking clicks over its whole drawing, while flex layout, gaps
+//! and its parent's padding see only its ink. In a row of trimmed children, `items_center`
+//! aligns ink centres and `items_end` aligns ink bottoms, which for text is its baseline.
+//! [`between`] centres an element between the inks of two others.
 //!
-//! | Element | Ink box | How |
-//! | ------- | ------- | --- |
-//! | Text ([`ink_text`], [`text_ink_insets`]) | Cap top of the first line to baseline of the last, across its full advance | Negative margins |
-//! | SVG icon ([`svg_ink`]) | The edges of its drawing as painted at its size | [`ink_box`] |
+//! | Element | Ink box |
+//! | ------- | ------- |
+//! | Text ([`ink_text`]) | Cap top of the first line to baseline of the last, and for text that doesn't wrap, first glyph's ink to last's |
+//! | SVG icon ([`svg_ink`], [`ink_box`]) | The edges of its drawing as painted at its size |
+//!
+//! Text trims through GPUI's `StyledText::text_box_trim`, measured from the lines as shaped,
+//! wrapped and truncated. A line with no glyph in the text's own fonts, such as one in Chinese
+//! or a lone emoji, runs from the top to the bottom of its glyphs' ink.
 //!
 //! Boxes and baselines land on whole device pixels. Every ink box is an even number of device
 //! pixels tall, so its centre lands on a pixel boundary wherever layout centres it, and its ink
@@ -24,15 +28,6 @@
 //! half a pixel of the icons and boxes beside it. At 2× they all agree within half a pixel.
 //! Within one component, text sizes whose cap heights come near an even number of pixels line
 //! up best.
-//!
-//! Text with no glyph in its own font, such as a label in Chinese or a lone emoji, takes the cap
-//! height of the font its first glyph falls back to, which may sit a pixel or so off its ink.
-//! Horizontal side bearings aren't trimmed.
-//!
-//! Give an element trimmed with negative margins a flex shrink factor of 1 or more, as text has
-//! by default. A flex container sized by its content collapses around a child that doesn't
-//! shrink and has negative margins along the container's axis. [`ink_box`] has no such margins,
-//! for elements whose size is known.
 
 use std::{
     collections::HashMap,
@@ -40,10 +35,9 @@ use std::{
 };
 
 use gpui::{
-    AbsoluteLength, App, Bounds, DefiniteLength, DevicePixels, Div, Edges, FontId, Global,
-    IntoElement, Length, ParentElement as _, Pixels, Refineable as _, RenderOnce,
-    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_Y, SharedString, Size, StyleRefinement, Styled,
-    SvgSize, TextStyle, Window, div, point, px, size,
+    App, Bounds, DevicePixels, Div, Edges, FontId, Global, IntoElement, Overflow,
+    ParentElement as _, Pixels, RenderOnce, SMOOTH_SVG_SCALE_FACTOR, SharedString, Size,
+    StyleRefinement, Styled, StyledText, SvgSize, TextStyle, Window, div, point, px, size,
 };
 
 use crate::StyledExt as _;
@@ -124,13 +118,6 @@ impl TextMetrics {
     pub fn x_top(&self) -> Pixels {
         self.baseline() - self.x_height
     }
-
-    /// The baseline in device pixels from the top of a line box that starts on a device pixel,
-    /// where GPUI paints the glyphs.
-    fn painted_baseline(&self, scale_factor: f32) -> f32 {
-        let variants = SUBPIXEL_VARIANTS_Y as f32;
-        round_half_down(self.baseline().as_f32() * scale_factor * variants) / variants
-    }
 }
 
 /// The font size of `style` and its line height, rounded as a text element rounds it.
@@ -166,41 +153,6 @@ fn cap_font(line: &str, own_font: FontId, runs: &[gpui::ShapedRun]) -> FontId {
 /// positive, means up and to the left, so halves round down here whatever the offset's sign.
 fn round_half_down(value: f32) -> f32 {
     (value - 0.5).ceil()
-}
-
-/// How far the ink of `text` in `style` sits inside its text element's box: from the top to the
-/// cap top of its first line, and from the baseline of its last line to the bottom. The sides
-/// are zero.
-///
-/// The insets are whole device pixels. The baseline falls exactly on the bottom of the trimmed
-/// box, and the box is the cap height rounded to an even number of device pixels, for the reason
-/// [`snap_ink_insets`] gives.
-pub fn text_ink_insets(text: &str, style: &TextStyle, window: &Window) -> Edges<Pixels> {
-    let scale_factor = window.scale_factor();
-    let first_line = text.split('\n').next().unwrap_or_default();
-    let last_line = text.rsplit('\n').next().unwrap_or_default();
-    let first = TextMetrics::of_line(first_line, style, window);
-    let last = if last_line.len() == text.len() {
-        first
-    } else {
-        TextMetrics::of_line(last_line, style, window)
-    };
-
-    let cap_height = round_to_even(first.cap_height.as_f32() * scale_factor);
-    let top = first.painted_baseline(scale_factor) - cap_height;
-    let line_height = (last.line_height.as_f32() * scale_factor).round();
-    let bottom = line_height - last.painted_baseline(scale_factor);
-    Edges {
-        top: px(top / scale_factor),
-        bottom: px(bottom / scale_factor),
-        left: Pixels::ZERO,
-        right: Pixels::ZERO,
-    }
-}
-
-/// The even number nearest `value`, halfway values rounding up.
-fn round_to_even(value: f32) -> f32 {
-    2. * (value / 2.).round()
 }
 
 /// Rounds the `insets` of an element of `size` to whole device pixels.
@@ -245,21 +197,6 @@ fn snap_span(exact: f32, other: f32, length: f32) -> (f32, f32) {
     (exact_snapped, other_snapped)
 }
 
-/// Makes an element's layout box the ink box inside it.
-pub trait InkStyled: Styled + Sized {
-    /// Pulls each edge of the layout box in by `insets`, the distance from that edge to the
-    /// element's ink, with negative margins. Give the insets in whole device pixels, as
-    /// [`text_ink_insets`] and [`snap_ink_insets`] do, or layout rounds each one on its own. A
-    /// margin set before in pixels or rems is kept and the inset taken from it. An auto or
-    /// fractional margin stays as it is. See the [module](self) on flex shrink.
-    fn ink_insets(mut self, insets: Edges<Pixels>, window: &Window) -> Self {
-        trim_margins(self.style(), insets, window.rem_size());
-        self
-    }
-}
-
-impl<T: Styled> InkStyled for T {}
-
 /// Lays out `element`, drawn at `size`, by the ink `insets` inside it: a box the size of the
 /// ink, with the element over it at its full size, so that it paints and takes clicks over its
 /// full size. The insets are rounded by [`snap_ink_insets`].
@@ -285,30 +222,12 @@ pub fn ink_box(
         )
 }
 
-fn trim_margins(style: &mut StyleRefinement, insets: Edges<Pixels>, rem_size: Pixels) {
-    let margin = &mut style.margin;
-    for (edge, inset) in [
-        (&mut margin.top, insets.top),
-        (&mut margin.right, insets.right),
-        (&mut margin.bottom, insets.bottom),
-        (&mut margin.left, insets.left),
-    ] {
-        let set = match *edge {
-            None => Pixels::ZERO,
-            Some(Length::Definite(DefiniteLength::Absolute(length))) => length.to_pixels(rem_size),
-            Some(_) => continue,
-        };
-        if set == Pixels::ZERO && inset == Pixels::ZERO {
-            continue;
-        }
-        *edge = Some(Length::Definite(DefiniteLength::Absolute(
-            AbsoluteLength::Pixels(set - inset),
-        )));
-    }
-}
-
 /// Text whose layout box is its ink box, from the cap top of its first line to the baseline of
-/// its last. Style it as a `div`, whose text styles it uses to measure.
+/// its last, and for text that doesn't wrap, from its first glyph's ink to its last's. Style it
+/// as a `div`.
+///
+/// Its ink reaches past its box, so its own overflow stays visible: `truncate` and
+/// `overflow_hidden` let it shrink as they would but don't clip it.
 #[derive(IntoElement)]
 pub struct InkText {
     style: StyleRefinement,
@@ -330,20 +249,26 @@ impl Styled for InkText {
 }
 
 impl RenderOnce for InkText {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-        let insets = text_ink_insets(&self.text, &text_style(&self.style, window), window);
+    fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        show_overflow(&mut self.style);
         div()
             .refine_style(&self.style)
-            .ink_insets(insets, window)
-            .child(self.text)
+            .child(StyledText::new(self.text).text_box_trim())
     }
 }
 
-/// The text style an element with `style` lays its text out in.
-pub fn text_style(style: &StyleRefinement, window: &Window) -> TextStyle {
-    let mut text_style = window.text_style();
-    text_style.refine(&style.text);
-    text_style
+/// Lets an element that hides its overflow show it, for text trimmed to its ink inside it,
+/// whose glyphs reach past its box. A hidden axis gets a minimum size of zero instead, which
+/// lets a flex item shrink below its content as hidden overflow does.
+pub fn show_overflow(style: &mut StyleRefinement) {
+    let overflow = &mut style.overflow;
+    let min_size = &mut style.min_size;
+    if overflow.x.take().is_some_and(|x| x != Overflow::Visible) {
+        min_size.width.get_or_insert(px(0.).into());
+    }
+    if overflow.y.take().is_some_and(|y| y != Overflow::Visible) {
+        min_size.height.get_or_insert(px(0.).into());
+    }
 }
 
 /// The SVGs measured so far, by source and device size, with the ink's insets in device pixels.
@@ -672,34 +597,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn even_rounding_rounds_halfway_up() {
-        assert_eq!(round_to_even(9.24), 10.);
-        assert_eq!(round_to_even(10.56), 10.);
-        assert_eq!(round_to_even(11.), 12.);
-        assert_eq!(round_to_even(8.76), 8.);
-    }
-
-    #[test]
-    fn insets_shift_margins_set_in_pixels_and_keep_auto() {
-        let mut style = StyleRefinement::default();
-        style.margin.left = Some(px(8.).into());
-        style.margin.right = Some(Length::Auto);
-        trim_margins(
-            &mut style,
-            Edges {
-                top: px(3.),
-                right: px(2.),
-                bottom: Pixels::ZERO,
-                left: px(1.),
-            },
-            px(16.),
-        );
-        assert_eq!(style.margin.top, Some(px(-3.).into()));
-        assert_eq!(style.margin.left, Some(px(7.).into()));
-        assert_eq!(style.margin.right, Some(Length::Auto));
-        assert_eq!(style.margin.bottom, None);
     }
 }

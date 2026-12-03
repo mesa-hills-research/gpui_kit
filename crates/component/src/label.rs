@@ -56,6 +56,7 @@ pub struct Label {
     secondary: Option<SharedString>,
     masked: bool,
     highlights_text: Option<HighlightsMatch>,
+    trim_to_ink: bool,
 }
 
 impl Label {
@@ -68,7 +69,17 @@ impl Label {
             secondary: None,
             masked: false,
             highlights_text: None,
+            trim_to_ink: false,
         }
+    }
+
+    /// Lays the label out by its ink, from the cap top of its first line to the baseline of its
+    /// last, and for a label that doesn't wrap, from its first glyph's ink to its last's, so that
+    /// alignment and padding around it measure from what it paints. See
+    /// [`ink_text`](crate::ink::ink_text).
+    pub fn trim_to_ink(mut self) -> Self {
+        self.trim_to_ink = true;
+        self
     }
 
     /// Set the secondary text for the label,
@@ -206,12 +217,18 @@ impl RenderOnce for Label {
 
         let highlights = self.measure_highlights(text.len(), cx);
 
+        let mut style = self.style;
+        if self.trim_to_ink {
+            crate::ink::show_overflow(&mut style);
+        }
         div()
             .line_height(rems(1.25))
             .text_color(cx.theme().foreground)
-            .refine_style(&self.style)
+            .refine_style(&style)
             .child(
-                StyledText::new(&text).when_some(highlights, |this, hl| this.with_highlights(hl)),
+                StyledText::new(&text)
+                    .when_some(highlights, |this, hl| this.with_highlights(hl))
+                    .when(self.trim_to_ink, |this| this.text_box_trim()),
             )
     }
 }
