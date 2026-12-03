@@ -188,7 +188,7 @@ impl ButtonVariant {
 
 /// Whether every padded button centres and pads its label and icon by their ink, as
 /// [`Button::trim_to_ink`] makes one button do.
-const PADDED_BUTTONS_BY_INK: bool = true;
+const PADDED_BUTTONS_BY_INK: bool = false;
 
 /// A Button element.
 #[derive(IntoElement)]
@@ -451,8 +451,8 @@ impl Button {
     }
 
     /// Lays the button out by ink. A padded button centres its label's capitals and its icon's
-    /// drawing in its box and pads them from their ink, as every padded button does. An icon
-    /// button's own layout box becomes its glyph's
+    /// drawing in its box and pads them from their ink. An icon button's own layout box becomes
+    /// its glyph's
     /// drawing, so that alignment, gaps and its parent's padding measure from the glyph, as for
     /// the close button of a header. It still paints and takes clicks over its whole box. A
     /// ghost button shows only its icon until hovered, so that's where that fits best. A button

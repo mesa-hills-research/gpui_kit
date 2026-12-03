@@ -385,8 +385,8 @@ fn between_centres_by_ink() {
     });
 }
 
-/// A padded button centres its label's cap height in its box and pads it equally on both sides,
-/// from the label's ink.
+/// A padded button trimmed to its ink centres its label's cap height in its box and pads it
+/// equally on both sides, from the label's ink.
 #[test]
 fn a_button_pads_from_its_label_ink() {
     each_case(|app, scale, font, case| {
@@ -408,6 +408,7 @@ fn a_button_pads_from_its_label_ink() {
                                 .primary()
                                 .with_size(size)
                                 .label("HIH")
+                                .trim_to_ink()
                                 .when(!label_shown, |this| {
                                     this.text_color(gpui_kit::transparent_black())
                                 }),
@@ -572,7 +573,8 @@ fn a_turning_icon_moves_nothing_beside_it() {
                                 Icon::new(IconName::ChevronRight)
                                     .rotate(gpui_kit::percentage(if turned { 0.25 } else { 0. })),
                             )
-                            .label("Font features"),
+                            .label("Font features")
+                            .trim_to_ink(),
                         0,
                         shown,
                     ))
