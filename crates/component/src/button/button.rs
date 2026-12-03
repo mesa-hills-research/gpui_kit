@@ -186,6 +186,10 @@ impl ButtonVariant {
     }
 }
 
+/// Whether every padded button centres and pads its label and icon by their ink, as
+/// [`Button::trim_to_ink`] makes one button do.
+pub const PADDED_BUTTONS_BY_INK: bool = true;
+
 /// A Button element.
 #[derive(IntoElement)]
 pub struct Button {
@@ -446,12 +450,14 @@ impl Button {
         self
     }
 
-    /// Lays an icon button out by its icon's drawing, so that alignment, gaps and its parent's
-    /// padding measure from the glyph rather than from the button's box, as for the close button
-    /// of a header. It still paints and takes clicks over its whole box. A ghost button shows
-    /// only its icon until hovered, so that's where it fits best. A button with a label or
-    /// children keeps its box, whose padding already measures from the label's ink, and so does
-    /// one whose own style sizes or pads it relative to its parent, which only layout resolves.
+    /// Lays the button out by ink. A padded button centres its label's capitals and its icon's
+    /// drawing in its box and pads them from their ink, as every padded button does while
+    /// [`PADDED_BUTTONS_BY_INK`] is set. An icon button's own layout box becomes its glyph's
+    /// drawing, so that alignment, gaps and its parent's padding measure from the glyph, as for
+    /// the close button of a header. It still paints and takes clicks over its whole box. A
+    /// ghost button shows only its icon until hovered, so that's where that fits best. A button
+    /// with a label or children keeps its box, and so does an icon button whose own style sizes
+    /// or pads it relative to its parent, which only layout resolves.
     pub fn trim_to_ink(mut self) -> Self {
         self.trim_to_ink = true;
         self
@@ -634,7 +640,7 @@ impl RenderOnce for Button {
         // A button with padding centres its label's cap height and its icon's drawing in its
         // box, and pads from their ink. Link and text buttons sit in running text, so their
         // labels keep the line box the text beside them has.
-        let trims_content = !style.no_padding();
+        let trims_content = !style.no_padding() && (PADDED_BUTTONS_BY_INK || self.trim_to_ink);
         let icon_only = self.label.is_none() && children.is_empty();
         let outer_ink = (self.trim_to_ink && trims_content && icon_only)
             .then(|| {
@@ -714,7 +720,9 @@ impl RenderOnce for Button {
                     // Normal Button
                     match self.size {
                         // The height of a line of its label, which trimming takes away.
-                        Size::Size(size) => this.px(size * 0.2).min_h(rems(1.25)),
+                        Size::Size(size) => this
+                            .px(size * 0.2)
+                            .when(trims_content, |this| this.min_h(rems(1.25))),
                         Size::XSmall => this.h_5().px_1().when(self.compact, |this| this.min_w_5()),
                         Size::Small => this
                             .h_6()
