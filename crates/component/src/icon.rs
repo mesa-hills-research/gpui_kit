@@ -158,22 +158,37 @@ impl Icon {
     }
 
     /// Lays the icon out by its drawing rather than its view box, so that alignment, gaps and
-    /// padding around it measure from what it paints. It still paints over its whole size. A
-    /// rotation or other transformation turns the drawing but leaves its layout box as it was.
+    /// padding around it measure from what it paints. It still paints over its whole size. An
+    /// icon with a transformation, such as a disclosure chevron that turns, lays out by the
+    /// square centred on its drawing, which holds the drawing at any quarter turn, so nothing
+    /// beside it moves when it turns.
     pub fn trim_to_ink(mut self) -> Self {
         self.trim_to_ink = true;
         self
     }
 
-    /// How far the icon's drawing sits inside its box, at its size in `window`. `None` when its
-    /// SVG doesn't load or draws nothing, or its size isn't in pixels or rems.
+    /// The size the icon takes in `window`, when it is set in pixels or rems or comes from the
+    /// text size.
+    pub fn laid_out_size(&self, window: &Window) -> Option<gpui::Size<Pixels>> {
+        let text_size = window.text_style().font_size.to_pixels(window.rem_size());
+        self.box_size(text_size, window.rem_size())
+    }
+
+    /// How far the icon's drawing sits inside its box, at its size in `window`, or for an icon
+    /// with a transformation, the square centred on its drawing. `None` when its SVG doesn't load
+    /// or draws nothing, or its size isn't in pixels or rems.
     pub fn ink(&self, window: &Window, cx: &mut App) -> Option<Edges<Pixels>> {
         let text_size = window.text_style().font_size.to_pixels(window.rem_size());
         let size = self.box_size(text_size, window.rem_size())?;
-        match &self.source {
+        let ink = match &self.source {
             IconSource::Path(path) => svg_ink(path, size, window, cx),
             IconSource::Data(data) => svg_data_ink(data, size, window, cx),
-        }
+        }?;
+        Some(if self.transformation.is_some() {
+            square_ink(ink, size)
+        } else {
+            ink
+        })
     }
 
     /// The size `into_svg` gives the icon, when it is absolute.
@@ -251,6 +266,19 @@ impl Icon {
             .when_some(self.transformation, |this, transformation| {
                 this.with_transformation(transformation)
             })
+    }
+}
+
+/// The insets of the square centred on the ink `insets` leave in a box of `size`.
+fn square_ink(insets: Edges<Pixels>, size: gpui::Size<Pixels>) -> Edges<Pixels> {
+    let width = size.width - insets.left - insets.right;
+    let height = size.height - insets.top - insets.bottom;
+    let grow = |span: Pixels| (width.max(height) - span) / 2.;
+    Edges {
+        top: insets.top - grow(height),
+        right: insets.right - grow(width),
+        bottom: insets.bottom - grow(height),
+        left: insets.left - grow(width),
     }
 }
 
@@ -363,6 +391,19 @@ mod tests {
             rotated.transformation,
             Some(Transformation::rotate(gpui::radians(std::f32::consts::PI)))
         );
+    }
+
+    #[test]
+    fn a_turning_icon_lays_out_by_the_square_around_its_drawing() {
+        // A drawing 4 wide and 8 tall in the middle of a 16 px box.
+        let insets = Edges {
+            top: px(4.),
+            right: px(6.),
+            bottom: px(4.),
+            left: px(6.),
+        };
+        let square = square_ink(insets, size(px(16.), px(16.)));
+        assert_eq!(square, Edges::all(px(4.)));
     }
 
     #[test]

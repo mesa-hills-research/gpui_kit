@@ -1,4 +1,4 @@
-use crate::{Icon, Sizable, Size, progress::ProgressCircle, spinner::Spinner};
+use crate::{Icon, Sizable, Size, ink::ink_box, progress::ProgressCircle, spinner::Spinner};
 use gpui::{App, IntoElement, RenderOnce, Window, prelude::FluentBuilder};
 
 /// Button icon which can be an Icon, Spinner, or Progress use for `icon` method of Button.
@@ -9,6 +9,7 @@ pub struct ButtonIcon {
     loading_icon: Option<Icon>,
     loading: bool,
     size: Size,
+    trim_to_ink: bool,
 }
 
 impl<T> From<T> for ButtonIcon
@@ -28,6 +29,7 @@ impl ButtonIcon {
             loading_icon: None,
             loading: false,
             size: Size::Medium,
+            trim_to_ink: false,
         }
     }
 
@@ -38,6 +40,28 @@ impl ButtonIcon {
 
     pub(crate) fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// The size of the icon at `size` in `window`, and how far its drawing sits inside it. `None`
+    /// for a spinner or a progress circle.
+    pub(crate) fn ink_at(
+        &self,
+        size: Size,
+        window: &Window,
+        cx: &mut App,
+    ) -> Option<(gpui::Size<gpui::Pixels>, gpui::Edges<gpui::Pixels>)> {
+        let ButtonIconVariant::Icon(icon) = &self.icon else {
+            return None;
+        };
+        let icon = icon.clone().with_size(size);
+        icon.laid_out_size(window).zip(icon.ink(window, cx))
+    }
+
+    /// Lays an icon out by its drawing. A spinner that stands in for it while loading takes the
+    /// same box, so nothing beside it moves.
+    pub(crate) fn trim_to_ink(mut self, trim_to_ink: bool) -> Self {
+        self.trim_to_ink = trim_to_ink;
         self
     }
 }
@@ -114,7 +138,21 @@ impl RenderOnce for ButtonIconVariant {
 }
 
 impl RenderOnce for ButtonIcon {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let ink = self
+            .trim_to_ink
+            .then(|| self.ink_at(self.size, window, cx))
+            .flatten();
+        let element = self.into_drawing();
+        match ink {
+            Some((size, insets)) => ink_box(element, size, insets, window).into_any_element(),
+            None => element,
+        }
+    }
+}
+
+impl ButtonIcon {
+    fn into_drawing(self) -> gpui::AnyElement {
         if self.loading {
             if self.icon.is_spinner() || self.icon.is_progress() {
                 self.icon.with_size(self.size).into_any_element()

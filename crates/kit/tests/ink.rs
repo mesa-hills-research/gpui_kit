@@ -12,7 +12,9 @@ use gpui_kit::{
     Rgba, Styled, Visibility, Window,
     assets::Assets,
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _, Theme, ThemeMode, h_flex,
+        ActiveTheme as _, Icon, IconName, Sizable as _, Size, Theme, ThemeMode,
+        button::{Button, ButtonVariants as _},
+        h_flex,
         ink::{between, ink_text},
     },
     div,
@@ -323,12 +325,14 @@ fn row_aligns_text_and_icons_by_ink() {
     }
 }
 
+/// How far, in device pixels, an element [`between`] two others may sit from midway between their
+/// inks. Every edge involved lands on a whole device pixel. Centring the middle box in an odd
+/// space moves it half a pixel, its ink sits within half a pixel of its box's centre, and each
+/// outer ink's edge within half a pixel of its box's, which moves the midway point a quarter.
+const BETWEEN_TOLERANCE: f32 = 1.5;
+
 /// An icon between two others sits midway between their inks, though each icon's drawing leaves
 /// a different margin in its box.
-///
-/// Every edge involved lands on a whole pixel, so at 1× the ink can be up to a pixel from the
-/// midway point, half a pixel from centring the middle box in an odd space and up to half a pixel
-/// from rounding the outer inks' edges.
 #[test]
 fn between_centres_by_ink() {
     each_case(|app, scale, _, case| {
@@ -364,7 +368,7 @@ fn between_centres_by_ink() {
         let midway = (inks[0].right + inks[2].left) / 2.;
         let off = inks[1].center_x() - midway;
         println!("{case}: {off:+.2} from midway");
-        let tolerance = if scale < 2. { 1. } else { TOLERANCE };
+        let tolerance = BETWEEN_TOLERANCE / scale;
         assert!(
             off.abs() <= tolerance,
             "{case}: the inbox is {off:+.2} from midway"
@@ -378,6 +382,218 @@ fn between_centres_by_ink() {
                 ("close icon", inks[2].center_y()),
             ],
         );
+    });
+}
+
+/// A padded button centres its label's cap height in its box and pads it equally on both sides,
+/// from the label's ink.
+#[test]
+fn a_button_pads_from_its_label_ink() {
+    each_case(|app, scale, font, case| {
+        for (size, name) in [
+            (Size::XSmall, "extra small"),
+            (Size::Small, "small"),
+            (Size::Medium, "medium"),
+        ] {
+            let label_color = app.update(|cx| cx.theme().primary_foreground);
+            // The button alone, then its label alone over the button, since a label painted in
+            // no colour leaves the button as it is.
+            let scene = move |label_shown: bool| -> Scene {
+                Box::new(move |shown, _, _| {
+                    h_flex()
+                        .p_4()
+                        .font_family(font)
+                        .child(show(
+                            Button::new("label")
+                                .primary()
+                                .with_size(size)
+                                .label("HIH")
+                                .when(!label_shown, |this| {
+                                    this.text_color(gpui_kit::transparent_black())
+                                }),
+                            0,
+                            shown,
+                        ))
+                        .into_any_element()
+                })
+            };
+            let window = (120., 64.);
+            let button = measure(app, scale, window, None, 1, scene(false))[0];
+            let label = measure_over(
+                app,
+                scale,
+                window,
+                Some(label_color.to_rgb()),
+                scene(false),
+                scene(true),
+            );
+            let case = format!("{case}, {name}");
+            assert_near(
+                "ink centre",
+                &case,
+                button.center_y(),
+                &[("label", label.center_y())],
+            );
+            let (left, right) = (label.left - button.left, button.right - label.right);
+            println!(
+                "{case}: label {:+.2} from the centre, padding {left:.2} and {right:.2}",
+                label.center_y() - button.center_y()
+            );
+            let tolerance = 1. / scale;
+            assert!(
+                (left - right).abs() <= tolerance + 0.01,
+                "{case}: the label is padded {left:.2} on the left and {right:.2} on the right"
+            );
+        }
+    });
+}
+
+/// The ink of what `with` adds to what `without` draws, both at `scale` in a window of `size`.
+fn measure_over(
+    app: &mut ScreenshotApp,
+    scale: f32,
+    (width, height): (f32, f32),
+    color: Option<Rgba>,
+    without: Scene,
+    with: Scene,
+) -> Ink {
+    let mut render = |scene: Scene| {
+        let scene = std::rc::Rc::new(scene);
+        app.render_view(size(px(width), px(height)), scale, move |_, cx| {
+            cx.new(|_| SceneView {
+                scene,
+                shown: Some(0),
+            })
+        })
+        .unwrap()
+    };
+    let empty = render(without);
+    ink(&render(with), &empty, color, scale)
+}
+
+/// A header's title sits midway between the inks of the text before it and a close button
+/// trimmed to its glyph, and the glyph ends at the header's padding.
+#[test]
+fn a_header_centres_its_title_between_inks() {
+    each_case(|app, scale, font, case| {
+        let foreground = app.update(|cx| cx.theme().foreground);
+        let scene: Scene = Box::new(move |shown, _, _| {
+            // Capitals, whose ink runs from cap top to baseline, unlike ascenders.
+            between(
+                show(
+                    ink_text("ID").font_family("JetBrains Mono").text_sm(),
+                    0,
+                    shown,
+                ),
+                show(
+                    ink_text("LIFT IT")
+                        .font_family(font)
+                        .text_sm()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .min_w_0(),
+                    1,
+                    shown,
+                ),
+                show(
+                    Button::new("close")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Close)
+                        .text_color(foreground)
+                        .trim_to_ink(),
+                    2,
+                    shown,
+                ),
+            )
+            .mt(px(TOP))
+            .w(px(300.))
+            .h_10()
+            .px_3()
+            .gap_2()
+            .into_any_element()
+        });
+        let inks = measure(
+            app,
+            scale,
+            (320., TOP + 40.),
+            Some(foreground.to_rgb()),
+            3,
+            scene,
+        );
+        let midway = (inks[0].right + inks[2].left) / 2.;
+        let off = inks[1].center_x() - midway;
+        println!(
+            "{case}: the title is {off:+.2} from midway, the close glyph ends {:+.2} from the padding",
+            inks[2].right - 288.
+        );
+        let tolerance = BETWEEN_TOLERANCE / scale;
+        assert!(
+            off.abs() <= tolerance,
+            "{case}: the title is {off:+.2} from midway"
+        );
+        assert!(
+            (inks[2].right - 288.).abs() <= TOLERANCE,
+            "{case}: {:?}",
+            inks[2]
+        );
+        assert_near(
+            "ink centre",
+            &case,
+            TOP + 20.,
+            &[
+                ("id", inks[0].center_y()),
+                ("title", inks[1].center_y()),
+                ("close glyph", inks[2].center_y()),
+            ],
+        );
+    });
+}
+
+/// A disclosure chevron that turns keeps everything beside it where it was.
+#[test]
+fn a_turning_icon_moves_nothing_beside_it() {
+    each_case(|app, scale, font, case| {
+        let foreground = app.update(|cx| cx.theme().foreground);
+        let label = |turned: bool| -> Scene {
+            Box::new(move |shown, _, _| {
+                h_flex()
+                    .p_4()
+                    .font_family(font)
+                    .child(show(
+                        Button::new("toggle")
+                            .ghost()
+                            .small()
+                            .text_color(foreground)
+                            .icon(
+                                Icon::new(IconName::ChevronRight)
+                                    .rotate(gpui_kit::percentage(if turned { 0.25 } else { 0. })),
+                            )
+                            .label("Font features"),
+                        0,
+                        shown,
+                    ))
+                    .into_any_element()
+            })
+        };
+        let collapsed = measure(
+            app,
+            scale,
+            (200., 64.),
+            Some(foreground.to_rgb()),
+            1,
+            label(false),
+        );
+        let open = measure(
+            app,
+            scale,
+            (200., 64.),
+            Some(foreground.to_rgb()),
+            1,
+            label(true),
+        );
+        // The label's end, which the chevron's turn doesn't reach.
+        assert_eq!(collapsed[0].right, open[0].right, "{case}");
     });
 }
 

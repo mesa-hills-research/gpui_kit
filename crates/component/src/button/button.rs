@@ -5,6 +5,7 @@ use crate::{
     Size, StyleSized, StyledExt,
     button::ButtonIcon,
     h_flex,
+    ink::ink_box,
     select::Caret,
     styled::{FocusLine, focus_style},
     tooltip::{ManagedTooltipExt as _, Tooltip},
@@ -12,8 +13,8 @@ use crate::{
 use gpui::{
     AnyElement, App, Background, ClickEvent, Corners, Edges, ElementId, Hsla, InteractiveElement,
     Interactivity, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _, relative, transparent_white,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledText, Window, div,
+    prelude::FluentBuilder as _, relative, rems, transparent_white,
 };
 
 /// Ink of the focus line a filled button draws inside its fill: its own
@@ -226,6 +227,7 @@ pub struct Button {
     loading: bool,
     loading_icon: Option<Icon>,
     focus_ring_enabled: bool,
+    trim_to_ink: bool,
 
     tab_index: isize,
     tab_stop: bool,
@@ -270,6 +272,7 @@ impl Button {
             tooltip_builder: None,
             on_click: None,
             focus_ring_enabled: true,
+            trim_to_ink: false,
             on_hover: None,
             loading: false,
             compact: false,
@@ -440,6 +443,16 @@ impl Button {
     /// Set the button to compact mode, then padding will be reduced.
     pub fn compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+
+    /// Lays an icon button out by its icon's drawing, so that alignment, gaps and its parent's
+    /// padding measure from the glyph rather than from the button's box, as for the close button
+    /// of a header. It still paints and takes clicks over its whole box. A ghost button shows
+    /// only its icon until hovered, so that's where it fits best. A button with a label or
+    /// children keeps its box, whose padding already measures from the label's ink.
+    pub fn trim_to_ink(mut self) -> Self {
+        self.trim_to_ink = true;
         self
     }
 
@@ -617,6 +630,32 @@ impl RenderOnce for Button {
             _ => self.size,
         });
         let has_content = self.icon.is_some() || self.label.is_some() || !children.is_empty();
+        // A button with padding centres its label's cap height and its icon's drawing in its
+        // box, and pads from their ink. Link and text buttons sit in running text, so their
+        // labels keep the line box the text beside them has.
+        let trims_content = !style.no_padding();
+        let icon_only = self.label.is_none() && children.is_empty();
+        let outer_ink = (self.trim_to_ink && trims_content && icon_only)
+            .then(|| {
+                let side = match self.size {
+                    Size::Size(px) => px,
+                    Size::XSmall => rems(1.25).to_pixels(window.rem_size()),
+                    Size::Small => rems(1.5).to_pixels(window.rem_size()),
+                    Size::Medium | Size::Large => rems(2.).to_pixels(window.rem_size()),
+                };
+                let (icon, insets) = self.icon.as_ref()?.ink_at(icon_size, window, cx)?;
+                let margin = (gpui::size(side, side) - icon) / 2.;
+                Some((
+                    gpui::size(side, side),
+                    Edges {
+                        top: margin.height + insets.top,
+                        right: margin.width + insets.right,
+                        bottom: margin.height + insets.bottom,
+                        left: margin.width + insets.left,
+                    },
+                ))
+            })
+            .flatten();
         // Only borderless variants use this; the others tint their border.
         let focus_line = if style.no_padding() {
             FocusLine::Outside
@@ -667,7 +706,8 @@ impl RenderOnce for Button {
                 } else {
                     // Normal Button
                     match self.size {
-                        Size::Size(size) => this.px(size * 0.2),
+                        // The height of a line of its label, which trimming takes away.
+                        Size::Size(size) => this.px(size * 0.2).min_h(rems(1.25)),
                         Size::XSmall => this.h_5().px_1().when(self.compact, |this| this.min_w_5()),
                         Size::Small => this
                             .h_6()
@@ -747,9 +787,11 @@ impl RenderOnce for Button {
             .items_center()
             .justify_center()
             .button_text_size(self.size)
+            // Measured from ink to ink in a padded button, the gap between an icon and its label
+            // leaves out the margins drawn into the icon, so small buttons widen it.
             .map(|this| match self.size {
-                Size::XSmall => this.gap_1(),
-                Size::Small => this.gap_1(),
+                Size::XSmall | Size::Small if trims_content => this.gap_1p5(),
+                Size::XSmall | Size::Small => this.gap_1(),
                 _ => this.gap_2(),
             })
             .refine_style(&self.content_style)
@@ -757,6 +799,7 @@ impl RenderOnce for Button {
                 this.child(
                     icon.loading_icon(self.loading_icon)
                         .loading(self.loading)
+                        .trim_to_ink(trims_content)
                         .with_size(icon_size),
                 )
             })
@@ -766,7 +809,13 @@ impl RenderOnce for Button {
                         .min_w_0()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .child(label),
+                        .map(|this| {
+                            if trims_content {
+                                this.child(StyledText::new(label).text_box_trim())
+                            } else {
+                                this.child(label)
+                            }
+                        }),
                 )
             })
             .children(children)
@@ -774,110 +823,115 @@ impl RenderOnce for Button {
                 this.when(has_content, |this| this.justify_between())
                     .child(Caret::new(self.size).text_color(normal_style.fg.opacity(0.75)))
             });
-        root.role(self.role.resolve(|| {
-            if self.variant.is_link() {
-                Role::Link
-            } else {
-                Role::Button
-            }
-        }))
-        .selected(selected)
-        .disabled(disabled)
-        // Base layers semantic states over the builder chain, so the caller's
-        // own style is replayed inside each state to keep it the closest layer.
-        .styles(|styles| {
-            styles
-                .selected(|style| {
-                    style
-                        .bg(selected_style.bg)
-                        .border_color(selected_style.border)
-                        .text_color(selected_style.fg)
-                        .refine_style(&instance_style)
-                })
-                .disabled(|style| {
-                    style
-                        .bg(disabled_style.bg)
-                        .text_color(disabled_style.fg)
-                        .border_color(disabled_style.border)
-                        .shadow_none()
-                        .refine_style(&instance_style)
-                })
-        })
-        .when_some(accessibility_label, |this, label| {
-            this.accessibility_label(label)
-        })
-        .when_some(self.toggled, |this, toggled| {
-            this.aria_toggled(if toggled {
-                gpui::accesskit::Toggled::True
-            } else {
-                gpui::accesskit::Toggled::False
-            })
-        })
-        .track_focus(&focus_handle)
-        .tab_index(self.tab_index)
-        .tab_stop(self.tab_stop)
-        .child(content)
-        // Fade the whole button while loading, so every variant is dimmed by
-        // the same amount. Fading `bg`, `border` and `fg` one by one instead
-        // only shows up on variants that have a background to begin with:
-        // `Ghost`, `Link` and `Text` are transparent, so an alpha on their
-        // background changes nothing.
-        .when(loading && !disabled, |this| this.opacity(0.8))
-        .when(!disabled, |this| {
-            this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                if loading {
-                    cx.stop_propagation();
-                    return;
+        let button = root
+            .role(self.role.resolve(|| {
+                if self.variant.is_link() {
+                    Role::Link
+                } else {
+                    Role::Button
                 }
-
-                // Avoid focus on mouse down.
-                window.prevent_default();
-
-                // Pressing a button must not start the window-level text selection.
-                crate::global_state::GlobalState::suppress_text_selection(cx);
+            }))
+            .selected(selected)
+            .disabled(disabled)
+            // Base layers semantic states over the builder chain, so the caller's
+            // own style is replayed inside each state to keep it the closest layer.
+            .styles(|styles| {
+                styles
+                    .selected(|style| {
+                        style
+                            .bg(selected_style.bg)
+                            .border_color(selected_style.border)
+                            .text_color(selected_style.fg)
+                            .refine_style(&instance_style)
+                    })
+                    .disabled(|style| {
+                        style
+                            .bg(disabled_style.bg)
+                            .text_color(disabled_style.fg)
+                            .border_color(disabled_style.border)
+                            .shadow_none()
+                            .refine_style(&instance_style)
+                    })
             })
-        })
-        .when_some(self.on_click, |this, on_click| {
-            this.on_click(move |event, window, cx| {
-                if loading {
-                    cx.stop_propagation();
-                    return;
+            .when_some(accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
+            .when_some(self.toggled, |this, toggled| {
+                this.aria_toggled(if toggled {
+                    gpui::accesskit::Toggled::True
+                } else {
+                    gpui::accesskit::Toggled::False
+                })
+            })
+            .track_focus(&focus_handle)
+            .tab_index(self.tab_index)
+            .tab_stop(self.tab_stop)
+            .child(content)
+            // Fade the whole button while loading, so every variant is dimmed by
+            // the same amount. Fading `bg`, `border` and `fg` one by one instead
+            // only shows up on variants that have a background to begin with:
+            // `Ghost`, `Link` and `Text` are transparent, so an alpha on their
+            // background changes nothing.
+            .when(loading && !disabled, |this| this.opacity(0.8))
+            .when(!disabled, |this| {
+                this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    if loading {
+                        cx.stop_propagation();
+                        return;
+                    }
+
+                    // Avoid focus on mouse down.
+                    window.prevent_default();
+
+                    // Pressing a button must not start the window-level text selection.
+                    crate::global_state::GlobalState::suppress_text_selection(cx);
+                })
+            })
+            .when_some(self.on_click, |this, on_click| {
+                this.on_click(move |event, window, cx| {
+                    if loading {
+                        cx.stop_propagation();
+                        return;
+                    }
+
+                    on_click(event, window, cx);
+                })
+            })
+            .when(loading, |this| {
+                this.on_click(|_, _, cx| cx.stop_propagation())
+            })
+            .when_some(self.on_hover.filter(|_| hoverable), |this, on_hover| {
+                this.on_hover(move |hovered, window, cx| {
+                    on_hover(hovered, window, cx);
+                })
+            })
+            .map(|this| {
+                if let Some(builder) = self.tooltip_builder {
+                    this.managed_tooltip_with_placement(tooltip_placement, move |window, cx| {
+                        builder(window, cx)
+                    })
+                } else if let Some((tooltip, action)) = self.tooltip {
+                    this.managed_tooltip_with_placement(tooltip_placement, move |window, cx| {
+                        Tooltip::new(tooltip.clone())
+                            .when_some(action.clone(), |this, (action, context)| {
+                                this.action(
+                                    action.boxed_clone().as_ref(),
+                                    context.as_ref().map(|c| c.as_ref()),
+                                )
+                            })
+                            .build(window, cx)
+                    })
+                } else {
+                    this
                 }
-
-                on_click(event, window, cx);
             })
-        })
-        .when(loading, |this| {
-            this.on_click(|_, _, cx| cx.stop_propagation())
-        })
-        .when_some(self.on_hover.filter(|_| hoverable), |this, on_hover| {
-            this.on_hover(move |hovered, window, cx| {
-                on_hover(hovered, window, cx);
-            })
-        })
-        .map(|this| {
-            if let Some(builder) = self.tooltip_builder {
-                this.managed_tooltip_with_placement(tooltip_placement, move |window, cx| {
-                    builder(window, cx)
-                })
-            } else if let Some((tooltip, action)) = self.tooltip {
-                this.managed_tooltip_with_placement(tooltip_placement, move |window, cx| {
-                    Tooltip::new(tooltip.clone())
-                        .when_some(action.clone(), |this, (action, context)| {
-                            this.action(
-                                action.boxed_clone().as_ref(),
-                                context.as_ref().map(|c| c.as_ref()),
-                            )
-                        })
-                        .build(window, cx)
-                })
-            } else {
-                this
-            }
-        })
-        .when(is_focused && self.focus_ring_enabled, |this| {
-            focus_style(this, focus_line, window, cx)
-        })
+            .when(is_focused && self.focus_ring_enabled, |this| {
+                focus_style(this, focus_line, window, cx)
+            });
+        match outer_ink {
+            Some((size, insets)) => ink_box(button, size, insets, window).into_any_element(),
+            None => button.into_any_element(),
+        }
     }
 }
 
