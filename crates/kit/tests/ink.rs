@@ -481,7 +481,10 @@ fn a_header_centres_its_title_between_inks() {
             // Capitals, whose ink runs from cap top to baseline, unlike ascenders.
             between(
                 show(
-                    ink_text("ID").font_family("JetBrains Mono").text_sm(),
+                    ink_text("ID")
+                        .font_family("JetBrains Mono")
+                        .text_sm()
+                        .whitespace_nowrap(),
                     0,
                     shown,
                 ),
@@ -716,42 +719,47 @@ fn a_trimmed_icon_button_lays_out_where_its_glyph_paints() {
 }
 
 /// A trimmed icon button whose own style sets its size or pads it lays out by its glyph where
-/// that box puts it.
+/// that box puts it. One whose style leaves its box to layout, here with a minimum height, keeps
+/// its box, its glyph still centred in it.
 #[test]
 fn a_trimmed_icon_button_lays_out_in_the_box_its_style_sets() {
-    for padded in [false, true] {
+    for style in ["sized", "padded", "at least 48 px tall"] {
         each_case(|app, scale, _, case| {
             let foreground = app.update(|cx| cx.theme().foreground);
             let scene: Scene = Box::new(move |shown, _, _| {
+                let button = Button::new("glyph")
+                    .ghost()
+                    .with_size(px(32.))
+                    .icon(Icon::default().data(OFF_CENTRE_ART))
+                    .text_color(foreground)
+                    .trim_to_ink();
+                let button = match style {
+                    "sized" => button.size(px(48.)),
+                    "padded" => button.size(px(48.)).pl(px(12.)).pt(px(6.)),
+                    _ => button.min_h(px(48.)),
+                };
                 h_flex()
                     .items_center()
                     .mt(px(TOP))
                     .p_4()
                     .child(show(div().size(px(8.)).bg(foreground), 0, shown))
-                    .child(show(
-                        Button::new("glyph")
-                            .ghost()
-                            .with_size(px(32.))
-                            .size(px(48.))
-                            .when(padded, |this| this.pl(px(12.)).pt(px(6.)))
-                            .icon(Icon::default().data(OFF_CENTRE_ART))
-                            .text_color(foreground)
-                            .trim_to_ink(),
-                        1,
-                        shown,
-                    ))
+                    .child(show(button, 1, shown))
                     .into_any_element()
             });
             let window = (140., TOP + 80.);
             let inks = measure(app, scale, window, Some(foreground.to_rgb()), 2, scene);
-            let case = format!("{case}, padded {padded}");
-            assert_near("ink left", &case, inks[0].right, &[("glyph", inks[1].left)]);
+            let case = format!("{case}, {style}");
             assert_near(
                 "ink centre",
                 &case,
                 inks[0].center_y(),
                 &[("glyph", inks[1].center_y())],
             );
+            if style == "at least 48 px tall" {
+                assert!(inks[1].left > inks[0].right + 1., "{case}: {inks:?}");
+            } else {
+                assert_near("ink left", &case, inks[0].right, &[("glyph", inks[1].left)]);
+            }
         });
     }
 }

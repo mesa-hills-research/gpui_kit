@@ -460,8 +460,9 @@ fn trailing_edge(profile: &[f32]) -> Option<f32> {
 
 /// A row that centres `center` in the space between the inks of `leading` and `trailing`, such
 /// as a title between a back button and a close button. Give the outer elements their ink boxes
-/// (trimmed text, trimmed icons and buttons) and `center` may shrink, for example with
-/// `truncate`.
+/// (trimmed text, trimmed icons and buttons), and text on one line `whitespace_nowrap`, which
+/// trims its side bearings too. `center` may shrink, for example with
+/// `whitespace_nowrap().text_ellipsis().min_w_0()`.
 ///
 /// The row centres its children's ink on the cross axis. Size and pad it as any `div`.
 pub fn between(

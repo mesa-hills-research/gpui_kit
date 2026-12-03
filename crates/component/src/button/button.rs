@@ -188,7 +188,7 @@ impl ButtonVariant {
 
 /// Whether every padded button centres and pads its label and icon by their ink, as
 /// [`Button::trim_to_ink`] makes one button do.
-pub const PADDED_BUTTONS_BY_INK: bool = true;
+const PADDED_BUTTONS_BY_INK: bool = true;
 
 /// A Button element.
 #[derive(IntoElement)]
@@ -451,8 +451,8 @@ impl Button {
     }
 
     /// Lays the button out by ink. A padded button centres its label's capitals and its icon's
-    /// drawing in its box and pads them from their ink, as every padded button does while
-    /// [`PADDED_BUTTONS_BY_INK`] is set. An icon button's own layout box becomes its glyph's
+    /// drawing in its box and pads them from their ink, as every padded button does. An icon
+    /// button's own layout box becomes its glyph's
     /// drawing, so that alignment, gaps and its parent's padding measure from the glyph, as for
     /// the close button of a header. It still paints and takes clicks over its whole box. A
     /// ghost button shows only its icon until hovered, so that's where that fits best. A button
@@ -951,12 +951,28 @@ impl RenderOnce for Button {
 }
 
 /// The size and padding of an icon button of `size` with its own `style` laid over it, as layout
-/// will give them, or `None` when the style sets either relative to the button's parent.
+/// will give them, or `None` when the style could give it another box: a size or padding relative
+/// to its parent, a minimum or maximum size, an aspect ratio, or room to grow or shrink.
 fn icon_button_box(
     size: Size,
     style: &StyleRefinement,
     rem_size: Pixels,
 ) -> Option<(gpui::Size<Pixels>, Edges<Pixels>)> {
+    let constrained = [
+        style.min_size.width,
+        style.min_size.height,
+        style.max_size.width,
+        style.max_size.height,
+    ]
+    .iter()
+    .any(Option::is_some)
+        || style.aspect_ratio.is_some()
+        || style.flex_basis.is_some()
+        || style.flex_grow.is_some_and(|grow| grow > 0.)
+        || style.flex_shrink.is_some_and(|shrink| shrink > 0.);
+    if constrained {
+        return None;
+    }
     let side = match size {
         Size::Size(px) => px,
         Size::XSmall => rems(1.25).to_pixels(rem_size),
