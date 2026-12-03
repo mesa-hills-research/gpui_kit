@@ -35,9 +35,9 @@ use std::{
 };
 
 use gpui::{
-    App, Bounds, DevicePixels, Div, Edges, FontId, Global, IntoElement, Overflow,
-    ParentElement as _, Pixels, RenderOnce, SMOOTH_SVG_SCALE_FACTOR, SharedString, Size,
-    StyleRefinement, Styled, StyledText, SvgSize, TextStyle, Window, div, point, px, size,
+    App, Bounds, DevicePixels, Div, Edges, FontId, Global, IntoElement, ParentElement as _, Pixels,
+    RenderOnce, SMOOTH_SVG_SCALE_FACTOR, SharedString, Size, StyleRefinement, Styled, StyledText,
+    SvgSize, TextStyle, Window, div, point, px, size,
 };
 
 use crate::StyledExt as _;
@@ -157,14 +157,14 @@ fn round_half_down(value: f32) -> f32 {
 
 /// Rounds the `insets` of an element of `size` to whole device pixels.
 ///
-/// Layout puts every box on whole device pixels, so a box an even number of device pixels tall
-/// always has its centre on a pixel boundary, wherever it is centred, and one an odd number tall
-/// has its centre halfway across a pixel. Keeping every ink box an even number of pixels tall
-/// keeps their centres on the same boundaries, beside markers, pills and other even boxes. So the
-/// bottom inset rounds to the nearest pixel, keeping ink on a baseline to within half a pixel,
-/// and the top one takes what the even height and centring need, keeping the ink centred to
-/// within half a pixel. The side insets round to the nearest pixel, keeping gaps and edges
-/// within half a pixel of the ink.
+/// Layout puts every box on whole device pixels, so a box an even number of device pixels across
+/// always has its centre on a pixel boundary, wherever it is centred, and one an odd number
+/// across has its centre halfway across a pixel. Keeping every ink box an even number of pixels
+/// tall and wide keeps their centres on the same boundaries, beside markers, pills and other even
+/// boxes, in rows and in columns. So the bottom and left insets round to the nearest pixel,
+/// keeping ink on a baseline and a starting edge to within half a pixel, and the top and right
+/// ones take what the even size and centring need, keeping the ink centred to within half a
+/// pixel and those edges within a pixel and a half.
 pub fn snap_ink_insets(
     insets: Edges<Pixels>,
     size: Size<Pixels>,
@@ -177,11 +177,16 @@ pub fn snap_ink_insets(
         device(insets.top),
         device(size.height).round(),
     );
+    let (left, right) = snap_span(
+        device(insets.left),
+        device(insets.right),
+        device(size.width).round(),
+    );
     Edges {
         top: logical(top),
-        right: logical(device(insets.right).round()),
+        right: logical(right),
         bottom: logical(bottom),
-        left: logical(device(insets.left).round()),
+        left: logical(left),
     }
 }
 
@@ -226,8 +231,9 @@ pub fn ink_box(
 /// its last, and for text that doesn't wrap, from its first glyph's ink to its last's. Style it
 /// as a `div`.
 ///
-/// Its ink reaches past its box, so its own overflow stays visible: `truncate` and
-/// `overflow_hidden` let it shrink as they would but don't clip it.
+/// Its ascenders, descenders and accents reach past its box. Hidden overflow clips them, as it
+/// does in CSS, and `truncate` hides overflow, so to truncate it without clipping use
+/// `whitespace_nowrap().text_ellipsis().min_w_0()`.
 #[derive(IntoElement)]
 pub struct InkText {
     style: StyleRefinement,
@@ -249,25 +255,10 @@ impl Styled for InkText {
 }
 
 impl RenderOnce for InkText {
-    fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        show_overflow(&mut self.style);
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div()
             .refine_style(&self.style)
             .child(StyledText::new(self.text).text_box_trim())
-    }
-}
-
-/// Lets an element that hides its overflow show it, for text trimmed to its ink inside it,
-/// whose glyphs reach past its box. A hidden axis gets a minimum size of zero instead, which
-/// lets a flex item shrink below its content as hidden overflow does.
-pub fn show_overflow(style: &mut StyleRefinement) {
-    let overflow = &mut style.overflow;
-    let min_size = &mut style.min_size;
-    if overflow.x.take().is_some_and(|x| x != Overflow::Visible) {
-        min_size.width.get_or_insert(px(0.).into());
-    }
-    if overflow.y.take().is_some_and(|y| y != Overflow::Visible) {
-        min_size.height.get_or_insert(px(0.).into());
     }
 }
 
@@ -578,7 +569,9 @@ mod tests {
                 }
                 let case = format!("{insets:?} at {scale_factor}");
                 let height = device(size.height) - device(snapped.top) - device(snapped.bottom);
+                let width = device(size.width) - device(snapped.left) - device(snapped.right);
                 assert_eq!(height.round().rem_euclid(2.), 0., "{case}");
+                assert_eq!(width.round().rem_euclid(2.), 0., "{case}");
                 // The ink's offset from the box's centre, in device pixels.
                 let down = ((device(insets.top) - device(snapped.top))
                     - (device(insets.bottom) - device(snapped.bottom)))
@@ -588,11 +581,9 @@ mod tests {
                     / 2.;
                 assert!(down.abs() <= 0.5 + 1e-4, "{case}: {down}");
                 assert!(right.abs() <= 0.5 + 1e-4, "{case}: {right}");
-                for (inset, snapped) in [
-                    (insets.bottom, snapped.bottom),
-                    (insets.left, snapped.left),
-                    (insets.right, snapped.right),
-                ] {
+                for (inset, snapped) in
+                    [(insets.bottom, snapped.bottom), (insets.left, snapped.left)]
+                {
                     assert!((device(inset) - device(snapped)).abs() <= 0.5, "{case}");
                 }
             }

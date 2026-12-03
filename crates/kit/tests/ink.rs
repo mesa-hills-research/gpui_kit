@@ -380,3 +380,75 @@ fn between_centres_by_ink() {
         );
     });
 }
+
+/// A drawing in a tall view box, off centre to the left, so that its trimmed box is odd unless
+/// rounding keeps it even.
+const TALL_ART: &[u8] =
+    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 48"><path d="M2 13H9V30H2Z"/></svg>"#;
+
+/// In a column centred on its cross axis, a trimmed icon's ink centre is within
+/// [`TOLERANCE`] of an 8 px square's, as in a row.
+#[test]
+fn an_icon_centres_horizontally_in_a_column() {
+    each_case(|app, scale, _, case| {
+        let foreground = app.update(|cx| cx.theme().foreground);
+        let scene: Scene = Box::new(move |shown, _, _| {
+            gpui_kit::component::v_flex()
+                .items_center()
+                .mt(px(TOP))
+                .w(px(120.))
+                .gap_4()
+                .child(show(div().size(px(8.)).bg(foreground), 0, shown))
+                .child(show(
+                    Icon::default()
+                        .data(TALL_ART)
+                        .with_size(px(17.))
+                        .text_color(foreground)
+                        .trim_to_ink(),
+                    1,
+                    shown,
+                ))
+                .into_any_element()
+        });
+        let inks = measure(
+            app,
+            scale,
+            (120., TOP + 60.),
+            Some(foreground.to_rgb()),
+            2,
+            scene,
+        );
+        assert_near(
+            "ink centre",
+            &case,
+            inks[0].center_x(),
+            &[("icon", inks[1].center_x())],
+        );
+    });
+}
+
+/// Hidden overflow clips the glyphs of trimmed text that reach past its box.
+#[test]
+fn hidden_overflow_clips_trimmed_text() {
+    each_case(|app, scale, font, case| {
+        let scene: Scene = Box::new(move |shown, _, _| {
+            div()
+                .mt(px(TOP))
+                .px_4()
+                .font_family(font)
+                .child(show(
+                    ink_text("Hgjy").text_2xl().h(px(20.)).overflow_hidden(),
+                    0,
+                    shown,
+                ))
+                .into_any_element()
+        });
+        let foreground = app.update(|cx| cx.theme().foreground.to_rgb());
+        let ink = measure(app, scale, (200., TOP + 60.), Some(foreground), 1, scene)[0];
+        assert!(
+            ink.bottom <= TOP + 20. + 0.01,
+            "{case}: the ink reaches {}",
+            ink.bottom
+        );
+    });
+}
