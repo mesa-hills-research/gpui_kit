@@ -668,3 +668,49 @@ fn hidden_overflow_clips_trimmed_text() {
         );
     });
 }
+
+/// A drawing off centre in its view box, to the top left.
+const OFF_CENTRE_ART: &[u8] =
+    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2H10V12H2Z"/></svg>"#;
+
+/// An icon button trimmed to its glyph lays out where the glyph paints, which the button centres,
+/// however far off centre the drawing sits in its view box.
+#[test]
+fn a_trimmed_icon_button_lays_out_where_its_glyph_paints() {
+    each_case(|app, scale, _, case| {
+        let foreground = app.update(|cx| cx.theme().foreground);
+        let scene: Scene = Box::new(move |shown, _, _| {
+            h_flex()
+                .items_center()
+                .mt(px(TOP))
+                .p_4()
+                .child(show(div().size(px(8.)).bg(foreground), 0, shown))
+                .child(show(
+                    Button::new("glyph")
+                        .ghost()
+                        .icon(Icon::default().data(OFF_CENTRE_ART))
+                        .text_color(foreground)
+                        .trim_to_ink(),
+                    1,
+                    shown,
+                ))
+                .into_any_element()
+        });
+        let inks = measure(
+            app,
+            scale,
+            (120., TOP + 60.),
+            Some(foreground.to_rgb()),
+            2,
+            scene,
+        );
+        // The row has no gap, so the glyph's ink starts where the square ends.
+        assert_near("ink left", &case, inks[0].right, &[("glyph", inks[1].left)]);
+        assert_near(
+            "ink centre",
+            &case,
+            inks[0].center_y(),
+            &[("glyph", inks[1].center_y())],
+        );
+    });
+}

@@ -643,15 +643,21 @@ impl RenderOnce for Button {
                     Size::Small => rems(1.5).to_pixels(window.rem_size()),
                     Size::Medium | Size::Large => rems(2.).to_pixels(window.rem_size()),
                 };
+                // The button centres its icon's drawing, so the drawing sits as far from each
+                // side as from the opposite one.
                 let (icon, insets) = self.icon.as_ref()?.ink_at(icon_size, window, cx)?;
-                let margin = (gpui::size(side, side) - icon) / 2.;
+                let ink = gpui::size(
+                    icon.width - insets.left - insets.right,
+                    icon.height - insets.top - insets.bottom,
+                );
+                let margin = (gpui::size(side, side) - ink) / 2.;
                 Some((
                     gpui::size(side, side),
                     Edges {
-                        top: margin.height + insets.top,
-                        right: margin.width + insets.right,
-                        bottom: margin.height + insets.bottom,
-                        left: margin.width + insets.left,
+                        top: margin.height,
+                        right: margin.width,
+                        bottom: margin.height,
+                        left: margin.width,
                     },
                 ))
             })
