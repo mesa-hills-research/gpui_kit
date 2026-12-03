@@ -714,3 +714,44 @@ fn a_trimmed_icon_button_lays_out_where_its_glyph_paints() {
         );
     });
 }
+
+/// A trimmed icon button whose own style sets its size or pads it lays out by its glyph where
+/// that box puts it.
+#[test]
+fn a_trimmed_icon_button_lays_out_in_the_box_its_style_sets() {
+    for padded in [false, true] {
+        each_case(|app, scale, _, case| {
+            let foreground = app.update(|cx| cx.theme().foreground);
+            let scene: Scene = Box::new(move |shown, _, _| {
+                h_flex()
+                    .items_center()
+                    .mt(px(TOP))
+                    .p_4()
+                    .child(show(div().size(px(8.)).bg(foreground), 0, shown))
+                    .child(show(
+                        Button::new("glyph")
+                            .ghost()
+                            .with_size(px(32.))
+                            .size(px(48.))
+                            .when(padded, |this| this.pl(px(12.)).pt(px(6.)))
+                            .icon(Icon::default().data(OFF_CENTRE_ART))
+                            .text_color(foreground)
+                            .trim_to_ink(),
+                        1,
+                        shown,
+                    ))
+                    .into_any_element()
+            });
+            let window = (140., TOP + 80.);
+            let inks = measure(app, scale, window, Some(foreground.to_rgb()), 2, scene);
+            let case = format!("{case}, padded {padded}");
+            assert_near("ink left", &case, inks[0].right, &[("glyph", inks[1].left)]);
+            assert_near(
+                "ink centre",
+                &case,
+                inks[0].center_y(),
+                &[("glyph", inks[1].center_y())],
+            );
+        });
+    }
+}

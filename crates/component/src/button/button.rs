@@ -450,7 +450,8 @@ impl Button {
     /// padding measure from the glyph rather than from the button's box, as for the close button
     /// of a header. It still paints and takes clicks over its whole box. A ghost button shows
     /// only its icon until hovered, so that's where it fits best. A button with a label or
-    /// children keeps its box, whose padding already measures from the label's ink.
+    /// children keeps its box, whose padding already measures from the label's ink, and so does
+    /// one whose own style sizes or pads it relative to its parent, which only layout resolves.
     pub fn trim_to_ink(mut self) -> Self {
         self.trim_to_ink = true;
         self
@@ -637,27 +638,27 @@ impl RenderOnce for Button {
         let icon_only = self.label.is_none() && children.is_empty();
         let outer_ink = (self.trim_to_ink && trims_content && icon_only)
             .then(|| {
-                let side = match self.size {
-                    Size::Size(px) => px,
-                    Size::XSmall => rems(1.25).to_pixels(window.rem_size()),
-                    Size::Small => rems(1.5).to_pixels(window.rem_size()),
-                    Size::Medium | Size::Large => rems(2.).to_pixels(window.rem_size()),
-                };
-                // The button centres its icon's drawing, so the drawing sits as far from each
-                // side as from the opposite one.
+                let (size, padding) =
+                    icon_button_box(self.size, &instance_style, window.rem_size())?;
+                // The button centres its icon's drawing between its padding, so the drawing
+                // sits as far from each side of that as from the opposite one.
                 let (icon, insets) = self.icon.as_ref()?.ink_at(icon_size, window, cx)?;
                 let ink = gpui::size(
                     icon.width - insets.left - insets.right,
                     icon.height - insets.top - insets.bottom,
                 );
-                let margin = (gpui::size(side, side) - ink) / 2.;
+                let content = gpui::size(
+                    size.width - padding.left - padding.right,
+                    size.height - padding.top - padding.bottom,
+                );
+                let margin = (content - ink) / 2.;
                 Some((
-                    gpui::size(side, side),
+                    size,
                     Edges {
-                        top: margin.height,
-                        right: margin.width,
-                        bottom: margin.height,
-                        left: margin.width,
+                        top: padding.top + margin.height,
+                        right: padding.right + margin.width,
+                        bottom: padding.bottom + margin.height,
+                        left: padding.left + margin.width,
                     },
                 ))
             })
@@ -939,6 +940,45 @@ impl RenderOnce for Button {
             None => button.into_any_element(),
         }
     }
+}
+
+/// The size and padding of an icon button of `size` with its own `style` laid over it, as layout
+/// will give them, or `None` when the style sets either relative to the button's parent.
+fn icon_button_box(
+    size: Size,
+    style: &StyleRefinement,
+    rem_size: Pixels,
+) -> Option<(gpui::Size<Pixels>, Edges<Pixels>)> {
+    let side = match size {
+        Size::Size(px) => px,
+        Size::XSmall => rems(1.25).to_pixels(rem_size),
+        Size::Small => rems(1.5).to_pixels(rem_size),
+        Size::Medium | Size::Large => rems(2.).to_pixels(rem_size),
+    };
+    let length = |length: Option<gpui::Length>, unset: Pixels| match length {
+        None => Some(unset),
+        Some(gpui::Length::Definite(gpui::DefiniteLength::Absolute(length))) => {
+            Some(length.to_pixels(rem_size))
+        }
+        Some(_) => None,
+    };
+    let padding = |padding: Option<gpui::DefiniteLength>| match padding {
+        None => Some(Pixels::ZERO),
+        Some(gpui::DefiniteLength::Absolute(length)) => Some(length.to_pixels(rem_size)),
+        Some(_) => None,
+    };
+    Some((
+        gpui::size(
+            length(style.size.width, side)?,
+            length(style.size.height, side)?,
+        ),
+        Edges {
+            top: padding(style.padding.top)?,
+            right: padding(style.padding.right)?,
+            bottom: padding(style.padding.bottom)?,
+            left: padding(style.padding.left)?,
+        },
+    ))
 }
 
 struct ButtonVariantStyle {
