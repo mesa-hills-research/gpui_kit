@@ -4,6 +4,38 @@ Each release publishes six crates together at one version, and they pin each oth
 `mhr-gpui-kit`, `mhr-gpui-kit-component`, `mhr-gpui-kit-base`, `mhr-gpui-kit-writing`,
 `mhr-gpui-kit-assets` and `mhr-gpui-kit-component-macros`.
 
+## 0.8.3
+
+Text, icons and buttons can lay out by their ink.
+
+- `gpui_kit::component::ink`, from `gpui-base`, makes an element's layout box its ink box, as CSS's
+  `text-box-trim` does with `text-box-edge: cap alphabetic`. In a row of trimmed elements,
+  `items_center` aligns ink centres, `items_end` puts baselines and ink bottoms on one line, and
+  gaps and padding measure between inks. The elements still paint and take clicks over their
+  whole boxes.
+  - `ink_text` is text whose box runs from the cap top of its first line to the baseline of its
+    last, and for text that doesn't wrap, from its first glyph's ink to its last's. The box is
+    measured from the lines as shaped, wrapped and truncated. A line in fallback fonts alone,
+    such as Chinese or an emoji, runs from the top to the bottom of its glyphs' ink. Hidden
+    overflow clips the glyphs that reach past the box, so truncate it with
+    `whitespace_nowrap().text_ellipsis().min_w_0()` rather than `truncate()`.
+  - `between(leading, center, trailing)` centres an element between the inks of two others, such
+    as a title between a back button and a close button.
+  - `svg_ink` and `svg_data_ink` measure where an SVG's drawing lands as GPUI paints it, and
+    `ink_box` lays an element of known size out by its ink. `TextMetrics` gives a text style's
+    cap height, x-height, ascent, descent and baseline.
+  - Ink boxes are an even number of device pixels tall and wide, so their centres land on the
+    same pixel boundaries as other even boxes, with their ink within half a device pixel.
+- `Icon::trim_to_ink`, `Label::trim_to_ink` and `Button::trim_to_ink` lay those out by their ink.
+  A padded button centres its label's capitals and its icon's drawing and pads them from their
+  ink, with 6 px between icon and label at the extra small and small sizes. An icon button's
+  layout box becomes its glyph's drawing, for a close button whose glyph meets a header's
+  padding. A turning icon, such as a disclosure chevron, lays out by the square around its
+  drawing, so nothing beside it moves. Buttons that don't ask keep their layout.
+
+The six crates move to 0.8.3 together and pin mhr-gpui 0.2.1, which measures glyph ink and trims
+text to it.
+
 ## 0.8.2
 
 A text field looks focused while its drawn context menu is open.
