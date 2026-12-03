@@ -31,6 +31,7 @@ mod history;
 mod hover_card;
 pub mod image_cache;
 mod index_path;
+pub mod ink;
 pub mod input;
 mod link;
 mod list_settings;

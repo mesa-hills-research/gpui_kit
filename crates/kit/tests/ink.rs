@@ -1,0 +1,382 @@
+//! Ink alignment, measured from rendered pixels.
+//!
+//! Each scene is drawn once with every measured element hidden and once with each of them shown
+//! alone, in the same layout. The difference from the empty frame is that element's ink, and the
+//! edges of its ink come from the coverage of its antialiased rows and columns, to a fraction of a
+//! pixel. Every scene is checked at 1× and 2×, in the light and dark themes, in Roboto, Work Sans
+//! and JetBrains Mono.
+#![cfg(target_os = "linux")]
+
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, FontWeight, IntoElement, ParentElement as _, Render,
+    Rgba, Styled, Visibility, Window,
+    assets::Assets,
+    component::{
+        ActiveTheme as _, Icon, IconName, Sizable as _, Theme, ThemeMode, h_flex,
+        ink::{between, ink_text},
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px, size,
+};
+use gpui_screenshot::{Screenshot, ScreenshotApp};
+
+/// How far apart two inks that should line up may measure, in logical pixels.
+const TOLERANCE: f32 = 0.5;
+
+const SCALES: [f32; 2] = [1., 2.];
+const MODES: [ThemeMode; 2] = [ThemeMode::Light, ThemeMode::Dark];
+const FONTS: [&str; 3] = ["Roboto", "Work Sans", "JetBrains Mono"];
+
+/// A headless app with GPUI Kit and its bundled fonts, in `mode`.
+fn app(mode: ThemeMode) -> ScreenshotApp {
+    let mut app = ScreenshotApp::with_assets(Assets).unwrap();
+    app.add_fonts(gpui_kit::assets::fonts::all()).unwrap();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        Theme::change(mode, None, cx);
+    });
+    app
+}
+
+/// The ink of one element in logical pixels, with sub-pixel edges.
+#[derive(Clone, Copy, Debug)]
+struct Ink {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+impl Ink {
+    fn center_x(&self) -> f32 {
+        (self.left + self.right) / 2.
+    }
+
+    fn center_y(&self) -> f32 {
+        (self.top + self.bottom) / 2.
+    }
+}
+
+/// The alpha GPUI paints a monochrome sprite (a glyph or an SVG) with for a coverage of `alpha`
+/// in `color`. It is the renderer's contrast and gamma correction, with its default gamma of 1.8
+/// and enhanced contrast of 1.
+fn painted_alpha(alpha: f32, color: [f32; 3]) -> f32 {
+    let ratios = gpui_kit::get_gamma_correction_ratios(1.8);
+    let brightness = 0.30 * color[0] + 0.59 * color[1] + 0.11 * color[2];
+    let k = (4. * (0.75 - brightness)).clamp(0., 1.);
+    let contrasted = alpha * (k + 1.) / (alpha * k + 1.);
+    let correction =
+        (ratios[0] * brightness + ratios[1]) * contrasted + (ratios[2] * brightness + ratios[3]);
+    contrasted + contrasted * (1. - contrasted) * correction
+}
+
+/// The coverage GPUI painted as `painted` in `color`, the inverse of [`painted_alpha`].
+fn coverage_of(painted: f32, color: [f32; 3]) -> f32 {
+    let (mut low, mut high) = (0f32, 1f32);
+    for _ in 0..24 {
+        let mid = (low + high) / 2.;
+        if painted_alpha(mid, color) < painted {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    (low + high) / 2.
+}
+
+/// Coverage of each pixel of `image` against `empty`, from 0 to 1. With the ink's colour it is
+/// the coverage GPUI painted the pixel with. Without one it is the pixel's distance from the
+/// background over the largest distance in the image.
+fn coverage(image: &Screenshot, empty: &Screenshot, ink: Option<Rgba>) -> Vec<Vec<f32>> {
+    let (image, empty) = (&image.image, &empty.image);
+    let (width, height) = image.dimensions();
+    let ink = ink.map(|ink| [ink.r, ink.g, ink.b]);
+    let mut out = vec![vec![0f32; width as usize]; height as usize];
+    let mut max = 0f32;
+    for y in 0..height {
+        for x in 0..width {
+            let (a, b) = (image.get_pixel(x, y).0, empty.get_pixel(x, y).0);
+            let channel = |pixel: [u8; 4], c: usize| pixel[c] as f32 / 255.;
+            let value = match ink {
+                Some(ink) => {
+                    // The channel where the ink stands out most from the background.
+                    let distance = |c: usize| (ink[c] - channel(b, c)).abs();
+                    let c = (0..3)
+                        .max_by(|&i, &j| distance(i).total_cmp(&distance(j)))
+                        .unwrap();
+                    let full = ink[c] - channel(b, c);
+                    let painted = ((channel(a, c) - channel(b, c)) / full).clamp(0., 1.);
+                    coverage_of(painted, ink)
+                }
+                None => (0..3)
+                    .map(|c| (channel(a, c) - channel(b, c)).abs())
+                    .fold(0f32, f32::max),
+            };
+            out[y as usize][x as usize] = value;
+            max = max.max(value);
+        }
+    }
+    if ink.is_none() && max > 0. {
+        for row in &mut out {
+            for value in row {
+                *value /= max;
+            }
+        }
+    }
+    out
+}
+
+/// The start of a profile's ink to a fraction of a pixel. Rows (or columns) before the first
+/// solid one count by their coverage, so an edge 0.3 into a pixel shows as 0.7 of it covered.
+fn leading_edge(profile: &[f32]) -> Option<f32> {
+    const SOLID: f32 = 0.75;
+    const FAINT: f32 = 0.04;
+    let first = profile.iter().position(|&p| p > FAINT)?;
+    let solid = first + profile[first..].iter().position(|&p| p >= SOLID)?;
+    let partial: f32 = profile[first..solid].iter().sum();
+    Some(solid as f32 - partial)
+}
+
+fn trailing_edge(profile: &[f32]) -> Option<f32> {
+    let reversed: Vec<f32> = profile.iter().rev().copied().collect();
+    Some(profile.len() as f32 - leading_edge(&reversed)?)
+}
+
+/// The ink in `image` that `empty` lacks, in logical pixels at `scale`.
+fn ink(image: &Screenshot, empty: &Screenshot, color: Option<Rgba>, scale: f32) -> Ink {
+    let cover = coverage(image, empty, color);
+    let rows: Vec<f32> = cover
+        .iter()
+        .map(|row| row.iter().copied().fold(0., f32::max))
+        .collect();
+    let columns: Vec<f32> = (0..cover[0].len())
+        .map(|x| cover.iter().map(|row| row[x]).fold(0., f32::max))
+        .collect();
+    Ink {
+        left: leading_edge(&columns).expect("ink on the left") / scale,
+        top: leading_edge(&rows).expect("ink at the top") / scale,
+        right: trailing_edge(&columns).expect("ink on the right") / scale,
+        bottom: trailing_edge(&rows).expect("ink at the bottom") / scale,
+    }
+}
+
+/// A scene: elements laid out together, each hidden unless it is `shown`.
+type Scene = Box<dyn Fn(Option<usize>, &mut Window, &mut App) -> AnyElement>;
+
+/// Hides `element` unless `shown` is its index.
+fn show<E: Styled>(mut element: E, index: usize, shown: Option<usize>) -> E {
+    if shown != Some(index) {
+        element.style().visibility = Some(Visibility::Hidden);
+    }
+    element
+}
+
+struct SceneView {
+    scene: std::rc::Rc<Scene>,
+    shown: Option<usize>,
+}
+
+impl Render for SceneView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child((self.scene)(self.shown, window, cx))
+    }
+}
+
+/// The ink of each of the `count` elements of `scene`.
+fn measure(
+    app: &mut ScreenshotApp,
+    scale: f32,
+    (width, height): (f32, f32),
+    color: Option<Rgba>,
+    count: usize,
+    scene: Scene,
+) -> Vec<Ink> {
+    let scene = std::rc::Rc::new(scene);
+    let mut render = |shown: Option<usize>| {
+        let scene = scene.clone();
+        app.render_view(size(px(width), px(height)), scale, move |_, cx| {
+            cx.new(|_| SceneView { scene, shown })
+        })
+        .unwrap()
+    };
+    let empty = render(None);
+    (0..count)
+        .map(|index| ink(&render(Some(index)), &empty, color, scale))
+        .collect()
+}
+
+/// Runs `check` for every scale, theme and font.
+fn each_case(mut check: impl FnMut(&mut ScreenshotApp, f32, &'static str, String)) {
+    for mode in MODES {
+        let mut app = app(mode);
+        for scale in SCALES {
+            for font in FONTS {
+                check(
+                    &mut app,
+                    scale,
+                    font,
+                    format!("{font} at {scale}×, {mode:?}"),
+                );
+            }
+        }
+    }
+}
+
+/// Asserts each of `values` is within [`TOLERANCE`] of `expected`.
+fn assert_near(what: &str, case: &str, expected: f32, values: &[(&str, f32)]) {
+    for &(name, value) in values {
+        assert!(
+            (value - expected).abs() <= TOLERANCE,
+            "{case}: the {what} of {name} is {value:.2}, not {expected:.2}"
+        );
+    }
+}
+
+/// Capitals with flat tops and bottoms, so their ink runs exactly from cap top to baseline.
+const CAPS: &str = "LIFT";
+
+/// The space above a measured row. Layout rounds a box that lands halfway across a pixel toward
+/// the window's top-left corner, so a line box reaching above the window would round the other
+/// way.
+const TOP: f32 = 24.;
+
+/// Text of three sizes, two icons and an 8 px square in rows of even and odd heights. Centred,
+/// every ink centre is within [`TOLERANCE`] of the square's, the centre layout gives every box an
+/// even number of pixels tall. Aligned to the end, the text's baselines and the icons' ink
+/// bottoms sit on the row's bottom edge.
+///
+/// At 1× two texts may differ by more than that, since GPUI puts baselines on whole pixels. The
+/// test prints their offsets.
+#[test]
+fn row_aligns_text_and_icons_by_ink() {
+    for (height, items_end) in [(60., false), (35., false), (60., true), (35., true)] {
+        each_case(|app, scale, font, case| {
+            let foreground = app.update(|cx| cx.theme().foreground);
+            let scene: Scene = Box::new(move |shown, _, _| {
+                h_flex()
+                    .when(items_end, |this| this.items_end())
+                    .mt(px(TOP))
+                    .h(px(height))
+                    .p_2()
+                    .gap_4()
+                    .font_family(font)
+                    .child(show(div().size(px(8.)).bg(foreground), 0, shown))
+                    .child(show(ink_text(CAPS).text_sm(), 1, shown))
+                    .child(show(ink_text(CAPS).text_2xl(), 2, shown))
+                    .child(show(
+                        ink_text(CAPS).text_xs().font_weight(FontWeight::SEMIBOLD),
+                        3,
+                        shown,
+                    ))
+                    .child(show(
+                        Icon::new(IconName::Close).with_size(px(16.)).trim_to_ink(),
+                        4,
+                        shown,
+                    ))
+                    .child(show(
+                        Icon::new(IconName::ChevronDown)
+                            .with_size(px(20.))
+                            .trim_to_ink(),
+                        5,
+                        shown,
+                    ))
+                    .into_any_element()
+            });
+            let window = (360., TOP + height);
+            let inks = measure(app, scale, window, Some(foreground.to_rgb()), 6, scene);
+            let names = [
+                "14 px text",
+                "24 px text",
+                "12 px text",
+                "close icon",
+                "chevron",
+            ];
+            let values: Vec<(&str, f32)> = names
+                .iter()
+                .zip(&inks[1..])
+                .map(|(name, ink)| {
+                    let value = if items_end {
+                        ink.bottom
+                    } else {
+                        ink.center_y()
+                    };
+                    (*name, value)
+                })
+                .collect();
+            if items_end {
+                assert_near("ink bottom", &case, TOP + height - 8., &values);
+            } else {
+                let square = inks[0].center_y();
+                assert_near("ink centre", &case, square, &values);
+                let offsets: Vec<String> = values
+                    .iter()
+                    .map(|(name, value)| format!("{name} {:+.2}", value - square))
+                    .collect();
+                println!("{case}, {height} px row: {}", offsets.join(", "));
+            }
+        });
+    }
+}
+
+/// An icon between two others sits midway between their inks, though each icon's drawing leaves
+/// a different margin in its box.
+///
+/// Every edge involved lands on a whole pixel, so at 1× the ink can be up to a pixel from the
+/// midway point, half a pixel from centring the middle box in an odd space and up to half a pixel
+/// from rounding the outer inks' edges.
+#[test]
+fn between_centres_by_ink() {
+    each_case(|app, scale, _, case| {
+        let scene: Scene = Box::new(move |shown, _, _| {
+            between(
+                show(
+                    Icon::new(IconName::ChevronLeft)
+                        .with_size(px(16.))
+                        .trim_to_ink(),
+                    0,
+                    shown,
+                ),
+                show(
+                    Icon::new(IconName::Inbox).with_size(px(16.)).trim_to_ink(),
+                    1,
+                    shown,
+                ),
+                show(
+                    Icon::new(IconName::Close).with_size(px(20.)).trim_to_ink(),
+                    2,
+                    shown,
+                ),
+            )
+            .mt(px(TOP))
+            .w(px(241.))
+            .h(px(40.))
+            .px_3()
+            .gap_2()
+            .into_any_element()
+        });
+        let foreground = app.update(|cx| cx.theme().foreground.to_rgb());
+        let inks = measure(app, scale, (260., TOP + 40.), Some(foreground), 3, scene);
+        let midway = (inks[0].right + inks[2].left) / 2.;
+        let off = inks[1].center_x() - midway;
+        println!("{case}: {off:+.2} from midway");
+        let tolerance = if scale < 2. { 1. } else { TOLERANCE };
+        assert!(
+            off.abs() <= tolerance,
+            "{case}: the inbox is {off:+.2} from midway"
+        );
+        assert_near(
+            "ink centre",
+            &case,
+            inks[1].center_y(),
+            &[
+                ("chevron", inks[0].center_y()),
+                ("close icon", inks[2].center_y()),
+            ],
+        );
+    });
+}

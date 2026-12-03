@@ -99,6 +99,7 @@ pub use element_ext::*;
 pub use global_state::GlobalState;
 pub use gpui_base::Root;
 pub use gpui_base::animation;
+pub use gpui_base::ink;
 #[doc(hidden)]
 pub(crate) use gpui_base::resize_handle;
 pub use gpui_base::{

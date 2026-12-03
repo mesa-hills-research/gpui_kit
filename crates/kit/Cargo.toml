@@ -167,6 +167,10 @@ name = "screenshots"
 required-features = ["test-support", "component", "assets"]
 
 [[test]]
+name = "ink"
+required-features = ["test-support", "component", "assets"]
+
+[[test]]
 name = "rendering"
 # Requires a real Metal device; select explicitly with --test rendering.
 test = false

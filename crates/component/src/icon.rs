@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
-use crate::{ActiveTheme, Sizable, Size};
+use crate::{
+    ActiveTheme, Sizable, Size, StyledExt as _,
+    ink::{ink_box, svg_data_ink, svg_ink},
+};
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, Hsla, IntoElement, Pixels, Radians, Render,
-    RenderOnce, SharedString, StyleRefinement, Styled, Svg, Transformation, Window,
-    prelude::FluentBuilder as _, svg,
+    AbsoluteLength, AnyElement, App, AppContext, Context, DefiniteLength, Edges, Entity, Hsla,
+    IntoElement, Length, Pixels, Radians, Render, RenderOnce, SharedString, StyleRefinement,
+    Styled, Svg, Transformation, Window, prelude::FluentBuilder as _, rems, svg,
 };
 pub use gpui_kit_assets::IconNamed;
 
@@ -74,7 +77,7 @@ impl IconNameExt for gpui_kit_assets::IconName {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum IconSource {
     Path(SharedString),
     Data(Arc<[u8]>),
@@ -87,6 +90,7 @@ pub struct Icon {
     text_color: Option<Hsla>,
     size: Option<Size>,
     transformation: Option<Transformation>,
+    trim_to_ink: bool,
 }
 
 impl Default for Icon {
@@ -97,6 +101,7 @@ impl Default for Icon {
             text_color: None,
             size: None,
             transformation: None,
+            trim_to_ink: false,
         }
     }
 }
@@ -146,7 +151,55 @@ impl Icon {
     /// Whether `other` takes up exactly the same space as this icon. The
     /// source, color and transformation change only what it paints.
     pub(crate) fn same_layout(&self, other: &Self) -> bool {
-        self.style == other.style && self.size == other.size
+        self.style == other.style
+            && self.size == other.size
+            && self.trim_to_ink == other.trim_to_ink
+            && (!self.trim_to_ink || self.source == other.source)
+    }
+
+    /// Lays the icon out by its drawing rather than its view box, so that alignment, gaps and
+    /// padding around it measure from what it paints. It still paints over its whole size. A
+    /// rotation or other transformation turns the drawing but leaves its layout box as it was.
+    pub fn trim_to_ink(mut self) -> Self {
+        self.trim_to_ink = true;
+        self
+    }
+
+    /// How far the icon's drawing sits inside its box, at its size in `window`. `None` when its
+    /// SVG doesn't load or draws nothing, or its size isn't in pixels or rems.
+    pub fn ink(&self, window: &Window, cx: &mut App) -> Option<Edges<Pixels>> {
+        let text_size = window.text_style().font_size.to_pixels(window.rem_size());
+        let size = self.box_size(text_size, window.rem_size())?;
+        match &self.source {
+            IconSource::Path(path) => svg_ink(path, size, window, cx),
+            IconSource::Data(data) => svg_data_ink(data, size, window, cx),
+        }
+    }
+
+    /// The size `into_svg` gives the icon, when it is absolute.
+    fn box_size(&self, text_size: Pixels, rem_size: Pixels) -> Option<gpui::Size<Pixels>> {
+        let side = |length: Option<Length>| match length {
+            None => Some(text_size),
+            Some(Length::Definite(DefiniteLength::Absolute(length))) => {
+                Some(length.to_pixels(rem_size))
+            }
+            Some(_) => None,
+        };
+        let square = |length: AbsoluteLength| {
+            let side = length.to_pixels(rem_size);
+            Some(gpui::size(side, side))
+        };
+        match self.size {
+            Some(Size::Size(side)) => square(side.into()),
+            Some(Size::XSmall) => square(rems(0.75).into()),
+            Some(Size::Small) => square(rems(0.875).into()),
+            Some(Size::Medium) => square(rems(1.).into()),
+            Some(Size::Large) => square(rems(1.5).into()),
+            None => Some(gpui::size(
+                side(self.style.size.width)?,
+                side(self.style.size.height)?,
+            )),
+        }
     }
 
     /// Create a new view for the icon
@@ -220,9 +273,41 @@ impl Sizable for Icon {
 }
 
 impl RenderOnce for Icon {
-    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let color = window.text_style().color;
+        self.into_laid_out(color, window, cx)
+    }
+}
+
+impl Icon {
+    /// The SVG, laid out by its ink when asked.
+    fn into_laid_out(mut self, fallback_color: Hsla, window: &Window, cx: &mut App) -> AnyElement {
         let text_size = window.text_style().font_size.to_pixels(window.rem_size());
-        self.into_svg(text_size, window.text_style().color)
+        let trim = self
+            .trim_to_ink
+            .then(|| {
+                self.box_size(text_size, window.rem_size())
+                    .zip(self.ink(window, cx))
+            })
+            .flatten();
+        let Some((size, insets)) = trim else {
+            return self.into_svg(text_size, fallback_color).into_any_element();
+        };
+        // The ink box takes the icon's own style but its size, and the drawing keeps the size.
+        let mut style = std::mem::take(&mut self.style);
+        style.size = Default::default();
+        let mut drawing = self;
+        drawing.size = None;
+        drawing.style.size.width = Some(size.width.into());
+        drawing.style.size.height = Some(size.height.into());
+        ink_box(
+            drawing.into_svg(text_size, fallback_color),
+            size,
+            insets,
+            window,
+        )
+        .refine_style(&style)
+        .into_any_element()
     }
 }
 
@@ -234,8 +319,8 @@ impl From<Icon> for AnyElement {
 
 impl Render for Icon {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let text_size = window.text_style().font_size.to_pixels(window.rem_size());
-        self.clone().into_svg(text_size, cx.theme().foreground)
+        let color = cx.theme().foreground;
+        self.clone().into_laid_out(color, window, cx)
     }
 }
 
