@@ -3089,11 +3089,9 @@ mod tests {
             Point::default(),
             "the overlay took the click"
         );
-        // Below the overlay the track takes it.
-        cx.simulate_mouse_move(point(px(95.), px(20.)), None, Modifiers::default());
-        cx.simulate_click(point(px(95.), px(20.)), Modifiers::default());
-        cx.simulate_mouse_move(point(px(95.), px(90.)), None, Modifiers::default());
-        cx.simulate_click(point(px(95.), px(90.)), Modifiers::default());
+        // Above the overlay the track takes it.
+        cx.simulate_mouse_move(point(px(95.), px(40.)), None, Modifiers::default());
+        cx.simulate_click(point(px(95.), px(40.)), Modifiers::default());
         assert!(handle.offset().y < px(0.));
     }
 
