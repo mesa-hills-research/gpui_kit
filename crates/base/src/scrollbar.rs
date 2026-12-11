@@ -1792,8 +1792,10 @@ impl Element for Scrollbar {
             |window| {
                 for state in prepaint.states.iter() {
                     let axis = state.axis;
-                    let bounds = state.bounds;
                     let thumb_bounds = state.thumb_bounds;
+                    // (The bar acts on the pointer only where it's the topmost
+                    // hitbox there, not under an overlay that took the event.)
+                    let bar_hitbox = state.bar_hitbox.clone();
                     let geometry = state.geometry;
                     let active_geometry = state.active_geometry;
                     // The fade ends in a frame no view is laid out for, so whether
@@ -1825,6 +1827,7 @@ impl Element for Scrollbar {
                     // A thumb follows the finger, unlike content panning. Claim
                     // this touch before the window turns it into wheel deltas.
                     window.on_mouse_event({
+                        let bar_hitbox = bar_hitbox.clone();
                         let state = scrollbar_state.clone();
                         let scroll_handle = self.scroll_handle.clone();
                         let max_fps_duration = Duration::from_secs_f64(1. / self.max_fps as f64);
@@ -1836,6 +1839,7 @@ impl Element for Scrollbar {
                                 if !is_visible(&state)
                                     || window.default_prevented()
                                     || !thumb_bounds.contains(&event.start_position)
+                                    || !bar_hitbox.is_hovered(window)
                                 {
                                     return;
                                 }
@@ -1881,13 +1885,12 @@ impl Element for Scrollbar {
                     });
 
                     window.on_mouse_event({
+                        let bar_hitbox = bar_hitbox.clone();
                         let state = scrollbar_state.clone();
                         let scroll_handle = self.scroll_handle.clone();
 
-                        move |event: &MouseDownEvent, phase, _, cx| {
-                            if phase.bubble()
-                                && is_visible(&state)
-                                && bounds.contains(&event.position)
+                        move |event: &MouseDownEvent, phase, window, cx| {
+                            if phase.bubble() && is_visible(&state) && bar_hitbox.is_hovered(window)
                             {
                                 cx.stop_propagation();
 
@@ -1927,6 +1930,7 @@ impl Element for Scrollbar {
                     });
 
                     window.on_mouse_event({
+                        let bar_hitbox = bar_hitbox.clone();
                         let scroll_handle = self.scroll_handle.clone();
                         let state = scrollbar_state.clone();
                         let max_fps_duration = Duration::from_secs_f64(1. / self.max_fps as f64);
@@ -1939,7 +1943,8 @@ impl Element for Scrollbar {
                             // we need to update the hovered state and increase the last_scroll_time.
                             let need_hover_to_update = is_hover_to_show || is_visible;
                             // Update hovered state for scrollbar
-                            if bounds.contains(&event.position) && need_hover_to_update {
+                            let over = bar_hitbox.is_hovered(window);
+                            if over && need_hover_to_update {
                                 let hover_changed = state.get().hovered_axis != Some(axis);
                                 state.set(state.get().with_hovered(Some(axis), now));
                                 notify |= hover_changed;
@@ -1950,6 +1955,7 @@ impl Element for Scrollbar {
 
                             // Update hovered state for scrollbar thumb
                             if tracks_thumb_hover(mode, is_visible)
+                                && over
                                 && thumb_bounds.contains(&event.position)
                             {
                                 if state.get().hovered_on_thumb != Some(axis) {
@@ -3041,6 +3047,54 @@ mod tests {
         cx.simulate_click(point(px(95.), px(80.)), Modifiers::default());
         assert!(vertical.offset().y < px(0.));
         assert_eq!(vertical.offset().x, px(0.));
+    }
+
+    /// A scrollbar under an overlay that takes the pointer, as a sheet's
+    /// close button over a list's track does.
+    struct OverlaidHarness {
+        handle: TestHandle,
+    }
+
+    impl Render for OverlaidHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            use gpui::InteractiveElement as _;
+            div()
+                .relative()
+                .size(px(100.))
+                .child(Scrollbar::vertical(&self.handle).mode(ScrollbarMode::Always))
+                .child(
+                    div()
+                        .id("overlay")
+                        .absolute()
+                        .top(px(60.))
+                        .right_0()
+                        .size(px(40.))
+                        .occlude(),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn a_click_an_overlay_takes_leaves_the_track_alone(cx: &mut TestAppContext) {
+        let handle = TestHandle::new(size(px(100.), px(500.)));
+        let (_, cx) = cx.add_window_view({
+            let handle = handle.clone();
+            move |_, _| OverlaidHarness { handle }
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_move(point(px(95.), px(80.)), None, Modifiers::default());
+        cx.simulate_click(point(px(95.), px(80.)), Modifiers::default());
+        assert_eq!(
+            handle.offset(),
+            Point::default(),
+            "the overlay took the click"
+        );
+        // Below the overlay the track takes it.
+        cx.simulate_mouse_move(point(px(95.), px(20.)), None, Modifiers::default());
+        cx.simulate_click(point(px(95.), px(20.)), Modifiers::default());
+        cx.simulate_mouse_move(point(px(95.), px(90.)), None, Modifiers::default());
+        cx.simulate_click(point(px(95.), px(90.)), Modifiers::default());
+        assert!(handle.offset().y < px(0.));
     }
 
     #[gpui::test]
