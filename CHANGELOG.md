@@ -4,6 +4,14 @@ Each release publishes six crates together at one version, and they pin each oth
 `mhr-gpui-kit`, `mhr-gpui-kit-component`, `mhr-gpui-kit-base`, `mhr-gpui-kit-writing`,
 `mhr-gpui-kit-assets` and `mhr-gpui-kit-component-macros`.
 
+## 0.8.4
+
+- A scrollbar acts on a press, a finger on its thumb and the pointer's hover only where its track
+  is the topmost hitbox under the pointer. A press on an element over the track, such as a sheet's
+  close button, no longer jumps the scrollbar beneath it.
+
+The six crates move to 0.8.4 together and pin mhr-gpui 0.2.1.
+
 ## 0.8.3
 
 Text, icons and buttons can lay out by their ink.
