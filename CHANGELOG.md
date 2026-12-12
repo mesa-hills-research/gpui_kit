@@ -4,6 +4,14 @@ Each release publishes six crates together at one version, and they pin each oth
 `mhr-gpui-kit`, `mhr-gpui-kit-component`, `mhr-gpui-kit-base`, `mhr-gpui-kit-writing`,
 `mhr-gpui-kit-assets` and `mhr-gpui-kit-component-macros`.
 
+## 0.8.5
+
+- Speech records through Capta, the same way Arko does. Linux builds no longer need ALSA
+  or `libasound2-dev`. Recording on Linux uses PulseAudio or PipeWire with `pipewire-pulse`.
+- Opening the microphone no longer blocks the UI.
+
+The six crates move to 0.8.5 together and pin mhr-gpui 0.2.1.
+
 ## 0.8.4
 
 - A scrollbar acts on a press, a finger on its thumb and the pointer's hover only where its track
