@@ -12,7 +12,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cpal::traits::{DeviceTrait as _, HostTrait as _};
 use gpui_kit::assets::{Assets, IconName as ExtraIcon, icon_assets};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IndexPath, Selectable as _, Sizable as _,
@@ -133,13 +132,11 @@ fn new_speech(engine: Engine, language: &str, cx: &mut App) -> Entity<SpeechStat
 
 /// The name of the default audio input device, if there is one.
 fn input_device_name() -> Option<SharedString> {
-    let device = cpal::default_host().default_input_device()?;
-    Some(
-        device
-            .name()
-            .unwrap_or_else(|_| "Unnamed device".into())
-            .into(),
-    )
+    capta::devices()
+        .ok()?
+        .into_iter()
+        .find(|device| device.is_default)
+        .map(|device| device.name.into())
 }
 
 fn platform_name() -> &'static str {
@@ -162,6 +159,7 @@ struct SpeechApp {
     notes: Entity<TextareaState>,
     language_select: Entity<SelectState<SearchableVec<Language>>>,
     input_device: Option<SharedString>,
+    _device_check: Task<()>,
     /// When the current or last session started.
     session_started: Option<Instant>,
     /// When the app opened; log times count from here.
@@ -209,13 +207,24 @@ impl SpeechApp {
             speech,
             notes,
             language_select,
-            input_device: input_device_name(),
+            input_device: Some(SharedString::default()),
+            _device_check: Self::check_input_device(cx),
             session_started: None,
             opened: Instant::now(),
             log: Vec::new(),
             _speech_subscription,
             _subscriptions,
         }
+    }
+
+    fn check_input_device(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let name = smol::unblock(input_device_name).await;
+            _ = this.update(cx, |this, cx| {
+                this.input_device = name;
+                cx.notify();
+            });
+        })
     }
 
     fn subscribe_speech(
@@ -235,7 +244,7 @@ impl SpeechApp {
         self.speech.update(cx, |speech, cx| speech.cancel(cx));
         self.speech = new_speech(self.engine, &self.language, cx);
         self._speech_subscription = Self::subscribe_speech(&self.speech, window, cx);
-        self.input_device = input_device_name();
+        self._device_check = Self::check_input_device(cx);
         cx.notify();
     }
 
@@ -801,12 +810,9 @@ fn format_timestamp(duration: Duration) -> String {
 }
 
 /// Print what this machine supports and quit.
-fn print_checks(cx: &mut App) {
+fn print_checks(input: Option<SharedString>, cx: &mut App) {
     println!("Platform       {}", platform_name());
-    println!(
-        "Input device   {}",
-        input_device_name().as_deref().unwrap_or("none")
-    );
+    println!("Input device   {}", input.as_deref().unwrap_or("none"));
     println!("System recognizer, by language:");
     for language in languages() {
         let recognizer = SystemRecognizer::new().locale(language.tag.clone());
@@ -826,13 +832,15 @@ fn print_checks(cx: &mut App) {
 }
 
 fn main() {
-    let check = std::env::args().any(|arg| arg == "--check");
+    let check = std::env::args()
+        .any(|arg| arg == "--check")
+        .then(input_device_name);
     let app = gpui_kit::application().with_assets(AppAssets);
 
     app.run(move |cx| {
         gpui_kit::init(cx);
-        if check {
-            print_checks(cx);
+        if let Some(input) = check {
+            print_checks(input, cx);
             cx.quit();
             return;
         }

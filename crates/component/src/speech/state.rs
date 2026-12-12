@@ -1,9 +1,10 @@
-use std::{cell::OnceCell, rc::Rc, time::Duration};
+use std::{cell::OnceCell, rc::Rc, sync::atomic::Ordering, time::Duration};
 
 use gpui::{App, Context, EventEmitter, SharedString, Subscription, Task, WeakEntity};
 
 use super::{
-    AudioInput, AudioSink, RecognitionSession, SpeechError, SpeechRecognizer, SpeechSink,
+    AudioFormat, AudioInput, AudioSink, RecognitionSession, SpeechError, SpeechRecognizer,
+    SpeechSink,
     level::{LevelMeter, Playhead},
     recognizer::StopTimeout,
 };
@@ -17,7 +18,7 @@ pub enum SpeechStatus {
     /// No session is running.
     #[default]
     Idle,
-    /// Audio is being captured while the recognizer connects.
+    /// The input or recognizer is starting.
     Connecting,
     /// Audio is being captured and recognized.
     Recording,
@@ -31,7 +32,7 @@ impl SpeechStatus {
         self != Self::Idle
     }
 
-    /// Whether the microphone is capturing.
+    /// Whether the microphone is opening or capturing.
     pub fn is_capturing(self) -> bool {
         matches!(self, Self::Connecting | Self::Recording)
     }
@@ -53,8 +54,12 @@ pub enum SpeechEvent {
     Error(SpeechError),
 }
 
+type RecognitionUpdate = Box<dyn FnOnce(&mut SpeechState, &mut Context<SpeechState>)>;
+
 struct Session {
     id: usize,
+    /// Recognizer updates wait for the microphone so they follow `Started`.
+    before_open: Option<Vec<RecognitionUpdate>>,
     /// Dropping this stops capture.
     capture: Option<Subscription>,
     recognition: Box<dyn RecognitionSession>,
@@ -193,8 +198,9 @@ impl SpeechState {
 
     /// Start a session. Does nothing while one is running.
     ///
-    /// When the recognizer or the input fails to start, emits
-    /// [`SpeechEvent::Error`] and stays idle.
+    /// The built-in microphone opens in the background. A failure to start
+    /// emits [`SpeechEvent::Error`] instead of [`SpeechEvent::Started`] and
+    /// leaves the state idle.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         if self.status.is_active() {
             return;
@@ -221,8 +227,12 @@ impl SpeechState {
         };
 
         let format = recognizer.audio_format();
-        let sink = AudioSink { state, session: id };
-        let capture = match input.start(format, sink, cx) {
+        let sink = AudioSink {
+            state,
+            session: id,
+            opening: Default::default(),
+        };
+        let capture = match input.start(format, sink.clone(), cx) {
             Ok(capture) => capture,
             Err(error) => {
                 cx.emit(SpeechEvent::Error(error));
@@ -230,23 +240,25 @@ impl SpeechState {
             }
         };
 
+        let opening = sink.opening.load(Ordering::Relaxed);
         self.status = SpeechStatus::Connecting;
-        self.committed.clear();
-        self.hypothesis = SharedString::default();
-        self.meter.reset(format.sample_rate(), format.channels());
         self.session = Some(Session {
             id,
+            before_open: opening.then(Vec::new),
             capture: Some(capture),
             recognition,
             _stop_timeout: None,
         });
-        cx.emit(SpeechEvent::Started);
-        cx.notify();
+        if opening {
+            cx.notify();
+        } else {
+            self.on_opened(format, cx);
+        }
     }
 
     /// Stop capturing and wait for the final result, which arrives as
     /// [`SpeechEvent::Final`]. [`Self::stop_timeout`] says what happens when it
-    /// doesn't.
+    /// doesn't. Stopping before the microphone opens cancels the session.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         if !self.status.is_capturing() {
             return;
@@ -255,6 +267,10 @@ impl SpeechState {
             return;
         };
 
+        if session.before_open.is_some() {
+            self.end(SpeechEvent::Cancelled, cx);
+            return;
+        }
         session.capture = None;
         session.recognition.finish(cx);
 
@@ -319,6 +335,36 @@ impl SpeechState {
         self.session
             .as_ref()
             .is_some_and(|session| session.id == id)
+    }
+
+    pub(super) fn on_opened(&mut self, format: AudioFormat, cx: &mut Context<Self>) {
+        self.committed.clear();
+        self.hypothesis = SharedString::default();
+        self.meter.reset(format.sample_rate(), format.channels());
+        cx.emit(SpeechEvent::Started);
+        cx.notify();
+
+        if let Some(session) = self.session.as_mut() {
+            let id = session.id;
+            for update in session.before_open.take().unwrap_or_default() {
+                if !self.is_session(id) {
+                    break;
+                }
+                update(self, cx);
+            }
+        }
+    }
+
+    pub(super) fn on_recognition(
+        &mut self,
+        update: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(pending) = self.session.as_mut().and_then(|s| s.before_open.as_mut()) {
+            pending.push(Box::new(update));
+        } else {
+            update(self, cx);
+        }
     }
 
     pub(super) fn on_ready(&mut self, cx: &mut Context<Self>) {

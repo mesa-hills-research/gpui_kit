@@ -8,10 +8,7 @@ use std::{
 };
 
 use anyhow::anyhow;
-use cpal::{
-    FromSample, Sample, SampleFormat, SizedSample, StreamConfig,
-    traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _},
-};
+use capta::ErrorKind;
 use gpui::{App, Subscription};
 use smol::channel::{Sender, unbounded};
 
@@ -20,11 +17,12 @@ use super::{AudioFormat, AudioInput, AudioSink, SpeechError};
 /// How much captured audio may wait for the app by default.
 const DEFAULT_MAX_BACKLOG: Duration = Duration::from_secs(15);
 
-/// The default audio input device, captured through the platform's audio API
-/// (Core Audio, WASAPI or ALSA).
+/// The default microphone, through Capta. On Linux, recording needs PulseAudio
+/// or PipeWire with `pipewire-pulse`. On Windows it uses WASAPI and on macOS
+/// Core Audio.
 ///
-/// The device's own format is mixed down to mono and resampled to the format
-/// the recognizer asks for.
+/// The device opens in the background. The recognizer gets interleaved PCM
+/// at the rate and channel count it requests.
 ///
 /// Captured audio waits for the app's main thread to take it. If more than
 /// [`Self::max_backlog`] piles up, because the app is busy for that long, the
@@ -68,82 +66,146 @@ impl AudioInput for Microphone {
             return Err(SpeechError::PermissionDenied);
         }
 
-        let device = cpal::default_host()
-            .default_input_device()
-            .ok_or(SpeechError::NoInputDevice)?;
-        let supported = device.default_input_config().map_err(SpeechError::input)?;
-        let sample_format = supported.sample_format();
-        let config: StreamConfig = supported.into();
-        let source_rate = config.sample_rate.0;
+        Ok(self.start_with(format, sink, cx, |options, stream| {
+            let audio = stream.clone();
+            capta::open(
+                options,
+                move |samples, rate| audio.samples(samples, rate),
+                move |error| stream.error(microphone_error(error)),
+            )
+            .map_err(microphone_error)
+        }))
+    }
+}
 
-        // The channel is unbounded and the backlog bounds it, by frames of audio
-        // rather than by messages, whose sizes vary.
+impl Microphone {
+    fn start_with<C: Send + 'static>(
+        &self,
+        format: AudioFormat,
+        sink: AudioSink,
+        cx: &mut App,
+        open: impl FnOnce(&capta::Options, Stream) -> Result<C, SpeechError> + Send + 'static,
+    ) -> Subscription {
+        // Count the backlog in frames rather than messages, which vary in size.
         let (tx, rx) = unbounded();
-        let max_backlog = self.max_backlog;
-        let backlog = Arc::new(Backlog::new(frames_in(max_backlog, source_rate)));
-        let stream = match sample_format {
-            SampleFormat::F32 => build_stream::<f32>(&device, &config, tx, backlog.clone()),
-            SampleFormat::I16 => build_stream::<i16>(&device, &config, tx, backlog.clone()),
-            SampleFormat::U16 => build_stream::<u16>(&device, &config, tx, backlog.clone()),
-            SampleFormat::I32 => build_stream::<i32>(&device, &config, tx, backlog.clone()),
-            other => {
-                return Err(SpeechError::input(anyhow!(
-                    "unsupported sample format {other}"
-                )));
-            }
-        }?;
-        stream.play().map_err(SpeechError::input)?;
+        let backlog = Arc::new(Backlog::new(self.max_backlog));
+        let stream = Stream {
+            tx: tx.clone(),
+            backlog: backlog.clone(),
+        };
+
+        // Opening can take three seconds, and dropping waits for the last
+        // callback. Keep both off the UI thread, even if stop beats open.
+        sink.opening.store(true, Ordering::Relaxed);
+        let opening = smol::unblock(move || {
+            let options = capta::Options {
+                sample_rate: format.sample_rate(),
+                ..Default::default()
+            };
+            let stop = stream.tx.clone();
+            let capture = open(&options, stream)?;
+            smol::spawn(async move {
+                stop.closed().await;
+                smol::unblock(move || drop(capture)).await;
+            })
+            .detach();
+            Ok(())
+        });
 
         let task = cx.spawn(async move |cx| {
-            let mut converter = Converter::new(source_rate, format);
+            // Callbacks can arrive before open returns. Drain them only after
+            // the state has reported that capture started.
+            if let Err(error) = opening.await {
+                cx.update(|cx| sink.error(error, cx));
+                return;
+            }
+            cx.update(|cx| sink.apply(cx, move |state, cx| state.on_opened(format, cx)));
+            let mut converter = None;
             let mut mono = Vec::new();
             while let Ok(first) = rx.recv().await {
-                // The device delivers ~10 ms chunks. What has queued up goes on
-                // as one push, so the state updates once per batch.
+                // Push what has queued up in one batch, so the state updates once.
                 let mut error = None;
                 for capture in
                     std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok()))
                 {
                     match capture {
-                        Capture::Samples(samples) => {
+                        Capture::Samples(samples, rate) => {
+                            // When the system can't resample, Capta delivers the
+                            // device rate for the lifetime of this capture.
+                            converter.get_or_insert_with(|| Converter::new(rate, format));
                             backlog.take(samples.len());
                             mono.extend_from_slice(&samples);
                         }
-                        Capture::Overflow => {
-                            error = Some(anyhow!(
-                                "the app fell more than {max_backlog:?} behind the microphone"
-                            ));
+                        Capture::Error(why) => {
+                            error = Some(why);
+                            break;
                         }
-                        Capture::Error(message) => error = Some(anyhow!(message)),
                     }
                 }
 
-                let samples = converter.convert(&mono);
-                mono.clear();
                 cx.update(|cx| {
-                    if !samples.is_empty() {
-                        sink.push(samples, cx);
+                    if let Some(converter) = &mut converter {
+                        let samples = converter.convert(&mono);
+                        if !samples.is_empty() {
+                            sink.push(samples, cx);
+                        }
                     }
-                    if let Some(error) = error.take() {
-                        sink.error(SpeechError::input(error), cx);
+                    if let Some(error) = error {
+                        sink.error(error, cx);
                     }
                 });
+                mono.clear();
             }
         });
 
-        Ok(Subscription::new(move || {
-            drop(stream);
+        Subscription::new(move || {
+            tx.close();
             drop(task);
-        }))
+        })
+    }
+}
+
+fn microphone_error(error: capta::Error) -> SpeechError {
+    map_error(error.kind(), error)
+}
+
+fn map_error(kind: ErrorKind, error: impl Into<anyhow::Error>) -> SpeechError {
+    match kind {
+        ErrorKind::NoDevice => SpeechError::NoInputDevice,
+        ErrorKind::PermissionDenied => SpeechError::PermissionDenied,
+        _ => SpeechError::input(error),
     }
 }
 
 enum Capture {
-    Samples(Vec<f32>),
-    /// The backlog was full. The stream sends nothing after it.
-    Overflow,
-    /// The device failed. The stream sends nothing after it.
-    Error(String),
+    Samples(Vec<f32>, u32),
+    Error(SpeechError),
+}
+
+#[derive(Clone)]
+struct Stream {
+    tx: Sender<Capture>,
+    backlog: Arc<Backlog>,
+}
+
+impl Stream {
+    fn samples(&self, samples: &[f32], rate: u32) {
+        let message = match self.backlog.admit(samples.len(), rate) {
+            Admission::Send => Capture::Samples(samples.to_vec(), rate),
+            Admission::Overflow => Capture::Error(SpeechError::input(anyhow!(
+                "the app fell more than {:?} behind the microphone",
+                self.backlog.limit
+            ))),
+            Admission::Failed => return,
+        };
+        _ = self.tx.try_send(message);
+    }
+
+    fn error(&self, error: SpeechError) {
+        if self.backlog.fail() {
+            _ = self.tx.try_send(Capture::Error(error));
+        }
+    }
 }
 
 /// The frames of `duration` at `rate`, at least one.
@@ -154,7 +216,7 @@ fn frames_in(duration: Duration, rate: u32) -> usize {
 /// The captured audio that waits for the app, counted in frames, shared by the
 /// audio thread and the app's task.
 struct Backlog {
-    max_frames: usize,
+    limit: Duration,
     frames: AtomicUsize,
     /// Set once the stream has sent an overflow or an error, which ends the
     /// session, so that it sends nothing more.
@@ -165,16 +227,16 @@ struct Backlog {
 #[derive(Debug, PartialEq)]
 enum Admission {
     Send,
-    /// The backlog is full. Send [`Capture::Overflow`] in its place.
+    /// The backlog is full. Report the overflow.
     Overflow,
     /// The stream already failed. Send nothing.
     Failed,
 }
 
 impl Backlog {
-    fn new(max_frames: usize) -> Self {
+    fn new(limit: Duration) -> Self {
         Self {
-            max_frames,
+            limit,
             frames: AtomicUsize::new(0),
             failed: AtomicBool::new(false),
         }
@@ -182,7 +244,8 @@ impl Backlog {
 
     /// Count `frames` more as waiting, if they fit. The first that don't fit
     /// fail the stream.
-    fn admit(&self, frames: usize) -> Admission {
+    fn admit(&self, frames: usize, rate: u32) -> Admission {
+        let max_frames = frames_in(self.limit, rate);
         if self.failed.load(Ordering::Acquire) {
             return Admission::Failed;
         }
@@ -194,7 +257,7 @@ impl Backlog {
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |waiting| {
                 waiting
                     .checked_add(frames)
-                    .filter(|&total| total <= self.max_frames)
+                    .filter(|&total| total <= max_frames)
             })
             .is_ok();
         if fits {
@@ -215,55 +278,6 @@ impl Backlog {
     fn take(&self, frames: usize) {
         self.frames.fetch_sub(frames, Ordering::AcqRel);
     }
-}
-
-/// Open an input stream that sends each callback's frames, mixed down to mono,
-/// through `tx`, while they fit in `backlog`. Runs on the audio thread, so it
-/// only converts and sends.
-fn build_stream<T>(
-    device: &cpal::Device,
-    config: &StreamConfig,
-    tx: Sender<Capture>,
-    backlog: Arc<Backlog>,
-) -> Result<cpal::Stream, SpeechError>
-where
-    T: SizedSample,
-    f32: FromSample<T>,
-{
-    let channels = config.channels.max(1) as usize;
-    let error_tx = tx.clone();
-    let error_backlog = backlog.clone();
-    device
-        .build_input_stream(
-            config,
-            move |data: &[T], _| {
-                let mono: Vec<f32> = data
-                    .chunks(channels)
-                    .map(|frame| {
-                        frame
-                            .iter()
-                            .map(|&sample| f32::from_sample(sample))
-                            .sum::<f32>()
-                            / frame.len() as f32
-                    })
-                    .collect();
-                match backlog.admit(mono.len()) {
-                    Admission::Send => _ = tx.try_send(Capture::Samples(mono)),
-                    Admission::Overflow => _ = tx.try_send(Capture::Overflow),
-                    Admission::Failed => {}
-                }
-            },
-            move |error| {
-                if error_backlog.fail() {
-                    _ = error_tx.try_send(Capture::Error(error.to_string()));
-                }
-            },
-            None,
-        )
-        .map_err(|error| match error {
-            cpal::BuildStreamError::DeviceNotAvailable => SpeechError::NoInputDevice,
-            error => SpeechError::input(error),
-        })
 }
 
 /// Converts mono `f32` audio at the device rate to interleaved `i16` audio in
@@ -361,29 +375,229 @@ impl LowPass {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, rc::Rc, sync::mpsc, thread};
+
+    use gpui::{AppContext as _, TestAppContext};
+
     use super::*;
+    use crate::speech::{
+        RecognitionSession, SpeechEvent, SpeechRecognizer, SpeechSink, SpeechState, SpeechStatus,
+    };
+
+    #[test]
+    fn microphone_errors_keep_their_kind_or_cause() {
+        assert!(matches!(
+            map_error(ErrorKind::NoDevice, anyhow!("missing")),
+            SpeechError::NoInputDevice
+        ));
+        assert!(matches!(
+            map_error(ErrorKind::PermissionDenied, anyhow!("denied")),
+            SpeechError::PermissionDenied
+        ));
+        // A bad rate fails before Capta tries the hardware.
+        let options = capta::Options {
+            sample_rate: 0,
+            ..Default::default()
+        };
+        let error = capta::open(&options, |_, _| {}, |_| {}).unwrap_err();
+        let SpeechError::Input(cause) = microphone_error(error.clone()) else {
+            panic!("expected an input error");
+        };
+        assert_eq!(cause.downcast_ref::<capta::Error>(), Some(&error));
+    }
+
+    const TIMEOUT: Duration = Duration::from_secs(3);
+
+    struct FakeInput(mpsc::Sender<Opened>);
+
+    struct Opened {
+        thread: thread::ThreadId,
+        options: capta::Options,
+        stream: Stream,
+        proceed: mpsc::Sender<Result<(), SpeechError>>,
+        closed: mpsc::Receiver<thread::ThreadId>,
+    }
+
+    struct FakeCapture(mpsc::Sender<thread::ThreadId>);
+
+    impl Drop for FakeCapture {
+        fn drop(&mut self) {
+            _ = self.0.send(thread::current().id());
+        }
+    }
+
+    impl AudioInput for FakeInput {
+        fn start(
+            &self,
+            format: AudioFormat,
+            sink: AudioSink,
+            cx: &mut App,
+        ) -> Result<Subscription, SpeechError> {
+            let opened = self.0.clone();
+            Ok(
+                Microphone::default().start_with(format, sink, cx, move |options, stream| {
+                    let (close, closed) = mpsc::channel();
+                    let (proceed, result) = mpsc::channel();
+                    opened
+                        .send(Opened {
+                            thread: thread::current().id(),
+                            options: options.clone(),
+                            stream,
+                            proceed,
+                            closed,
+                        })
+                        .unwrap();
+                    result.recv_timeout(TIMEOUT).unwrap()?;
+                    Ok(FakeCapture(close))
+                }),
+            )
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Recognizer(Rc<RefCell<Vec<i16>>>);
+
+    impl SpeechRecognizer for Recognizer {
+        fn audio_format(&self) -> AudioFormat {
+            AudioFormat::new(24_000, 2)
+        }
+
+        fn start(
+            &self,
+            sink: SpeechSink,
+            cx: &mut App,
+        ) -> Result<Box<dyn RecognitionSession>, SpeechError> {
+            sink.ready(cx);
+            Ok(Box::new(self.clone()))
+        }
+    }
+
+    impl RecognitionSession for Recognizer {
+        fn push_audio(&mut self, samples: &[i16], _: &mut App) {
+            self.0.borrow_mut().extend_from_slice(samples);
+        }
+
+        fn finish(&mut self, _: &mut App) {}
+    }
+
+    #[gpui::test(iterations = 16)]
+    async fn capture_follows_the_speech_session(cx: &mut TestAppContext) {
+        // The blocking pool wakes GPUI when the device opens.
+        cx.executor().allow_parking();
+        let (open, opened) = mpsc::channel();
+        let recognizer = Recognizer::default();
+        let state = cx.new(|cx| {
+            SpeechState::new(cx)
+                .recognizer(recognizer.clone())
+                .input(FakeInput(open))
+        });
+        let mut events = cx.events(&state);
+        let ui = thread::current().id();
+
+        // The recognizer is ready but the microphone can still fail to open.
+        state.update(cx, |state, cx| state.start(cx));
+        let capture = opened.recv_timeout(TIMEOUT).unwrap();
+        cx.run_until_parked();
+        assert!(events.try_recv().is_err());
+        assert_eq!(
+            cx.read(|cx| state.read(cx).status()),
+            SpeechStatus::Connecting
+        );
+        capture
+            .proceed
+            .send(Err(SpeechError::NoInputDevice))
+            .unwrap();
+        cx.condition(&state, |state, _| state.status() == SpeechStatus::Idle)
+            .await;
+        assert!(matches!(
+            events.try_recv(),
+            Ok(SpeechEvent::Error(SpeechError::NoInputDevice))
+        ));
+
+        // Stop while the device opens. A late success still releases it.
+        state.update(cx, |state, cx| state.start(cx));
+        let capture = opened.recv_timeout(TIMEOUT).unwrap();
+        state.update(cx, |state, cx| state.stop(cx));
+        capture.proceed.send(Ok(())).unwrap();
+        assert_ne!(capture.closed.recv_timeout(TIMEOUT).unwrap(), ui);
+        cx.run_until_parked();
+        assert!(matches!(events.try_recv(), Ok(SpeechEvent::Cancelled)));
+
+        // First stop normally, then disconnect a device that delivers its native rate.
+        for rate in [24_000, 48_000] {
+            state.update(cx, |state, cx| state.start(cx));
+            let capture = opened.recv_timeout(TIMEOUT).unwrap();
+            assert_ne!(capture.thread, ui);
+            assert_eq!(capture.options.sample_rate, 24_000);
+            assert!(capture.options.device.is_none());
+            capture
+                .stream
+                .samples(&vec![0.5; rate as usize * 80 / 1000], rate);
+            cx.run_until_parked();
+            assert!(events.try_recv().is_err());
+            assert!(recognizer.0.borrow().is_empty());
+            capture.proceed.send(Ok(())).unwrap();
+            cx.condition(&state, |state, _| state.status() == SpeechStatus::Recording)
+                .await;
+            assert!(matches!(events.try_recv(), Ok(SpeechEvent::Started)));
+            cx.read(|cx| {
+                assert_eq!(state.read(cx).status(), SpeechStatus::Recording);
+                assert_eq!(state.read(cx).levels().len(), 1);
+            });
+            assert_eq!(recognizer.0.borrow().len(), 3_840);
+            assert_eq!(recognizer.0.borrow().last(), Some(&16_383));
+            recognizer.0.borrow_mut().clear();
+
+            if rate == 48_000 {
+                // Deliver the last batch before the error.
+                capture.stream.samples(&[0.5; 240], rate);
+                capture
+                    .stream
+                    .error(map_error(ErrorKind::Disconnected, anyhow!("unplugged")));
+                cx.run_until_parked();
+                assert_eq!(recognizer.0.borrow().len(), 240);
+                assert_eq!(cx.read(|cx| state.read(cx).status()), SpeechStatus::Idle);
+                let Ok(SpeechEvent::Error(SpeechError::Input(error))) = events.try_recv() else {
+                    panic!("expected a microphone error");
+                };
+                assert_eq!(error.to_string(), "unplugged");
+            } else {
+                state.update(cx, |state, cx| state.stop(cx));
+                assert_eq!(
+                    cx.read(|cx| state.read(cx).status()),
+                    SpeechStatus::Stopping
+                );
+            }
+            assert_ne!(capture.closed.recv_timeout(TIMEOUT).unwrap(), ui);
+            if rate == 24_000 {
+                state.update(cx, |state, cx| state.cancel(cx));
+                assert!(matches!(events.try_recv(), Ok(SpeechEvent::Cancelled)));
+            }
+            assert!(events.try_recv().is_err());
+        }
+    }
 
     #[test]
     fn the_stream_fails_once_when_audio_piles_up() {
-        let backlog = Backlog::new(1_000);
-        assert_eq!(backlog.admit(600), Admission::Send);
-        assert_eq!(backlog.admit(400), Admission::Send);
+        let backlog = Backlog::new(Duration::from_secs(1));
+        assert_eq!(backlog.admit(600, 1_000), Admission::Send);
+        assert_eq!(backlog.admit(400, 1_000), Admission::Send);
         // What the app takes makes room again.
         backlog.take(500);
-        assert_eq!(backlog.admit(500), Admission::Send);
+        assert_eq!(backlog.admit(500, 1_000), Admission::Send);
         // Past the limit the stream fails once and sends nothing more, even
         // after the app catches up.
-        assert_eq!(backlog.admit(1), Admission::Overflow);
+        assert_eq!(backlog.admit(1, 1_000), Admission::Overflow);
         backlog.take(1_000);
-        assert_eq!(backlog.admit(1), Admission::Failed);
+        assert_eq!(backlog.admit(1, 1_000), Admission::Failed);
     }
 
     #[test]
     fn the_stream_sends_one_error_and_nothing_after_it() {
-        let backlog = Backlog::new(1_000);
+        let backlog = Backlog::new(Duration::from_secs(1));
         assert!(backlog.fail());
         assert!(!backlog.fail());
-        assert_eq!(backlog.admit(1), Admission::Failed);
+        assert_eq!(backlog.admit(1, 1_000), Admission::Failed);
     }
 
     #[test]

@@ -60,5 +60,5 @@ the default input device itself, and the waveform follows the same device.
 ### Linux
 
 There is no system recognizer, so **System** shows **Not supported**. Use
-**Demo**, or plug in your own `SpeechRecognizer`. Building needs
-`libasound2-dev`.
+**Demo**, or plug in your own `SpeechRecognizer`. Recording needs PulseAudio
+or PipeWire with `pipewire-pulse`.

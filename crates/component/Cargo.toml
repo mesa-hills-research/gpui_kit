@@ -22,7 +22,7 @@ inspector = ["gpui_macros/inspector", "gpui/inspector", "gpui-base/inspector"]
 tree-sitter = ["dep:tree-sitter", "dep:tree-sitter-json"]
 # Speech input: microphone capture and the system speech recognizer.
 speech = [
-    "dep:cpal",
+    "dep:capta",
     "dep:block2",
     "dep:objc2-speech",
     "dep:objc2-avf-audio",
@@ -189,7 +189,7 @@ web-time = "1"
 smol.workspace = true
 # Font picker: finds the installed fonts.
 fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }
-cpal = { version = "0.15.3", optional = true }
+capta = { version = "=0.2.0", optional = true }
 # Tree-sitter and its grammars come from Mesquite, a pure Rust port published on
 # crates.io, so no C compiler is needed. Its crates keep tree-sitter's library names
 # (`tree_sitter`, `tree_sitter_rust`, ...), and the dependency names below keep the

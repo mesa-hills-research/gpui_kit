@@ -1,4 +1,9 @@
-use std::{fmt, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    fmt,
+    rc::Rc,
+    sync::{Arc, atomic::AtomicBool},
+    time::Duration,
+};
 
 use gpui::{App, Context, SharedString, Subscription, WeakEntity};
 
@@ -224,7 +229,9 @@ impl SpeechSink {
         cx: &mut App,
         f: impl FnOnce(&mut SpeechState, &mut Context<SpeechState>) + 'static,
     ) {
-        defer_session_update(self.state.clone(), self.session, cx, f);
+        defer_session_update(self.state.clone(), self.session, cx, move |state, cx| {
+            state.on_recognition(f, cx);
+        });
     }
 }
 
@@ -263,6 +270,9 @@ impl<T: AudioInput + ?Sized> AudioInput for Rc<T> {
 pub struct AudioSink {
     pub(super) state: WeakEntity<SpeechState>,
     pub(super) session: usize,
+    /// The built-in microphone sets this during `start` and reports back
+    /// when the device opens. Other inputs are ready when `start` returns.
+    pub(super) opening: Arc<AtomicBool>,
 }
 
 impl AudioSink {
@@ -276,7 +286,7 @@ impl AudioSink {
         self.apply(cx, move |state, cx| state.on_error(error, cx));
     }
 
-    fn apply(
+    pub(super) fn apply(
         &self,
         cx: &mut App,
         f: impl FnOnce(&mut SpeechState, &mut Context<SpeechState>) + 'static,

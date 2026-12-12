@@ -5,6 +5,6 @@ sudo apt update
 sudo apt install -y \
   gcc g++ clang libfontconfig-dev libwayland-dev \
   libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
-  libssl-dev libzstd-dev libasound2-dev \
+  libssl-dev libzstd-dev \
   vulkan-validationlayers libvulkan1 \
   mesa-vulkan-drivers # lavapipe, the software Vulkan driver the screenshot tests draw with
