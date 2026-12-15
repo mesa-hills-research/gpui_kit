@@ -2,10 +2,9 @@ use gpui::{Hsla, hsla};
 
 /// Colors used to paint the performance HUD.
 ///
-/// Internal and fixed: the palette is not configurable because its contrast is
-/// load bearing. See [`FpsStyle::dark`] — the backdrop alpha is chosen so every
-/// foreground stays legible over any window background, and an application that
-/// could override it could just as easily make the HUD unreadable.
+/// The HUD uses a fixed palette to keep every foreground legible on any window
+/// background. Overriding the backdrop alpha could make the HUD unreadable. See
+/// [`FpsStyle::dark`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FpsStyle {
     /// Backdrop behind the HUD.
@@ -31,13 +30,12 @@ impl Default for FpsStyle {
 impl FpsStyle {
     /// Dark HUD, legible on top of any window background.
     ///
-    /// The backdrop is nearly opaque on purpose. GPUI cannot read the pixels
-    /// underneath an element, so the HUD has no way to adapt its colors to what
-    /// it happens to be covering; the only way to stay readable everywhere is
-    /// to stop the background from participating in the composite. At this
-    /// alpha every foreground below clears 4.5:1 even over pure white, and the
-    /// contrast difference between a white and a black window is under 25%.
-    /// Dropping to 0.55 puts `bad` at 1.24:1 over white — invisible.
+    /// GPUI can't read the pixels under an element, so the HUD can't adapt its
+    /// colors to the window. A nearly opaque backdrop keeps the window from
+    /// affecting contrast too much. At this alpha every foreground below clears
+    /// 4.5:1 even over pure white. Contrast varies by less than 25% between a
+    /// white window and a black one. At 0.55, `bad` would be nearly invisible
+    /// at 1.24:1 over white.
     ///
     /// The trace colors lean bright and saturated so the chart reads like a
     /// vitals monitor against the dark backdrop.

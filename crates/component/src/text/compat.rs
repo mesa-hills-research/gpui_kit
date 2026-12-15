@@ -12,38 +12,33 @@ use super::{
 };
 use gpui_base::{Easing, text::CodeBlock};
 
-/// How long a word of streamed text takes to reach full color, and how much later each further
-/// word of the same chunk starts. Measured frame by frame from claude.ai: a chunk lands as
-/// ~6 words every ~100 ms and goes from transparent to solid in ~250-300 ms, its words lighting
-/// up a few milliseconds apart rather than all at once.
+/// Fade duration and delay between successive words in a streamed chunk. Frame-by-frame
+/// measurements of claude.ai showed chunks of about six words arriving roughly every 100 ms. Words
+/// faded from transparent to opaque over about 250–300 ms and started a few milliseconds apart.
 ///
-/// The two pull in opposite directions and both matter.
+/// Keep `stagger × words` well below the time between chunks. Otherwise chunks overlap and look
+/// like a continuous stream of single words. At a 10 ms stagger, six words appear over 60 ms as one
+/// group with a visible gradient.
 ///
-/// `stagger × words` is how long a chunk takes to light up end to end, and it has to stay well
-/// under the interval between chunks: let it reach that and chunks overlap into one continuous
-/// drip of single words, which is what staggering was meant to avoid. At 10 ms a 6-word chunk
-/// lights up in 60 ms -- one gesture, with a visible gradient inside it.
-///
-/// The fade has to outlast that interval instead. How many words are visibly mid-fade at any
-/// moment is the reveal rate times the fade, so a short fade leaves a couple of grey glyphs on
-/// the tail and no gradient to speak of.
+/// The fade must outlast the interval between chunks. The number of words fading at once equals the
+/// reveal rate times the fade duration. A short fade leaves only a few gray glyphs at the end
+/// instead of a gradient.
 const STREAM_FADE: Duration = Duration::from_millis(280);
 const STREAM_FADE_STAGGER: Duration = Duration::from_millis(10);
 
 /// The component-level rich text element.
 ///
-/// The rendering, parsing and selection all live in [`gpui_base::TextView`];
-/// this wrapper exists so that the component API -- `TextViewStyle`, the
-/// component `HighlightTheme`, and the element's associated types -- keeps
-/// working unchanged.
+/// [`gpui_base::TextView`] handles rendering, parsing, and selection. This
+/// wrapper preserves the component API for `TextViewStyle`, the component's
+/// `HighlightTheme`, and the element's associated types.
 #[derive(Clone)]
 pub struct TextView {
     id: ElementId,
     inner: gpui_base::TextView,
     text_style: Option<TextViewStyle>,
     motion: Option<TextViewMotion>,
-    /// `None` leaves the state's own policy alone; `Some(false)` turns a
-    /// fade off that an earlier frame turned on.
+    /// `None` preserves the state's policy. `Some(false)` disables a fade
+    /// enabled in an earlier frame.
     stream_fade: Option<bool>,
 }
 
@@ -112,12 +107,13 @@ impl TextView {
         self.inner = self.inner.scrollable(value);
         self
     }
-    /// Fades streamed text in the way Claude reveals a reply: the words a `set_text` or
-    /// `push_str` adds start transparent and light up one after another, each reaching full
-    /// color over 280 ms. A chunk far larger than one keystroke burst -- a backfill, a replay --
-    /// fades as a whole instead, since nobody typed it. Text that replaces rather than extends
-    /// the current content shows at once, and reduced motion disables the fade. Use
-    /// [`Self::motion`] for other timing.
+    /// Fades in streamed text as Claude does in a reply. Words appended by `set_text` or `push_str`
+    /// start transparent and begin fading in one after another. Each takes 280 ms to reach full
+    /// color. Use [`Self::motion`] to adjust the timing.
+    ///
+    /// Chunks much larger than a burst of typing (for example, a backfill or replay) fade in as a
+    /// whole. Text that replaces the current content appears immediately. Reduced motion disables
+    /// the fade.
     pub fn stream_fade(mut self, value: bool) -> Self {
         self.stream_fade = Some(value);
         self
@@ -208,7 +204,7 @@ impl TextView {
         self.inner = self.inner.markdown_block_renderer(name, renderer);
         self
     }
-    /// Applies a plugin, which may install any of the hooks above.
+    /// Applies a plugin that can install any of the hooks above.
     pub fn plugin<P>(self, plugin: P) -> Self
     where
         P: TextViewPlugin,
@@ -321,9 +317,8 @@ impl Element for TextView {
 
 /// Folds a component [`TextViewStyle`] onto the one the theme already derived.
 ///
-/// The legacy type carries `StyleRefinement`s that callers filled in
-/// partially, so each one is refined onto the themed value rather than
-/// replacing it -- a caller who set only `white_space` keeps the themed
+/// Apply each legacy `StyleRefinement` over the theme rather than replacing the
+/// themed value. Callers can set just `white_space` and keep the theme's
 /// padding and colors.
 pub(super) fn resolve_component_style(
     theme: &crate::Theme,
@@ -343,9 +338,8 @@ pub(super) fn resolve_component_style(
     let mut inline_code = themed.inline_code();
     refine_highlight_style(&mut inline_code, legacy.inline_code);
 
-    // `is_dark` only ever turns on: the component theme already answered the
-    // question, and a legacy style left at its `false` default must not undo
-    // a dark theme.
+    // Only use `is_dark` to enable dark mode. A legacy style with the default
+    // `false` must not override a dark component theme.
     let is_dark = themed.is_dark() || legacy.is_dark;
 
     let heading_base_font_size = legacy.heading_base_font_size;

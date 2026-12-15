@@ -259,9 +259,9 @@ pub struct MotionValue<T> {
 
 /// Returns the current value for a CSS-like transition toward `target`.
 ///
-/// State is keyed by `id`. The first value is adopted immediately; later target
-/// changes transition from the value sampled at that instant. Components opt
-/// into this function explicitly—base components do not install default motion.
+/// Each `id` has its own state. The first value takes effect immediately. Later
+/// target changes start a transition from the value sampled at that instant.
+/// Components opt in explicitly because Base applies no motion by default.
 ///
 /// Call this while rendering an element, where GPUI keyed element state is
 /// available. A channel id must identify one value type within that element.
@@ -367,10 +367,10 @@ struct KeyframePlayback {
 
 /// Samples a keyed keyframe playback and requests frames while it is active.
 ///
-/// The stable `id` owns the playback's start time. Re-rendering with the same
-/// ID continues that playback; it does not restart when `keyframes` or `timing`
-/// is reconstructed. To replay a sequence, include an application-owned
-/// generation in the ID, for example `("notification-enter", generation)`.
+/// Playback starts once per stable `id`. Rendering with the same ID continues
+/// playback even if `keyframes` or `timing` was rebuilt. To replay a sequence,
+/// include an application-controlled generation in the ID (for example,
+/// `("notification-enter", generation)`).
 pub fn animate_keyframes<T>(
     id: impl Into<TransitionId>,
     keyframes: &Keyframes<T>,
@@ -449,17 +449,16 @@ impl Spring {
     /// Builds a spring that reaches its target in about `response` without
     /// overshooting it.
     ///
-    /// `response` is not a duration in the sense [`Transition::new`] means one.
-    /// A spring has no end to schedule: this is the period one full oscillation
-    /// would take without damping, which is the scale the motion is felt at
-    /// rather than the moment it stops. The remaining fraction of a percent
-    /// keeps settling past it, until it is within the tolerance
-    /// [`Self::with_epsilon`] sets.
+    /// Unlike the duration passed to [`Transition::new`], `response` sets the
+    /// pace of motion rather than an end time. It's the period of one full
+    /// oscillation without damping. The spring continues to settle through the
+    /// remaining fraction of a percent until it reaches the tolerance set by
+    /// [`Self::with_epsilon`].
     ///
-    /// A zero response adopts the target on the spot, as a zero duration does
-    /// for a transition. Say that with [`Self::with_travel`] where it is what
-    /// you mean; a zero here is the degenerate case, defined so an infinitely
-    /// stiff spring resolves rather than dividing by its own period.
+    /// A zero response reaches the target immediately, like a zero-duration
+    /// transition. This special case avoids dividing by zero for an infinitely
+    /// stiff spring. Use [`Self::with_travel`] to request an immediate change
+    /// explicitly.
     pub const fn new(response: Duration) -> Self {
         Self {
             response,
@@ -469,12 +468,12 @@ impl Spring {
         }
     }
 
-    /// Sets the damping ratio, which is `1.0` — no overshoot — by default.
+    /// Sets the damping ratio. The default of `1.0` prevents overshoot.
     ///
-    /// Below `1.0` the spring passes its target and comes back; above `1.0` it
-    /// approaches slowly. Overshoot suits a value with room to pass its target
-    /// and nothing to collide with. A height, an opacity, or anything bounded by
-    /// the geometry around it should stay at the default.
+    /// Below `1.0` the spring overshoots the target and returns. Above `1.0` it
+    /// approaches the target slowly. Allow overshoot only when the value can
+    /// pass its target without colliding with anything. Keep the default for
+    /// heights, opacities, and values limited by the surrounding geometry.
     ///
     /// This is $\zeta$, not GPUI's `SpringConfig::damping`, which is the
     /// coefficient $c = 2 \zeta \omega_0$.
@@ -501,16 +500,15 @@ impl Spring {
 
     /// Sets whether the spring travels to its target or adopts it on the spot.
     ///
-    /// A value the pointer is already moving — a panel being dragged by its
-    /// resize handle — must not lag behind the pointer, so the spring stops
-    /// travelling for as long as the drag lasts. Retained state stays pinned to
-    /// the target meanwhile, so travel resumes from the value the drag released
-    /// rather than from wherever the spring was when it began.
+    /// Suspend travel during a drag so a panel's resize handle, for example,
+    /// follows the pointer without lag. The spring tracks the target throughout
+    /// the drag. Motion resumes from the release position rather than the
+    /// position at the start of the drag.
     ///
-    /// This says at the call that the motion is suspended, and it says it
-    /// without disturbing the response, damping or tolerance the spring is
-    /// configured with — which a policy swapped out for the length of the drag
-    /// would have to restate or discard.
+    /// This makes the pause explicit at the call site and preserves the
+    /// response, damping, and tolerance. Replacing the motion policy for the
+    /// duration of the drag would require repeating or discarding those
+    /// settings.
     pub const fn with_travel(mut self, travel: bool) -> Self {
         self.travel = travel;
         self
@@ -548,12 +546,13 @@ impl Spring {
         self.epsilon
     }
 
-    /// The physical parameters GPUI integrates. The response must be non-zero;
-    /// [`spring`] adopts the target before reaching here when it is not.
+    /// Returns the physical parameters GPUI integrates. [`spring`] goes
+    /// straight to the target for a zero response, so the response here must be
+    /// nonzero.
     ///
-    /// Derived on use rather than stored, so the builders stay `const`: neither
-    /// `Duration::as_secs_f32` nor the square root that recovers a damping ratio
-    /// from a built config can be called from a `const fn`.
+    /// Compute the parameters on demand to keep the builders `const`. A `const
+    /// fn` can't call `Duration::as_secs_f32` or take the square root needed to
+    /// recover a damping ratio from a config.
     fn config(&self) -> SpringConfig {
         let frequency = std::f32::consts::TAU / self.response.as_secs_f32();
         SpringConfig::new(frequency * frequency, 2.0 * self.damping * frequency, 1.0)
@@ -569,10 +568,9 @@ struct SpringTransition {
 
 /// Returns the current value for a spring travelling toward `target`.
 ///
-/// State is keyed by `id` exactly as [`transition`] keys its own. The first
-/// value is adopted immediately; later target changes preserve both the current
-/// position and the current velocity, so an interrupted spring is redirected
-/// rather than restarted.
+/// Each `id` has its own state, as in [`transition`]. The first value takes
+/// effect immediately. Later target changes preserve position and velocity so
+/// an interrupted spring changes direction rather than starting over.
 ///
 /// Call this while rendering an element, where GPUI keyed element state is
 /// available. A channel id must identify one value within that element.
@@ -602,16 +600,14 @@ where
     let at_rest_on_target =
         snapshot.state.position == target_position && snapshot.state.velocity == 0.0;
 
-    // The overwhelmingly common case: a spring nothing is currently moving. It
-    // has no state to advance and no frame to ask for, so it never builds a
-    // config or steps one — a settled spring costs a read and two comparisons.
-    // Every branch below would return this same value and write nothing.
+    // A settled spring needs only a read and two comparisons. Return without
+    // building a config, stepping the spring, writing state, or requesting a
+    // frame.
     //
-    // Resting writes nothing, so `updated_at` goes stale for as long as the rest
-    // lasts. The next retarget then steps a zero displacement at zero velocity
-    // over that whole gap, which any elapsed time leaves where it is, so the
-    // stale clock cannot move the value — it only has to not produce a NaN, and
-    // every term the propagator scales is finite.
+    // `updated_at` stops advancing at rest. When the target changes, the first
+    // step spans the idle period but starts with zero displacement and
+    // velocity. Both stay zero for any elapsed time because the propagator
+    // scales them by finite values.
     if at_rest_on_target {
         return target.resolve(target_position);
     }

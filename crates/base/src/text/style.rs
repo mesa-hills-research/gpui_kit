@@ -6,10 +6,9 @@ use crate::ColorTokens;
 
 /// TextViewStyle used to customize the style for [`super::TextView`].
 ///
-/// The fields are private because this type crosses the `gpui-base` seam:
-/// build one with the `with_*` methods and read it back through the accessors
-/// of the same name, so a later field is an additive change rather than a
-/// breaking one.
+/// Other crates pass this type to and from `gpui-base`. Its fields are private
+/// so adding a field won't break callers. Use the `with_*` methods to build a
+/// style and the corresponding accessors to read it.
 #[derive(Clone)]
 pub struct TextViewStyle {
     foreground: Hsla,
@@ -175,10 +174,10 @@ impl TextViewStyle {
 
     /// Sets the style refinement for code blocks.
     ///
-    /// Set `overflow.y` to `Overflow::Scroll` together with a max height to
-    /// scroll long code inside the block: it gets its own scrollbar, and wheel
-    /// input over it no longer scrolls an ancestor list until the code reaches
-    /// its edge.
+    /// Set `overflow.y` to `Overflow::Scroll` and specify a maximum height to
+    /// give long code blocks a scrollbar. Wheel events over the code scroll the
+    /// block until it reaches an edge. Only then do they scroll an ancestor
+    /// list.
     pub fn with_code_block(mut self, style: StyleRefinement) -> Self {
         self.code_block = style;
         self
@@ -196,10 +195,10 @@ impl TextViewStyle {
     /// Sets the style refinement for the table container (the bordered wrapper
     /// in wrap mode, the scroll viewport in horizontal-scroll mode).
     ///
-    /// Set `overflow_x: scroll` on the refinement for adaptive table layout:
-    /// columns fit their content when space allows, shrink (wrapping cell
-    /// text) down to a per-column floor when the frame is narrower, and below
-    /// that the table scrolls horizontally instead of squeezing further.
+    /// Set `overflow_x: scroll` on the refinement for adaptive table layout.
+    /// Columns fit their content when space allows. As the frame narrows, the
+    /// text wraps and each column shrinks to its minimum width. Below that
+    /// width the table scrolls horizontally.
     pub fn with_table(mut self, style: StyleRefinement) -> Self {
         self.table = style;
         self
@@ -320,14 +319,12 @@ impl TextViewStyle {
         style
     }
 
-    /// This style adapted to body text drawn in `color`, the text color a
-    /// container sets for its surface.
+    /// Adapts this style to the container's text color.
     ///
-    /// The body text always takes `color`. When `color` is far from this
-    /// style's foreground in lightness, the surface is inverted from the one
-    /// this style was made for (a `primary` fill, say): the link, muted text,
-    /// code, border and selection colors would vanish on it, so they are all
-    /// derived from `color`, and [`Self::is_dark`] flips.
+    /// Body text always uses `color`. A large difference in lightness from the
+    /// original foreground indicates an inverted surface like a `primary` fill.
+    /// To maintain contrast, flip [`Self::is_dark`] and derive the link, muted
+    /// text, code, border, and selection colors from `color`.
     pub(crate) fn on_text_color(&self, color: Hsla) -> Self {
         let style = self.clone().with_foreground(color);
         if !self.is_inverted_by(color) {

@@ -1,57 +1,30 @@
-//! GPUI Shell — a scriptable application runtime built on `gpui-base`.
+//! GPUI Shell runs scriptable applications on `gpui-base`.
 //!
-//! > **Experimental:** scripting interfaces, Standard Runtime compatibility,
-//! > capability semantics and module behavior may change between minor
-//! > releases.
+//! The scripting interfaces, Standard Runtime compatibility, capability
+//! semantics, and module behavior are experimental and may change between
+//! minor releases.
 //!
-//! The host owns rendering, layout, text editing, virtualization and system
-//! capabilities; the script owns composition, presentation and business logic. See
-//! `docs/gpui-shell.md` for the design this implements.
+//! The host handles rendering, layout, text editing, virtualization, and
+//! system capabilities. The script controls composition, presentation, and
+//! business logic. See `docs/gpui-shell.md` for the design.
 //!
 //! # Cargo feature impact
 //!
-//! The JavaScript fluent-style surface is generated from GPUI's inspector
-//! reflection table, including in release builds. This crate therefore enables
-//! `gpui-base/inspector`, which Cargo unifies across the embedding application's
-//! dependency graph.
+//! The shell generates the JavaScript fluent-style API from GPUI's inspector
+//! reflection table, even in release builds. This crate enables
+//! `gpui-base/inspector`, so Cargo enables it throughout the host
+//! application's dependency graph.
 
-// # The surface a host may rely on
+// Keep the engine, spec arena, and materialization details private. Tests that
+// need them live in `src/tests` rather than in a separate crate.
 //
-// Everything `pub` here is a promise. That is the point of the list being
-// short: a module published because one item across a crate boundary needed it
-// is not thereby an interface, and the crate spent a while with `engine`,
-// `spec`, `materialize` and `scope` open for exactly that reason — an external
-// test needed them. Tests moved inside instead (`src/tests`), because an
-// integration test is a consumer like any other and a reason to publish an
-// internal representation is still a reason to publish it.
+// Expose the types and functions hosts need through the crate root. For
+// example, a host configures capabilities but doesn't resolve paths itself. A
+// host module can use `with_current_app` without access to the call stack.
 //
-// **What a host may name.** The root: `init`, the `set_*` entry points,
-// `on_exit_request`, `resolve_app_root`, `failure_surface`, and the types
-// re-exported below. The modules: `host_modules` and `policy` to configure what a
-// script may reach, `root` and `theme` for the window it lives in, `view` and
-// `snapshot` for the view itself, `metrics` to measure. Hot reload is exposed
-// through `ShellRuntime::watch`; its watcher implementation remains internal.
-// `write_type_declarations_with_components` is the explicit tooling hook for `gpui-kit.d.ts`;
-// ordinary application loading updates it automatically.
-//
-// **Crate-private, and why.** `engine` is the seam and its shape follows
-// whatever is behind it. `spec`, `materialize`, `store`, `style` and `a11y` are
-// an internal representation. `capability` publishes `Capabilities` and
-// `ExecuteGrant` through the root and keeps the resolver — `Access`, `Grant` —
-// to itself. `scope` publishes `with_current_app`, which is how a HostModule
-// reaches the ambient `App`, and hides the frame stack. `scroll` is the one
-// scroll area `materialize` needs, kept here because the shell builds on
-// `gpui-base` alone and cannot borrow `gpui-component`'s copy. `runtime`,
-// `error` and `assets` publish their types through the root.
-//
-// **Public because a script drives it.** `dock`. A script contributes panels
-// and draws a dock's chrome through the engine, and a Rust host can build a
-// `ScriptPanel` or install a `ScriptDockSkin` over the same seam. The plugin
-// manifest is public because the shipped binary now applies a local
-// application's declared capabilities before loading it.
-//
-// **Not reachable at all.** `value` and `entities`: a `Bridged` and an entity
-// handle are the runtime talking to itself.
+// `dock` is public because a Rust host can build a `ScriptPanel` or install a
+// `ScriptDockSkin`. The CLI reads plugin manifests before loading an
+// application so it can apply the requested permissions.
 pub(crate) mod a11y;
 pub mod action;
 pub(crate) mod assets;
@@ -144,21 +117,19 @@ pub fn write_type_declarations_with_components(
     typings::write_application_with_components(root, components)
 }
 
-/// Links an application's declared Git dependencies where an editor finds them.
+/// Links the Git dependencies in the application manifest for use in an
+/// editor. Returns the links it wrote. If the application has no manifest or
+/// declares no dependencies, it returns an empty list.
 ///
-/// `gpui-kit.d.ts` describes the runtime; this describes the packages the manifest
-/// adds to it. Without it `import { style } from "omarchy-ui"` is a module an
-/// editor cannot resolve, so the names behind it have no types, no parameter
-/// hints and no documentation even though the runtime resolves them fine.
+/// `gpui-kit.d.ts` describes the runtime. The links let an editor resolve
+/// imports from other packages and show types, parameter hints, and
+/// documentation. Without them, `import { style } from "omarchy-ui"` may work
+/// at runtime but fail to resolve in the editor.
 ///
-/// The dependencies are fetched if the cache does not already hold them, which
-/// is why this is separate from [`write_type_declarations`]: one writes a file,
-/// the other may reach the network. [`ShellRuntime::load`] does both, so an
-/// ordinary host needs neither. This explicit operation exists for tooling such
-/// as `gpui-shell types` that must report a failure to its caller.
-///
-/// An application without a manifest, or one that declares no dependencies, has
-/// nothing to link and is not an error. Returns the links that were written.
+/// Unlike [`ShellRuntime::write_type_declarations`], this function may need
+/// network access to fetch uncached dependencies.
+/// [`ShellRuntime::load`] already attempts both steps. Call this function
+/// directly in tools that need to report link errors.
 pub fn write_dependency_links(root: &std::path::Path) -> anyhow::Result<Vec<PathBuf>> {
     if !root.join(plugin::MANIFEST_FILE).is_file() {
         return Ok(Vec::new());
@@ -172,102 +143,86 @@ pub fn write_dependency_links(root: &std::path::Path) -> anyhow::Result<Vec<Path
     store.link_for_editor(root, &dependencies)
 }
 
-/// Grants an application its capabilities.
+/// Sets the capabilities in the default policy.
 ///
-/// Nothing is permitted until this is called: a script gets no file, storage,
-/// clipboard or process access by default (design doc §5.7). The host decides,
-/// because only the host knows how much the code it is about to run is trusted.
+/// By default the policy denies access to files, persistent storage, the
+/// clipboard, and processes (design doc §5.7). Grant access according to how
+/// much you trust the script. The shell enforces the grant independently of
+/// the engine.
 ///
-/// The grant lives above the engine seam, so no engine can be built that
-/// quietly ignores it. It sets the *default* policy — what a call inherits when
-/// nothing narrower is in force. A host running several applications at once
-/// gives each its own [`policy::Policy`] instead, so that two of them can hold
-/// two grants at the same time.
+/// Calls use the default policy unless a more specific policy applies. If you
+/// run several applications at once, give each its own [`policy::Policy`] so
+/// they can use different grants.
 pub fn set_capabilities(capabilities: Capabilities) {
     capability::install(capabilities);
 }
 
-/// Names the application, and puts its data where that name says.
+/// Sets the application's bundle ID and returns its data directory.
 ///
-/// **This is how a host should place storage.** The bundle id is the
-/// application's identity, so its data survives the directory being renamed,
-/// moved, or replaced by an upgrade — which is what a user means by "my
-/// settings". Keying on the path instead means an upgrade silently starts the
-/// user over.
+/// For an installed application, use a stable ID so the user keeps their
+/// settings when you rename, move, or upgrade the application directory. The
+/// host supplies the ID because it knows which application it installed. The
+/// runtime doesn't read the ID from a manifest.
 ///
-/// The id is the host's to decide and the runtime does not go looking for it in
-/// a file: only the layer that installed the application knows what it is
-/// called, and a runtime that read it out of a manifest of its own choosing
-/// would be claiming authority over something it does not own.
+/// Use the returned path when granting filesystem access. The store occupies
+/// one file in this directory, leaving room for other application data.
 ///
-/// Returns the directory it chose, because a host that grants filesystem access
-/// needs to name it. The store is one file inside, which leaves room for other
-/// per-application state later.
-///
-/// The id also becomes the namespace this application's dock panels persist
-/// under — `shell:<id>/<panel>` — for the same reason it places storage: a
-/// layout file has to find the panel again after a restart, and only a name
-/// survives a move.
+/// The same ID identifies dock panels in saved layouts. A layout can still
+/// find `shell:<id>/<panel>` after a restart even if the application has
+/// moved.
 ///
 /// ```rust,ignore
 /// let data = gpui_shell::set_bundle_id("com.example.notes")?;
 /// gpui_shell::set_capabilities(Capabilities::new().write_roots([data]));
 /// ```
 ///
-/// A host running a directory it was pointed at — a command line, a dev
-/// server — has no such name, and passing the path is right there: the path is
-/// the identity while you are editing something. [`bundle_id_for_path`] builds
-/// one.
+/// For a command-line tool or development server that runs a directory
+/// directly, use [`bundle_id_for_path`] to derive an ID from its path.
 ///
-/// Fails when the id could reach outside the data directory: it is joined onto
-/// it, so `a-z`, `0-9`, `.`, `-`, `_` and no `..`.
+/// The runtime appends the ID to the data directory path. To keep the path
+/// inside that directory, the ID must be nonempty and must not contain `..`.
+/// This function returns an error for either violation or for any character
+/// outside `a-z`, `0-9`, `.`, `-`, and `_`.
 pub fn set_bundle_id(id: &str) -> anyhow::Result<PathBuf> {
     let directory = runtime::app_data_dir(id)?;
     set_storage_path(directory.join("store.json"));
-    // The same name namespaces the application's dock panels. Storage and a
-    // persisted layout are the two things that have to survive a restart under
-    // a name rather than a path, so they take the name from one place.
     policy::update_default(|policy| policy.with_application(id));
     Ok(directory)
 }
 
-/// A bundle id for a directory that has no name of its own.
+/// Derives a bundle ID from the directory name and a digest of its full path.
 ///
-/// The directory name with a digest of its full path: the same directory always
-/// reaches the same data, and two never collide — including two checkouts of one
-/// source, which really are two installations of something being edited.
+/// Repeated runs from the same directory use the same data. Separate
+/// directories get separate stores, even for two checkouts of the same source.
 pub fn bundle_id_for_path(root: &std::path::Path) -> String {
     runtime::path_identity(root)
 }
 
-/// Points `localStorage` at an exact file.
+/// Sets the `localStorage` file in the default policy.
 ///
-/// The mechanism under [`set_bundle_id`], which is what a host should normally
-/// call. This is for a host that places its own data — a test, or an embedder
-/// with its own layout.
+/// Use [`set_bundle_id`] unless you need a specific path for a test or a
+/// custom storage layout. It calls this function for you.
 ///
-/// Storage is per application, and the host chooses where that is — an
-/// application cannot name its own storage location, or two applications could
-/// collide on purpose. Like [`set_capabilities`], this configures the default
-/// policy.
+/// Storage is per application. As with [`set_capabilities`], the host
+/// controls the default policy. Only the host can choose the file so scripts
+/// cannot deliberately share a path.
 pub fn set_storage_path(path: PathBuf) {
     engine::set_storage_path(path);
 }
 
-/// Relaxes the sandbox for a development session.
+/// Enables or disables development mode.
 ///
-/// Restores `eval` and unfreezes the built-in prototypes, which a REPL needs
-/// and a shipped application must not have.
+/// Enable it for a REPL to restore `eval` and unfreeze the built-in
+/// prototypes. Keep it off in shipped applications.
 pub fn set_development_mode(enabled: bool) {
     engine::set_development_mode(enabled);
 }
 
 /// Initializes the base layer and style reflection table.
 ///
-/// Must be called once at application startup, before any script runs. This is
-/// enough for the bare runtime. A host carrying a component catalog calls
-/// [`init_with_components`] instead, so the catalog's own globals are
-/// installed too.
+/// Call this once at startup before running any scripts. If the host uses a
+/// component catalog, call [`init_with_components`] instead to install the
+/// catalog's globals too.
 pub fn init(cx: &mut App) {
     gpui_base::init(cx);
     style::init();
@@ -275,10 +230,10 @@ pub fn init(cx: &mut App) {
 
 /// Initializes the runtime and the catalog it will render.
 ///
-/// The runtime still knows nothing about any component library: it calls the
-/// startup function the catalog registered with
-/// [`ComponentRegistry::with_initializer`] and nothing else. A catalog that
-/// registered none behaves exactly like [`init`].
+/// Calls the startup function registered with
+/// [`ComponentRegistry::with_initializer`] before calling [`init`]. If there
+/// is no initializer, it just calls `init`. The runtime needs no knowledge of
+/// the component library.
 pub fn init_with_components(cx: &mut App, components: &FrozenComponentRegistry) {
     if let Some(initializer) = components.initializer() {
         initializer(cx);
@@ -297,8 +252,8 @@ mod init_tests {
         cx.read(|cx| assert!(cx.has_global::<gpui_base::Theme>()));
     }
 
-    /// A host that only holds a frozen catalog — the shipped command — has no
-    /// other way to install what that catalog's components need at run time.
+    /// The CLI only has the frozen catalog at startup. Its initializer
+    /// supplies the component library's runtime setup.
     #[gpui::test]
     fn init_with_components_runs_the_catalog_initializer(cx: &mut TestAppContext) {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -336,10 +291,9 @@ mod init_tests {
 
 /// Exports one Rust module for scripts to import by name.
 ///
-/// This is the host's whole extension surface. A script cannot load a native
-/// extension — `dlopen`ed Rust holds every permission the process holds, so a
-/// sandbox that permits it does not mean anything — and instead reaches exactly
-/// the modules registered here, and nothing else (design doc §17.6).
+/// Scripts can use only the native extensions the host registers here (design
+/// doc §17.6). Loading Rust code directly with `dlopen` would give it all the
+/// permissions of the host process.
 ///
 /// ```no_run
 /// use gpui_shell::{HostModule, HostValue};
@@ -358,7 +312,7 @@ mod init_tests {
 /// # Ok::<(), gpui_shell::HostError>(())
 /// ```
 ///
-/// A script imports that by name, the way it imports `gpui-kit` or `path`:
+/// Scripts import the module by name just as they import `gpui-kit` or `path`:
 ///
 /// ```js
 /// import { project_name } from "workspace";
@@ -366,76 +320,73 @@ mod init_tests {
 ///
 /// # Slow work
 ///
-/// [`HostModule::function`] is synchronous, so a slow one holds the thread that
-/// renders. [`HostModule::async_function`] takes a closure that returns a
-/// future instead: the script gets a promise, and the work runs on GPUI's
-/// background executor.
+/// [`HostModule::function`] runs synchronously and can block rendering. For
+/// slow operations, pass [`HostModule::async_function`] a closure that returns
+/// a future. GPUI runs the future on its background executor and the script
+/// receives a promise.
 ///
 /// # Call it before loading the application
 ///
-/// An import is resolved while the module graph is linked, so a module exported
-/// after `load_app` is not in the graph — a script importing it fails to link,
-/// naming the modules that do exist. Registration is start-up work.
+/// Register modules at startup before `load_app` links the module graph. If a
+/// script imports a module you haven't registered yet, linking fails with a
+/// list of available modules.
 ///
-/// Replacing or withdrawing a module *afterwards* is a different matter and
-/// does work: every export is a forwarding stub that resolves through the
-/// registry on each call, so a script holding a function it imported earlier
-/// gets the new behavior, or a refusal, on its next call. What an import fixes
-/// is the set of names, not the functions behind them.
+/// Imports fix the export names, but you can still replace or withdraw a
+/// module after loading. Each imported function looks up its implementation in
+/// the registry on every call. The next call uses the replacement or fails if
+/// the module has been withdrawn.
 ///
 /// # One module per call
 ///
-/// Exporting a name twice replaces the earlier module rather than merging into
-/// it: two registrations of one name are a mistake, and merging would hide it
-/// behind a module that half works. Call this once per module.
+/// Register each module once. A second registration under the same name
+/// replaces the first. Merging the two would hide duplicate registrations and
+/// could leave a partially working module.
 ///
-/// # Give it a TypeScript face
+/// # TypeScript declarations
 ///
-/// [`HostModule::declarations`] is optional but worth writing. With it, the
-/// generated `gpui-kit.d.ts` describes the module exactly, and this function checks
-/// that description against the functions actually registered — so renaming one
-/// half is a sentence at start-up rather than an editor that keeps completing a
-/// function you deleted. Without it, the module is still declared, with
-/// `(...args: any[]) => any` signatures that check the module name and every
-/// export name but nothing further.
+/// Type declarations are optional. Use [`HostModule::declarations`] to
+/// include types in the generated `gpui-kit.d.ts`. Registration checks the
+/// declarations against the registered exports and reports mismatched names
+/// at startup, before an editor can suggest a deleted function.
+///
+/// Without declarations, functions accept `HostValue` arguments and return
+/// `HostValue` or `Promise<HostValue>`. Component constructors take a string
+/// ID and `HostValue` props and return `NativeElement`. Editors still check
+/// the module and export names.
 ///
 /// # A host that runs more than one application
 ///
-/// This installs into the policy new views are born holding, which is one
-/// thread-local set — right for a host running a single application. A host
-/// running several gives each its own [`policy::Policy`] and builds the
-/// registry with [`policy::Policy::with_host_module`] instead, so one plugin's
-/// modules are not reachable from another's script.
+/// This function registers modules in the thread-local default policy for new
+/// views. For a single application, one registry is enough. To isolate
+/// plugins, give each its own [`policy::Policy`] and register modules with
+/// [`policy::Policy::with_host_module`].
 ///
-/// # Withdraw before going away
+/// # Unregistering modules
 ///
-/// A module's closures typically capture GPUI entity handles — that is how a
-/// host function reaches host state at all — so the registry keeps those
-/// handles alive for as long as it holds them. A host that goes away without
-/// calling [`clear_exported_modules`] leaves them registered, which GPUI
-/// reports as a leaked handle at shutdown.
+/// Host functions often capture GPUI entity handles to access host state. The
+/// registry keeps those handles alive, so call [`clear_exported_modules`] when
+/// the host shuts down. Otherwise GPUI reports a handle leak.
 ///
 /// # Errors
 ///
-/// Two, both reported before anything is installed:
+/// Registration fails before installing the module in either of these cases:
 ///
-/// * The name belongs to the runtime — see [`RESERVED_SPECIFIERS`]. The
-///   built-ins and the Standard Runtime resolve first, so such a module could
-///   never be imported; refusing it here is what stops that being silent.
-/// * The declared exports and the registered functions disagree, naming both
-///   sides of the difference.
+/// * The runtime reserves the module name (see [`RESERVED_SPECIFIERS`]).
+///   Built-ins and the Standard Runtime take precedence, so scripts could
+///   never import a host module under that name.
+/// * The declared exports differ from the registered ones. The error lists
+///   missing and extra declarations.
 pub fn export_module(module: HostModule) -> Result<(), HostError> {
     host_modules::add_module(module)
 }
 
-/// Withdraws every module [`export_module`] installed.
+/// Withdraws all modules registered with [`export_module`].
 ///
-/// Takes effect immediately, including for a script that has already imported
-/// one: the next call through an imported name is refused rather than answered
-/// by a withdrawn closure.
+/// The change takes effect immediately. Even if a script already imported a
+/// function, its next call fails.
 ///
-/// A host that registered modules capturing GPUI entities should call this when
-/// it goes away — see "Withdraw before going away" on [`export_module`].
+/// Call this when shutting down a host whose modules capture GPUI entities.
+/// See “Unregistering modules” on [`export_module`].
 pub fn clear_exported_modules() {
     host_modules::clear_modules();
 }

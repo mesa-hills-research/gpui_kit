@@ -443,9 +443,9 @@ impl MotionExample {
 }
 
 impl MotionExample {
-    /// One `Sequence<f32>` runs 0 → 1 → 2 → 3 with a different transition per
-    /// step, and the demo reads each property off the segment the value is in:
-    /// step 0 slides the card in, step 1 fills its bar, step 2 rests and fades.
+    /// A single `Sequence<f32>` advances from 0 to 3 with a different
+    /// transition per step. Step 0 slides the card in, step 1 fills its bar,
+    /// and step 2 pauses and fades.
     fn sequence_demo(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         const STEPS: [&str; 3] = ["Slide in", "Fill", "Rest, then fade out"];
         let sample = Sequence::new(format!("sequence-card-{}", self.sequence_generation), 0.)

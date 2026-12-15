@@ -15,13 +15,13 @@ use super::{
 )]
 pub const AXIS_GAP: f32 = 18.;
 
-/// The space below (or above) an x-axis line that tick labels of `font_size`
-/// need: the gap [`PlotAxis`] leaves between the line and the labels, the
-/// labels themselves, and a trailing gap.
+/// Space for tick labels of `font_size` above or below the x-axis. This
+/// includes the gap [`PlotAxis`] leaves after the line, the labels themselves,
+/// and a trailing gap.
 ///
-/// A chart reserves this much of its height for the axis. With the default
-/// [`TEXT_SIZE`] it is 18px; a styled layer drawing larger labels passes its
-/// own size so the plot shrinks to fit them.
+/// At the default [`TEXT_SIZE`] a chart reserves 18px of its height for the
+/// axis. A styled layer that uses larger labels passes its own font size so the
+/// plot shrinks to fit them.
 pub fn axis_gutter(font_size: Pixels) -> f32 {
     font_size.as_f32() + TEXT_GAP * 4.
 }
@@ -29,10 +29,10 @@ pub fn axis_gutter(font_size: Pixels) -> f32 {
 /// Which side of an axis line the tick labels render on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum AxisLabelSide {
-    /// X-axis: labels below the line. Y-axis: labels right of the line. (Default.)
+    /// Labels below the x-axis or to the right of the y-axis (default).
     #[default]
     End,
-    /// X-axis: labels above the line. Y-axis: labels left of the line.
+    /// Labels above the x-axis or to the left of the y-axis.
     Start,
 }
 
@@ -47,8 +47,8 @@ pub enum AxisLabelPlacement {
     Inside,
 }
 
-/// A tick label on a [`PlotAxis`]: its text, where along the axis it sits and
-/// how it is drawn. `font_size` defaults to [`TEXT_SIZE`].
+/// Text, position, and style of a tick label on a [`PlotAxis`]. `font_size`
+/// defaults to [`TEXT_SIZE`].
 #[non_exhaustive]
 pub struct AxisText {
     pub text: SharedString,
@@ -82,9 +82,8 @@ impl AxisText {
 
 /// Axis lines and their tick labels.
 ///
-/// The builders only record values: where the lines sit, which side their
-/// labels take and the labels themselves are combined when the axis paints,
-/// so they can be set in any order.
+/// The builders store the line positions, label sides, and labels until the axis
+/// paints. You can set them in any order.
 pub struct PlotAxis {
     x: Option<Pixels>,
     x_labels: Vec<AxisText>,
@@ -125,7 +124,7 @@ impl PlotAxis {
         self
     }
 
-    /// Show or hide the x-axis line; its labels are drawn either way.
+    /// Show or hide the x-axis line. The labels stay visible.
     ///
     /// Default is true.
     pub fn x_axis(mut self, x_axis: bool) -> Self {
@@ -152,7 +151,7 @@ impl PlotAxis {
         self
     }
 
-    /// Show or hide the y-axis line; its labels are drawn either way.
+    /// Show or hide the y-axis line. The labels stay visible.
     ///
     /// Default is false.
     pub fn y_axis(mut self, y_axis: bool) -> Self {

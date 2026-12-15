@@ -1,13 +1,14 @@
-//! Streaming a long answer, about 20,000 tokens, into a chat transcript, a
-//! `MessageScroller` that follows its tail. Each iteration appends 16 bytes
-//! (about four tokens) to the end of the answer, lets the background parse
-//! land and draws the frame that shows them.
+//! Streams the end of a long answer (about 20,000 tokens) into a chat
+//! transcript. A `MessageScroller` follows the latest text. Each iteration
+//! appends 16 bytes (about four tokens), waits for the background parse, and
+//! draws the updated frame.
 //!
-//! `whole_answer` shows the answer as one `TextView` row, so every frame lays
-//! out every block of it. `block_rows` shows each top-level block as a row of
-//! its own, a `TextViewState::block_range` view of the answer, so a frame lays
-//! out the rows on screen. `block_rows_fading` does the same with the streamed
-//! text fading in, which draws frames until the fade ends.
+//! - `whole_answer` uses one `TextView` row for the answer. Each frame lays out
+//!   every block.
+//! - `block_rows` gives each top-level block a separate row using
+//!   `TextViewState::block_range`. Each frame lays out the visible rows.
+//! - `block_rows_fading` uses the same rows and fades in new text. Frames
+//!   continue until the fade ends.
 //!
 //! Run with
 //! `cargo bench -p mhr-gpui-kit-component --features tree-sitter-languages --bench transcript_stream`.
@@ -23,9 +24,8 @@ use gpui_component::{
     text::{TextView, TextViewState},
 };
 
-/// An answer the way a model writes a long one, about 80 KB of sections of
-/// prose with emphasis, inline code and links, lists, code blocks and
-/// tables.
+/// Generates about 80 KB of Markdown with emphasis, inline code, links, lists,
+/// code blocks, and tables.
 fn answer() -> String {
     let mut out = String::new();
     let mut section = 0;
@@ -71,7 +71,8 @@ const CHUNK: usize = 16;
 struct Transcript {
     scroller: Entity<MessageScrollerState>,
     answer: Entity<TextViewState>,
-    /// One view per block of the answer, when the answer is shown as rows.
+    /// One view per block when the transcript shows the answer as separate
+    /// rows.
     rows: Option<Rc<RefCell<Vec<Entity<TextViewState>>>>>,
     stream_fade: bool,
     _sync_rows: Subscription,
@@ -92,7 +93,7 @@ impl Transcript {
         }
     }
 
-    /// Adds a row for each block the answer gained, as a transcript does.
+    /// Adds one row per new block in the answer.
     fn sync_rows(&mut self, answer: &Entity<TextViewState>, cx: &mut Context<Self>) {
         let Some(rows) = &self.rows else {
             return;
@@ -134,8 +135,8 @@ impl Render for Transcript {
     }
 }
 
-/// Streams the end of the answer into a transcript showing it whole or as
-/// rows.
+/// Streams the end of the answer into a transcript with one row for the answer
+/// or one per block.
 fn stream_answer(as_rows: bool, stream_fade: bool, cx: &mut BenchAppContext) {
     cx.update(gpui_component::init);
     let source = answer();
@@ -159,9 +160,9 @@ fn stream_answer(as_rows: bool, stream_fade: bool, cx: &mut BenchAppContext) {
             next += 1;
         }
         if next == end {
-            // The answer is all in, and an iteration past it measures nothing.
-            // The stream is set up again for every sample, and a sample's
-            // iterations rarely reach the 256 chunks of the last 4 KB.
+            // Each sample starts a new stream. Most samples finish before all
+            // 256 chunks of the last 4 KB arrive. Further iterations would
+            // measure nothing.
             return;
         }
         let chunk = source[end..next].to_string();

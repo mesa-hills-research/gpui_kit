@@ -9,8 +9,8 @@ use crate::plot::{PathCache, ShapeKey};
 const EPSILON: f32 = 1e-12;
 const HALF_PI: f32 = PI / 2.;
 
-/// One slice of a [`Pie`](super::Pie): its datum and the angles it spans, in
-/// radians with 0 at 12 o'clock and positive angles proceeding clockwise.
+/// The datum and angular span of one [`Pie`](super::Pie) slice. Angles are in
+/// radians and increase clockwise from 0 at 12 o'clock.
 #[non_exhaustive]
 pub struct ArcData<'a, T> {
     pub data: &'a T,
@@ -186,8 +186,8 @@ impl Arc {
         builder.build().ok()
     }
 
-    /// Whether the cursor at `position` (relative to the bounds origin) is on
-    /// this arc's slice: within its angles and between this arc's radii.
+    /// Whether the cursor lies within the slice's angles and between its radii.
+    /// `position` is relative to the bounds origin.
     pub fn contains<T>(
         &self,
         arc: &ArcData<T>,
@@ -208,8 +208,8 @@ impl Arc {
         (arc.start_angle..arc.end_angle).contains(&angle)
     }
 
-    /// Paint the Arc, reusing the path tessellated by an earlier paint while its
-    /// angles, radii and the bounds size are unchanged; see
+    /// Paint the arc. Reuse the tessellated path while the angles, radii, and
+    /// bounds size stay the same. See
     /// [`Line::paint_cached`](super::Line::paint_cached).
     ///
     /// To paint one slice at other radii (e.g. lifted on hover), build another

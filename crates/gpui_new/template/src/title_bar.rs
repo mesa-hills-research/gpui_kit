@@ -1,4 +1,4 @@
-//! The title bar: GPUI Kit's `TitleBar` with the app's menus and buttons.
+//! GPUI Kit's `TitleBar` with the app's menus and buttons.
 
 use gpui_kit::component::{
     IconName, Sizable as _, TitleBar,
@@ -27,12 +27,12 @@ impl Render for AppTitleBar {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let mac = cfg!(target_os = "macos");
         TitleBar::new()
-            // GPUI Kit's Linux close button calls `window.remove_window()`, which
-            // skips the close check. This sends it through the check instead. Only
-            // Linux uses it: macOS and Windows close through the system.
+            // On Linux, GPUI Kit's close button calls `window.remove_window()`
+            // directly. Route it through the close check instead. On macOS and
+            // Windows the system handles closing.
             .on_close_window(|_, window, cx| chrome::close_window(window, cx))
-            // Left: the window title on macOS, where the menus are in the menu
-            // bar, and the menus elsewhere.
+            // On macOS the menus go in the menu bar, so the window title goes
+            // on the left. Other platforms put the menus there.
             .child(
                 h_flex()
                     .when(mac, |this| this.text_sm().child(crate::APP_NAME))
@@ -59,7 +59,7 @@ impl Render for AppTitleBar {
     }
 }
 
-/// Holds clickable title bar content: buttons, menus, tabs, search fields.
+/// Clickable title bar content such as buttons, menus, tabs, and search fields.
 ///
 /// GPUI Kit's `TitleBar` makes the whole bar a drag area, and its buttons let
 /// presses through to it. Without `occlude()` a click turns into a window

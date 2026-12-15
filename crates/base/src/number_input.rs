@@ -244,9 +244,8 @@ impl RenderOnce for NumberInput {
         );
         let text = NumberInputText::new().children(self.input);
 
-        // Stepping is driven from the focused editor, so the buttons never take
-        // focus themselves; otherwise every press would pull the focus ring off
-        // the frame and hand it straight back.
+        // Keep focus on the editor that handles stepping. Taking focus on each
+        // button press would make the frame's focus ring flicker.
         let decrement_button = decrement_button
             .when(controls_right, |this| this.flex_1().min_h_0())
             .when(!controls_right, |this| this.flex_none())
@@ -396,9 +395,8 @@ mod tests {
         }
     }
 
-    /// Pressing a step button must not move focus off the editor, not even for
-    /// the press itself: the frame draws a focus ring, so a focus round-trip
-    /// makes it flicker on every click.
+    /// Checks that pressing a step button leaves focus on the editor throughout
+    /// the press so the focus ring stays visible.
     #[gpui::test]
     fn pressing_a_step_button_never_takes_focus_off_the_editor(cx: &mut TestAppContext) {
         cx.update(crate::init);

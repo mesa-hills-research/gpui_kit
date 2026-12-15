@@ -22,7 +22,8 @@ use crate::{
 };
 
 pub(crate) fn init(_cx: &mut App) {
-    // No app-level init needed — TooltipOverlay is per-window via Root.
+    // `Root` installs a `TooltipOverlay` per window, so there's nothing to
+    // initialize app-wide.
 }
 
 // ── Tooltip view (unchanged API) ────────────────────────────────────────────
@@ -32,19 +33,18 @@ enum TooltipContext {
     Element(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>),
 }
 
-/// A Tooltip element that can display text or custom content,
-/// with optional key binding information.
+/// A tooltip with text or custom content and an optional keyboard shortcut.
 pub struct Tooltip {
     style: StyleRefinement,
     content: TooltipContext,
     key_binding: Option<Kbd>,
     action: Option<(Box<dyn Action>, Option<SharedString>)>,
-    /// Shown by the tooltip overlay, which draws the box itself.
+    /// Whether the overlay draws the box instead of the tooltip.
     in_overlay: bool,
 }
 
 impl Tooltip {
-    /// Create a Tooltip with a text content.
+    /// Creates a text tooltip.
     pub fn new(text: impl Into<Text>) -> Self {
         Self {
             style: StyleRefinement::default(),
@@ -55,7 +55,7 @@ impl Tooltip {
         }
     }
 
-    /// Create a Tooltip with a custom element.
+    /// Creates a tooltip from a custom element.
     pub fn element<E, F>(builder: F) -> Self
     where
         E: IntoElement,
@@ -72,13 +72,13 @@ impl Tooltip {
         }
     }
 
-    /// Set Action to display key binding information for the tooltip if it exists.
+    /// Shows the keyboard shortcut for `action` if one exists.
     pub fn action(mut self, action: &dyn Action, context: Option<&str>) -> Self {
         self.action = Some((action.boxed_clone(), context.map(SharedString::new)));
         self
     }
 
-    /// Set KeyBinding information for the tooltip.
+    /// Sets the keyboard shortcut to display in the tooltip.
     pub fn key_binding(mut self, key_binding: Option<Kbd>) -> Self {
         self.key_binding = key_binding;
         self
@@ -89,7 +89,7 @@ impl Tooltip {
         cx.new(|_| self).into()
     }
 
-    /// The style of the tooltip's box, for the overlay to draw it.
+    /// Returns the style the overlay uses to draw the tooltip box.
     fn box_style(&self, cx: &App) -> Style {
         let mut element = tooltip_box(div(), cx).refine_style(&self.style);
         let mut style = Style::default();
@@ -98,7 +98,8 @@ impl Tooltip {
     }
 }
 
-/// The tooltip's box, with its padding, background, border, shadow and corners.
+/// The tooltip box includes padding, background, border, shadow, and rounded
+/// corners.
 fn tooltip_box<E: Styled>(element: E, cx: &App) -> E {
     element
         .py_0p5()
@@ -174,9 +175,9 @@ impl Render for Tooltip {
 
 /// Duration of the slide-down enter animation.
 const ENTER_DURATION: Duration = Duration::from_millis(150);
-/// How long a switch along a row moves the box. Shorter than the theme's fast
-/// duration, because the new text can be read only once the box has
-/// uncovered it.
+/// Duration of the transition between tooltips in a row. Keep it shorter than
+/// the theme's fast duration because users can't read the new text until the
+/// moving box reveals it.
 const SWITCH_DURATION: Duration = Duration::from_millis(80);
 
 pub(crate) fn render_tooltip(
@@ -208,13 +209,13 @@ pub(crate) fn render_tooltip(
         })
 }
 
-/// What a switch hands over from the tooltip drawn before it.
+/// The previous tooltip's state at the start of a switch.
 #[derive(Default)]
 struct Handover {
     epoch: usize,
     /// The view drawn last frame and its box as laid out.
     drawn: Option<(AnyView, Bounds<Pixels>)>,
-    /// The box painted last frame, which a switch moves on from.
+    /// The bounds painted in the last frame. The next transition starts here.
     painted: Option<Bounds<Pixels>>,
     /// The tooltip being replaced and the box it was laid out in.
     outgoing: Option<(AnyView, Bounds<Pixels>)>,
@@ -222,13 +223,13 @@ struct Handover {
     from: Option<Bounds<Pixels>>,
 }
 
-/// A tooltip of the kit's own, whose box the overlay draws.
+/// Draw the kit's tooltip box in the overlay.
 ///
-/// On a switch along a row, the box moves and resizes from the last tooltip's
-/// to this one's, on whole device pixels. The texts never move. The old one
-/// stays for the switch's first frame, until the new one is laid out, and then
-/// the new one shows whole at its place, clipped by the box, which uncovers it
-/// as it moves.
+/// When switching tooltips along a row, move and resize the box between the two
+/// positions in whole device pixels. Keep the text stationary. Leave the old
+/// text in place for the first frame while the new tooltip is laid out. Then
+/// draw the entire new text at its final position and let the moving box reveal
+/// it by clipping.
 struct TooltipBox {
     tooltip: Entity<Tooltip>,
     content: AnyElement,
@@ -397,8 +398,8 @@ impl Element for TooltipBox {
 
 // ── Shared tooltip state for components ─────────────────────────────────────
 
-/// Shared tooltip state that components (Button, Switch, Checkbox, Radio, etc.)
-/// can embed to get `.tooltip()` support with minimal boilerplate.
+/// Embed this shared state to support `.tooltip()` on components like Button,
+/// Switch, Checkbox, and Radio.
 #[derive(Default)]
 pub(crate) struct ComponentTooltip {
     pub text: Option<(
@@ -432,7 +433,7 @@ impl ComponentTooltip {
 
 /// Kit-managed tooltips for any stateful interactive element, including a `div` with an id.
 ///
-/// These tooltips share the window's timing, placement and lifecycle rules. They hide
+/// These tooltips share the window's timing, placement, and lifecycle rules. They hide
 /// while their trigger's menu or popover is open and are disabled on mobile platforms.
 /// GPUI's `InteractiveElement::tooltip` uses a separate tooltip system.
 pub trait ManagedTooltipExt: StatefulInteractiveElement + crate::ElementExt + Sized {
@@ -618,10 +619,10 @@ mod tests {
         assert!(!painted(cx), "and does not come back");
     }
 
-    /// The click that removes the button, as Windows delivers it: capturing
-    /// the mouse on press and releasing it on release each produce a mouse
-    /// move at the same position, and the release's move arrives before the
-    /// frame that drops the button.
+    /// Simulates a click that removes a button on Windows. Capturing the mouse
+    /// on press and releasing it on mouse-up each generate a move at the same
+    /// position. The second move arrives before the frame that removes the
+    /// button.
     #[gpui::test]
     fn clicking_a_button_that_closes_its_page_takes_the_tooltip_with_it(cx: &mut TestAppContext) {
         let (_, cx) = window(cx);
@@ -700,8 +701,8 @@ mod tests {
         assert_gone_for_good(cx);
     }
 
-    /// A window drawing its page as a cached view, which GPUI reuses from the
-    /// last frame while only the window around it renders again.
+    /// A window with a cached page. When only the surrounding window renders
+    /// again, GPUI reuses the page from the last frame.
     struct Shell {
         page: Entity<Page>,
     }
@@ -783,10 +784,9 @@ mod tests {
         }
     }
 
-    /// Moving from one button to the next in a reused view while something
-    /// else redraws the window, such as streaming text: the first
-    /// tooltip stays through its grace period and until the second replaces
-    /// it.
+    /// Moves between two buttons in a cached view while activity elsewhere (for
+    /// example, streaming text) redraws the window. The first tooltip should
+    /// stay visible through its grace period until the second replaces it.
     #[gpui::test]
     fn a_redraw_elsewhere_keeps_a_reused_buttons_tooltip_through_its_grace(
         cx: &mut TestAppContext,
@@ -929,7 +929,7 @@ mod tests {
         assert!(!painted(cx), "then hides");
     }
 
-    /// Buttons with tooltips that open a menu, a popover and a context menu.
+    /// Buttons with tooltips that open a menu, a popover, and a context menu.
     struct Triggers;
 
     impl Render for Triggers {
@@ -937,7 +937,8 @@ mod tests {
             let item = |_: &mut Window, _: &mut App| {
                 div().debug_selector(|| "item".into()).child("Stop all")
             };
-            // Clear of the left edge, which would push a tooltip off center.
+            // Stay away from the left edge so it doesn't push the tooltip off
+            // center.
             div()
                 .size_full()
                 .p(px(20.))
@@ -990,9 +991,9 @@ mod tests {
         cx
     }
 
-    /// Takes the pointer off every trigger and brings it back onto the
-    /// top-left corner of the one named `name`, clear of a context menu
-    /// opened at its middle, resting long enough each time for a tooltip.
+    /// Moves the pointer off all triggers and back to the top-left corner of
+    /// `name`, away from a context menu at its center. Pauses after each move
+    /// long enough for a tooltip to appear.
     fn leave_and_return(name: &'static str, cx: &mut VisualTestContext) {
         cx.simulate_mouse_move(point(px(590.), px(290.)), None, Modifiers::default());
         draw(cx);

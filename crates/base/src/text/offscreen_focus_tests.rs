@@ -59,9 +59,9 @@ fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-/// Eight rows of one document under the window's `Root`, a drag from the
-/// start of the first row to the end of the third, and the list scrolled
-/// until it no longer draws the first row, which holds focus.
+/// Opens an eight-row document under the window's `Root`. Drags from the start
+/// of the first row to the end of the third, then scrolls the focused first row
+/// out of view.
 fn open(cx: &mut TestAppContext) -> (Entity<Rows>, &mut VisualTestContext) {
     cx.update(crate::init);
     let words = [
@@ -170,10 +170,10 @@ fn the_copy_keys_copy_the_selection_of_a_focused_row_not_drawn(cx: &mut TestAppC
     assert_eq!(clipboard(cx).as_deref(), Some(SELECTION), "the menu's Copy");
 }
 
-/// Shift-F10 and the Menu key open the selection's context menu, under the
-/// end of the selection still drawn, and Cmd-A or Ctrl-A selects all of the
-/// row, as they do while the row is drawn. Drawn again, the row takes its
-/// keys back.
+/// Checks that the shortcuts work even when the focused row is off screen.
+/// Shift-F10 and Menu open the context menu below the visible end of the
+/// selection. Cmd-A or Ctrl-A selects the whole row. The row handles its own
+/// keys again when it returns to view.
 #[gpui::test]
 fn the_other_keys_of_a_focused_row_not_drawn_still_work(cx: &mut TestAppContext) {
     let requests = Rc::new(RefCell::new(Vec::<TextSelectionMenuRequest>::new()));

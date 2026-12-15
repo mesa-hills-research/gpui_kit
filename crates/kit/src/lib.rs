@@ -1,11 +1,11 @@
-//! GPUI Kit: one dependency for building desktop applications with GPUI.
+//! GPUI Kit provides a single dependency for building desktop apps with GPUI.
 //!
-//! GPUI itself is published as a family of `mhr-gpui-*` crates, Mesa Hills
-//! Research's fork of Zed's gpui. This crate depends on the matching set for
-//! you, so an application lists `gpui-kit` alone. `use gpui_kit::*;` is GPUI, and each
-//! layer is reachable by name:
+//! Mesa Hills Research publishes its fork of Zed's GPUI as `mhr-gpui` and the
+//! `mhr-gpui-*` crates. GPUI Kit depends on matching versions, so your
+//! application needs only `mhr-gpui-kit`. Import GPUI with `use gpui_kit::*;`
+//! or use the paths below to access individual layers:
 //!
-//! | Path            | Crate              | Feature          |
+//! | Path            | Dependency key     | Feature          |
 //! | --------------- | ------------------ | ---------------- |
 //! | `gpui_kit::*`   | `gpui`             | always           |
 //! | `platform`      | `gpui_platform`    | desktop / web    |
@@ -15,9 +15,9 @@
 //! | `assets::fonts` | `gpui-kit-assets`  | `fonts` (off)    |
 //! | `writing`       | `gpui-kit-writing` | `writing` (off)  |
 //!
-//! On desktop and web, `application` opens the platform. Mobile applications
-//! supply their backend to `Application::with_platform`. [`init`] initializes the enabled
-//! layers:
+//! On desktop and web, `application` opens the platform. Mobile apps pass their
+//! backend to `Application::with_platform`. Call [`init`] to initialize the
+//! enabled layers:
 //!
 //! ```no_run
 //! use gpui_kit::*;
@@ -43,11 +43,10 @@
 //!
 //! See [`component`] for the same program with the styled component library.
 
-/// Defines unit actions without requiring consumers to depend on GPUI under the
-/// crate name `gpui`.
+/// Defines unit actions without a direct dependency named `gpui`.
 ///
-/// GPUI's original macro spells its derive as `gpui::Action`, which does not
-/// resolve when GPUI is consumed solely through this facade.
+/// The original GPUI macro uses `gpui::Action` for the derive. That path
+/// doesn't resolve if you use GPUI only through GPUI Kit.
 #[macro_export]
 macro_rules! actions {
     ($namespace:path, [ $( $(#[$attr:meta])* $name:ident),* $(,)? ]) => {
@@ -79,31 +78,27 @@ macro_rules! actions {
     };
 }
 
-// Public facade decision — 2026-09-08:
-// GPUI Kit is the application-facing entry point. Users should depend on and
-// import gpui-kit without needing to know which GPUI crates implement it.
-// Keep GPUI APIs available through the Kit root and preserve the published
-// #[gpui_kit::test] macro. Do not replace it with Rust's built-in #[test].
-// A future switch to official GPUI crates is an internal dependency migration,
-// not a reason to steer Kit users toward gpui:: paths or require import changes.
-// Keep the existing gpui namespace re-export hidden for source compatibility;
-// it is not the recommended application API. It names this crate rather than
-// the GPUI crate: `gpui_kit::gpui::Window` is still GPUI's `Window` through the
-// glob below, and applications can alias the Kit as `gpui`
-// (`extern crate gpui_kit as gpui;`) so GPUI macro output resolves through the
-// Kit whichever GPUI it is built on. Pointing this at the GPUI crate would make
-// that alias ambiguous (E0659) wherever `gpui_kit::*` is glob-imported.
+// Keep the GPUI API at the Kit root so applications can depend on
+// `mhr-gpui-kit` alone. Changing the underlying GPUI crates must not require
+// applications to change imports.
 //
-// With test-support, the glob below includes GPUI's test macro. Test modules
-// should import their Kit types explicitly to avoid shadowing Rust's #[test].
+// Keep the hidden `gpui` alias for compatibility. It names the Kit itself, so
+// `gpui_kit::gpui::Window` resolves to GPUI's `Window` through the glob below.
+// Applications can use `extern crate gpui_kit as gpui;` to resolve paths in
+// GPUI macro output. Aliasing the underlying GPUI crate here would make that
+// name ambiguous (E0659) after `use gpui_kit::*;`.
+//
+// With `test-support`, preserve the re-export of GPUI's `#[gpui_kit::test]`
+// macro. Rust's built-in `#[test]` can't replace it. Import Kit types
+// explicitly in test modules to avoid shadowing `#[test]`.
 pub use ::gpui::*;
 
 #[doc(hidden)]
 pub use crate as gpui;
 
-/// UI integration testing: render real components in headless windows, dispatch
-/// pointer and keyboard events, and assert state, focus, layout and callbacks.
-/// Run tests with `#[gpui_kit::test]`; use this module to interact with their UI.
+/// UI integration tests for real components in headless windows. Run the tests
+/// with `#[gpui_kit::test]`. Use this module to dispatch pointer and keyboard
+/// events and check state, focus, layout, and callbacks.
 #[cfg(feature = "test-support")]
 pub mod test;
 
@@ -142,9 +137,9 @@ pub use ::gpui_component as component;
 #[cfg(feature = "assets")]
 pub use ::gpui_kit_assets as assets;
 
-/// Spell checking and learned word suggestions for textareas: the
-/// dictionary and checker a `TextareaState` underlines misspellings with, and
-/// the word suggestions it shows as ghost text.
+/// Spell checking and learned word suggestions for textareas. `TextareaState`
+/// uses the dictionary and spell checker to underline misspellings and displays
+/// word suggestions as ghost text.
 ///
 /// ```ignore
 /// use gpui_kit::writing::{Writing, WritingOptions};
@@ -159,10 +154,12 @@ pub use ::gpui_kit_assets as assets;
 #[cfg(feature = "writing")]
 pub use ::gpui_kit_writing as writing;
 
-/// Open a window with a Base Root and return the window and application content.
-/// Applications own quit/close actions and confirmation flows.
+/// Opens a window with a Base `Root` and returns the window handle and
+/// application content. The builder should return the content rather than
+/// another `Root`. The application handles quit and close actions and any
+/// confirmation prompts.
+///
 /// Call [`init`] before opening application windows.
-/// The builder returns application content, not another Root.
 ///
 /// In an async context, call this inside `cx.update`.
 pub fn open_window<V: Render>(
@@ -188,9 +185,9 @@ pub use ::gpui_platform::application;
 
 /// Initializes every enabled layer. Call it once, before using anything else.
 ///
-/// With the `component` feature (on by default) this is
-/// `gpui_component::init`, which also initializes `gpui-base`; otherwise it
-/// is `gpui_base::init`.
+/// The `component` feature is on by default. With it, `init` calls
+/// `gpui_component::init` to initialize both `gpui-component` and `gpui-base`.
+/// Without it, `init` calls `gpui_base::init`.
 pub fn init(cx: &mut App) {
     #[cfg(feature = "component")]
     gpui_component::init(cx);
@@ -198,5 +195,6 @@ pub fn init(cx: &mut App) {
     gpui_base::init(cx);
 }
 
-/// Fluent UI test observation, inert unless `test-support` is enabled.
+/// Observes elements in UI tests without adding a layout node. This has no
+/// effect unless `test-support` is enabled.
 pub use gpui_base::TestSupportExt;

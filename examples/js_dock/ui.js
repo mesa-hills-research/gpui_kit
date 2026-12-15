@@ -1,9 +1,6 @@
-// The presentation layer, as functions.
-//
-// The base layer ships no styled widgets, so a dock's chrome is written once,
-// here, and `main.js` reads like it is using a component library. Every helper
-// takes the current `cx` and reads tokens through `cx.theme()`, which costs
-// nothing: a fresh description is exactly what a function call produces.
+// The base layer supplies behavior without styled widgets. These functions
+// define the dock controls once for `main.js`. Each takes the current `cx` and
+// calls `cx.theme()` for the tokens as it builds a fresh element description.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";

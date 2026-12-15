@@ -18,7 +18,7 @@ pub(super) fn avatar_size(size: Size) -> Pixels {
     }
 }
 
-/// Extension for add `avatar_size` method to `IntoElement` to apply avatar size to element.
+/// Adds `avatar_text_size` to elements that display avatar text.
 pub(super) trait AvatarSized: IntoElement + Styled {
     fn avatar_text_size(self, size: Size) -> Self {
         match size {

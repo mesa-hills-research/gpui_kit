@@ -1,4 +1,5 @@
-//! The kill ring: killing, copying and yanking, and the system clipboard.
+//! The Emacs kill ring supports killing, copying, and yanking and uses the
+//! system clipboard.
 //!
 //! Every kill goes to the front of the ring and to the clipboard. Kills in a
 //! row join into one entry, a forward kill at its end and a backward one at
@@ -40,8 +41,8 @@ impl KillRing {
         self.yank = 0;
     }
 
-    /// Join `text` to the latest kill: at its end for a forward kill, at its
-    /// start for a backward one.
+    /// Append `text` to the latest kill for a forward kill or prepend it for a
+    /// backward kill.
     fn append(&mut self, text: &str, forward: bool) {
         match self.entries.front_mut() {
             Some(latest) if forward => latest.push_str(text),
@@ -129,9 +130,10 @@ fn kill(
     finish(state, Last::Kill);
 }
 
-/// C-k: to the end of the line, or through the line break when only spaces
-/// and tabs are left. With a count, that many whole lines, or back to the
-/// start of the line for zero and a negative count.
+/// C-k kills to the line end. It includes the line break if only spaces or tabs
+/// remain. A positive count kills from the caret to the start of the line that
+/// many rows ahead. Zero kills back to the start of this line and a negative
+/// count goes back that many more lines.
 pub(super) fn kill_line(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -173,8 +175,8 @@ pub(super) fn kill_line(
     kill(state, &invocation, ranges, forward, window, cx);
 }
 
-/// M-d and M-Backspace: to the end of the word, or the start of the one
-/// before.
+/// M-d kills to the end of the word. M-Backspace kills to the start of the
+/// preceding word.
 pub(super) fn kill_word(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -199,7 +201,7 @@ pub(super) fn kill_word(
     kill(state, &invocation, ranges, count >= 0, window, cx);
 }
 
-/// C-w: the region.
+/// C-w: kill the region.
 pub(super) fn kill_region(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -244,9 +246,9 @@ fn take_clipboard(state: &mut TextareaState, cx: &mut Context<TextareaState>) {
     ring.clipboard = Some(text);
 }
 
-/// C-y: insert the latest kill, leaving the mark at its start. After C-u the
-/// caret goes to the start and the mark to the end. After a count N, the
-/// Nth latest kill.
+/// C-y inserts the latest kill and sets the mark at its start. After C-u the
+/// caret goes to the start and the mark to the end. A count of N inserts the
+/// Nth most recent kill.
 pub(super) fn yank(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -275,8 +277,8 @@ pub(super) fn yank(
     insert(state, ranges, text, caret_at_start, true, window, cx);
 }
 
-/// M-y: replace the text just yanked with the kill before it in the ring.
-/// It only follows C-y or another M-y.
+/// M-y replaces the last yank with the previous entry in the ring. It must
+/// follow C-y or another M-y.
 pub(super) fn yank_pop(
     state: &mut TextareaState,
     invocation: Invocation,

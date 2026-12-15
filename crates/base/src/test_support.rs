@@ -108,7 +108,7 @@ impl ElementSnapshot {
     pub fn disabled(&self) -> Option<bool> {
         self.disabled
     }
-    /// The accessibility label; it can intentionally differ from visible text.
+    /// The accessibility label may differ from the visible text.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -186,7 +186,8 @@ pub fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
     })
 }
 
-/// Internal focus membership check; unsupported bindings are not evidence of focus.
+/// Checks focus membership internally. Unsupported bindings don't establish
+/// focus.
 #[doc(hidden)]
 pub fn has_observed_focus(window: &Window, scope: &[ElementId]) -> bool {
     snapshots(window)

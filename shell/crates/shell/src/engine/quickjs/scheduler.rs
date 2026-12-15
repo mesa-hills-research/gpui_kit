@@ -1,52 +1,52 @@
-//! Promises, timers and task ownership on GPUI's foreground executor
-//! (design doc §12).
+//! Promises, timers, and task ownership on GPUI's foreground executor (design
+//! doc §12). JavaScript supplies `async` functions and native promises. The
+//! shell supplies the clock, tracks pending work, and runs the QuickJS job
+//! queue.
 //!
-//! Script code is asynchronous in the ordinary JavaScript way: `async` functions
-//! and native promises. What this module supplies is the half a bare QuickJS
-//! runtime does not have — a clock, an owner for pending work, and somebody to
-//! pump the job queue.
+//! # Using `cx` across `await`
 //!
-//! # Which `cx` may be held across an `await`
+//! GPUI lends the host `&mut Window` and `&mut App` for one call and provides
+//! `AsyncApp` for longer tasks. The script's call-scoped `cx` holds a
+//! generation token from [`crate::scope`]. After `await` returns control to
+//! the host, that token expires. Using it in a continuation raises
+//! [`crate::scope::StaleContext`].
 //!
-//! GPUI hands the host `&mut Window` and `&mut App` as borrows that live exactly
-//! as long as one call, and offers `AsyncApp` for the code that has to outlive
-//! one. The two script flavours mirror that. A call-scoped `cx` is a generation
-//! token for one call ([`crate::scope`]); an `await` returns to the host, the
-//! frame goes away, and the token is stale when the continuation runs — a clear
-//! [`crate::scope::StaleContext`] error rather than undefined behaviour.
+//! Use the asynchronous `cx` passed to `spawn` instead:
 //!
 //! ```js
 //! cx.spawn(async (cx) => {
 //!   const data = await load();
-//!   cx.notify();              // the async cx: it names no frame to go stale
+//!   cx.notify();              // This cx remains valid after await.
 //! });
 //! ```
 //!
-//! Every resumption this module drives opens a *fresh* [`ScopePhase::Task`]
-//! scope, which is what the async flavour resolves against.
+//! The scheduler opens a fresh [`ScopePhase::Task`] scope each time it resumes
+//! a task. The asynchronous `cx` uses that scope.
 //!
 //! # The job queue
 //!
-//! QuickJS keeps promise reactions in a job queue that only runs when the host
-//! asks it to. Nothing — no `.then`, no continuation after an `await` — happens
-//! until somebody calls [`drain_jobs`]. **The engine must call it after every
-//! script entry point** (click, change, timer, load); see that function's
-//! documentation for the exact placement, which is inside the entry point's
-//! scope and outside `Context::with`.
+//! QuickJS runs promise reactions only when the host drains the job queue.
+//! This includes `.then` callbacks and continuations after `await`. Event
+//! handlers and task resumptions drain jobs after running the script. Tests
+//! can use [`drain_jobs`] directly.
 //!
-//! Building a render snapshot is the one entry point that does *not* drain
-//! inline. A continuation is arbitrary application code with no bound on how
-//! long it runs, and a render is the last place that belongs; see
-//! [`drain_after_render`].
+//! Drain outside `Context::with` but inside the active call scope.
+//! [`JsRuntime::execute_pending_job`] would otherwise take the same runtime
+//! lock twice and deadlock. Without `parallel`, the second `RefCell` borrow
+//! panics instead. Dropping the scope first would leave continuations without
+//! a `cx`.
+//!
+//! Rendering defers the drain to the event loop so arbitrary promise
+//! continuations do not delay the frame. See [`drain_after_render`].
 //!
 //! # Ownership and cancellation
 //!
-//! Every task retains the application policy active at creation. Tasks may also
-//! belong to a view through `opts.owner` or [`scope::current_view`]; that weak
-//! owner prevents callbacks from writing into a view that has gone away. The
-//! policy is the stable application identity used by load, reload, and unload,
-//! including for module-top-level work created before a view exists. Explicit
-//! `cancel()` stops work on demand. A cancelled promise is simply never settled.
+//! Each task retains the application policy active at creation. Load, reload,
+//! and unload use that policy to identify the application even for work
+//! started at module scope before a view exists. The weak owner from
+//! `opts.owner` or [`scope::current_view`] prevents callbacks from writing to
+//! a released view. Scripts can call `cancel()` explicitly. A canceled pending
+//! operation leaves its promise unsettled.
 
 use std::{
     cell::{Cell, RefCell},
@@ -77,18 +77,10 @@ use crate::{
 
 use super::{ContextBinding, ShellRuntime, context_object, describe};
 
-/// Installs the scheduling surface.
-///
-/// `spawn`, `sleep` and `timer` reach a script through `cx`, because that is
-/// where GPUI keeps them — `App::spawn`, and a timer from the executor the
-/// context hands out. These globals are the implementation the prelude composes
-/// onto `cx`; nothing names them from script. `with_cx` stays a module member:
-/// it is the one call for code holding no context at all, so there is no `cx`
-/// to reach it through.
-///
-/// The context argument is the engine's; everything here is built from the
-/// module's own [`Object::ctx`], because `Ctx` and `Object` are invariant in
-/// `'js` and a value built from one cannot be set on the other.
+/// Installs the functions the prelude exposes as `cx.spawn`, `cx.sleep`, and
+/// `cx.timer`. Use [`Object::ctx`] from the module to create its values. `Ctx`
+/// and `Object` are invariant in their JavaScript lifetime, so the context
+/// passed separately cannot supply those values.
 pub fn install(_ctx: &Ctx<'_>, module: &Object<'_>) -> JsResult<()> {
     let globals = module.ctx().globals();
     globals.set("__sleep", Func::from(js_sleep))?;
@@ -99,36 +91,10 @@ pub fn install(_ctx: &Ctx<'_>, module: &Object<'_>) -> JsResult<()> {
     Ok(())
 }
 
-/// Runs every promise reaction QuickJS has queued.
-///
-/// # The engine must call this after every entry point
-///
-/// A pending job is script code that has already started: the tail of an
-/// `async` function after its `await`, or a `.then` callback. If nobody drains
-/// the queue, `await` never resumes and the failure is silent — no error, no
-/// log, just a promise that stays pending. So every place that calls into
-/// JavaScript ends with a drain:
-///
-/// - `dispatch_click` / `dispatch_change`, after the handler;
-/// - `build_snapshot`, on the next turn of the event loop rather than inline —
-///   see [`drain_after_render`];
-/// - `load_source` / `instantiate`, after top-level module evaluation;
-/// - every resumption this module drives, which is handled here already.
-///
-/// Two placement rules, both load-bearing:
-///
-/// 1. **Outside `Context::with`.** [`JsRuntime::execute_pending_job`] takes the
-///    runtime lock that `Context::with` is already holding, so calling it from
-///    inside a `with_js` closure deadlocks (or, without the `parallel` feature,
-///    panics on a re-entrant `RefCell` borrow).
-/// 2. **Inside the entry point's [`crate::scope`] guard.** A continuation is
-///    resumed script code and will call `gpui.with_cx`, which needs a live
-///    scope. Draining after the guard drops leaves that code with no context at
-///    all. For an entry point whose own phase is not `Task` — a render pass —
-///    open a fresh `ScopePhase::Task` scope around the drain instead.
-///
-/// A job that throws is reported and the drain continues: one broken
-/// continuation must not stop the others.
+/// Runs one bounded batch of promise reactions for tests. Report exceptions
+/// and continue so one broken continuation does not stop the others. If jobs
+/// remain, the next entry point can run them. Keep the [`crate::scope`] guard
+/// alive until the drain returns. For renders, use [`drain_after_render`].
 #[cfg(test)]
 pub fn drain_jobs(runtime: &JsRuntime) {
     if drain_job_batch(runtime) {
@@ -141,8 +107,8 @@ pub fn drain_jobs(runtime: &JsRuntime) {
     );
 }
 
-/// Drains the ordinary event-loop batch unless this shell runtime has entered
-/// terminal job-queue quarantine.
+/// Applies pending nested view operations and runs an event loop batch unless
+/// a terminal job queue error prevents further execution.
 pub(super) fn drain_runtime_jobs(
     runtime: &Rc<ShellRuntime>,
     window: &mut gpui::Window,
@@ -163,9 +129,8 @@ pub(super) fn drain_runtime_jobs(
     }
 }
 
-/// The production batch pairs every completed QuickJS job with any nested-view
-/// operation it requested. Applying that operation here keeps all JavaScript
-/// execution outside `Context::with` while the job's owner scope is still live.
+/// Applies nested view operations after each job while the owner's scope is
+/// still active and `Context::with` has released the runtime lock.
 fn drain_runtime_job_batch(
     runtime: &Rc<ShellRuntime>,
     window: &mut gpui::Window,
@@ -206,8 +171,7 @@ fn drain_job_batch(runtime: &JsRuntime) -> bool {
         match runtime.execute_pending_job() {
             Ok(true) => {}
             Ok(false) => return true,
-            // `JobException` is not a nameable type outside rquickjs, but its
-            // context — the one that threw — is a public field.
+            // The exception's public field gives us the context that threw.
             Err(exception) => {
                 let message = exception.0.with(|ctx| {
                     let thrown = ctx.catch();
@@ -220,13 +184,13 @@ fn drain_job_batch(runtime: &JsRuntime) -> bool {
     !runtime.is_job_pending()
 }
 
-/// Drains one causal job wave before an ownership boundary changes.
+/// Drains jobs and their continuations before ownership changes. Ordinary
+/// batches can yield to the event loop. Nested view construction cannot leave
+/// work queued for the next owner.
 ///
-/// The ordinary event-loop drain is deliberately bounded so a busy application
-/// yields. Nested view construction cannot yield across owners, but it also
-/// cannot loop until quiescence: an interrupted job can leave a successor in
-/// QuickJS's opaque queue forever. Stop at a hard total-job limit and quarantine
-/// the whole runtime because QuickJS offers no selective pending-job removal.
+/// An interrupted job can keep scheduling successors. If work remains at the
+/// hard limit, stop using this runtime. QuickJS cannot remove individual
+/// pending jobs.
 pub(crate) fn drain_jobs_transactionally(
     runtime: &Rc<ShellRuntime>,
     window: &mut gpui::Window,
@@ -267,23 +231,12 @@ pub(crate) fn drain_jobs_transactionally(
     }
 }
 
-/// Queues a drain on GPUI's event loop instead of running one here.
+/// Schedules a drain on the foreground executor after rendering. If
+/// `is_job_pending` returns false, no task is needed.
 ///
-/// A promise continuation is application code that has already started, and its
-/// running time is unbounded from the renderer's point of view. Running it at
-/// the end of a snapshot build would put that time on the path a render took —
-/// the same coupling the snapshot lifecycle exists to remove, arriving through a
-/// different door.
-///
-/// So the render path only *notices* that jobs are pending and hands them to the
-/// foreground executor. The common case — a render that queued nothing, which is
-/// most of them — costs one `is_job_pending` check and no task at all.
-///
-/// The deferred drain opens its own [`ScopePhase::Task`] scope carrying `view`,
-/// so a continuation that calls `cx.notify()` still reaches the view that was
-/// rendering when it was queued. A notify from there marks the view for the
-/// *next* frame, which is exactly right: the snapshot just published is not
-/// invalidated by work that had not finished when it was built.
+/// The deferred drain opens a [`ScopePhase::Task`] scope with the rendering
+/// view. A continuation can call `cx.notify()` to request the next frame
+/// without invalidating the snapshot just published.
 pub fn drain_after_render(
     runtime: &Rc<ShellRuntime>,
     view: Entity<ScriptView>,
@@ -291,9 +244,8 @@ pub fn drain_after_render(
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) {
-    // A quarantined runtime deliberately keeps its opaque unfinished queue
-    // untouched until drop. Do not register a fresh scheduler task merely
-    // because that terminal queue is still observably non-empty.
+    // A quarantined runtime keeps the unfinished queue until shutdown. Don't
+    // schedule work for it even if jobs are pending.
     if runtime.job_queue_error().is_some() || !runtime.js_runtime.is_job_pending() {
         return;
     }
@@ -341,13 +293,9 @@ pub fn drain_after_render(
         .detach();
 }
 
-/// Releases every pending task and the script functions they hold.
-///
-/// The engine should call this from `ShellRuntime::drop`, next to
-/// `callbacks.clear()` and for the same reason: a `Persistent` released after
-/// its runtime aborts the process.
-// Unused until `ShellRuntime::drop` calls it; see the module header's wiring
-// notes, which is the one change outside this file the scheduler needs.
+/// Cancels this runtime's pending tasks and releases their script functions.
+/// `ShellRuntime::drop` must do this before dropping QuickJS. Releasing a
+/// `Persistent` after its runtime aborts the process.
 #[allow(dead_code)]
 pub fn shutdown(runtime: &ShellRuntime) {
     let runtime = runtime as *const ShellRuntime;
@@ -368,10 +316,9 @@ pub fn shutdown(runtime: &ShellRuntime) {
     });
 }
 
-/// Cancels every pending task created under one application policy.
-///
-/// Plugin unload uses this before dropping its view so owner-less timers and
-/// host operations cannot retain or exercise the unloaded plugin's authority.
+/// Cancels tasks created under one application policy before plugin unload
+/// drops the view. This also revokes access for timers and host operations
+/// without a view owner.
 pub(crate) fn cancel_policy(policy: &Rc<Policy>) {
     TASKS.with_borrow_mut(|tasks| {
         let owned: Vec<_> = tasks
@@ -395,7 +342,7 @@ pub(crate) fn cancel_policy(policy: &Rc<Policy>) {
     });
 }
 
-/// Cancels work owned by exactly one evaluated application incarnation.
+/// Cancels work from one application generation.
 pub(crate) fn cancel_application_generation(generation: &Rc<ApplicationGeneration>) {
     generation.retire();
     cancel_where(|task| {
@@ -405,11 +352,9 @@ pub(crate) fn cancel_application_generation(generation: &Rc<ApplicationGeneratio
     });
 }
 
-/// Cancels tasks owned by exactly one retained script view.
-///
-/// Entity identity is stored by the weak owner even after it can no longer be
-/// upgraded. The runtime pointer supplies the namespace because GPUI entity ids
-/// are only App-local while this registry is shared across the thread.
+/// Cancels tasks owned by a single retained view. A weak handle keeps its
+/// entity id after the view drops. GPUI ids are local to an app, so the
+/// thread-wide registry uses the runtime pointer to distinguish apps.
 pub(crate) fn cancel_view(runtime: &Rc<ShellRuntime>, entity_id: EntityId) {
     let runtime = Rc::as_ptr(runtime);
     cancel_where(|task| {
@@ -421,9 +366,9 @@ pub(crate) fn cancel_view(runtime: &Rc<ShellRuntime>, entity_id: EntityId) {
     });
 }
 
-/// The exact task registry membership before a transactional host operation.
-/// The UI and VM are main-thread bound, so no unrelated runtime work can race
-/// this checkpoint while the operation is executing synchronously.
+/// The tasks registered before a transactional host operation. The UI and VM
+/// run on the main thread. Unrelated work cannot change the registry during a
+/// synchronous operation.
 pub(super) struct TaskCheckpoint {
     runtime: *const ShellRuntime,
     ids: HashSet<TaskId>,
@@ -470,27 +415,23 @@ pub(crate) fn task_count() -> usize {
     TASKS.with_borrow(|tasks| tasks.len())
 }
 
-/// A drain that is bounded so a `for(;;) Promise.resolve().then(f)` cannot wedge
-/// the frame loop for ever. It is far above any legitimate burst.
+/// The batch size that lets the frame loop resume even if promise reactions
+/// keep queuing more jobs.
 const MAX_JOBS_PER_DRAIN: usize = 100_000;
-/// Ownership transitions get a smaller hard wall. Legitimate init work is
-/// expected to be tiny; reaching this is a terminal script-runtime failure.
+/// The smaller limit for ownership changes. Pending jobs beyond this limit
+/// make the runtime unusable.
 const MAX_TRANSACTIONAL_JOBS: usize = 10_000;
 
 // ---------------------------------------------------------------------------
 // The JavaScript surface
 // ---------------------------------------------------------------------------
 
-/// `gpui.sleep(ms)` — a promise resolved after `ms` on the foreground executor.
+/// Returns a promise for `cx.sleep(ms)`. A background timer waits for `ms`.
+/// The foreground executor resolves the promise and drains its continuations
+/// in the same fresh `Task` scope.
 ///
-/// The delay itself is a background timer, but nothing script-visible ever
-/// leaves the main thread: the resolution runs in a fresh `Task` scope, and the
-/// continuation it unblocks runs in the drain that follows, inside that same
-/// scope.
-///
-/// A free function rather than a closure because the returned `Promise<'js>`
-/// borrows the context lifetime; a closure cannot be inferred as polymorphic
-/// over a lifetime that appears in both its parameter and its return type.
+/// Use a function so the context and returned `Promise` can share a named
+/// lifetime. A closure cannot infer that relationship.
 fn js_sleep<'js>(ctx: Ctx<'js>, ms: Opt<f64>) -> JsResult<Promise<'js>> {
     const API: &str = "cx.sleep(ms)";
 
@@ -513,9 +454,8 @@ fn js_sleep<'js>(ctx: Ctx<'js>, ms: Opt<f64>) -> JsResult<Promise<'js>> {
         .spawn(async move {
             host.background.timer(delay).await;
 
-            // A cancelled sleep leaves its promise pending for ever, which is
-            // what cancellation means for a promise: the continuation does not
-            // run, and no error is invented for code that asked to stop.
+            // Cancellation leaves the promise pending. The continuation won't
+            // run and the script gets no rejection.
             if let Readiness::Ready(owner) = sleeping.readiness()
                 && let Some(resolve) = sleeping.take_callback()
             {
@@ -534,16 +474,9 @@ fn js_sleep<'js>(ctx: Ctx<'js>, ms: Opt<f64>) -> JsResult<Promise<'js>> {
     Ok(promise)
 }
 
-/// `gpui.spawn(asyncFn, opts?)` — calls `asyncFn(cx)` and adopts its promise.
-///
-/// Adoption is the point. A rejected promise nobody handles is JavaScript's most
-/// common silent failure: the work stops, the interface keeps the state it had,
-/// and nothing is written anywhere. Here it reaches `tracing::error!` with the
-/// script's own stack.
-///
-/// The `cx` passed to `asyncFn` is valid until its first `await`, and only when
-/// there is a host call in progress — at module top level there is no window
-/// yet, and the argument is `undefined`.
+/// Calls `asyncFn(cx)` for `cx.spawn(asyncFn, opts?)` and adopts its promise.
+/// An unhandled rejection reaches `tracing::error!` with the script stack. The
+/// function receives an asynchronous `cx` that remains usable across `await`.
 fn js_spawn<'js>(
     ctx: Ctx<'js>,
     body: Function<'js>,
@@ -558,15 +491,12 @@ fn js_spawn<'js>(
         ),
     )?;
 
-    // An async `cx`, always — including at module top level, where the old
-    // call-scoped one had to be omitted and the body was handed `undefined`.
-    // It names no frame, so there is nothing to be absent.
     let started = body.call::<_, Value>((context_object(&ctx, ContextBinding::Ambient)?,));
 
     match started {
         Ok(value) => match value.into_promise() {
             Some(promise) => adopt(&promise, &task)?,
-            // A plain function, already finished. Nothing to wait for.
+            // A plain value needs no promise handler.
             None => finish(&task),
         },
         Err(error) => {
@@ -578,7 +508,7 @@ fn js_spawn<'js>(
     handle_object(&ctx, task.id)
 }
 
-/// `gpui.timer.after(ms, fn, opts?)`.
+/// Schedules one callback for `cx.timer.after(ms, fn, opts?)`.
 fn js_timer_after<'js>(
     ctx: Ctx<'js>,
     ms: f64,
@@ -595,12 +525,9 @@ fn js_timer_after<'js>(
     )
 }
 
-/// `gpui.timer.every(ms, fn, opts?)`.
-///
-/// The interval is measured between the end of one callback and the start of the
-/// next wait, so a slow callback delays the following tick rather than piling
-/// ticks up behind it. §12.5 leaves throttling an invisible window to host
-/// policy; this implementation keeps ticking.
+/// Schedules `cx.timer.every(ms, fn, opts?)`. The next wait starts after the
+/// callback returns, so a slow callback delays the next tick instead of
+/// accumulating ticks. Timers keep running in hidden windows (§12.5).
 fn js_timer_every<'js>(
     ctx: Ctx<'js>,
     ms: f64,
@@ -663,9 +590,8 @@ fn schedule<'js>(
                     &ticking.policy(),
                     ticking.application.clone(),
                     owner,
-                    // A timer handler is resumed script code like any other, so
-                    // its `cx` is the async flavor: a handler that awaits keeps
-                    // a usable context instead of having to reach for `with_cx`.
+                    // Use an ambient `cx` so the timer handler can keep using
+                    // it after `await`.
                     move |ctx, _generation| {
                         callback
                             .restore(ctx)?
@@ -684,9 +610,8 @@ fn schedule<'js>(
     handle_object(&ctx, task.id)
 }
 
-/// The script-side task handle: `cancel()` and `is_done()`.
-///
-/// It carries only the id, so it stays valid after the task has been reaped.
+/// Builds a handle with `cancel()` and `is_done()`. It holds only the id and
+/// remains usable after the task leaves the registry.
 fn handle_object<'js>(ctx: &Ctx<'js>, id: TaskId) -> JsResult<Object<'js>> {
     let handle = Object::new(ctx.clone())?;
     handle.set("cancel", Func::from(move || cancel(id)))?;
@@ -699,8 +624,8 @@ fn adopt<'js>(promise: &Promise<'js>, task: &Rc<TaskState>) -> JsResult<()> {
     let settled = task.clone();
     let failed = task.clone();
 
-    // `then` rather than `catch` so success also marks the task done; the
-    // success handler takes no arguments because the resolved value is not ours.
+    // Use `then` to finish the task on success as well as failure. Ignore the
+    // resolved value.
     promise.then()?.call::<_, ()>((
         This(promise.clone()),
         Func::from(move || finish(&settled)),
@@ -713,13 +638,8 @@ fn adopt<'js>(promise: &Promise<'js>, task: &Rc<TaskState>) -> JsResult<()> {
     ))
 }
 
-/// A rejection value, already rendered as a message.
-///
-/// The formatting has to happen in `FromJs`: a closure taking both `Ctx<'js>`
-/// and `Value<'js>` cannot be inferred, because the two elided lifetimes are
-/// separate parameters as far as inference is concerned. Inside `from_js` they
-/// are one lifetime again. `Arguments` in the parent module exists for the same
-/// reason.
+/// A formatted rejection message. Format it in `FromJs` while `Ctx` and
+/// `Value` share one lifetime. A closure would infer independent lifetimes.
 struct ScriptFailure(String);
 
 impl<'js> FromJs<'js> for ScriptFailure {
@@ -732,10 +652,8 @@ impl<'js> FromJs<'js> for ScriptFailure {
 // Resumption
 // ---------------------------------------------------------------------------
 
-/// Everything a deferred task needs to get back onto the main thread.
-///
-/// Captured while a host call is in progress, because that is the only time the
-/// window handle and the executors are reachable.
+/// The window handle and executors a deferred task needs to resume on the main
+/// thread. Only an active host call can supply them.
 #[derive(Clone)]
 pub(super) struct Host {
     window: AnyWindowHandle,
@@ -745,11 +663,9 @@ pub(super) struct Host {
     runtime: std::rc::Weak<ShellRuntime>,
 }
 
-/// The only part of an actor-owned promise that crosses threads.
-///
-/// It deliberately contains no QuickJS value, foreground executor or task
-/// state. Its receiver is checked by a foreground task created with the normal
-/// task registry, so resumption retains the usual ownership and scope rules.
+/// The only part of an actor's promise sent across threads. The foreground
+/// task retains all QuickJS values, executor handles, and task state. It
+/// checks the receiver under the usual ownership and scope rules.
 pub(super) struct ActorCompletion<T = ()>(async_channel::Sender<std::result::Result<T, String>>);
 
 impl<T> ActorCompletion<T> {
@@ -758,9 +674,8 @@ impl<T> ActorCompletion<T> {
     }
 }
 
-/// The executors and window handle a deferred call needs, taken from the scope
-/// that is running now. Held rather than re-derived, so work that outlives the
-/// call — a queue that drives itself — does not need a `Ctx` it cannot have.
+/// Captures the executors and window handle from the current scope so work can
+/// continue without a `Ctx` after the call returns.
 pub(super) fn host_for(ctx: &Ctx<'_>, api: &str) -> JsResult<Host> {
     host(ctx, api)
 }
@@ -782,12 +697,9 @@ fn host(ctx: &Ctx<'_>, api: &str) -> JsResult<Host> {
     .map_err(|error| Exception::throw_type(ctx, &error.to_string()))
 }
 
-/// Re-enters script code in a fresh [`ScopePhase::Task`] scope.
-///
-/// The three steps are one unit and their order is the contract: open the scope,
-/// call the script, drain the jobs the call queued — all before the guard drops,
-/// because a continuation resumed by that drain is script code that will ask for
-/// a `cx` of its own.
+/// Opens a fresh [`ScopePhase::Task`] scope, calls the script, and drains any
+/// jobs it queued. Keep the guard alive through the drain so continuations can
+/// use `cx`.
 fn resume(
     host: &Host,
     policy: &Rc<Policy>,
@@ -803,8 +715,8 @@ fn resume(
             return;
         };
 
-        // `enter_with` and not `enter`: there is no enclosing frame to inherit
-        // from out here, so `enter` would reach for the default policy.
+        // Pass the captured policy explicitly. There's no enclosing call frame
+        // here, so inheriting a policy could select the default.
         let (guard, generation) = scope::enter_with_application(
             &runtime,
             window,
@@ -833,46 +745,40 @@ fn resume(
 type TaskId = u64;
 
 thread_local! {
-    /// Live tasks, so `cancel()` can reach work that has already been handed to
-    /// the executor, and so shutdown can release the script functions they hold.
-    /// A thread-local and not a field on the runtime because the VM, GPUI's
-    /// `App` and every task here are all main-thread only.
+    /// Live tasks on the main thread. The registry lets `cancel()` reach
+    /// scheduled tasks and shutdown release their script functions. GPUI's
+    /// `App`, the VM, and the tasks all run on this thread.
     static TASKS: RefCell<HashMap<TaskId, Rc<TaskState>>> = RefCell::new(HashMap::new());
     static NEXT_TASK_ID: Cell<TaskId> = const { Cell::new(1) };
 }
 
 struct TaskState {
     id: TaskId,
-    /// The JavaScript spelling of whatever created this task, for diagnostics.
+    /// The script API name for diagnostics.
     api: &'static str,
-    /// `None` means the task was created with `owner: null` and outlives every
-    /// view deliberately.
+    /// The owning view, if any. `owner: null` explicitly opts out of view
+    /// ownership.
     owner: Option<WeakEntity<ScriptView>>,
-    /// The authority the task was created under.
-    ///
-    /// Captured here rather than derived from the owner when the task resumes,
-    /// because an owner-less task has nothing to derive it from and would fall
-    /// back to the default policy — which for a plugin means running its timer
-    /// with the *host application's* permissions. A plugin's module top level
-    /// and its `init` both create tasks before its view exists, so this is the
-    /// ordinary case rather than an edge one.
+    /// The application policy active when the task started. Capture it
+    /// separately from the view. A plugin can start a task before its view
+    /// exists or omit the owner. Falling back to the default policy on
+    /// resumption would give that task the host application's permissions.
     policy: RefCell<Option<Rc<Policy>>>,
-    /// The evaluated application incarnation that created this work.
+    /// The application generation that created the task.
     application: Option<Rc<ApplicationGeneration>>,
     runtime: std::rc::Weak<ShellRuntime>,
     cancelled: Cell<bool>,
     done: Cell<bool>,
-    /// The script function to resume with: a timer handler, or a promise's
-    /// `resolve`. Held here rather than in the future so [`shutdown`] can
-    /// release it while the QuickJS runtime is still alive.
+    /// The timer handler or promise resolver. Store it here instead of in the
+    /// future so [`shutdown`] can release it while QuickJS is still alive.
     callback: RefCell<Option<Persistent<Function<'static>>>>,
-    /// A promise's `reject`, for work that can fail. Held for the same reason
-    /// and released at the same time.
+    /// The promise rejection handler for fallible work. Release it with the
+    /// resolver.
     rejection: RefCell<Option<Persistent<Function<'static>>>>,
     cancellation: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
-/// Whether a task may run now, and the owner its scope belongs to.
+/// Whether the task can run and which view owns its scope.
 enum Readiness {
     Ready(Option<Entity<ScriptView>>),
     Cancelled,
@@ -973,14 +879,11 @@ impl TaskState {
     }
 }
 
-/// Work whose result nobody awaits, run off the main thread.
+/// Runs background work without a waiting caller. The storage queue logs write
+/// failures. Scripts that need the result can await `flush`.
 ///
-/// The store's write queue is what this exists for. Nobody asked for the write,
-/// so there is no call to fail — a failure is logged, and a script that wants to
-/// be told awaits `flush` instead.
-///
-/// Takes a [`Host`] rather than a `Ctx` because the completion drives the queue
-/// again, and out there no script call is in progress to take one from.
+/// The completion handler starts the next write outside a script call, so it
+/// needs a captured [`Host`] rather than a `Ctx`.
 pub(super) fn detached_on(
     host: &Host,
     work: impl FnOnce() -> Result<(), String> + Send + 'static,
@@ -996,12 +899,9 @@ pub(super) fn detached_on(
     true
 }
 
-/// A promise something else will settle later.
-///
-/// [`blocking`] settles when its own work finishes. This is for a promise whose
-/// outcome is decided elsewhere — a `flush` waiting on a write another call
-/// started — so the resolver comes back as a closure the deciding code calls,
-/// once, from the main thread.
+/// Returns a promise and a closure to settle it once on the main thread.
+/// Unlike [`blocking`], this lets another operation determine the result. For
+/// example, `flush` can wait on a write started by an earlier call.
 pub(super) fn deferred<'js>(
     ctx: &Ctx<'js>,
     api: &'static str,
@@ -1114,12 +1014,10 @@ fn settle_actor_task(task: &Rc<TaskState>, host: &Host, outcome: std::result::Re
     finish(&task);
 }
 
-/// Creates a promise whose Send value is supplied by a socket or other actor.
-///
-/// The actor sends exactly one outcome. Its foreground receiver checks the
-/// channel on a short timer, never occupying a shared background worker, so a
-/// pending read cannot prevent a write or close command from being submitted to
-/// the actor.
+/// Creates a promise for one `Send` result from a socket or another actor. The
+/// foreground task polls the channel on a short timer. A pending read
+/// therefore cannot occupy a shared background worker needed to submit a write
+/// or close request.
 pub(super) fn actor_blocking<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
@@ -1184,13 +1082,9 @@ where
     Ok((promise, ActorCompletion(completion)))
 }
 
-/// A promise driven by a future on the background executor.
-///
-/// [`blocking`] is this with a synchronous closure in front; this one takes the
-/// future directly, which is what an asynchronous HostModule function hands
-/// over. Ownership, cancellation and scope restoration are identical — a call
-/// whose view has gone away leaves its promise pending rather than inventing an
-/// error for code that was asked to stop.
+/// Runs an asynchronous `HostModule` future on the background executor. Like
+/// [`blocking`], this restores the owner and scope before settling the
+/// promise. Cancellation or loss of the owning view leaves it pending.
 pub(super) fn awaiting<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
@@ -1248,19 +1142,13 @@ where
     Ok(promise)
 }
 
-/// A promise settled by work that must not run on this thread.
+/// Runs `work` on the background executor and settles the promise on the main
+/// thread in a fresh scope. Canceling leaves the promise pending.
 ///
-/// The filesystem surface is what this exists for. A capability check is cheap
-/// and stays here, on the calling thread, so a denial is still a thrown error at
-/// the call site rather than a rejected promise nobody awaited. The syscall
-/// behind it is not cheap and has no bound: a network volume, a cold disk or a
-/// large file blocks for as long as it likes, and blocking here blocks the frame
-/// *and* the VM — the interrupt budget cannot even see it, because the time is
-/// spent in the kernel rather than in script.
-///
-/// So `work` runs on the background executor and the promise settles back on the
-/// main thread, in a scope of its own like any other resumption. A cancelled
-/// task leaves its promise pending for ever, which is what cancellation means.
+/// For filesystem calls, check capabilities on the calling thread so a denial
+/// throws at the call site. Run the system call in the background. A network
+/// volume, cold disk, or large file can stall the frame and the VM. The script
+/// interrupt budget cannot interrupt a blocking system call.
 pub(super) fn blocking<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
@@ -1426,10 +1314,8 @@ fn register_unchecked(task: TaskState) -> Rc<TaskState> {
     task
 }
 
-/// Marks a task finished and drops it from the registry.
-///
-/// Reaping here rather than sweeping later keeps a long-lived application from
-/// accumulating one entry per elapsed timer.
+/// Marks the task finished and removes it immediately so the registry does not
+/// accumulate expired timers.
 fn finish(task: &Rc<TaskState>) {
     task.done.set(true);
     task.callback.replace(None);
@@ -1438,13 +1324,12 @@ fn finish(task: &Rc<TaskState>) {
     TASKS.with_borrow_mut(|tasks| tasks.remove(&task.id));
 }
 
-/// `handle.cancel()`.
+/// Cancels a task before the next timer tick or sleep resolution. A canceled
+/// sleep leaves its promise pending.
 ///
-/// A timer stops before its next tick and a sleep's promise is never settled.
-/// JavaScript has no way to interrupt a promise chain that is already running,
-/// so cancelling a `gpui.spawn` means the runtime stops adopting its outcome —
-/// the chain itself runs on until its next host-owned await point, where the
-/// owner and cancellation checks apply again.
+/// JavaScript cannot interrupt a running promise chain. Canceling `cx.spawn`
+/// stops the runtime from adopting its outcome. The chain can still run until
+/// its next host-managed await point checks ownership and cancellation.
 fn cancel(id: TaskId) {
     let Some(task) = TASKS.with_borrow_mut(|tasks| tasks.remove(&id)) else {
         return;
@@ -1458,8 +1343,7 @@ fn cancel(id: TaskId) {
     task.policy.replace(None);
 }
 
-/// `handle.is_done()`. A task the registry has forgotten has run or been
-/// cancelled; either way there is nothing more to wait for.
+/// Returns true once the task finishes or is canceled and leaves the registry.
 fn is_done(id: TaskId) -> bool {
     TASKS.with_borrow(|tasks| tasks.get(&id).is_none_or(|task| task.done.get()))
 }
@@ -1468,13 +1352,10 @@ fn is_done(id: TaskId) -> bool {
 // Arguments and diagnostics
 // ---------------------------------------------------------------------------
 
-/// Reads `opts.owner`, defaulting to the view whose call is in progress.
-///
-/// `null` is the deliberate opt-out for work that must outlive its view. Any
-/// other view is refused rather than silently ignored: the engine can only
-/// resolve the current view's script instance back to its entity, and a task
-/// that quietly took the wrong owner would keep running after the panel it was
-/// meant to follow had closed — exactly the bug ownership exists to prevent.
+/// Reads `opts.owner`. The current view is the default. Pass `null` for work
+/// that must outlive the view. Reject other views because the engine can
+/// resolve only the current script instance to an entity. Choosing the wrong
+/// owner could leave tasks running after a panel closed.
 fn owner_from_options<'js>(
     ctx: &Ctx<'js>,
     opts: Option<&Value<'js>>,
@@ -1543,8 +1424,8 @@ fn outside_host_call(ctx: &Ctx<'_>, api: &str) -> rquickjs::Error {
     )
 }
 
-/// Renders a thrown value the way its author would want to read it: message
-/// first, then the script stack that produced it.
+/// Formats a thrown value with the message first and the script stack after
+/// it.
 fn describe_value<'js>(ctx: &Ctx<'js>, value: &Value<'js>) -> String {
     if let Some(exception) = value.as_exception() {
         let message = exception.message().unwrap_or_else(|| "error".to_owned());
@@ -1578,24 +1459,23 @@ mod tests {
         (runtime, context)
     }
 
-    /// The scheduler alone on `globalThis.gpui`, which is all these tests need.
+    /// Installs the scheduler's global functions without loading the full
+    /// prelude.
     fn install_module(ctx: &Ctx<'_>) {
         let module = Object::new(ctx.clone()).expect("module");
         install(ctx, &module).expect("install");
         ctx.globals().set("gpui", module).expect("globals");
 
-        // `cx` composes its members in the prelude, which these tests do not
-        // load. The factory is the one piece of it `context_object` reaches
-        // for, so stand in for it rather than teaching the runtime to cope
-        // with a half-built module.
+        // Supply the `__context_members` factory that `context_object`
+        // normally gets from the prelude.
         ctx.eval::<Value, _>(
             "globalThis.__gpui = { __context_members: (check) => ({ theme: () => (check(), null) }) };",
         )
         .expect("context members");
     }
 
-    /// The failure this module exists to prevent: without a drain, a resolved
-    /// promise's `.then` never runs and nothing says so.
+    /// Resolving a promise queues the `then` callback. The host must drain the
+    /// queue to run it.
     #[test]
     fn drain_jobs_runs_pending_promise_callbacks() {
         let (runtime, context) = context();
@@ -1628,7 +1508,6 @@ mod tests {
         });
     }
 
-    /// A drain with nothing queued is a no-op, not a hang.
     #[test]
     fn drain_jobs_returns_when_the_queue_is_empty() {
         let (runtime, context) = context();
@@ -1644,8 +1523,7 @@ mod tests {
         assert_send::<ActorCompletion>();
     }
 
-    /// Scheduling needs a window and an executor, both of which only exist
-    /// during a host call. Saying so beats scheduling against a dead frame.
+    /// `cx.sleep` needs a host call to obtain the window handle and executors.
     #[test]
     fn sleep_outside_a_host_call_reports_clearly() {
         let (_runtime, context) = context();
@@ -1678,9 +1556,8 @@ mod tests {
         assert!(message.contains("non-negative"), "{message}");
     }
 
-    /// `gpui.spawn` needs no scope — an application starts work at module top
-    /// level, before there is a window — and a rejection nobody handled must
-    /// still settle the task rather than vanish.
+    /// The `__spawn` binding can start work without a view or window. A
+    /// rejected promise must still mark the task as done.
     #[test]
     fn spawn_adopts_a_rejected_promise() {
         let (runtime, context) = context();
@@ -1736,8 +1613,8 @@ mod tests {
         });
     }
 
-    /// A synchronous throw is reported the same way a rejection is, and does not
-    /// escape into the caller as a live exception.
+    /// A synchronous exception in the task body is reported like a promise
+    /// rejection instead of propagating to the caller.
     #[test]
     fn spawn_survives_a_body_that_throws_at_once() {
         let (_runtime, context) = context();
@@ -1770,8 +1647,8 @@ mod tests {
         });
     }
 
-    /// An owner that is not the view in progress is refused rather than quietly
-    /// downgraded to "no owner", which would defeat the point of ownership.
+    /// Reject a different view as the owner. Ignoring it could let the task
+    /// outlive that view.
     #[test]
     fn an_unknown_owner_is_refused() {
         let (_runtime, context) = context();
@@ -1813,7 +1690,7 @@ mod tests {
 
         assert!(is_done(task.id));
         assert!(TASKS.with_borrow(|tasks| !tasks.contains_key(&task.id)));
-        // The handle keeps answering after the entry is gone.
+        // `is_done` also returns true for an unknown ID.
         assert!(is_done(task.id + 10_000));
     }
 
@@ -1861,8 +1738,9 @@ mod tests {
         let old_generation = ApplicationGeneration::new(1);
         let replacement_generation = ApplicationGeneration::new(2);
 
-        // The replacement can create work before an old event re-enters during
-        // reload. A task-id checkpoint would put these on the wrong sides.
+        // An event from the old generation can create a task after the
+        // replacement starts work. Task IDs alone can't distinguish the
+        // generations.
         let replacement = TaskState::new("replacement", None, None)
             .with_application(replacement_generation.clone());
         replacement.policy.replace(Some(reloaded_policy.clone()));
@@ -1941,8 +1819,8 @@ mod tests {
         std::mem::forget(runtime);
     }
 
-    /// The rule from §12.3: work whose panel has closed must not run. Note it is
-    /// skipped, not cancelled — nobody called `cancel`, the owner simply left.
+    /// Skip work after the panel closes (§12.3). Losing the owner is distinct
+    /// from calling `cancel`.
     #[gpui::test]
     async fn a_task_whose_owner_is_gone_is_skipped(cx: &mut gpui::TestAppContext) {
         use gpui::AppContext as _;
@@ -1965,9 +1843,9 @@ mod tests {
         assert!(matches!(task.readiness(), Readiness::OwnerGone));
         finish(&task);
 
-        // The QuickJS runtime is leaked on purpose: `ScriptView` holds a
-        // `Persistent`, test teardown order is not ours to choose, and a
-        // `Persistent` released after its runtime aborts the process.
+        // Keep the runtime alive through test teardown. GPUI controls when it
+        // drops the view. If the runtime drops before the view's `Persistent`
+        // value, releasing that value aborts the process.
         std::mem::forget(runtime);
     }
 }
@@ -1991,14 +1869,10 @@ mod policy_capture_tests {
     use super::*;
     use crate::capability::Capabilities;
 
-    /// The P0 this closed: a task created before its view exists.
-    ///
-    /// A plugin's module top level and its `init` both run with no view — the
-    /// view is what they are building — so a timer, a `spawn` or an awaited
-    /// `fs` call there has no owner to take a policy from. Deriving one at
-    /// resume time therefore fell back to the *default* policy, which for a
-    /// plugin host is the grant of the application it is embedded in. Capturing
-    /// at creation is what makes the task keep its own.
+    /// A plugin can start work before it has a view. Its tasks must capture
+    /// the current policy at creation even without a view owner. Looking up
+    /// the default when they resume could give them the host application's
+    /// permissions.
     #[test]
     fn a_task_records_the_policy_it_was_created_under() {
         let plugin = crate::policy::Policy::new().with_capabilities(
@@ -2007,11 +1881,10 @@ mod policy_capture_tests {
         crate::policy::set_default(plugin);
         let expected = crate::policy::default();
 
-        // No owner: exactly the case that used to lose the policy.
         let task = TaskState::new("test", None, None);
         assert!(Rc::ptr_eq(&task.policy(), &expected));
 
-        // The host reconfigures for something else. The task keeps its own.
+        // Changing the host's default must not change the task's policy.
         crate::policy::set_default(crate::policy::Policy::new());
         assert!(task.policy().capabilities().has_read_access());
         assert!(!crate::policy::default().capabilities().has_read_access());

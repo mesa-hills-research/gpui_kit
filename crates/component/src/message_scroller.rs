@@ -290,8 +290,8 @@ impl MessageScroller {
 
     /// Customize the built-in jump button without replacing its scroll action.
     ///
-    /// The callback receives the fully configured Button, so its variant,
-    /// semantic size, icon, tooltip, or instance styling may be adjusted.
+    /// The callback receives a fully configured `Button`. You can change its
+    /// variant, semantic size, icon, tooltip, or instance styling.
     pub fn with_jump_button_renderer(
         mut self,
         renderer: impl FnOnce(Button) -> Button + 'static,
@@ -311,11 +311,10 @@ impl MessageScroller {
 
     /// Fade the transcript's bottom edge into `color`.
     ///
-    /// A partially visible row melts into the surface behind the scroller
-    /// instead of clipping mid-line. The fade shows only while the reader is
-    /// away from the live edge — at the bottom nothing is clipped. Pass the
-    /// color of that surface; the fade is off by default and sits under the
-    /// jump button.
+    /// Pass the color of the surface behind the scroller. While the reader is
+    /// away from the bottom, the last partially visible row fades into that
+    /// surface instead of being cut off mid-line. At the bottom nothing is
+    /// clipped. The fade sits under the jump button and is off by default.
     pub fn with_bottom_fade(mut self, color: impl Into<Hsla>) -> Self {
         self.bottom_fade = Some(color.into());
         self
@@ -373,17 +372,17 @@ impl RenderOnce for MessageScroller {
         let row_inset_left = list_style.padding.left.take();
         let row_inset_right = list_style.padding.right.take();
 
-        // Read the count outside the row closure: the list holds a mutable
-        // borrow of its state while rendering rows, so the closure must not
-        // borrow it again. The count is stable within one render pass.
+        // Read the count before rendering rows. The list borrows its state
+        // mutably while rendering, so the row closure can't borrow it again.
+        // The count stays fixed throughout the pass.
         let item_count = list_state.item_count();
         let list = list(list_state.clone(), move |index, window, cx| {
             div()
                 .w_full()
                 .min_w_0()
                 .px_3()
-                // Spacing between rows only, like a CSS gap: the list's own
-                // bottom padding owns the gap after the last row.
+                // Space only adjacent rows like a CSS gap. Bottom padding
+                // provides the space after the last row.
                 .when(index + 1 < item_count, |this| this.pb_8())
                 .when_some(row_inset_left, |this, left| this.pl(left))
                 .when_some(row_inset_right, |this, right| this.pr(right))
@@ -436,9 +435,8 @@ impl RenderOnce for MessageScroller {
             .min_h_0()
             .overflow_hidden()
             .child(viewport)
-            // Keep vertical wheel scrolling from leaking into an ancestor
-            // scroller (like in Table): the mask consumes vertical-dominant
-            // wheel events while the list can move and chains to the ancestor
+            // As in Table, consume wheel events with a dominant vertical
+            // component while the list can scroll. Pass them to the ancestor
             // only at the edges.
             .child(ScrollableMask::new(Axis::Vertical, &list_state).id(root_id.clone()))
             .when(self.jump_button && jump_button_visibility > 0., |this| {
@@ -454,10 +452,10 @@ impl RenderOnce for MessageScroller {
                         .justify_center()
                         .opacity(jump_button_visibility)
                         .child(
-                            // No explicit width or height: Button sizes an
-                            // icon-only button as a square on its own, and a
-                            // renderer that adds a label or another semantic
-                            // size must be able to change the layout.
+                            // Leave width and height unset. `Button` already
+                            // makes an icon-only button square. A custom
+                            // renderer may need room for a label or a different
+                            // semantic size.
                             Button::new((root_id, "jump-to-latest"))
                                 .secondary()
                                 .icon(IconName::ArrowDown)

@@ -10,9 +10,7 @@ pub use icon::{IconName, IconNamed};
 #[cfg(feature = "fonts")]
 pub mod fonts;
 
-/// Embed application assets for GPUI Component.
-///
-/// This assets provides icons svg files for [IconName].
+/// Embedded SVG icons for GPUI Component's [IconName].
 ///
 /// ## Usage
 ///
@@ -24,11 +22,10 @@ pub mod fonts;
 ///
 /// ## Platform Differences
 ///
-/// - **Native (Desktop)**: Icons are embedded in the binary using RustEmbed
-/// - **WASM (Web)**: Icons are downloaded from CDN using web_sys::Request
-///   - This significantly reduces WASM bundle size
-///   - Icons are downloaded on-demand when first used
-///   - Downloaded icons are cached in memory
+/// - On native desktops, RustEmbed embeds icons in the binary.
+/// - On the web, `reqwest` downloads each icon from the configured endpoint on
+///   first use and caches it in memory. Keeping icons out of the WebAssembly
+///   bundle makes it much smaller.
 #[cfg(not(target_family = "wasm"))]
 mod native_assets;
 
@@ -41,7 +38,7 @@ pub use native_assets::{AllAssets, Assets};
 #[cfg(target_family = "wasm")]
 pub use wasm_assets::Assets;
 
-/// On WASM, the complete catalog uses the same on-demand CDN source.
+/// On WebAssembly the full catalog uses the same on-demand downloads.
 #[cfg(target_family = "wasm")]
 pub use wasm_assets::Assets as AllAssets;
 
@@ -53,7 +50,7 @@ pub mod __private {
     pub use gpui::{AssetSource, Result, SharedString};
 }
 
-/// Embed only the selected icons in a native or WebAssembly application.
+/// Embeds only the selected icons in a native or WebAssembly application.
 ///
 /// ```ignore
 /// use gpui_kit::assets::{icon_assets, IconName};
@@ -61,10 +58,9 @@ pub mod __private {
 /// // gpui_kit::application().with_assets(AppAssets)
 /// ```
 ///
-/// Unlisted paths return `Ok(None)`. The selected SVG bytes are borrowed from
-/// static storage; loading them does not copy them or build a runtime cache.
-/// This source contains only the selected icons. Applications using components
-/// can compose it with `Assets` to retain their default icons.
+/// The source borrows SVG bytes from static storage without copying them or
+/// building a runtime cache. It returns `Ok(None)` for unlisted paths. Combine
+/// it with `Assets` to keep the default icons for components.
 #[macro_export]
 macro_rules! icon_assets {
     ($vis:vis $name:ident, [$($icon:ident),* $(,)?]) => {

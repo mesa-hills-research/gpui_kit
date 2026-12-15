@@ -148,7 +148,7 @@ fn is_speech_denied(status: SFSpeechRecognizerAuthorizationStatus) -> bool {
         || status == SFSpeechRecognizerAuthorizationStatus::Restricted
 }
 
-/// Ask for speech recognition access; the answer arrives as an [`Event`].
+/// Request speech recognition access. The answer arrives as an [`Event`].
 fn request_authorization(events: Sender<Event>) {
     let handler = RcBlock::new(move |status: SFSpeechRecognizerAuthorizationStatus| {
         _ = events.try_send(Event::Authorized(
@@ -381,7 +381,7 @@ impl Recognition {
         }
     }
 
-    /// Handle one framework event; returns whether the recognition is done.
+    /// Handle one framework event and return whether recognition has finished.
     fn on_event(&mut self, event: Event, cx: &mut App) -> bool {
         if self.done {
             return true;
@@ -419,10 +419,10 @@ impl Recognition {
         self.done
     }
 
-    /// Results carry the whole text of the request so far, except that some
-    /// macOS versions start over after a pause: the result that ends an
-    /// utterance has metadata, and the next one may no longer include its
-    /// text. Commit that utterance as a phrase only once it is dropped.
+    /// Results normally include all text recognized for the request so far.
+    /// Some macOS versions start over after a pause. Metadata marks the last
+    /// result in an utterance. Commit that utterance as a phrase only when a
+    /// later result drops its text.
     fn on_result(&mut self, text: String, is_final: bool, ends_utterance: bool, cx: &mut App) {
         if let Some(utterance) = self.utterance.take()
             && starts_over(&utterance, &text)
@@ -466,10 +466,9 @@ impl Recognition {
 /// Whether `text`, the result after the one that ended `utterance`, starts a new
 /// utterance instead of carrying `utterance` on.
 ///
-/// A result that carries it on may still revise its words, punctuation or case
-/// ("Hello word" becomes "Hello world, how"), so an exact prefix is too strict;
-/// a result that starts over shares almost nothing with it. Less than half of
-/// `utterance` in common means it started over.
+/// A continuation can revise words, punctuation, or case. For example, "Hello
+/// word" can become "Hello world, how". Treat `text` as a new utterance only if
+/// the common prefix covers less than half the characters in `utterance`.
 fn starts_over(utterance: &str, text: &str) -> bool {
     let common = utterance
         .chars()
@@ -489,8 +488,8 @@ fn needs_space(before: char, after: char) -> bool {
         && !is_unspaced_script(after)
 }
 
-/// Characters of scripts written without spaces between words: Chinese,
-/// Japanese and their punctuation.
+/// Match Chinese and Japanese characters and punctuation. These scripts don't
+/// require spaces between words.
 fn is_unspaced_script(c: char) -> bool {
     matches!(c,
         '\u{3000}'..='\u{30FF}'

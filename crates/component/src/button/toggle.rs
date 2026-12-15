@@ -88,7 +88,7 @@ impl Toggle {
         self
     }
 
-    /// Set the checked state of the toggle, default: false
+    /// Set whether the toggle is checked. Defaults to `false`.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self

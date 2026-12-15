@@ -1,8 +1,8 @@
-//! Reads this process' DRM `fdinfo` counters, the per-client GPU accounting the
-//! kernel publishes and tools like `nvtop` and `intel_gpu_top` read. amdgpu,
-//! i915, xe and panfrost fill it in; a driver that does not — nvidia's
-//! proprietary one, which keeps its accounting in NVML — leaves the HUD without
-//! a GPU reading rather than showing a flat zero.
+//! Reads the DRM `fdinfo` counters for this process. The kernel publishes GPU
+//! usage per client for tools such as `nvtop` and `intel_gpu_top`. The amdgpu,
+//! i915, xe, and panfrost drivers provide these counters. NVIDIA's proprietary
+//! driver uses NVML instead. For drivers without `fdinfo` counters the HUD
+//! omits the GPU reading rather than showing zero.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -42,9 +42,9 @@ impl Probe {
         Some(Self { last: None })
     }
 
-    /// The busiest engine, not the sum over all of them: render, copy and video
-    /// decode run concurrently, so adding them up can pass 100% while the GPU
-    /// still has headroom.
+    /// Reports the busiest engine. Rendering, copying, and video decoding can
+    /// run in parallel, so their sum can exceed 100% even when the GPU has
+    /// capacity to spare.
     pub(super) fn sample(&mut self) -> Option<f32> {
         let busy = engine_nanoseconds()?;
         let now = Instant::now();

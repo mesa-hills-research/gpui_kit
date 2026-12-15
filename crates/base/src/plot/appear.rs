@@ -1,14 +1,14 @@
-//! The appear motion shared by every [`Plot`](super::Plot): how far its data
-//! marks have drawn in since the plot was first painted.
+//! Tracks how far each [`Plot`](super::Plot) has drawn its marks since the
+//! first paint.
 //!
-//! This is behavior only. A plot decides what appearing looks like — a line
-//! revealed from the left, bars growing from zero — and a styled layer
-//! projects the timing through [`PlotMotion`](crate::PlotMotion).
+//! Each plot decides how to draw the animation. A line might appear from the
+//! left or bars might grow from zero. The styled layer supplies the timing
+//! through [`PlotMotion`](crate::PlotMotion).
 //!
-//! The appear lives in the plot's element state, so a plot that stops being
-//! painted — a row a virtual list scrolled away — forgets it and draws in again
-//! when it comes back. A [`PlotAppearScope`] around the list remembers which
-//! plots have finished, for as long as the scope itself is painted.
+//! The animation state belongs to the plot element. If a row in a virtual list
+//! scrolls out of view, the plot loses that state and starts over when it
+//! returns. A [`PlotAppearScope`] around the list remembers which plots have
+//! finished as long as the scope keeps painting.
 use std::{cell::RefCell, collections::HashMap, panic::Location, rc::Rc};
 
 use gpui::{
@@ -21,22 +21,22 @@ use crate::{
     motion::{Easing, Presence},
 };
 
-/// How far a plot's data marks have appeared this frame, handed to
-/// [`Plot::appear`](super::Plot::appear).
+/// Progress of the plot's entrance animation this frame. The plot receives this
+/// value in [`Plot::appear`](super::Plot::appear).
 ///
-/// The appear starts on the first frame a plot's id is painted and runs over
-/// the active [`PlotMotion`](crate::PlotMotion)'s appear. Base's default
-/// duration is zero, and reduced motion skips it, so a plot is then complete
-/// from its first frame.
+/// The animation starts the first time the plot ID is painted and uses the
+/// timing in the active [`PlotMotion`](crate::PlotMotion). Base defaults to a
+/// duration of zero. With that default or with reduced motion, the plot appears
+/// in full on the first frame.
 #[derive(Clone)]
 pub struct PlotAppear {
-    /// Linear time through the appear, from `0` to `1`.
+    /// Linear progress through the animation from `0` to `1`.
     time: f32,
     easing: Easing,
 }
 
 impl PlotAppear {
-    /// A finished appear: every mark is complete.
+    /// A completed animation with every mark fully drawn.
     pub fn complete() -> Self {
         Self {
             time: 1.,
@@ -44,10 +44,10 @@ impl PlotAppear {
         }
     }
 
-    /// How far the whole plot has appeared, from `0` to `1`, eased.
+    /// Progress of the whole animation after easing, from `0` to `1`.
     pub fn progress(&self) -> f32 {
-        // Charts read this per mark on every frame, long after the appear is
-        // done, so a finished appear skips sampling the curve.
+        // Charts call this for every mark on every frame, so skip the curve
+        // once the animation ends.
         if self.time >= 1. {
             return 1.;
         }
@@ -61,10 +61,11 @@ impl PlotAppear {
 
     /// How far mark `index` of `count` has appeared, from `0` to `1`, eased.
     ///
-    /// The marks start one after another across the first `spread` of the
-    /// appear (`0..1`) and each runs for the rest of it, so the last mark
-    /// still finishes with the appear however many marks there are. A `spread`
-    /// of `0` moves every mark together.
+    /// `spread` sets the fraction of the animation over which the marks start,
+    /// one after another. It's clamped to `0..=0.95`. Each mark animates for `1
+    /// - spread` of the total duration, so the last mark finishes on time
+    /// regardless of the mark count. A `spread` of `0` starts all marks
+    /// together.
     pub fn staggered(&self, index: usize, count: usize, spread: f32) -> f32 {
         if count <= 1 || self.time >= 1. {
             return self.progress();
@@ -89,35 +90,39 @@ thread_local! {
     static SCOPES: RefCell<Vec<Appeared>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Remembers which plots inside it have finished appearing, so a plot that is
-/// painted again after a gap — a row a virtual list scrolled out of view and
-/// back — shows its data whole instead of drawing in again.
+/// Remembers which plots have finished animating. For example, when a row in a
+/// virtual list scrolls out of view and back, the plot reappears with all its
+/// data in place.
 ///
-/// Wrap the list, or whatever region repaints its plots on and off, in one:
+/// Wrap the list or any region that paints its plots intermittently:
 ///
 /// ```ignore
 /// PlotAppearScope::new(("transcript", conversation_id), list(state, render_row).flex_1())
 /// ```
 ///
-/// A plot is remembered by its global element id and its
-/// [`Plot::appear_generation`](super::Plot::appear_generation), once its appear
-/// has finished; a new generation still replays it, and one taken away
-/// mid-appear draws in again from the start. The memory is the scope's own
-/// element state: it lasts while the scope is painted every frame and goes with
-/// it, so a view that is closed, or a scope whose id changes — name it after the
-/// content, such as a conversation — draws its plots in afresh. The innermost
-/// scope wins. Without one, every plot draws in each time it is painted anew.
+/// When a plot finishes animating, the scope records its global element ID and
+/// [`Plot::appear_generation`](super::Plot::appear_generation). A new
+/// generation replays the animation. A plot removed before it finishes starts
+/// over when it returns.
 ///
-/// The scope takes no part in layout: it hands on its child's layout, so a
-/// child that sizes itself, such as a `list`, keeps doing so.
+/// The scope keeps these records in its element state for as long as it paints
+/// every frame. Closing the view or changing the scope ID resets the
+/// animations. Use an ID that identifies the content, such as a conversation
+/// ID.
+///
+/// If scopes nest, the innermost one takes precedence. Without a scope, a plot
+/// replays its animation each time it reappears.
+///
+/// The scope passes through its child's layout, so a child such as a `list` can
+/// still size itself.
 pub struct PlotAppearScope {
     id: ElementId,
     child: Option<AnyElement>,
 }
 
 impl PlotAppearScope {
-    /// Remember the appears of the plots in `child` under `id`, unique among
-    /// its siblings.
+    /// Remember which plots in `child` have finished animating. Give the scope
+    /// an `id` unique among its siblings.
     pub fn new(id: impl Into<ElementId>, child: impl IntoElement) -> Self {
         Self {
             id: id.into(),
@@ -240,8 +245,8 @@ pub(super) fn track_appear(
         return PlotAppear::complete();
     };
     let easing = policy.curve().clone();
-    // Presence keeps the linear time so the marks can each ease over their
-    // own slice of it; see `PlotAppear::staggered`.
+    // Keep time linear in `Presence` so each mark can apply its own easing
+    // during its interval. See `PlotAppear::staggered`.
     let sample = Presence::new((ElementId::Integer(generation), APPEAR), true)
         .transition(policy.easing(Easing::Linear))
         .sample(window, cx);
@@ -518,8 +523,8 @@ mod tests {
         );
     }
 
-    /// The memory goes with the scope: a scope under a new id, or one that
-    /// stops being painted, draws its plots in afresh.
+    /// The scope retains the state. If its ID changes or painting stops, the
+    /// plots animate in again on the next paint.
     #[gpui::test]
     fn test_scope_forgets_when_it_goes(cx: &mut TestAppContext) {
         let (window, _) = open_scoped(cx, Some(0));

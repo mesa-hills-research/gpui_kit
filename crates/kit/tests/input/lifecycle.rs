@@ -1,4 +1,4 @@
-//! Shared contracts at the styled Input, Textarea and Editor boundaries.
+//! Shared contracts at the styled Input, Textarea, and Editor boundaries.
 use gpui_kit::{
     App, AppContext, ClipboardItem, Context, ElementId, ElementInputHandler, Entity, InputHandler,
     Render, Subscription, TestAppContext, Window, WindowHandle,

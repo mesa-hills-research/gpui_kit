@@ -27,7 +27,7 @@ fn main() {
         gpui_kit::init(cx);
 
         // Opens a window with a `Root` wrapping the view, so dialogs, sheets,
-        // notifications and menus work in it.
+        // notifications, and menus work in it.
         gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example))
             .expect("Failed to open window");
     });

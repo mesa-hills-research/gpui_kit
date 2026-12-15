@@ -1,20 +1,21 @@
-//! A recognizer that needs no service, permission or network: it types a
-//! scripted passage as you speak, so the whole flow can be tried anywhere,
-//! including on Linux.
+//! This recognizer types a scripted passage as you speak. It works even on
+//! Linux and needs no speech recognition service, speech permission, or network
+//! access.
 //!
-//! It does not recognize words, but it follows your voice: tokens appear only
-//! while the input is loud enough to be speech, and a pause ends the sentence.
+//! It responds to volume rather than recognizing words. Tokens appear only
+//! while the audio is loud enough to count as speech. A pause ends the
+//! sentence.
 
 use gpui_kit::App;
 use gpui_kit::component::speech::{RecognitionSession, SpeechError, SpeechRecognizer, SpeechSink};
 
-/// Speech per recognized token: 0.25 s at 16 kHz.
+/// Each token takes 0.25 s of speech at 16 kHz.
 const SAMPLES_PER_TOKEN: usize = 4_000;
 
 /// Audio is judged speech or silence in windows of 20 ms.
 const WINDOW_SAMPLES: usize = 320;
 
-/// A pause this long ends the sentence: 0.8 s.
+/// A pause of 0.8 s ends the sentence.
 const PAUSE_SAMPLES: usize = 12_800;
 
 /// A window counts as speech above about -40 dBFS, well over a quiet room's

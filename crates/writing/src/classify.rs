@@ -1,19 +1,23 @@
-//! Whether text is code or prose.
+//! Distinguishes code from prose.
 //!
-//! The classifier reads the text before the caret a word at a time, as it
-//! was typed. Each word gets a code vote and a prose vote from its spelling.
-//! An underscore, a call, an operator or a keyword rare in English is code,
-//! and a function word or a plain English word is prose. Paths, URLs and
-//! Markdown markup vote neither way. A line's score is the mean of its
-//! votes and its density of code symbols, with a little for an indent, a
-//! comment lead or a Markdown lead. The lines above count through a decayed
-//! mean of their scores, which a closing fence resets, since prose follows a
-//! block of code. At the caret the line counts as many times as it has
-//! words, against two for the lines above. The text is code when the sum
-//! passes zero, inside a fence, and inside an inline span of backticks.
+//! The classifier reads the text before the caret one word at a time, in typing
+//! order. Each word's spelling gives it a vote for code and a vote for prose.
+//! An underscore, a call, an operator, or a keyword rare in English suggests
+//! code. Function words and ordinary English words suggest prose. Paths, URLs,
+//! and Markdown markup count toward neither.
 //!
-//! The spell checker skips lines that score as code, and the word
-//! suggestions draw on the document alone in code and never learn from it.
+//! A line's score combines its mean vote with the density of code symbols.
+//! Indentation and comment or Markdown markers at the start of a line make
+//! smaller contributions. Earlier lines contribute a weighted mean that gives
+//! less weight to older lines. A closing fence resets that mean because prose
+//! usually follows a code block.
+//!
+//! At the caret, the current line gets one vote per word. Earlier lines
+//! together get two votes. A positive score means code. Text inside a fence or
+//! inline backticks always counts as code.
+//!
+//! The spell checker skips lines classified as code. In code, suggestions use
+//! only the current document and never learn from it.
 
 use crate::text::{floor_char_boundary, line_start};
 use std::cell::RefCell;
@@ -42,12 +46,12 @@ const SYMBOL_FULL: f64 = 0.15;
 const INDENT: f64 = 0.25;
 
 /// Added for a line that starts with a Markdown heading, bullet, quote,
-/// number or table row.
+/// number, or table row.
 const MARKUP_LEAD: f64 = -0.2;
 
-/// Added for a line that starts with `//` or `/*`, and for a `#` lead as far
-/// as the lines above read as code, where it opens a comment rather than a
-/// heading.
+/// Added for lines starting with `//` or `/*`. For a leading `#`, the weight
+/// depends on how strongly earlier lines suggest code. In code, `#` starts a
+/// comment rather than a heading.
 const COMMENT: f64 = 0.6;
 
 /// The context at which a `#` lead counts fully as a comment.
@@ -62,8 +66,8 @@ const CONTEXT_DECAY: f64 = 0.5;
 /// The share of the context a blank line keeps.
 const BLANK_LINE_DECAY: f64 = 0.5;
 
-/// The context at the start of a text and after a closing fence, which
-/// leans to prose.
+/// Initial context at the start of the text and after a closing fence. It
+/// favors prose.
 const START_CONTEXT: f64 = -0.3;
 
 /// English function words that aren't keywords in common languages.
@@ -98,8 +102,8 @@ const WEAK_KEYWORDS: &str = "abs arg args bash bin bool buf cd cfg char cls cmd 
     node null num obj opt php pkg private ptr public python req res rm self sql src static str \
     string sum tmp usr val vim void xml";
 
-/// Keywords that are English words. At the head of a line and in lowercase
-/// they open code more often than a sentence, which would be capitalised.
+/// Keywords that also occur in English. At the start of a line, lowercase
+/// suggests code because a sentence would usually start with a capital.
 const HEAD_KEYWORDS: &str = "as assert break case catch class continue delete do else export \
     finally for from function if import include let mod namespace new package print raise \
     require return switch this throw try use using while with";
@@ -125,7 +129,7 @@ const EXTENSIONS: &[&str] = &[
     "cfg", "ini", "log", "sql", "xml", "rb", "php",
 ];
 
-/// Units after a number, as in `5th`, `10px` or `3pm`.
+/// Units after a number, as in `5th`, `10px`, or `3pm`.
 const NUMBER_UNITS: &[&str] = &[
     "st", "nd", "rd", "th", "s", "k", "m", "b", "x", "px", "pt", "am", "pm", "ms", "mb", "gb", "kb",
 ];
@@ -142,7 +146,8 @@ pub(crate) enum TextContext {
 /// What a word's spelling says about it.
 #[derive(Clone, Copy)]
 enum Flag {
-    /// A Markdown heading, bullet, quote, number, table row, rule or `**`.
+    /// Markdown syntax. Includes headings, bullets, quotes, and numbered items
+    /// as well as table rows, rules, and `**`.
     Markup,
     /// A web or email address.
     Url,
@@ -186,7 +191,7 @@ enum Flag {
     EndsSentence,
     /// A keyword in lowercase at the head of the line.
     HeadKeyword,
-    /// `//`, `/*` or `*/` at the head of the line.
+    /// `//`, `/*`, or `*/` at the head of the line.
     CommentHead,
     /// A capitalised word at the head of the line.
     CapitalisedHead,
@@ -376,7 +381,8 @@ const INFIX_CHARS: u128 = ascii_set(b"=!<>-:+*&|^%");
 const DIGITS: u128 = ascii_set(b"0123456789");
 const SYMBOLS: u128 = ascii_set(CODE_SYMBOLS.as_bytes());
 
-/// `word` in ASCII lowercase, in `buffer`, when it could be in a word list.
+/// Copies `word` into `buffer` in lowercase for a word list lookup.
+/// Returns `None` for non-ASCII words and words too long for the buffer.
 fn lowercase_in<'a>(word: &str, buffer: &'a mut [u8; 16]) -> Option<&'a str> {
     if word.len() > buffer.len() || !word.is_ascii() {
         return None;
@@ -387,7 +393,8 @@ fn lowercase_in<'a>(word: &str, buffer: &'a mut [u8; 16]) -> Option<&'a str> {
     std::str::from_utf8(lower).ok()
 }
 
-/// A heading's `#`s, a bullet, a quote or a list number, at a line's head.
+/// Checks for a heading marker (`#`), bullet, block quote marker, or list
+/// number at the start of a line.
 fn is_markup_lead(token: &str) -> bool {
     let bytes = token.as_bytes();
     match bytes {
@@ -414,8 +421,8 @@ fn is_url(token: &str) -> bool {
     token.contains("://") || token.starts_with("www.") || is_domain(token) || is_email(token)
 }
 
-/// A domain name, such as `example.com/path`, maybe in a Markdown link's
-/// bracket.
+/// A domain name like `example.com/path`, possibly inside the brackets of a
+/// Markdown link.
 fn is_domain(token: &str) -> bool {
     let rest = token.strip_prefix('[').unwrap_or(token);
     let name_end = rest
@@ -455,7 +462,7 @@ fn is_email(token: &str) -> bool {
 fn is_path(token: &str) -> bool {
     let rest = token.strip_prefix(['[', '(', '"', '\'']).unwrap_or(token);
     let is_path_char = |c: char| is_word_char(c) || c == '.' || c == '-';
-    // `/`, `~/`, `./` or `../` at the start.
+    // `/`, `~/`, `./`, or `../` at the start.
     let rooted = ["/", "~/", "./", "../"]
         .iter()
         .any(|start| rest.starts_with(start));
@@ -497,7 +504,7 @@ fn is_path(token: &str) -> bool {
     rooted || nested() || drive() || extension()
 }
 
-/// An operator between word characters, as in `x=1`, `a->b` or `i++`.
+/// An operator between word characters, as in `x=1`, `a->b`, or `i++`.
 fn has_infix(word: &str) -> bool {
     for (index, c) in word.char_indices() {
         if !is_word_char(c) {
@@ -553,7 +560,7 @@ fn has_member(word: &str) -> bool {
     })
 }
 
-/// A number with a unit, as in `5th`, `10px` or `3pm`.
+/// A number with a unit, as in `5th`, `10px`, or `3pm`.
 fn is_number_with_unit(core: &str) -> bool {
     let unit = core.trim_start_matches(|c: char| c.is_ascii_digit());
     unit.len() < core.len()
@@ -703,8 +710,8 @@ fn token_flags(token: &str, present: Present, head: bool, after_code: bool) -> F
         if matches!(letter, 'a' | 'A' | 'i' | 'I') {
             flags.set(Flag::ProseWord);
         } else if letter.is_ascii() {
-            // Code names its variables in ASCII. A letter of another
-            // script alone is a word, such as Russian "в" or "и".
+            // Variable names are usually ASCII. A single letter in another
+            // script can be a word, like Russian "в" or "и".
             flags.set(Flag::LoneLetter);
         }
         return flags;
@@ -765,11 +772,12 @@ fn token_flags(token: &str, present: Present, head: bool, after_code: bool) -> F
     flags
 }
 
-/// How many code symbols `token` has. It leaves out those Markdown and
-/// prose use, which are a colon that ends it, brackets around a word,
-/// emphasis, a currency sign, a percent sign and a heading's `#`.
+/// Count code symbols in `token`. Ignore trailing colons, brackets around a
+/// word, and emphasis markers. Also skip currency signs, percent signs, and the
+/// `#` in a heading.
 fn code_symbols_in(token: &str, present: Present, flags: Flags) -> usize {
-    // An operator alone voted already, and a lone "=" in a note is no code.
+    // A standalone operator already voted. A lone "=" in prose doesn't imply
+    // code.
     if !present.any(SYMBOLS)
         || [
             Flag::Markup,
@@ -863,8 +871,8 @@ impl Line {
         let flags = token_flags(token, present, self.head, self.after_code);
         self.symbols += code_symbols_in(token, present, flags);
         self.nonspace += token.chars().count();
-        // Inline code as CommonMark reads it, where a run of n backticks
-        // opens a span that the next run of exactly n closes.
+        // CommonMark closes a code span at the next run of exactly as many
+        // backticks as the opening run.
         if present.any(const { ascii_set(b"`") }) {
             for run in token.split(|c| c != '`').filter(|run| !run.is_empty()) {
                 if self.open_run == 0 {
@@ -937,7 +945,7 @@ impl Stream {
         self.fence_open || line.open_run != 0 || self.total(line) > 0.0
     }
 
-    /// Takes in `line`, read from `text`, which it ended.
+    /// Update the context after reading `line` from `text`.
     fn finish_line(&mut self, text: &str, line: &Line) {
         if is_fence(text) {
             self.fence_open = !self.fence_open;
@@ -1169,9 +1177,9 @@ fn looks_like_identifier(token: &str) -> bool {
     (has_underscore && has_alpha) || (has_digit && has_alpha) || (internal_upper && has_lower)
 }
 
-/// Scores a line on a code-versus-prose axis in `[-1, 1]`, for the spell
-/// checker, from its symbols, its identifier-shaped tokens and its share of
-/// function words.
+/// Score a line for the spell checker on a code-versus-prose scale from −1 to
+/// 1. Use its symbols, identifier-like tokens, and proportion of function
+/// words.
 pub(crate) fn line_code_score(line: &str) -> f64 {
     let indented = line.starts_with('\t') || line.starts_with("    ");
     let stripped = strip_markup_prefix(line).trim_end();
@@ -1191,9 +1199,9 @@ pub(crate) fn line_code_score(line: &str) -> f64 {
 
         nonspace += 1;
 
-        // A colon before a space is prose punctuation, as in "Agenda: budget,
-        // hiring". Code puts one before a space too, in a type or a key, but
-        // has other symbols to tell it by.
+        // A colon before a space can be prose punctuation, as in "Agenda:
+        // budget, hiring". Types and keys in code also use it, but other
+        // symbols identify the code.
         let prose_colon =
             character == ':' && characters.peek().is_some_and(|next| next.is_whitespace());
         if is_code_symbol(character) && !prose_colon {
@@ -1298,8 +1306,7 @@ pub(crate) fn is_prose_shaped(word: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// A note with a colon in it reads as prose, while code with colons in
-    /// it stays code.
+    /// Distinguishes prose containing a colon from code containing colons.
     #[test]
     fn a_colon_before_a_space_reads_as_prose() {
         for line in [
@@ -1325,7 +1332,7 @@ mod tests {
         }
     }
 
-    /// Whether the end of `text` reads as code.
+    /// Returns whether the classifier treats the end of `text` as code.
     fn ends_in_code(text: &str) -> bool {
         classify_context(text, text.len()) == TextContext::Code
     }
@@ -1348,8 +1355,8 @@ mod tests {
         )));
     }
 
-    /// A word in an open backtick span is code, and the prose after the
-    /// span closes is prose, as CommonMark pairs the runs of backticks.
+    /// Checks that inline code ends at the matching run of backticks under the
+    /// CommonMark rules. Text after the closing run can be prose again.
     #[test]
     fn inline_code_is_code_until_its_backtick_closes() {
         assert!(ends_in_code(
@@ -1360,8 +1367,8 @@ mod tests {
         assert!(!ends_in_code("Set ``font: bold`` on the heading and"));
     }
 
-    /// Markdown's own symbols, the pipes of a table, a heading's `#`, bold
-    /// markers and the brackets of a link, are no sign of code.
+    /// Tests Markdown table pipes, heading markers (`#`), bold markers, and
+    /// link brackets. None should turn prose into code.
     #[test]
     fn markdown_reads_as_prose() {
         for text in [
@@ -1389,8 +1396,8 @@ mod tests {
         }
     }
 
-    /// Code pasted without a fence reads as code, keywords that are English
-    /// words and all.
+    /// Checks that the classifier recognizes pasted code without a fence even
+    /// when the keywords are English words.
     #[test]
     fn pasted_code_without_a_fence_is_code() {
         for text in [
@@ -1402,9 +1409,8 @@ mod tests {
         }
     }
 
-    /// The last read speeds up the next classification and changes none.
-    /// At every caret, visited forwards, backwards and at random, the
-    /// answer is the one read afresh.
+    /// Compares cached and fresh classifications at each caret position. Visit
+    /// the positions forward, backward, and in random order.
     #[test]
     fn the_last_read_changes_no_answer() {
         let text = "Some notes first.\n\n```\nfn main() {\n    let x = 1;\n}\n```\nAnd prose \
@@ -1442,8 +1448,9 @@ mod tests {
         check(&order);
     }
 
-    /// Typing, deleting and editing anywhere, a change of indent and wide
-    /// spaces included, leave the last read giving the answer read afresh.
+    /// Compares cached and fresh classifications after insertions, deletions,
+    /// and edits anywhere in the text. Include indentation changes and wide
+    /// spaces.
     #[test]
     fn the_last_read_follows_edits() {
         // Two more spaces before the first word make the line indented.

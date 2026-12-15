@@ -46,9 +46,9 @@ pub struct Textarea {
 }
 
 impl Textarea {
-    /// The element each atomic inline token renders as, in place of the default
-    /// [`InputToken`](super::InputToken); editing and history stay
-    /// with the input.
+    /// Sets the renderer for each atomic inline token in place of the default
+    /// [`InputToken`](super::InputToken). The input still handles editing and
+    /// history.
     pub fn token<R: IntoElement>(
         mut self,
         render: impl Fn(&super::InlineTokenContext, &mut Window, &mut App) -> R + 'static,
@@ -115,13 +115,12 @@ impl Textarea {
         self
     }
 
-    /// The element each suggestion renders as in the suggestion menu, in place
-    /// of the default row: the label, with what was typed highlighted, and the
-    /// detail.
+    /// Sets the renderer for each suggestion in the menu. The default row shows
+    /// the label and detail and highlights the typed text in the label.
     ///
-    /// The menu shows the suggestions of the state's
-    /// [`SuggestionProvider`](super::SuggestionProvider); the renderer only
-    /// draws them. Selection, scrolling and accepting stay with the menu.
+    /// The state's [`SuggestionProvider`](super::SuggestionProvider) supplies
+    /// the suggestions. The renderer only draws them. The menu handles
+    /// selection, scrolling, and acceptance.
     pub fn suggestion_item<R: IntoElement>(
         mut self,
         render: impl Fn(&super::SuggestionItemContext, &mut Window, &mut App) -> R + 'static,
@@ -152,11 +151,11 @@ impl Textarea {
         self
     }
 
-    /// Set the textarea to read-only, default is `false`.
+    /// Sets the textarea to read-only. Defaults to `false`.
     ///
-    /// Unlike [`Self::disabled`], a read-only textarea keeps the normal appearance
-    /// and still can be focused, selected and copied, it only rejects the changes
-    /// made by the user.
+    /// Unlike [`Self::disabled`], read-only mode preserves the textarea's
+    /// appearance. Users can focus the textarea and select and copy text. Only
+    /// user edits are blocked.
     pub fn readonly(mut self, readonly: bool) -> Self {
         self.readonly = readonly;
         self
@@ -185,10 +184,10 @@ impl Textarea {
 
     /// Replace the built-in context menu shown on right-click.
     ///
-    /// The closure receives an empty menu and returns the one to show, so it
-    /// decides entirely what appears — the default items are not added. It
-    /// shows only while the state's context menu is enabled, which is the
-    /// default. [`Self::context_menu_at`] replaces it.
+    /// The closure receives an empty menu and returns the menu to display. It
+    /// replaces all default items. The menu appears only if the state enables
+    /// context menus (the default). Calling [`Self::context_menu_at`] replaces
+    /// this builder.
     pub fn context_menu(
         mut self,
         f: impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static,
@@ -198,13 +197,14 @@ impl Textarea {
         self
     }
 
-    /// Build the context menu knowing where it opened: the offset, the word
-    /// there, a misspelling and its suggestions, and the marks.
+    /// Builds the context menu using the byte offset, word, and marks at the
+    /// position where the menu opened. The builder also receives any
+    /// misspelling and suggested corrections.
     ///
     /// The closure receives an empty menu and returns the one to show.
     /// [`ContextMenuTarget::spelling_items`] and
     /// [`ContextMenuTarget::standard_items`] add what the default menu shows,
-    /// so an application can put its own items before, between or after them:
+    /// so an application can put its own items before, between, or after them:
     ///
     /// ```ignore
     /// Textarea::new(&state).context_menu_at(|menu, target, _, _| {
@@ -229,9 +229,9 @@ impl Textarea {
         self
     }
 
-    /// What draws the right-click menu: the operating system's menu on macOS
-    /// and Windows, the default, or GPUI's menu in the theme's colors with
-    /// [`ContextMenuStyle::Drawn`].
+    /// Sets the right-click menu style. On macOS and Windows the default is the
+    /// operating system's menu. Use [`ContextMenuStyle::Drawn`] for a GPUI menu
+    /// in the theme's colors.
     ///
     /// Without it the textarea follows [`ContextMenuStyle::set_app_default`].
     pub fn context_menu_style(mut self, style: ContextMenuStyle) -> Self {
@@ -251,10 +251,10 @@ impl Textarea {
 
     /// Intercept paste payloads (images, files) before the default text insertion.
     ///
-    /// `true` consumes the paste so nothing is inserted, `false` falls through
-    /// to `clipboard.text()`. Copied files arrive as `ExternalPaths` through
-    /// the same hook. On web the clipboard reads `None`; image paste needs
-    /// async clipboard access and is out of scope.
+    /// Return `true` to consume the paste without inserting anything or `false`
+    /// to insert `clipboard.text()`. The same hook receives copied files as
+    /// `ExternalPaths`. On the web the clipboard returns `None`. Pasting images
+    /// there requires asynchronous clipboard access and is unsupported here.
     pub fn on_paste(
         mut self,
         handler: impl Fn(&gpui::ClipboardItem, &mut Window, &mut App) -> bool + 'static,
@@ -578,9 +578,9 @@ mod spelling_tests {
         })
     }
 
-    /// On a misspelled word the menu lists five replacements, Add to
-    /// Dictionary and Ignore, then the standard items. On a word spelled
-    /// right it shows the standard items alone.
+    /// Compares the menus for a misspelled word and a correctly spelled word.
+    /// The misspelling adds five replacements, Add to Dictionary, and Ignore
+    /// before the standard items.
     #[gpui::test]
     fn the_menu_of_a_misspelled_word(cx: &mut TestAppContext) {
         let (state, _, cx) = open(cx, "I saw teh cat and a dgo", false);
@@ -647,8 +647,8 @@ mod spelling_tests {
         );
     }
 
-    /// In a read-only textarea the replacements are disabled, and adding
-    /// and ignoring, which leave the text alone, stay available.
+    /// Tests a read-only textarea. Disable replacements but allow adding and
+    /// ignoring words because neither changes the text.
     #[gpui::test]
     fn a_read_only_menu_keeps_the_dictionary_items(cx: &mut TestAppContext) {
         let (state, _, cx) = open(cx, "I saw teh cat", false);

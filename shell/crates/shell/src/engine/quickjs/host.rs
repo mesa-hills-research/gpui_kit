@@ -1,36 +1,29 @@
-//! System capability APIs on the `gpui-kit` module: `fs`, `store`, `clipboard` and
-//! `log` (design doc §17).
+//! Host services for `fs/promises`, Web Storage, the clipboard, the system URL
+//! handler, and logging (design doc §17).
 //!
-//! Nothing here is available by default (§19.2). Each loaded application keeps
-//! a frozen policy, and every entry point restores that policy in its call
-//! scope. Changing the host default therefore affects applications loaded
-//! afterwards, not an application that is already running.
+//! Each application keeps the policy in effect when it loads. Every host call
+//! restores that policy in its scope. Changing the host default affects future
+//! loads only (§19.2). A new host policy has no grants. Plugin manifests grant
+//! storage by default, but `localStorage` also requires a backing file.
 //!
-//! Two rules keep this file honest:
+//! # Filesystem access
 //!
-//! - **One path resolver.** Every filesystem path goes through
-//!   [`Capabilities::resolve`], never through `std::fs` directly. `fs` and
-//!   the capability-gated `os.*` entry points that arrive later therefore share
-//!   one policy, and there is no second place for a traversal bug to hide.
-//! - **A denial names its manifest key.** The error a script sees is the
-//!   instruction for fixing it: which `capabilities.*` key to declare. Wording
-//!   follows [`CapabilityError`], and the cases that resolver does not cover
-//!   (clipboard read versus write) are spelled out the same way here.
+//! [`Capabilities::open`] checks each request and returns a directory handle
+//! and relative path. Use them for file operations rather than passing script
+//! paths directly to `std::fs`. Denials identify the manifest key to declare.
+//! Clipboard errors distinguish read and write permissions, following
+//! [`CapabilityError`].
 //!
-//! # Where the work happens
+//! Check permissions on the calling thread so a denial throws at the call
+//! site. Run file operations on the background executor and settle the promise
+//! on the main thread. A network volume, cold disk, or large file can block a
+//! system call beyond the reach of the script interrupt budget.
 //!
-//! Every `fs` call is a capability check *here* and a syscall *somewhere else*.
-//! The check is cheap, needs the ambient scope, and stays on the calling thread
-//! — so a denial is still a thrown error at the call site rather than a rejected
-//! promise a script might never await. The syscall has no bound: a network
-//! volume, a cold disk or a large file blocks for as long as it likes, and the
-//! interrupt budget cannot even see that time because it is spent in the kernel.
-//! So it goes to the background executor and the promise settles back on the
-//! main thread.
+//! # Storage
 //!
-//! `store` is deliberately not like this. It is a cache with a write-through,
-//! so `get` and `set` answer from memory; §17.1's requirement that `store.flush`
-//! become awaitable is still open, and is the only synchronous write left.
+//! `localStorage` reads and writes in memory and queues writes to its backing
+//! file. Await `localStorage.flush()` to wait for pending writes (§17.1).
+//! `sessionStorage` stays in memory.
 
 use std::{
     path::{Path, PathBuf},
@@ -57,59 +50,42 @@ use super::{
     scheduler,
 };
 
-/// The grant the code now running was given.
-///
-/// Read from the call frame rather than from the thread: two plugins inside one
-/// runtime hold two grants at the same time, and a continuation resuming after
-/// an `await` brings its own back with it. The engine asks; it does not get to
-/// answer.
+/// Returns the grant from the active call frame. Plugins in one runtime can
+/// have different grants. A continuation restores its own policy after
+/// `await`.
 pub fn capabilities() -> Capabilities {
     scope::policy().capabilities().clone()
 }
 
-/// Points the default policy's store at its backing file.
-///
-/// Each application gets its own file so one cannot read another's settings
-/// (§17.3). A plugin host builds a policy per plugin instead; this is the
-/// single-application path.
+/// Sets the backing file on the default policy for a single application. Use a
+/// separate file per application to isolate settings (§17.3). Plugin hosts
+/// configure each plugin's policy separately.
 pub fn set_storage_path(path: PathBuf) {
     crate::policy::update_default(|policy| policy.with_storage_path(path));
 }
 
-/// The context argument is the engine's; the sub-objects are built from the
-/// module's own [`Object::ctx`] instead. `Ctx` and `Object` are invariant in
-/// `'js`, so the two elided lifetimes in this signature are distinct to the
-/// compiler and a value built from one cannot be set on the other — the same
-/// constraint that forces conversions into `FromJs`/`IntoJs` elsewhere in the
-/// engine. They are the same context at run time.
+/// Installs host functions using the module's [`Object::ctx`]. `Ctx` and
+/// `Object` are invariant in their JavaScript lifetime. Although the context
+/// argument refers to the same context at runtime, its inferred lifetime is
+/// independent of the module's.
 pub fn install(_ctx: &Ctx<'_>, module: &Object<'_>) -> JsResult<()> {
     let ctx = module.ctx();
 
-    // The clipboard and the browser are `App` methods in GPUI, so the script
-    // reaches them through `cx`. These globals are the implementation the
-    // prelude composes onto it; nothing names them from script.
+    // GPUI exposes the clipboard and browser through `App`. The prelude uses
+    // these globals to provide the corresponding methods on `cx`.
     let globals = ctx.globals();
     globals.set("__clipboard_read_text", Func::from(read_from_clipboard))?;
     globals.set("__clipboard_write_text", Func::from(write_to_clipboard))?;
     globals.set("__open_url", Func::from(open_url))?;
 
-    // `localStorage` and `sessionStorage` go on `window`, where a browser puts
-    // them. The prelude assembles them from these.
+    // The prelude exposes both storage areas on `window` and as globals.
     install_storage(ctx)?;
     Ok(())
 }
 
-/// Hands a URL to whatever the system opens URLs with.
-///
-/// This is `Link`'s `href` without the element, and it carries exactly the
-/// authority that already does: the same absolute-HTTP(S)-with-a-host guard,
-/// and no grant of its own, because a script that can describe a `Link` can
-/// already open any address it likes. Adding a capability here would gate the
-/// imperative half of a pair whose declarative half is ungated, which reads as
-/// protection without being any.
-///
-/// The rule itself is [`is_openable_url`], shared with `href` and the
-/// `TextView` default link handler.
+/// Opens an absolute HTTP or HTTPS URL with a host in the system handler. No
+/// separate grant is required. [`is_openable_url`] applies the same rule to
+/// `Link` targets and the default `TextView` link handler.
 fn open_url(ctx: Ctx<'_>, url: String) -> JsResult<()> {
     if !is_openable_url(&url) {
         return Err(Exception::throw_type(
@@ -122,16 +98,8 @@ fn open_url(ctx: Ctx<'_>, url: String) -> JsResult<()> {
 
 // -- Filesystem ------------------------------------------------------------
 
-/// Every `fs` call is a capability check here and a syscall somewhere else.
-///
-/// The check is cheap and stays on this thread, so a denial is still a thrown
-/// error at the call site rather than a rejected promise nobody awaited. The
-/// syscall has no bound — a network volume, a cold disk, a large file — and
-/// running it here would block the frame and the VM together, somewhere the
-/// interrupt budget cannot see because the time is spent in the kernel.
-///
-/// Named functions rather than closures because the returned promise borrows
-/// the context, and only a signature can say so.
+/// Reads a file through the granted directory. Use a named function so the
+/// returned promise can borrow the context for the same lifetime.
 pub(super) fn read_file<'js>(
     ctx: Ctx<'js>,
     path: String,
@@ -145,10 +113,8 @@ pub(super) fn read_file<'js>(
     scheduler::blocking(&ctx, "fs.readFile(path)", move || {
         use std::io::Read as _;
 
-        // One open through the granted directory, then everything on the handle
-        // it returns. Asking a *path* for a size and then asking it again for
-        // the bytes is two resolutions, and nothing says they name the same
-        // inode.
+        // Read the size and contents through the same handle. Resolving the
+        // path twice could read two different files.
         let mut file = dir
             .open(&relative)
             .map_err(|error| message("read", &name, &error))?;
@@ -323,9 +289,9 @@ fn readdir_with_file_types<'js>(ctx: &Ctx<'js>, value: Option<Value<'js>>) -> Js
         .unwrap_or(false))
 }
 
-/// A denied path throws rather than answering `false`: "you may not look" and
-/// "it is not there" are different facts, and collapsing them would let a script
-/// probe outside its roots one boolean at a time.
+/// Checks the read grant before testing existence so scripts cannot probe
+/// paths outside their roots. A denied request throws instead of returning
+/// `false` as it would for a missing file.
 pub(super) fn exists<'js>(ctx: Ctx<'js>, path: String) -> JsResult<Promise<'js>> {
     let grant = grant(&ctx, &path, Access::Read)?;
     let (dir, relative) = grant.into_parts();
@@ -335,13 +301,9 @@ pub(super) fn exists<'js>(ctx: Ctx<'js>, path: String) -> JsResult<Promise<'js>>
     })
 }
 
-/// Deleting a file, and deleting a directory, are two calls.
-///
-/// Rust splits them and so does this, because "remove" alone does not say
-/// whether a directory is in scope — and the answer here is that a directory
-/// only goes if it is empty. Write access is granted per root, so a recursive
-/// remove would turn one mistyped path into the loss of an application's whole
-/// data directory; a script that means it walks the tree itself.
+/// Removes a file. Use `rmdir` for an empty directory. The API deliberately
+/// omits recursive removal because a write grant covers a whole root. Scripts
+/// must walk the tree themselves to remove it.
 pub(super) fn remove_file<'js>(ctx: Ctx<'js>, path: String) -> JsResult<Promise<'js>> {
     let grant = grant(&ctx, &path, Access::Write)?;
     let name = grant.describe();
@@ -353,7 +315,7 @@ pub(super) fn remove_file<'js>(ctx: Ctx<'js>, path: String) -> JsResult<Promise<
     })
 }
 
-/// Removes an **empty** directory. A non-empty one is an error, not a tree walk.
+/// Removes an empty directory. Fails if the directory contains entries.
 pub(super) fn remove_dir<'js>(ctx: Ctx<'js>, path: String) -> JsResult<Promise<'js>> {
     let grant = grant(&ctx, &path, Access::Write)?;
     let name = grant.describe();
@@ -365,13 +327,8 @@ pub(super) fn remove_dir<'js>(ctx: Ctx<'js>, path: String) -> JsResult<Promise<'
     })
 }
 
-/// Creates a directory. `{ recursive: true }` creates its parents too.
-///
-/// The name is `mkdir` and so are its semantics: bare, it creates one directory
-/// and fails if the parent is missing, which is what `mkdir` means in every
-/// runtime a script author has used. This used to be spelled `create_dir_all`
-/// and was always recursive — a name that said what it did, but only by not
-/// being the name everyone knows.
+/// Creates one directory. A missing parent causes an error unless the script
+/// passes `{ recursive: true }` to create the parents too.
 pub(super) fn mkdir<'js>(
     ctx: Ctx<'js>,
     path: String,
@@ -392,7 +349,7 @@ pub(super) fn mkdir<'js>(
     })
 }
 
-/// `{ recursive }`, and nothing else.
+/// The optional `recursive` setting for `mkdir`.
 #[derive(Default)]
 pub(super) struct MakeDirectory {
     recursive: bool,
@@ -411,8 +368,8 @@ impl<'js> FromJs<'js> for MakeDirectory {
             ));
         };
 
-        // A misspelled key silently dropped is a setting the author believes
-        // they applied — here, the difference between one directory and a path.
+        // A misspelled `recursive` would silently change which directories get
+        // created.
         for key in object.keys::<String>() {
             let key = key?;
             if key != "recursive" {
@@ -432,21 +389,16 @@ impl<'js> FromJs<'js> for MakeDirectory {
     }
 }
 
-/// The ceiling on one `readFile`.
-///
-/// A script that asks for a file this large has almost certainly asked for the
-/// wrong one, and the alternative to a limit is a string that has to fit in the
-/// JavaScript heap — which is itself capped, so the failure without this is an
-/// out-of-memory in the VM rather than a sentence naming the file.
+/// The byte limit per `readFile`. Reject oversized files by name before trying
+/// to fit them into the bounded JavaScript heap.
 const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_READDIR_ENTRIES: usize = 10_000;
 const MAX_READDIR_NAME_BYTES: usize = 1024 * 1024;
 
-/// A failure, worded the way [`io_error`] words one.
-///
-/// Built off the main thread, where there is no `Ctx` to throw with, so it
-/// travels back as a string and becomes an `Error` when the promise rejects.
+/// Formats an I/O error on the background thread. There is no `Ctx` there, so
+/// return a string and convert it to an `Error` when rejecting the promise on
+/// the main thread.
 fn message(verb: &str, name: &str, error: &std::io::Error) -> String {
     format!("cannot {verb} `{name}`: {error}")
 }
@@ -458,10 +410,8 @@ fn too_large(name: &str, size: u64) -> String {
     )
 }
 
-/// One entry of `fs.readdir(..., { withFileTypes: true })`.
-///
-/// `is_dir` rides along because there is no `stat` in this surface, and without
-/// it every caller would have to guess from the name.
+/// An entry returned by `readdir` with `withFileTypes: true`. The `is_dir`
+/// flag supplies `isDirectory()` without a separate `stat` API.
 struct Dirent {
     name: String,
     is_dir: bool,
@@ -491,8 +441,7 @@ impl<'js> IntoJs<'js> for DirectoryListing {
     }
 }
 
-/// Sorted by name, so a script that renders a listing does not have to sort it
-/// and does not inherit the filesystem's arbitrary order.
+/// Lists entries in name order regardless of the order on disk.
 fn read_dir(dir: &cap_std::fs::Dir, path: &Path) -> std::io::Result<Vec<Dirent>> {
     let mut entries = Vec::new();
     let mut name_bytes = 0;
@@ -528,9 +477,8 @@ fn grant(ctx: &Ctx<'_>, path: &str, access: Access) -> JsResult<Grant> {
         .map_err(|error| Exception::throw_type(ctx, &denial(&error)))
 }
 
-/// Turns a [`CapabilityError`] into a message that always ends in the manifest
-/// key to add. `OutsideRoots` on its own says only that the path is out of
-/// bounds, which leaves an author guessing at the fix.
+/// Formats a [`CapabilityError`]. For `OutsideRoots`, include the manifest key
+/// for the missing read or write grant.
 fn denial(error: &CapabilityError) -> String {
     match error {
         CapabilityError::OutsideRoots { access, .. } => format!(
@@ -548,16 +496,12 @@ fn access_key(access: Access) -> &'static str {
     }
 }
 
-/// Drives the store's write queue one step.
-///
-/// One write is in flight at a time and the completion drives the queue again,
-/// so a `set` made while a write was on its way is picked up by the next one
-/// rather than left in memory. That last part is not a refinement: with a
-/// `dirty` flag and no follow-up, a mutation during a write was lost for good
-/// unless another mutation happened to follow it.
+/// Starts one write at a time. On completion, check the queue again to pick up
+/// changes made while the write was in progress. Without this check those
+/// changes could stay in memory indefinitely.
 fn drive_store(host: &scheduler::Host, policy: &Rc<Policy>) {
-    // Settling is done outside `with_local_storage`, always: a `flush` resolving from
-    // here re-enters script, which may call `localStorage.setItem`.
+    // Settle promises outside `with_local_storage`. Resolving `flush` can call
+    // back into `localStorage.setItem`.
     let stalled = policy
         .with_local_storage(Storage::take_stalled)
         .unwrap_or_default();
@@ -575,17 +519,15 @@ fn drive_store(host: &scheduler::Host, policy: &Rc<Policy>) {
     let policy = policy.clone();
     let next = host.clone();
 
-    // A failure is logged rather than thrown: nobody asked for this write, so
-    // there is no call to fail. A script that wants to be told awaits `flush`,
-    // which waits for this same write and rejects with it.
+    // Log automatic write failures because there's no caller to receive them.
+    // A script awaiting `flush` gets a rejection for the same failure.
     let started = scheduler::detached_on(
         host,
         move || persist(&path, body),
         move |result| {
-            // The policy that started the write, not whichever one happens to
-            // be in force now. This runs outside any host call, so an ambient
-            // lookup would find the *default* store and leave this one wedged
-            // with a write in flight that never completes.
+            // Use the policy that started the write. This callback runs
+            // outside a host call, so a lookup would find the default store
+            // and leave the original write marked as pending.
             let woken = policy
                 .with_local_storage(|store| store.finish_write(revision, result))
                 .unwrap_or_default();
@@ -611,11 +553,9 @@ fn schedule_persist(ctx: &Ctx<'_>) {
     drive_store(&host, &scope::policy());
 }
 
-/// Resolves once everything written so far has reached the disk.
-///
-/// A barrier rather than a second writer. It used to start its own write, which
-/// raced the automatic one through the same temporary file with nothing ordering
-/// them — so the older revision could land last and undo the newer.
+/// Resolves when all earlier changes reach disk. Wait on the existing write
+/// queue. Starting a second writer could let an older revision overwrite a
+/// newer one through the shared temporary file.
 fn flush<'js>(ctx: Ctx<'js>) -> JsResult<Promise<'js>> {
     with_local_storage(&ctx, |store| {
         store
@@ -638,16 +578,10 @@ fn flush<'js>(ctx: Ctx<'js>) -> JsResult<Promise<'js>> {
     Ok(promise)
 }
 
-/// The Web Storage natives the prelude assembles into `localStorage` and
-/// `sessionStorage`.
-///
-/// Globals rather than a module object: the two storages live on `window`, the
-/// way a browser puts them there, so there is no specifier to import and
-/// nothing for the module resolver to own.
-///
-/// Values are strings. `setItem` converting its argument is the browser's
-/// behaviour, not a shortcut — an application that wants structure reaches for
-/// `JSON.stringify`, exactly as it would on the web.
+/// Installs the functions the prelude uses to provide `window.localStorage`
+/// and `window.sessionStorage`. Neither requires an import. As in a browser,
+/// `setItem` converts values to strings. Use `JSON.stringify` to store
+/// structured data.
 fn install_storage(ctx: &Ctx<'_>) -> JsResult<()> {
     let globals = ctx.globals();
 
@@ -663,10 +597,8 @@ fn install_storage(ctx: &Ctx<'_>) -> JsResult<()> {
         ),
     )?;
 
-    // `setItem` and `removeItem` answer from the cache and mark it dirty; the
-    // write they make necessary happens on a background thread. They stay
-    // synchronous because that is the whole point of a cache — and because the
-    // API they mirror is synchronous.
+    // `setItem` and `removeItem` update the cache synchronously to match Web
+    // Storage. A background thread handles any file writes.
     globals.set(
         "__storage_set",
         Func::from(
@@ -724,10 +656,8 @@ fn install_storage(ctx: &Ctx<'_>) -> JsResult<()> {
         }),
     )?;
 
-    // The order is whatever the map iterates in, which is insertion order
-    // here. The specification asks only that it be consistent between calls
-    // and that it change when the set of keys changes, which this is: the same
-    // order a browser gives you, for the same reason — nobody promised sorted.
+    // Use the map's iteration order. Web Storage requires a consistent order
+    // while the set of keys stays the same.
     globals.set(
         "__storage_key",
         Func::from(
@@ -740,20 +670,16 @@ fn install_storage(ctx: &Ctx<'_>) -> JsResult<()> {
         ),
     )?;
 
-    // The one addition to the Web Storage surface. A browser's `setItem` is
-    // durable by the time it returns; this one hands the write to a background
-    // thread, so a script that must know the bytes landed has something to
-    // await. On `sessionStorage` there is no disk, and it resolves at once.
+    // Await `localStorage.flush()` to wait for background writes. Both storage
+    // objects expose this binding, but `flush` targets only the local store.
+    // The session store has no file.
     globals.set("__storage_flush", Func::from(flush))?;
 
     Ok(())
 }
 
-/// A stored value as the Web Storage API sees it: a string.
-///
-/// A file written before this API stored JSON, so a value that is not a string
-/// comes back as its JSON text rather than as an error — the alternative is
-/// refusing to start over data the script itself wrote.
+/// Returns the string exposed by Web Storage. For compatibility with older
+/// files, return the JSON text of any non-string value.
 fn text_of(value: &Json) -> String {
     match value {
         Json::String(text) => text.clone(),
@@ -761,11 +687,9 @@ fn text_of(value: &Json) -> String {
     }
 }
 
-/// Routes to one of the two storages, gating only the one that has a file.
-///
-/// `sessionStorage` needs no capability: it never leaves memory, and a script
-/// that runs already holds its own memory. `localStorage` writes a file the
-/// host placed, so it needs both the grant and the placement.
+/// Selects the storage area. In-memory `sessionStorage` requires no
+/// capability. File-backed `localStorage` needs both the grant and a path set
+/// by the host.
 fn with_storage<R>(
     ctx: &Ctx<'_>,
     session: bool,
@@ -794,8 +718,7 @@ fn with_local_storage<R>(
 
     match scope::policy().with_local_storage(body) {
         Some(result) => result,
-        // Not a manifest problem, so it does not name a capability key: the
-        // embedder skipped `set_storage_path`.
+        // The grant exists, but the host hasn't supplied a storage path.
         None => Err(Exception::throw_message(
             ctx,
             "localStorage has no backing file; the host must call \
@@ -808,20 +731,17 @@ fn fail(ctx: &Ctx<'_>, message: &str) -> JsError {
     Exception::throw_message(ctx, message)
 }
 
-/// A cycle in a JS object graph would recurse forever, so depth is capped.
-/// Real configuration data is nowhere near this deep.
+/// The recursion limit for JSON conversion. It also stops cycles.
 const MAX_JSON_DEPTH: usize = 64;
 
-/// The largest magnitude a JavaScript number represents exactly, and therefore
-/// the largest one that may be narrowed to an integer without losing anything.
+/// The largest magnitude up to which every integer is exactly representable as
+/// a JavaScript number.
 const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 
-/// Arrays and plain objects only, matching what the store can persist.
-/// Functions and `undefined` properties are dropped exactly as
-/// `JSON.stringify` drops them, so a script's mental model transfers.
-///
-/// Shared with the dock binding, which reads a persisted layout back out of
-/// script: a layout is plain data under exactly these rules.
+/// Converts script data for storage and persisted dock layouts. Accepts null,
+/// booleans, finite numbers, strings, arrays, and objects. Skip function and
+/// `undefined` properties as `JSON.stringify` does. In arrays, `undefined`
+/// becomes `null` and functions cause an error.
 pub(super) fn to_json(ctx: &Ctx<'_>, value: &Value<'_>, depth: usize) -> JsResult<Json> {
     if depth > MAX_JSON_DEPTH {
         return Err(Exception::throw_type(
@@ -841,12 +761,9 @@ pub(super) fn to_json(ctx: &Ctx<'_>, value: &Value<'_>, depth: usize) -> JsResul
         return Ok(Json::Number(number.into()));
     }
     if let Some(number) = value.as_number() {
-        // JavaScript has one number type, so an integral value *is* an integer
-        // as far as a script is concerned — and something reading it back into
-        // a Rust `usize` has to be able to see one. The tag cannot answer this:
-        // QuickJS hands `JSON.parse("0")` back as a float, so a layout that
-        // round-tripped through `JSON.stringify` would arrive as `0.0` and fail
-        // to deserialize.
+        // QuickJS can represent an integer such as `JSON.parse("0")` as a
+        // float. Preserve integral values in the exact range as JSON integers
+        // so Rust fields such as `usize` can deserialize a saved layout.
         if number.fract() == 0.0 && number.abs() <= MAX_EXACT_INTEGER {
             return Ok(Json::Number((number as i64).into()));
         }
@@ -923,19 +840,16 @@ fn write_to_clipboard(ctx: Ctx<'_>, text: String) -> JsResult<()> {
     })
 }
 
-/// Read and write are separate grants, so the denial names the half that was
-/// missing. Wording follows [`CapabilityError`].
+/// Separate read and write errors identify the missing clipboard grant. The
+/// wording follows [`CapabilityError`].
 const CLIPBOARD_READ_DENIED: &str =
     "reading the clipboard is not granted; declare capabilities.clipboard.read in the manifest";
 const CLIPBOARD_WRITE_DENIED: &str =
     "writing the clipboard is not granted; declare capabilities.clipboard.write in the manifest";
 
-/// Runs `body` against GPUI's `App`.
-///
-/// The `App` only exists for the duration of a host call (see [`scope`]), so a
-/// clipboard call made from, say, a module's top level has nothing to talk to.
-/// That reports as an ordinary script error rather than a panic — a misplaced
-/// call is an application bug, not a host bug (§5.8).
+/// Runs `body` with the `App` borrowed for the current host call (see
+/// [`scope`]). A clipboard call outside a live scope, for example at module
+/// level, raises a script error instead of panicking (§5.8).
 fn with_app<R>(ctx: &Ctx<'_>, what: &str, body: impl FnOnce(&mut App) -> R) -> JsResult<R> {
     scope::with_current_app(body).ok_or_else(|| {
         Exception::throw_type(
@@ -952,8 +866,7 @@ fn with_app<R>(ctx: &Ctx<'_>, what: &str, body: impl FnOnce(&mut App) -> R) -> J
 pub(super) fn log_object<'js>(ctx: &Ctx<'js>) -> JsResult<Object<'js>> {
     let log = Object::new(ctx.clone())?;
 
-    // No capability: a script that can run can already say something. Denying
-    // logging would only cost the author their diagnostics.
+    // Logging needs no grant. Scripts can always report diagnostics.
     log.set(
         "debug",
         Func::from(|message: Printable, rest: Rest<Printable>| {
@@ -988,12 +901,11 @@ pub(super) fn log_object<'js>(ctx: &Ctx<'js>) -> JsResult<Object<'js>> {
     Ok(log)
 }
 
-/// Script output is separable from host output in a log filter.
+/// The tracing target for filtering script output separately from host output.
 const SCRIPT_TARGET: &str = "gpui_shell::script";
 
-/// Extra arguments are appended space-separated after the message, the way
-/// `console.log` behaves — JS authors write `console.info("loaded", count)` without
-/// thinking about it.
+/// Appends extra arguments to the message with spaces between them, as
+/// `console.log` does.
 fn line(message: Printable, rest: Rest<Printable>) -> String {
     let mut line = message.0;
     for argument in rest.0 {
@@ -1003,11 +915,8 @@ fn line(message: Printable, rest: Rest<Printable>) -> String {
     line
 }
 
-/// Any JS value, rendered for a log line.
-///
-/// A wrapper rather than `String` because a script will pass numbers, objects
-/// and `undefined` to a logger, and refusing those with a type error would make
-/// the logger the least usable thing in the API.
+/// A JavaScript value formatted for logging. Unlike `String`, this wrapper
+/// accepts numbers, objects, and `undefined`.
 struct Printable(String);
 
 impl<'js> FromJs<'js> for Printable {
@@ -1021,9 +930,8 @@ impl<'js> FromJs<'js> for Printable {
         if value.is_function() {
             return Ok(Self("[function]".into()));
         }
-        // Structured values print as JSON, which is what an author reading a
-        // log wants to see; anything the conversion refuses prints as a
-        // placeholder rather than aborting the call it was describing.
+        // Print structured values as JSON. Use a placeholder for values that
+        // can't be converted so logging doesn't interrupt the call.
         Ok(match to_json(ctx, &value, 0) {
             Ok(json) => Self(json.to_string()),
             Err(_) => {
@@ -1042,9 +950,7 @@ mod tests {
 
     use super::*;
 
-    /// A directory of our own under the system temporary directory. `tempfile`
-    /// is not a dependency of this crate and one test module is not a reason to
-    /// add one.
+    /// A temporary directory for one test. Dropping it removes the directory.
     struct TempDir(PathBuf);
 
     impl TempDir {
@@ -1070,9 +976,8 @@ mod tests {
         }
     }
 
-    /// Builds a real VM with the host surface bound to `gpui`, the way the
-    /// engine binds it. Each `#[test]` runs on its own thread, so the
-    /// thread-local grant starts empty every time.
+    /// Runs `body` in a fresh VM with the host bindings and a `gpui` object.
+    /// Capability checks use the test thread's grant.
     fn with_host<R>(body: impl FnOnce(&Ctx<'_>) -> R) -> R {
         let runtime = JsRuntime::new().expect("starting the JS runtime");
         let context = JsContext::full(&runtime).expect("creating the JS context");
@@ -1083,8 +988,8 @@ mod tests {
             ctx.globals()
                 .set("readFile", Func::from(read_file))
                 .expect("binding the FS test adapter");
-            // `console` is a global installed by the standard runtime, which
-            // these tests do not load. It is this same object.
+            // Install the same `console` object without loading the rest of
+            // the Standard Runtime.
             ctx.globals()
                 .set("console", log_object(&ctx).expect("log object"))
                 .expect("binding `console`");
@@ -1092,8 +997,8 @@ mod tests {
         })
     }
 
-    /// The message of a thrown exception, which is the part these tests are
-    /// about: a denial has to say what to declare.
+    /// Returns the exception message so tests can check that a denial names
+    /// the required grant.
     fn error_of(ctx: &Ctx<'_>, source: &str) -> String {
         match ctx.eval::<Value, _>(source) {
             Ok(_) => panic!("`{source}` was expected to throw"),
@@ -1168,10 +1073,8 @@ mod tests {
         set_storage_path(file.clone());
 
         with_host(|ctx| {
-            // Values are strings, exactly as they are in a browser, so anything
-            // with structure goes through `JSON.stringify` on the way in — and
-            // `setItem` converting what it is handed is the API's behaviour
-            // rather than a shortcut taken here.
+            // `setItem` converts values to strings. Use `JSON.stringify` to
+            // preserve the object's structure.
             ctx.eval::<(), _>(
                 "__storage_set(false, 'window', JSON.stringify({ title: 'Notes', size: [640, 480] }))",
             )
@@ -1195,10 +1098,8 @@ mod tests {
             assert_eq!(length, 1);
         });
 
-        // Reaching the disk is asynchronous, and needs an executor this harness
-        // does not have — `tests/fs.rs` covers it. What matters here is that the
-        // cache answers, which is why `setItem` and `getItem` stayed
-        // synchronous.
+        // `setItem` and `getItem` use the cache synchronously. Writing to disk
+        // requires an executor, so `tests/fs.rs` covers persistence.
         let _ = file;
     }
 
@@ -1220,8 +1121,6 @@ mod tests {
         });
     }
 
-    /// `clear` empties it, and `key(index)` walks what is left in a consistent
-    /// order — the two members a script cannot reach any other way.
     #[test]
     fn local_storage_clears_and_walks_its_keys() {
         let directory = TempDir::new();
@@ -1231,8 +1130,7 @@ mod tests {
         with_host(|ctx| {
             ctx.eval::<(), _>("__storage_set(false, 'b', '2'); __storage_set(false, 'a', '1')")
                 .expect("two keys");
-            // Insertion order, and the point of the assertion is that it is
-            // *an* order that holds, not which one.
+            // Check insertion order with keys that would sort differently.
             let first: String = ctx.eval("__storage_key(false, 0)").expect("first key");
             let second: String = ctx.eval("__storage_key(false, 1)").expect("second key");
             assert_eq!((first.as_str(), second.as_str()), ("b", "a"));
@@ -1273,19 +1171,9 @@ mod tests {
         );
     }
 
-    /// Nothing this module installs is reachable by importing it.
-    ///
-    /// It used to be: `store` and `log` were module members, and the guard here
-    /// was that a member added to the module object without a matching export
-    /// is a binding that works through `gpui.x` and fails at the import — which
-    /// is how `open_url` first shipped, the call site there and the import not,
-    /// with a browser that never opened as the only symptom.
-    ///
-    /// Every one of them has since moved to where GPUI keeps it: the clipboard
-    /// and the browser onto `cx`, storage onto `window`, diagnostics onto the
-    /// `console` every JavaScript runtime already has. So the guard inverts —
-    /// what would be wrong now is a *leftover* export, resolving to a binding
-    /// nothing installs.
+    /// The clipboard and `open_url` belong to `cx`. Storage is available on
+    /// `window` and through globals. Scripts log through `console`. None of
+    /// these operations should appear as named exports of the GPUI modules.
     #[test]
     fn nothing_this_module_installs_is_a_named_export() {
         for name in [
@@ -1308,9 +1196,8 @@ mod tests {
 
     #[test]
     fn open_url_takes_no_capability_and_fails_cleanly_outside_a_host_call() {
-        // No grant is installed here on purpose: a script that can describe a
-        // `Link` can already open any address, so gating this half alone would
-        // read as protection without being any.
+        // Like `Link`, `cx.open_url` needs no grant for an HTTP or HTTPS URL
+        // with a host. It still needs a live host call.
         crate::capability::install(Capabilities::new());
 
         let message = with_host(|ctx| error_of(ctx, "__open_url('https://example.com/x')"));

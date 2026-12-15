@@ -56,7 +56,8 @@ impl WritingStory {
     }
 
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // No data folder: what the story learns lasts until it closes.
+        // Without a data folder, the story forgets what it learned when it
+        // closes.
         let writing = Writing::load(WritingOptions::new(), cx);
         let suggestions: Rc<WordSuggestions> = writing.word_suggestions();
         suggestions.opened_with(DOCUMENT);

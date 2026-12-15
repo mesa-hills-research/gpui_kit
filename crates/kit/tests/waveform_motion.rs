@@ -91,7 +91,7 @@ impl Listener {
         self.state.update(cx, |_, cx| push_level(&input, cx));
     }
 
-    /// Cancels the session, starts another and pushes its first level, all in one update, so
+    /// Cancels the session, starts another, and pushes its first level, all in one update, so
     /// the window can't draw in between.
     fn restart_with_a_level(&self, cx: &mut App) {
         let input = self.input.clone();

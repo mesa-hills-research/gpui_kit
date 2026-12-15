@@ -59,9 +59,8 @@ const VOCABULARY: &[&str] = &[
     "underline",
 ];
 
-/// A stand-in for a real dictionary: it marks the common misspellings in
-/// [`CORRECTIONS`] and suggests their corrections. An application checks
-/// against its own word list and ranks suggestions itself.
+/// Marks the misspellings in [`CORRECTIONS`] and suggests fixes. An application
+/// would check its own dictionary and rank suggestions.
 #[derive(Default)]
 struct CommonMisspellings {
     added: RefCell<HashSet<String>>,

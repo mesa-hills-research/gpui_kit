@@ -19,9 +19,8 @@ path = "src/bin/gpui-shell.rs"
 
 [features]
 default = ["quickjs"]
-# The scripting engine. See `src/engine/mod.rs` for the surface an engine has
-# to provide; QuickJS is the only implementation today, and the feature exists
-# so a second one can be added without the seam having to be invented first.
+# QuickJS is the only engine. See `src/engine/mod.rs` for the interface
+# another engine would have to implement.
 quickjs = [
     "dep:rquickjs",
     "dep:rquickjs-jit",
@@ -36,7 +35,8 @@ gpui_platform.workspace = true
 gpui-base = { workspace = true, features = ["inspector"] }
 gpui-fps.workspace = true
 
-# Keep the bindings, runtime, and LLRT compatibility facade on the same release.
+# Pin the bindings and runtime to the same Git revision as `upstream` in
+# `rquickjs-compat/Cargo.toml` so the shell and LLRT share one VM.
 rquickjs = { package = "quickjs-jit", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", features = [
     "macro",
     "loader",
@@ -45,8 +45,8 @@ rquickjs = { package = "quickjs-jit", version = "0.12.11", git = "https://github
 rquickjs-jit = { package = "quickjs-jit-runtime", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", features = ["compiler"], optional = true }
 # The stdlib facade pins LLRT modules and shares our VM through rquickjs-compat.
 quickjs-jit-stdlib = { version = "0.12.7", git = "https://github.com/longbridge/quickjs-jit", rev = "605da483611a3548edb8c33fdff602e3f5f42076", optional = true }
-# The date type `gpui_base::Date` is built from, for the calendar binding. Same
-# version as `gpui-base`'s, because the two exchange `NaiveDate` values.
+# The calendar binding uses `chrono::NaiveDate` to build `gpui_base::Date`.
+# Match the `chrono` version in `gpui-base` so the types agree.
 chrono = "0.4.38"
 cap-std = "4.0.3"
 async-channel = "2.5"
@@ -58,8 +58,8 @@ tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots", "url"],
 
 anyhow.workspace = true
 instant.workspace = true
-# Decode only bytes fetched through the document's network grant. Codec features
-# are shared with GPUI, whose image loader previously decoded these documents.
+# Share codec features with GPUI but decode only the bytes fetched under
+# the document's network grant.
 image = { version = "0.25", default-features = false }
 schemars.workspace = true
 semver.workspace = true
@@ -67,7 +67,8 @@ serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
 smol.workspace = true
-# Only to find the files an SVG image references; GPUI's version, which renders it.
+# Check SVG images for file references before GPUI renders them. Use the
+# same version of `usvg` as GPUI.
 usvg = { version = "0.46", default-features = false }
 tracing.workspace = true
 

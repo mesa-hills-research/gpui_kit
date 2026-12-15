@@ -36,8 +36,8 @@ impl From<EntityId> for PanelId {
     }
 }
 
-/// The shape of one container. Private: every mutation goes through
-/// [`PaneTree`] so normalization always runs.
+/// The shape of one container. Only [`PaneTree`] can change it so every
+/// mutation goes through normalization.
 ///
 /// [`PaneTree`]: super::PaneTree
 #[derive(Clone, PartialEq, Debug)]

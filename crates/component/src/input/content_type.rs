@@ -73,7 +73,7 @@ pub enum InputContentType {
     Username,
     /// The password for the account identified by the username field.
     Password,
-    /// A new password, such as during sign up or password reset.
+    /// A new password for sign-up or a password reset.
     NewPassword,
     /// A one-time verification code.
     OneTimeCode,

@@ -50,9 +50,9 @@ impl SankeyLink {
 #[non_exhaustive]
 pub struct SankeyNodeLayout {
     pub index: usize,
-    /// The node's throughput in the layout's value space: max(sum of incoming,
-    /// sum of outgoing). With a non-linear [`SankeyValueScale`] this is in
-    /// scaled units, not raw values — read raw values from the input links.
+    /// Node throughput is the larger of the incoming and outgoing totals. A
+    /// non-linear [`SankeyValueScale`] gives the result in scaled units. Read
+    /// the input links for raw values.
     pub value: f64,
     /// Topological distance from any source node (longest path).
     pub depth: usize,
@@ -72,26 +72,27 @@ pub struct SankeyNodeLayout {
 
 /// A link with computed layout.
 ///
-/// Like d3-sankey, `y0` and `y1` are the vertical centers of the ribbon at
-/// the source and target end. Each end has its own width: the links of a
-/// node's side share the node height in proportion to their values, so both
-/// sides of every node are always fully covered. On a balanced graph
-/// (incoming sum == outgoing sum everywhere) the two ends are equal; on an
-/// imbalanced one (e.g. sqrt-compressed values) the ribbon transitions
-/// smoothly between the two widths.
+/// As in d3-sankey, `y0` and `y1` are the vertical centers of the ribbon at its
+/// source and target. On each side of a node the links divide its full height
+/// in proportion to their values. We compute each end's width separately so the
+/// ribbons cover both sides of the node.
+///
+/// When the incoming and outgoing totals match at every node, each ribbon has
+/// the same width at both ends. If they differ, for example after square-root
+/// compression, the ribbon changes width smoothly from one end to the other.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SankeyLinkLayout {
     pub index: usize,
     pub source: usize,
     pub target: usize,
-    /// The flow value in the layout's value space (scaled by
-    /// [`SankeyValueScale`]; equals the raw input value under `Linear`).
+    /// Flow value after applying [`SankeyValueScale`]. `Linear` preserves the
+    /// raw input value.
     pub value: f64,
     pub y0: f32,
     pub y1: f32,
-    /// The nominal width from the global value scale, used by the layout
-    /// relaxation; equals both end widths on a balanced graph.
+    /// Layout relaxation uses this nominal width from the global value scale.
+    /// On a balanced graph it matches both end widths.
     pub width: f32,
     /// The ribbon width at the source end.
     pub source_width: f32,
@@ -144,9 +145,9 @@ pub enum SankeyValueScale {
     /// Height is proportional to the value (standard sankey semantics).
     #[default]
     Linear,
-    /// Height is proportional to the square root of the value, compressing a
-    /// wide value range so a dominant flow doesn't dwarf the small ones (and
-    /// the small ones stay visible) without the caller pre-transforming data.
+    /// Height is proportional to the square root of the value. This keeps small
+    /// flows visible beside large ones without requiring the caller to
+    /// transform the data.
     Sqrt,
 }
 
@@ -239,14 +240,14 @@ impl Sankey {
         self.extent(0., 0., width, height)
     }
 
-    /// Compute the topology only: node `value`, `depth`, `height`, `layer`
-    /// and horizontal positions, without the vertical placement. Much cheaper
-    /// than [`Sankey::layout`] when only the column structure is needed
-    /// (e.g. to measure labels before fixing the extent).
+    /// Compute each node's `value`, `depth`, `height`, `layer`, and horizontal
+    /// position. Skipping vertical placement costs much less than
+    /// [`Sankey::layout`] when you only need the columns, for example to
+    /// measure labels before setting the extent.
     ///
-    /// `node_count` is the number of nodes; links reference nodes by index
-    /// (d3-sankey's default `nodeId`). Returns an error if a link references
-    /// a node out of range or the graph contains a cycle.
+    /// `node_count` gives the number of nodes. Links refer to nodes by index
+    /// (the default `nodeId` in d3-sankey). Returns an error if an index is out
+    /// of range or the graph contains a cycle.
     pub fn topology(
         &self,
         node_count: usize,
@@ -275,10 +276,9 @@ impl Sankey {
                     index,
                     source: link.source,
                     target: link.target,
-                    // Layout works in scaled value space; all downstream math
-                    // (node values, widths, breadths) stays coherent because
-                    // it is additive in this space, so nodes remain exactly
-                    // filled by their ribbons regardless of the scale.
+                    // Scale before summing node values, widths, and breadths.
+                    // The ribbons then fill each node exactly under either
+                    // scale.
                     value: self.value_scale.apply(link.value),
                     y0: 0.,
                     y1: 0.,
@@ -300,8 +300,8 @@ impl Sankey {
         Ok(graph)
     }
 
-    /// Compute the full layout: [`Sankey::topology`] plus the vertical node
-    /// placement and link breadths.
+    /// Compute the full layout. This adds vertical node positions and link
+    /// breadths to [`Sankey::topology`].
     pub fn layout(
         &self,
         node_count: usize,
@@ -314,8 +314,8 @@ impl Sankey {
     /// avoiding a second topology pass when the extent only becomes known
     /// after measuring against the column structure (e.g. label margins).
     ///
-    /// The topological fields are extent-independent; the horizontal and
-    /// vertical positions are recomputed for this generator's extent.
+    /// The topological fields are independent of the extent. The generator
+    /// recomputes the horizontal and vertical positions for its own extent.
     pub fn layout_from(&self, mut graph: SankeyGraph) -> SankeyGraph {
         if graph.nodes.is_empty() {
             return graph;
@@ -336,14 +336,12 @@ impl Sankey {
         graph
     }
 
-    /// Vertically center each column's stack of nodes within the extent.
+    /// Centers each column vertically within the extent.
     ///
-    /// When a crowded column forces a small scale, the sparser columns don't
-    /// fill the height and the relaxation aligns them to their flows' weighted
-    /// center, which leaves the trunk sitting high with empty space below.
-    /// d3-sankey doesn't correct this; centering each column (translating it,
-    /// so the relaxation's within-column arrangement and the ribbon fits are
-    /// preserved) keeps the diagram balanced on the canvas.
+    /// A crowded column can force a small scale. In sparse columns, relaxation
+    /// then aligns nodes with the weighted center of their flows and can leave
+    /// empty space below the trunk. Unlike d3-sankey, we shift whole columns to
+    /// center them without changing node spacing or ribbon alignment.
     fn center_columns(&self, graph: &mut SankeyGraph) {
         let layers = graph.layer_count();
         if layers == 0 {
@@ -370,12 +368,10 @@ impl Sankey {
         apply_layer_offsets(graph, &offsets);
     }
 
-    /// Nudge runs of adjacent single-node columns of (near-)equal height off
-    /// the shared center line. Centering aligns such columns exactly, so the
-    /// ribbon between them is a flat rectangle; a small alternating stagger
-    /// turns it into a gentle S-curve. Only the flat single-node case is
-    /// touched, so multi-node or unequal columns (which already curve) are
-    /// left alone.
+    /// Staggers adjacent single-node columns of nearly equal height. Centering
+    /// alone would make the ribbon between them a flat rectangle. Small
+    /// alternating offsets give it a gentle S-curve. Ribbons between unequal or
+    /// multi-node columns already curve, so leave them alone.
     fn stagger_flat_columns(&self, graph: &mut SankeyGraph) {
         let layers = graph.layer_count();
         if layers < 2 {
@@ -496,8 +492,8 @@ impl Sankey {
     }
 
     fn initialize_node_breadths(&self, graph: &mut SankeyGraph, columns: &[Vec<usize>], py: f32) {
-        // Scale factor between flow value and pixels. d3 lets an over-crowded
-        // column produce a negative ky; clamp to zero so heights never invert.
+        // Scale from flow value to pixels. Unlike d3, clamp `ky` at zero so a
+        // crowded column can't invert the heights.
         let mut ky = f32::INFINITY;
         for column in columns {
             let value_sum: f64 = column.iter().map(|&index| graph.nodes[index].value).sum();
@@ -521,8 +517,8 @@ impl Sankey {
                 y = node.y1 + py;
             }
 
-            // Distribute the leftover vertical space evenly (d3 keeps this
-            // signed: an over-crowded column shifts nodes back up).
+            // Distribute the remaining space evenly. Keep the sign as in d3 so
+            // a crowded column shifts nodes back up.
             let leftover = (self.y1 - y + py) / (column.len() + 1) as f32;
             for (i, &index) in column.iter().enumerate() {
                 let node = &mut graph.nodes[index];
@@ -612,8 +608,8 @@ impl Sankey {
         }
     }
 
-    /// d3's middle-out collision resolution: push nodes away from the middle
-    /// node, then clamp the column against the extent edges.
+    /// Resolves collisions from the middle out as in d3. Push nodes away from
+    /// the middle node, then clamp the column to the extent.
     fn resolve_collisions(&self, graph: &mut SankeyGraph, column: &[usize], beta: f32, py: f32) {
         if column.is_empty() {
             return;
@@ -683,9 +679,8 @@ fn compute_node_ranks(graph: &mut SankeyGraph) -> Result<(), SankeyError> {
     // Doubles as the traversal queue and, once drained, the topological order.
     let mut order: Vec<usize> = (0..n).filter(|&index| incoming[index] == 0).collect();
 
-    // Ranks live in their own arrays rather than in the nodes: the traversal
-    // hops between them by index, and the node struct is an order of magnitude
-    // wider than a `usize`.
+    // Store ranks in separate arrays because traversal jumps between indices. A
+    // node is about ten times as wide as a `usize`.
     let mut depths = vec![0usize; n];
     let mut visited = 0;
     while visited < order.len() {
@@ -752,8 +747,8 @@ fn sort_target_links(graph: &mut SankeyGraph, index: usize) {
 /// After a node moved, re-sort the link lists of its neighbors on the
 /// opposite ends (d3's reorderNodeLinks).
 ///
-/// Iterates by position to avoid cloning the link lists on this hot path;
-/// the sorts only mutate the neighbors' lists, never the one being walked.
+/// Iterates by index to avoid cloning link lists on this hot path. Sorting
+/// changes only neighboring lists, leaving the current one intact.
 fn reorder_node_links(graph: &mut SankeyGraph, index: usize) {
     for i in 0..graph.nodes[index].target_links.len() {
         let link = graph.nodes[index].target_links[i];
@@ -848,11 +843,10 @@ fn source_top(graph: &SankeyGraph, source: usize, target: usize, py: f32) -> f32
     y
 }
 
-/// Assign each link's `y0`/`y1` (ribbon centers) and per-end widths by
-/// stacking the sorted link lists within each node. Each side shares the
-/// node height in proportion to the link values, so both sides of a node
-/// are fully covered even when the graph is imbalanced (equivalent to the
-/// nominal `width` stacking when it is balanced).
+/// Stacks the sorted links within each node to set the ribbon centers (`y0` and
+/// `y1`) and widths at each end. Divide the height on each side in proportion
+/// to link values so ribbons cover both sides even in an imbalanced graph. For
+/// a balanced graph this matches stacking by nominal `width`.
 fn compute_link_breadths(graph: &mut SankeyGraph) {
     for index in 0..graph.nodes.len() {
         let node = &graph.nodes[index];
@@ -898,10 +892,10 @@ fn compute_link_breadths(graph: &mut SankeyGraph) {
     }
 }
 
-/// Build the filled ribbon path for a link — the equivalent of d3-sankey's
-/// `sankeyLinkHorizontal()`: a horizontal cubic bezier with control points at
-/// the horizontal midpoint, thickened to the per-end link widths (clamped to
-/// `min_width` so tiny flows stay visible).
+/// Build the filled ribbon for a link, as in d3-sankey's
+/// `sankeyLinkHorizontal()`. The path follows a horizontal cubic Bézier curve
+/// with control points halfway across. Its thickness follows the width at each
+/// end, with a lower bound of `min_width` to keep small flows visible.
 pub fn sankey_link_path(
     source: &SankeyNodeLayout,
     target: &SankeyNodeLayout,
@@ -1257,10 +1251,9 @@ mod tests {
             assert!(node.y1 <= 100. + EPSILON);
         }
 
-        // After the stagger's per-layer shift, each ribbon end must still be
-        // attached to its node: `y0` centered on the source node's outgoing
-        // stack, `y1` on the target node's incoming stack. (Guards against a
-        // source/target mix-up in `apply_layer_offsets`.)
+        // After `apply_layer_offsets` staggers layers, check that each ribbon
+        // stays attached to the correct nodes. Center `y0` on the source's
+        // outgoing stack and `y1` on the target's incoming stack.
         for node in &graph.nodes {
             let mut y = node.y0;
             for &l in &node.source_links {

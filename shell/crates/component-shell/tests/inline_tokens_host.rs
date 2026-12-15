@@ -117,8 +117,8 @@ export default class TokenHost extends View {
     context.simulate_click(point(px(65.), px(16.)), Modifiers::default());
     let result = draw(&mut context);
     assert!(result.contains("clicked:opened:0"), "{result}");
-    // The token is gone after the click opened it, but its exit must still
-    // report the coordinates captured at entry, not the new text clamped.
+    // The click removed the token. The exit event must report its original
+    // coordinates rather than clamp them to the new text.
     assert!(result.contains("false:3-5:a"), "{result}");
     // The custom child's callback survives the frame and consumes its own gesture.
     let child_bounds = context.update(|window, _| {

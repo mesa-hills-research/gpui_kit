@@ -1,5 +1,5 @@
-//! `Root` owns the window's overlay layers: a view that never mentions them
-//! still gets its dialogs, including when its content is cached.
+//! `Root` owns the overlay layers for the window. Dialogs appear even if the
+//! view doesn't refer to those layers and GPUI reuses its cached content.
 
 mod common;
 use gpui_kit::component::{Root, WindowExt as _, notification::Notification};

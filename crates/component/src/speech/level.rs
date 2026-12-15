@@ -24,18 +24,17 @@ const PLAYHEAD_LAG: f64 = 1.75;
 /// enough that one late buffer does not jerk the waveform.
 const PLAYHEAD_PHASE_GAIN: f64 = 0.1;
 
-/// How much each arrival error adjusts the playhead's pace, in seconds per
-/// level per second of error, so it settles on the pace levels actually
-/// arrive at (a device running slow or a timer firing late) instead of
-/// drifting away from them.
+/// Adjust the playhead pace by this many seconds per level for each second of
+/// arrival error. This tracks the actual arrival rate instead of drifting when
+/// a device runs slowly or a timer fires late.
 const PLAYHEAD_PACE_GAIN: f64 = 0.01;
 
 /// How far ahead of the playhead levels may pile up before the waveform shows
 /// them anyway, in levels.
 pub(super) const PLAYHEAD_MAX_LEAD: f32 = 3.;
 
-/// Raw levels below this are background noise and read as silence, so a quiet
-/// room shows a calm baseline instead of flickering bars.
+/// Treat raw levels below this threshold as silence. Background noise in a
+/// quiet room would otherwise make the bars flicker.
 const NOISE_FLOOR: f32 = 0.06;
 
 /// How far a level moves toward a louder reading per step, almost at once, so
@@ -46,8 +45,8 @@ const ATTACK: f32 = 0.85;
 /// fall back smoothly.
 const RELEASE: f32 = 0.3;
 
-/// Turns a stream of PCM into smoothed input levels, one per
-/// [`LEVEL_INTERVAL`] of audio, carrying partial intervals across pushes.
+/// Convert PCM into one smoothed input level per [`LEVEL_INTERVAL`] of audio.
+/// Carry partial intervals across pushes.
 pub(super) struct LevelMeter {
     /// Samples per level, as many as [`LEVEL_INTERVAL`] holds at the stream's
     /// rate and channels.
@@ -61,8 +60,8 @@ pub(super) struct LevelMeter {
     /// When level zero would have arrived on the playhead's even clock, or
     /// `None` before the first level.
     anchor: Option<Instant>,
-    /// The playhead's pace in seconds per level, which starts at
-    /// [`LEVEL_INTERVAL`] and tunes itself to how fast levels actually arrive.
+    /// The playhead speed in seconds per level. It starts at [`LEVEL_INTERVAL`]
+    /// and adjusts to the arrival rate of new levels.
     pace: f64,
     /// When the newest level arrived, or `None` before the first.
     arrived: Option<Instant>,
@@ -91,8 +90,8 @@ impl LevelMeter {
         };
     }
 
-    /// Measure `samples`, which arrived at `now`, and return whether a new level
-    /// was recorded.
+    /// Measure the `samples` received at `now` and return whether we recorded a
+    /// new level.
     pub(super) fn push(&mut self, samples: &[i16], now: Instant) -> bool {
         let mut recorded = false;
         for &sample in samples {
@@ -117,10 +116,9 @@ impl LevelMeter {
         recorded
     }
 
-    /// Nudge the playhead's clock toward the arrival of the level just
-    /// recorded, its pace toward the pace levels arrive at and its phase toward
-    /// this arrival. Changing the pace keeps the playhead where it is, so the
-    /// waveform never jumps.
+    /// Adjust the playhead's pace toward the observed arrival rate and its
+    /// phase toward the latest arrival. Keep the playhead position fixed when
+    /// changing pace so the waveform doesn't jump.
     fn align_playhead(&mut self, now: Instant) {
         let Some(mut anchor) = self.anchor else {
             // The first level arrives on time by definition.
@@ -161,10 +159,10 @@ impl LevelMeter {
     }
 }
 
-/// The waveform's playhead after a given level. It advances at an even pace of
-/// about one level per [`LEVEL_INTERVAL`], behind the newest level, and changes
-/// only when a level is recorded, so a waveform can read where to draw from it
-/// at every frame.
+/// The waveform's playhead trails the newest level by advancing at a steady
+/// pace of about one level per [`LEVEL_INTERVAL`]. Only a newly recorded level
+/// changes this snapshot. The waveform uses it to find the drawing position on
+/// each frame.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Playhead {
     recorded: u64,
@@ -174,8 +172,8 @@ pub(super) struct Playhead {
 }
 
 impl Playhead {
-    /// How many levels the session recorded up to this playhead, which tells
-    /// it from the next.
+    /// Return the number of levels recorded through this playhead to
+    /// distinguish it from the next one.
     pub(super) fn recorded(&self) -> u64 {
         self.recorded
     }

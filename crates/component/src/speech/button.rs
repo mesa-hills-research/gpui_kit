@@ -10,13 +10,13 @@ use super::{SpeechState, SpeechStatus};
 
 /// The button that starts and stops a [`SpeechState`]'s session.
 ///
-/// Shows a microphone at rest and a stop glyph, pressed, while capturing; a
-/// click toggles the session. While the final result is pending it shows a
-/// spinner and ignores clicks.
+/// Click to start or stop the session. The button shows a microphone at rest
+/// and a stop icon in the pressed state during capture. While it waits for the
+/// final result, it shows a spinner and ignores clicks.
 ///
-/// Renders nothing when the state has no recognizer on this platform, unless
-/// [`Self::show_when_unsupported`] is set, and renders disabled while the
-/// recognizer reports itself unavailable.
+/// If this platform has no recognizer, the button stays hidden unless you set
+/// [`Self::show_when_unsupported`]. If the recognizer reports that it's
+/// unavailable, the button appears disabled.
 #[derive(IntoElement)]
 pub struct SpeechButton {
     id: ElementId,

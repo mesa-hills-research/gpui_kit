@@ -244,8 +244,8 @@ impl Render for ProgressStory {
 }
 
 impl ProgressStory {
-    /// A context meter: a small ring with a tick at the limit, and the
-    /// breakdown a click on it would open.
+    /// A small ring marks the context limit with a tick. The breakdown shows
+    /// what a click would open.
     fn render_usage(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let used = self.value * 0.9;

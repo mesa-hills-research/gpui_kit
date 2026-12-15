@@ -88,8 +88,8 @@ impl ListItem {
 
     /// Set the accessibility label of the list item.
     ///
-    /// Without this, list rows are exposed to assistive technology without a
-    /// name — the visible children do not become the item's accessible name.
+    /// Assistive technology gets no name for the row unless you set this label.
+    /// The visible children do not supply the item's accessible name.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
         self
@@ -173,9 +173,9 @@ impl ParentElement for ListItem {
     }
 }
 
-/// Note: Listeners registered via these traits are not gated by
-/// `disabled`/`separator`. The hover style is managed internally, use
-/// `on_hover` instead of `.hover()`.
+/// Listeners registered through these traits still run on disabled items and
+/// separators. Use `on_hover` instead of `.hover()` because the item manages
+/// its own hover style.
 impl InteractiveElement for ListItem {
     fn interactivity(&mut self) -> &mut Interactivity {
         self.base.interactivity()

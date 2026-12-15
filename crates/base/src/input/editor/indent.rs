@@ -52,8 +52,7 @@ impl TabSize {
 impl LayoutMode {
     /// Whether this layout indents blocks.
     ///
-    /// Callers gate this on the input being multi-line: indenting a one-line
-    /// text field has nothing to indent.
+    /// Callers enable indentation only for multiline inputs.
     #[inline]
     pub(super) fn is_indentable(&self) -> bool {
         matches!(
@@ -367,8 +366,8 @@ impl<M: InputModeKind> InputBaseState<M> {
     ) -> (Vec<(std::ops::Range<usize>, String)>, Vec<CursorSelection>) {
         let tab_indent = self.mode.tab_size().to_string();
 
-        // The edit range for each cursor: an insertion point for indent, the
-        // removed range for a removable outdent.
+        // For each cursor, indent gives an insertion point and outdent gives
+        // the range of removable indentation.
         let mut ranges: Vec<std::ops::Range<usize>> = Vec::with_capacity(self.selections.len());
         for sel in self.selections.iter() {
             let cursor = sel.cursor_offset();

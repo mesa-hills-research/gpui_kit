@@ -67,7 +67,7 @@ struct Session {
 }
 
 /// The state of a speech input. It captures audio from an [`AudioInput`], feeds
-/// it to a [`SpeechRecognizer`] and tracks the transcript.
+/// it to a [`SpeechRecognizer`], and tracks the transcript.
 ///
 /// Render it with [`SpeechButton`](super::SpeechButton) and
 /// [`SpeechWaveform`](super::SpeechWaveform), and subscribe to [`SpeechEvent`]
@@ -159,8 +159,9 @@ impl SpeechState {
         self.input.is_some() && self.active_recognizer().is_some()
     }
 
-    /// Whether a session can start now, which takes [`Self::has_recognizer`]
-    /// and a recognizer that reports itself available.
+    /// Returns whether a session can start. This requires
+    /// [`Self::has_recognizer`] and a recognizer that reports itself as
+    /// available.
     pub fn is_available(&self, cx: &App) -> bool {
         self.input.is_some()
             && self
@@ -183,9 +184,9 @@ impl SpeechState {
         }
     }
 
-    /// Recent input levels in `0.0..=1.0`, oldest first, one per 80 ms of
-    /// audio. Peaks rise at once and fall back smoothly, and background noise
-    /// reads as `0.0`.
+    /// Returns recent input levels in `0.0..=1.0` from oldest to newest. Each
+    /// level represents 80 ms of audio. Peaks rise immediately and fall
+    /// smoothly. Background noise registers as `0.0`.
     pub fn levels(&self) -> impl ExactSizeIterator<Item = f32> + '_ {
         self.meter.levels()
     }
@@ -256,9 +257,9 @@ impl SpeechState {
         }
     }
 
-    /// Stop capturing and wait for the final result, which arrives as
-    /// [`SpeechEvent::Final`]. [`Self::stop_timeout`] says what happens when it
-    /// doesn't. Stopping before the microphone opens cancels the session.
+    /// Stops capture and waits for [`SpeechEvent::Final`]. See
+    /// [`Self::stop_timeout`] for what happens if no final result arrives.
+    /// Stopping before the microphone opens cancels the session.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         if !self.status.is_capturing() {
             return;
@@ -325,8 +326,8 @@ impl SpeechState {
             .clone()
     }
 
-    /// The running session's id, which tells it from the state's earlier and
-    /// later sessions.
+    /// The ID distinguishes the running session from earlier and later sessions
+    /// of this state.
     pub(super) fn session_id(&self) -> Option<usize> {
         self.session.as_ref().map(|session| session.id)
     }
@@ -381,9 +382,8 @@ impl SpeechState {
         if let Some(session) = self.session.as_mut() {
             session.recognition.push_audio(samples, cx);
         }
-        // Redraw once per new level, not per push, since levels are what the
-        // waveform shows. Arrivals go by the executor's clock, which the
-        // waveform scrolls by too.
+        // Redraw once per recorded level rather than on every push. Use the
+        // executor's clock for arrivals to match waveform scrolling.
         if self.meter.push(samples, cx.background_executor().now()) {
             cx.notify();
         }

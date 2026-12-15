@@ -435,9 +435,9 @@ impl Render for Gallery {
     }
 }
 
-/// The viewer opens over the window with focus, browses with the keys a
-/// reader expects, switches to actual size by double-click and Z, and Escape
-/// closes it with focus back on the thumbnail that opened it.
+/// Checks that the viewer takes focus over the window and supports keyboard
+/// browsing. A double-click or Z switches to actual size. Escape closes the
+/// viewer and returns focus to the original thumbnail.
 #[gpui_kit::test]
 fn image_viewer_browses_by_keyboard_and_returns_focus(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -747,9 +747,9 @@ fn settle(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-/// A dialog, the viewer opened from it, then a second dialog: the second
-/// shows over the viewer and takes the pointer, and Escape closes the
-/// second dialog, the viewer and the first dialog in turn.
+/// Open a viewer from a dialog, then open another dialog. The second dialog
+/// must appear above the viewer and take pointer input. Escape closes the
+/// second dialog, the viewer, and the original dialog in turn.
 #[gpui_kit::test]
 async fn a_dialog_over_a_viewer_over_a_dialog(cx: &mut TestAppContext) {
     let (handle, _) = open_focused_thumbnail(cx);
@@ -795,9 +795,9 @@ async fn a_dialog_over_a_viewer_over_a_dialog(cx: &mut TestAppContext) {
     assert_eq!(open, vec![(true, true), (false, true), (false, false)]);
 }
 
-/// A viewer, a dialog over it, and a viewer opened from that dialog: Escape
-/// closes that viewer with focus back in the dialog, and closing the dialog
-/// gives focus back to the thumbnail the first viewer opened from.
+/// Open a dialog over a viewer, then open a second viewer from the dialog.
+/// Escape closes the second viewer and returns focus to the dialog. Closing the
+/// dialog returns focus to the thumbnail that opened the first viewer.
 #[gpui_kit::test]
 async fn a_viewer_from_a_dialog_over_a_viewer_gives_focus_back_in_turn(cx: &mut TestAppContext) {
     let (handle, thumbnail) = open_focused_thumbnail(cx);
@@ -826,9 +826,8 @@ async fn a_viewer_from_a_dialog_over_a_viewer_gives_focus_back_in_turn(cx: &mut 
     .unwrap();
 }
 
-/// The app closes the dialog a viewer was opened from: the viewer keeps
-/// focus and its keys, and gives focus back to the thumbnail when it
-/// closes.
+/// When the app closes the originating dialog, the viewer keeps focus and its
+/// keyboard shortcuts. Closing the viewer returns focus to the thumbnail.
 #[gpui_kit::test]
 async fn a_dialog_closed_under_the_viewer_leaves_it_focused(cx: &mut TestAppContext) {
     let (handle, thumbnail) = open_focused_thumbnail(cx);

@@ -1,7 +1,8 @@
 //! WASM stub implementation for highlighter module.
 //! Provides empty/no-op implementations since tree-sitter is not available in WASM.
 //!
-//! Note: diagnostics.rs is available in WASM, only syntax highlighting requires stubs.
+//! Diagnostics from `diagnostics.rs` work on WebAssembly. Only syntax
+//! highlighting needs stubs.
 
 use gpui::{HighlightStyle, SharedString};
 use std::ops::Range;
@@ -93,7 +94,7 @@ pub struct LanguageConfig {
     pub name: SharedString,
 }
 
-/// Explicit name for grammar resources; editing rules use `input::language_config::LanguageConfig`.
+/// Alias for grammar resources. Editing rules use `input::language_config::LanguageConfig`.
 pub type GrammarConfig = LanguageConfig;
 
 impl LanguageConfig {

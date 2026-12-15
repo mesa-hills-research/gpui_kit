@@ -1,7 +1,7 @@
-//! Switching a textarea's scheme while it is in use. Each switch starts the
-//! new scheme afresh: Vim in normal mode, Emacs with no mark and no prefix
-//! argument, and the caret back to a bar for CUA and Emacs. The selection and
-//! the undo history stay with the text.
+//! Changing a textarea's key bindings preserves the text, selection, and undo
+//! history. Each switch resets the new scheme. Vim starts in normal mode.
+//! Emacs starts without a mark or prefix argument. CUA and Emacs restore the
+//! bar caret.
 
 use gpui::{KeyContext, TestAppContext};
 
@@ -42,8 +42,8 @@ fn switch(test: &mut KeymapTest, keymap: Keymap) {
     test.update(|state, _, cx| state.set_keymap(keymap, cx));
 }
 
-/// After switching to CUA or Emacs: a bar caret at the selection's end, no
-/// mode label, and none of Vim's key-context entries.
+/// After switching to CUA or Emacs the caret should be a bar at the selection's
+/// end. The Vim mode label and key-context entries should be gone.
 #[track_caller]
 fn assert_modeless(test: &KeymapTest, keymap: Keymap) {
     let current = test
@@ -64,8 +64,8 @@ fn assert_modeless(test: &KeymapTest, keymap: Keymap) {
     }
 }
 
-/// Text typed in CUA, then Vim: normal mode on the last character typed,
-/// letters as commands, and the typing one step for `u`.
+/// Type in CUA and switch to Vim. Normal mode starts on the last character
+/// typed. Letters now invoke commands and `u` undoes the typing in one step.
 #[gpui::test]
 fn cua_to_vim_mid_insert(cx: &mut TestAppContext) {
     let mut test = KeymapTest::new(cx, Keymap::Cua, KeymapPlatform::Linux, "one\ntwoˇ");
@@ -166,9 +166,9 @@ fn emacs_with_active_mark_to_cua(cx: &mut TestAppContext) {
     test.assert("one two ˇthree");
 }
 
-/// CUA's own commands are registered on every input, but only CUA's
-/// bindings reach them: with Emacs or Vim in any of its modes, no key of
-/// CUA's table on any platform resolves to a CUA binding.
+/// Every input registers the CUA commands, but only CUA bindings reach them.
+/// Under Emacs or any Vim mode, none of the platform tables should resolve a
+/// CUA key to a CUA binding.
 #[gpui::test]
 fn no_cua_binding_resolves_in_emacs_or_vim(cx: &mut TestAppContext) {
     let mut contexts = Vec::new();
@@ -208,8 +208,8 @@ fn no_cua_binding_resolves_in_emacs_or_vim(cx: &mut TestAppContext) {
         }
     }
 
-    // On macOS, where CUA binds Cocoa's Control keys, Emacs and Vim keep
-    // theirs: C-k kills into Emacs's ring, and Ctrl-V starts a block.
+    // CUA binds the Cocoa Control keys on macOS. Emacs still uses C-k for the
+    // kill ring and Vim uses Ctrl-V for a block.
     let mut test = KeymapTest::new(cx, Keymap::Emacs, KeymapPlatform::MacOS, "heˇllo");
     test.keys("ctrl-k");
     test.assert("heˇ");

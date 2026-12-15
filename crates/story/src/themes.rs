@@ -170,8 +170,8 @@ actions!(
 
 /// Apply the named theme without going through [`SwitchTheme`].
 ///
-/// The palette calls this as the highlight moves, so the theme under the cursor
-/// is previewed on the whole window; cancelling puts the previous one back.
+/// Previews the highlighted theme across the window as the palette selection
+/// moves. Canceling restores the previous theme.
 pub(crate) fn apply_theme(name: &SharedString, cx: &mut App) {
     let Some(theme_config) = ThemeRegistry::global(cx).themes().get(name).cloned() else {
         return;
@@ -181,8 +181,8 @@ pub(crate) fn apply_theme(name: &SharedString, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// The palette entries for the [`SelectTheme`] Command palette: every
-/// registered theme, grouped by mode, with the active one checked.
+/// Builds [`SelectTheme`] palette entries for all registered themes. Groups
+/// them by mode and checks the active one.
 pub(crate) fn theme_entries(cx: &App) -> Vec<CommandEntry> {
     let active_name = cx.theme().theme_name().clone();
     let themes = ThemeRegistry::global(cx).sorted_themes();

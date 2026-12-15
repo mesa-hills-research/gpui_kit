@@ -43,19 +43,19 @@ impl Accordion {
         }
     }
 
-    /// Set whether multiple accordion items can be opened simultaneously, default: false
+    /// Sets whether several items can be open at once. Defaults to `false`.
     pub fn multiple(mut self, multiple: bool) -> Self {
         self.multiple = multiple;
         self
     }
 
-    /// Set whether the accordion items have borders, default: true
+    /// Sets whether items have borders. Defaults to `true`.
     pub fn bordered(mut self, bordered: bool) -> Self {
         self.bordered = bordered;
         self
     }
 
-    /// Set whether the accordion is disabled, default: false
+    /// Sets whether the accordion is disabled. Defaults to `false`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -376,12 +376,12 @@ impl RenderOnce for AccordionItem {
                     BaseAccordionPanel::new()
                         .id(("panel", self.index))
                         .open(self.open)
-                        // Mounted while the reveal moves; a settled closed panel
-                        // unmounts, so its content costs no layout or paint. A
-                        // settled spring returns exactly 0, and `!=` keeps a
-                        // bouncy theme spring mounted while it dips below 0.
-                        // Reduced motion reopens straight to full progress, which
-                        // needs the reveal's height from a mounted frame.
+                        // Keep the content mounted during the reveal. Once the
+                        // spring settles at exactly zero, unmount the closed
+                        // panel to skip layout and paint. Use `!=` because a
+                        // bouncy spring can dip below zero. With reduced motion
+                        // the panel reopens fully in one step, so the reveal
+                        // needs a mounted frame to measure its height.
                         .keep_mounted(progress != 0. || cx.reduce_motion())
                         .w_full()
                         .child(MotionReveal::new(

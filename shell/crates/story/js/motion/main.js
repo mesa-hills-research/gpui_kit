@@ -1,14 +1,11 @@
-// A standalone native-motion ScriptView.  Every animated length target is a
-// number, therefore an absolute pixel length that materialize::animate_length
-// can sample on GPUI frames.
+// Standalone ScriptView for native motion. Use numbers for animated lengths
+// so `materialize::animate_length` can sample absolute pixels on GPUI frames.
 import { View, div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 /** @import { Context, Element } from "gpui-kit" */
 
-// The stage is `w_full()`, so its width belongs to whatever panel holds it,
-// while a motion target has to be an absolute pixel length. These are therefore
-// chosen to fit the narrowest panel worth drawing this in — the card's far edge
-// lands at 348 — rather than measured from a container nothing here can ask.
+// The stage fills its panel, but the script can't measure the panel's width.
+// Choose fixed targets that put the card's far edge at 348 px.
 const REST_LEFT = 20;
 const TRAVEL = 180;
 const REST_WIDTH = 132;
@@ -129,10 +126,8 @@ export default class MotionBoard extends View {
           ),
       )
       .child(
-        // The stage clips: everything inside it is positioned absolutely, and an
-        // absolute child of a `relative()` box spills past the border rather
-        // than being contained by it. The travel below fits a narrow panel, and
-        // this keeps a narrower one honest.
+        // Relative positioning alone doesn't contain absolute children.
+        // Clip the stage so the card stays inside a narrow panel.
         div()
           .relative()
           .w_full()
@@ -161,10 +156,7 @@ export default class MotionBoard extends View {
         .id("motion-runner")
         .absolute()
         .top(48)
-        // Pixels, because that is what a motion target has to be: the whole
-        // point is that GPUI samples an absolute length on native frames. So
-        // the travel is a number the stage can hold at any sensible panel
-        // width, and `track` marks the same two stations.
+        // Move between the two positions marked by the track.
         .left(active ? REST_LEFT + TRAVEL : REST_LEFT)
         .w(active ? ACTIVE_WIDTH : REST_WIDTH)
         .h(80)
@@ -244,8 +236,7 @@ export default class MotionBoard extends View {
         .h(8)
         .rounded(4)
         .bg(cx.theme().colors.border),
-      // Left and right both, so the sentence wraps inside the stage instead of
-      // running past its border on a narrow panel.
+      // Set both edges so the text wraps inside a narrow stage.
       div()
         .absolute()
         .top(144)

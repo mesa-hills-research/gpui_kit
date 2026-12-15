@@ -8,9 +8,8 @@ use serde::{Deserialize, Serialize};
 /// see "Public Data Types Across the Seam" in `docs/ARCHITECTURE.md`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DockAreaState {
-    /// The version is used to mark this persisted state is compatible with the current version
-    /// For example, some times we many totally changed the structure of the Panel,
-    /// then we can compare the version to decide whether we can use the state or ignore.
+    /// The saved layout version. If the panel structure changes, compare
+    /// versions to decide whether to use the saved state or ignore it.
     #[serde(default)]
     pub version: Option<usize>,
     pub center: PanelState,
@@ -155,8 +154,8 @@ impl PanelState {
 
 /// Placement of a [`Dock`](super::Dock) relative to the center area.
 ///
-/// This mirrors a persisted, on-disk schema shipped to end users: the
-/// `#[serde(rename = ...)]` tags below are frozen and must not change.
+/// Existing users have this schema on disk. Keep the `#[serde(rename = ...)]`
+/// tags below unchanged.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum DockPlacement {
     #[serde(rename = "center")]
@@ -195,11 +194,9 @@ mod tests {
     use super::*;
     use gpui::px;
 
-    /// The whole of a real user's file, not just its outline: every dock and
-    /// the nesting under each one. Ported from the old
-    /// `test_deserialize_item_state`, which checked all three docks and their
-    /// children — a fixture test that only reads the center and one dock
-    /// would keep passing if a dock's shape stopped deserializing at all.
+    /// Check all three docks and their nested children in the saved layout.
+    /// Testing only the center and one dock could miss a deserialization
+    /// failure in another dock.
     #[test]
     fn the_shipped_fixture_still_deserializes() {
         let json = include_str!("fixtures/layout.json");

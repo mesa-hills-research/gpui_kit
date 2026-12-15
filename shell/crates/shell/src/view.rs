@@ -1,11 +1,10 @@
-//! The single bridge between a script view and GPUI's render loop.
+//! A `ScriptView` connects a script to GPUI's render loop.
 //!
-//! Every script-defined view, panel, or dialog body is carried by a `ScriptView`
-//! entity. [`ShellRoot`](crate::root::ShellRoot) mounts the entity through
-//! GPUI's cached-view path, so a clean window frame reuses its rendered subtree
-//! without calling this `render` at all. When the entity or one of its retained
-//! descendants is dirty, `render` remains deliberately *not* necessarily a
-//! script call:
+//! Each script-defined view, panel, or dialog body has a `ScriptView` entity.
+//! [`ShellRoot`](crate::root::ShellRoot) mounts it through GPUI's view cache.
+//! A clean frame reuses the rendered subtree without calling `render`. Even if
+//! the entity or a retained descendant is dirty, the script may not need to
+//! run:
 //!
 //! ```text
 //! dirty view render ─▶ snapshot still valid? ──yes──▶ materialize   (no VM)
@@ -15,12 +14,11 @@
 //!                  script render() ──▶ publish snapshot ──▶ materialize
 //! ```
 //!
-//! The script runs only when something invalidated its snapshot: `cx.notify()`
-//! from an event or a task, a hot reload, or a palette change. Everything else
-//! replays the description the script already produced. Clean frames skip both
-//! operations through GPUI's subtree cache. That is what keeps script and
-//! materialization cost proportional to application activity rather than frame
-//! rate.
+//! The script's `render` runs only when something invalidates its snapshot.
+//! This happens on a hot reload, a palette change, or a script call to
+//! `cx.notify()` from an event or task. Other dirty frames reuse the existing
+//! description. Clean frames skip both script rendering and materialization,
+//! so these costs follow application activity rather than frame rate.
 
 use std::rc::Rc;
 
@@ -35,25 +33,17 @@ use crate::{
 };
 
 pub struct ScriptView {
-    /// Declared before `runtime` because fields drop in declaration order, and
-    /// a script value released after its engine aborts the process. A view that
-    /// happens to hold the last reference to the runtime would otherwise free
-    /// the VM first and then release this handle into it. The snapshots below
-    /// are in the same position: retiring their callbacks releases script
-    /// values, so they must go first too.
-    ///
-    /// This ordering is the only thing that retires a view's callbacks while
-    /// the VM that owns them is still alive.
+    /// Rust drops fields in declaration order. Keep the object and both
+    /// snapshots before `runtime`, since dropping them releases script values,
+    /// including callbacks. If this view holds the last reference to the VM,
+    /// releasing any of those values after the VM shuts down aborts the
+    /// process.
     object: ViewObject,
-    /// The published description. `None` only before the first render.
+    /// The most recent successful build, if any.
     current: Option<RenderSnapshot>,
-    /// The snapshot this one replaced, held one generation longer.
-    ///
-    /// GPUI can dispatch an event against the elements of a frame that has
-    /// already been superseded — a click landing between a rebuild and the
-    /// repaint that follows it. Keeping the previous snapshot alive keeps its
-    /// callbacks resolvable for exactly that window; anything older is stale and
-    /// is meant to resolve to nothing.
+    /// A click between a rebuild and the next repaint can still target the old
+    /// elements. Keep their callbacks available for one generation. Older
+    /// callbacks no longer resolve.
     previous: Option<RenderSnapshot>,
     /// Set when script-visible state may have changed, cleared by the rebuild.
     dirty: bool,
@@ -62,17 +52,11 @@ pub struct ScriptView {
     retired: bool,
     /// The tokens and appearance the current snapshot resolved against.
     theme: Option<crate::theme_tokens::ThemeSnapshotKey>,
-    /// The failure of the most recent build, if it failed.
-    ///
-    /// Held rather than re-derived so a script that throws is not re-run on
-    /// every frame: a broken render is exactly as frame-coupled as a working one
-    /// if the failure re-triggers the build.
+    /// Cache the last build error so a failing script doesn't run again on
+    /// every frame.
     error: Option<String>,
-    /// Whose authority this view's script runs under.
-    ///
-    /// Captured when the view is constructed rather than read when it is used:
-    /// a callback firing three seconds later must run under the grant its own
-    /// script was loaded with, and no swap made in between can change that.
+    /// Keep the policy the script loaded with so later callbacks run with the
+    /// same permissions.
     policy: Rc<Policy>,
     ownership: ViewOwnership,
     runtime: Rc<ShellRuntime>,
@@ -131,42 +115,35 @@ impl ScriptView {
         }
     }
 
-    /// Marks the script description as possibly out of date.
+    /// Marks the script description as potentially stale.
     ///
-    /// This is what Shell `cx.notify()` means: *my* description may have
-    /// changed. Scheduling and coalescing the actual repaint stays with GPUI —
-    /// three notifies before the next frame rebuild one snapshot, not three.
+    /// The script calls `cx.notify()` when its description may have changed.
+    /// GPUI schedules and coalesces repaints. Three notifications before the
+    /// next frame trigger one snapshot rebuild.
     pub fn invalidate(&mut self) {
         self.dirty = true;
     }
 
-    /// Invalidates and notifies: the host changed something the script reads.
+    /// Invalidates the snapshot and requests a repaint.
     ///
-    /// **A host that mutates state a script reads must call this, not
-    /// `cx.notify()` alone.** The two are different requests now, and the
-    /// difference is the point of this type:
+    /// Call this when the host changes state the script reads. A GPUI
+    /// `cx.notify()` alone only requests a repaint:
     ///
     /// ```text
     /// cx.notify()  ── draw this view again          (no script runs)
     /// refresh()    ── and the description is stale  (the script runs)
     /// ```
     ///
-    /// A bare `notify` is still the right call for a repaint that changes
-    /// nothing the script can see. Getting it wrong in the other direction is
-    /// visible immediately — the interface simply does not update — which is the
-    /// same failure mode as a forgotten `cx.notify()` in GPUI itself, and it is
-    /// cheap to find for the same reason.
+    /// Use `notify` alone when nothing visible to the script has changed. If
+    /// you use it after changing script-visible state, the interface stays out
+    /// of date just as it would if you forgot to call `cx.notify()` in GPUI.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.invalidate();
         cx.notify();
     }
 
-    /// Replaces the script instance behind this view.
-    ///
-    /// Hot reload keeps the entity — and therefore the window, the focus and
-    /// the element identities — and swaps only what the script produced. The
-    /// description that the old instance built is now meaningless, so the view
-    /// is invalidated with it.
+    /// Hot reload replaces the script object and invalidates the snapshot.
+    /// Keeping the entity preserves the window, focus, and element identities.
     pub(crate) fn replace_object(&mut self, object: ViewObject) {
         self.object = object;
         self.dirty = true;
@@ -177,23 +154,21 @@ impl ScriptView {
         &self.object
     }
 
-    /// The published description, if one has been built.
-    /// Why the most recent build failed, if it did.
+    /// Returns the error from the latest snapshot build, if it failed.
     ///
-    /// A view with no snapshot is not the same as a view with nothing to draw:
-    /// it means the script threw and the failure was recorded here. A test that
-    /// finds `snapshot()` empty should report this rather than the absence,
-    /// because the absence is the symptom and this is the cause.
+    /// A missing snapshot after a render can mean the script threw an
+    /// exception, not that there was nothing to draw. If a test finds
+    /// `snapshot()` empty, report this error to explain why.
     pub fn build_error(&self) -> Option<&str> {
         self.error.as_deref()
     }
 
+    /// Returns the published description, if the view has one.
     pub fn snapshot(&self) -> Option<&RenderSnapshot> {
         self.current.as_ref()
     }
 
-    /// Whether the next GPUI render will enter the VM.
-    /// The authority this view's script runs under.
+    /// Returns the policy that governs this view's script.
     pub fn policy(&self) -> Rc<Policy> {
         self.policy.clone()
     }
@@ -208,6 +183,8 @@ impl ScriptView {
         self.object.application_generation()
     }
 
+    /// Returns whether the view currently needs to run the script on its
+    /// next GPUI render.
     pub fn is_dirty(&self) -> bool {
         !self.retired && self.dirty
     }
@@ -222,17 +199,11 @@ impl ScriptView {
         self.current = None;
     }
 
-    /// Runs the script and publishes what it produced.
-    ///
-    /// The build is transactional. A replacement snapshot is assembled beside
-    /// the live one and swapped in only after the script returns successfully;
-    /// a script that throws half-way leaves the previous description, and the
-    /// callbacks that belong to it, exactly as they were.
+    /// Builds a snapshot alongside the current one. If the script throws, the
+    /// existing snapshot and its callbacks stay in place.
     fn rebuild(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Cleared before the script runs, not after: draining the task queue at
-        // the end of a build can notify this same view, and that notify has to
-        // survive into the next frame rather than be wiped by the build that
-        // was already in flight.
+        // Clear the flag before rendering. Tasks drained at the end of the
+        // build can notify this view again for the next frame.
         self.dirty = false;
 
         let runtime = self.runtime.clone();
@@ -242,21 +213,17 @@ impl ScriptView {
 
         match runtime.build_snapshot(&object, Some(entity), policy, window, cx) {
             Ok(snapshot) => {
-                // Measured here rather than anywhere else because this is the
-                // only place two consecutive descriptions of one view exist at
-                // the same time. Nothing acts on the answer: it counts how often
-                // a rebuild produced the shape it replaced, which is what a
-                // template cache would have to be able to fill instead of
-                // rebuild (§20.7 of `docs/gpui-shell.md`). A first build has no
-                // predecessor and is not a data point either way.
+                // While both snapshots are available, count how often a
+                // rebuild preserves the previous structure (§20.7 of
+                // `docs/gpui-shell.md`). The first build has nothing to
+                // compare against. This measurement doesn't affect rendering.
                 if let Some(current) = self.current.as_ref() {
                     runtime
                         .metrics()
                         .record_structure(current.structure() == snapshot.structure());
                 }
 
-                // Assigning through `previous` is what retires the snapshot
-                // before last: dropping it releases its callbacks.
+                // Dropping the older snapshot releases its callbacks.
                 self.previous = self.current.replace(snapshot);
                 self.error = None;
             }
@@ -300,21 +267,18 @@ impl Render for ScriptView {
 
         match (self.error.as_deref(), self.current.as_ref()) {
             (None, Some(snapshot)) => materialize(&self.runtime, snapshot, window, cx),
-            // A build that failed left the last good snapshot in place, so the
-            // interface is still there to show. Reporting over it beats
-            // replacing it: the reader keeps their scroll, their focus and
-            // whatever they were reading, and still learns what broke.
+            // Show the error over the last good snapshot so the user keeps
+            // focus and scroll position.
             (Some(message), Some(snapshot)) => div()
                 .relative()
                 .size_full()
                 .child(materialize(&self.runtime, snapshot, window, cx))
                 .child(error_banner(message, window, cx))
                 .into_any_element(),
-            // Nothing to keep: this view has never rendered successfully.
+            // The view has no successful render to fall back on.
             (Some(message), None) => error_overlay(message, window, cx),
-            // Unreachable in practice: a build either publishes a snapshot or
-            // records an error. An empty element is the honest answer if it ever
-            // is reached, rather than a panic in a render.
+            // A build should produce a snapshot or an error. Leave the view
+            // empty rather than panic if both are missing.
             (None, None) => div().into_any_element(),
         }
     }

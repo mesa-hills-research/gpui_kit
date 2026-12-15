@@ -3,10 +3,10 @@ use gpui::{Hsla, SharedString};
 /// One part of a segmented [`Progress`](super::Progress) bar or
 /// [`ProgressCircle`](super::ProgressCircle) ring.
 ///
-/// Segments are stacked from the start of the track in the order they are
-/// given, each taking `value` percent of the whole. Give every segment a
-/// label: the color tells segments apart at a glance, the label says what
-/// each one is, so the meaning never rests on color alone.
+/// Segments fill the track from the start in the order given. Each occupies
+/// `value` percent of the whole track. Use color to distinguish segments at a
+/// glance and give each one a label so readers can identify it without relying
+/// on color.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProgressSegment {
     value: f32,
@@ -61,8 +61,8 @@ impl ProgressSegment {
         self.value_text.as_ref()
     }
 
-    /// The amount as shown and read out: the value text, else the rounded
-    /// percentage `drawn`, what the track has room to draw of it.
+    /// Use the value text for display and speech. Without it, round `drawn`
+    /// (the percentage that fits on the track).
     pub(super) fn spoken_value(&self, drawn: f32) -> SharedString {
         self.value_text
             .clone()
@@ -92,8 +92,7 @@ pub(super) fn segment_ends(segments: &[ProgressSegment]) -> Vec<f32> {
         .collect()
 }
 
-/// How much of each segment the track draws, in percent: segments stacked
-/// past 100 are cut off there.
+/// Return the visible percentage of each segment. Clip the stack at 100%.
 pub(super) fn drawn_values(segments: &[ProgressSegment]) -> Vec<f32> {
     let mut start = 0.;
     segment_ends(segments)
@@ -106,8 +105,8 @@ pub(super) fn drawn_values(segments: &[ProgressSegment]) -> Vec<f32> {
         .collect()
 }
 
-/// The accessible value of a segmented indicator: each labelled segment and
-/// its amount, in order, e.g. "System 8%, Conversation about 42k".
+/// Describe each labeled segment and its amount in order for assistive
+/// technology. For example, "System 8%, Conversation about 42k".
 pub(super) fn describe_segments(segments: &[ProgressSegment]) -> SharedString {
     segments
         .iter()

@@ -25,9 +25,9 @@ pub(crate) fn init(cx: &mut App) {
 
 /// A presentation layer's retained, per-window facilities.
 ///
-/// Register during explicit application initialization, before creating windows.
+/// Register plugins during application initialization before creating windows.
 /// The view renders above application content. Base owns the root regardless of
-/// which plugins are registered; Cargo features never select its type.
+/// registered plugins or enabled Cargo features.
 ///
 /// On every root render, each plugin participates in three stages:
 ///
@@ -36,11 +36,11 @@ pub(crate) fn init(cx: &mut App) {
 /// 3. [`RootPlugin::decorate`] wraps the completed surface in presentation owned
 ///    by the plugin.
 ///
-/// The plugin's [`Render`] output is mounted as an overlay above application
-/// content. Plugins and their overlays are processed in registration order, so
-/// later plugins appear above earlier ones. Notify the plugin entity after its
-/// state changes to render the root again; `prepare` and `style` must not notify,
-/// because they run during that render.
+/// Each plugin's [`Render`] output appears in an overlay above application
+/// content. Plugins and overlays run in registration order, so later plugins
+/// appear above earlier ones. Notify the plugin entity after a state change to
+/// render the root again. `prepare` and `style` run during that render and must
+/// not notify.
 ///
 /// Factories are captured when a root is created, so registration affects only
 /// future windows.
@@ -155,9 +155,9 @@ impl Root {
             .try_global::<PluginRegistry>()
             .map(|e| e.0.clone())
             .unwrap_or_default();
-        // Windows announces a changed preference only to windows, through
-        // messages GPUI handles, and macOS may have changed it while the
-        // application was in the background: read it again on coming back.
+        // Check again on activation. On Windows, GPUI receives preference
+        // changes through window messages. On macOS, the preference may have
+        // changed while the app was in the background.
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             if window.is_window_active() {
                 crate::apply_system_reduce_motion(cx);

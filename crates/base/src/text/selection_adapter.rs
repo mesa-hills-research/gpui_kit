@@ -277,7 +277,7 @@ impl TextViewSelectionAdapter {
         self.selection.register(registration, window, cx);
     }
 
-    /// Lays out the touch handles this view owns; see
+    /// Lay out this view's touch handles. See
     /// [`TextSelectionHandle::prepaint_touch_handles`].
     pub(super) fn prepaint_touch_handles(
         &self,
@@ -287,8 +287,8 @@ impl TextViewSelectionAdapter {
         self.selection.prepaint_touch_handles(window, cx)
     }
 
-    /// Paints the touch handles this view owns, after its content for the
-    /// frame; see [`TextSelectionHandle::paint_touch_handles`].
+    /// Paint this view's touch handles after its content for this frame. See
+    /// [`TextSelectionHandle::paint_touch_handles`].
     pub(super) fn paint_touch_handles(
         &self,
         layout: &crate::TouchHandleLayout,

@@ -8,11 +8,11 @@ mod workspace;
 
 use std::path::PathBuf;
 
-/// The name people see in menus, window titles and the About dialog.
+/// Name shown in menus, window titles, and the About dialog.
 pub const APP_NAME: &str = "{{display_name}}";
 
-/// The reverse-DNS app id: the Linux `app_id` and desktop file name, the
-/// Windows `AppUserModelID` and, once bundled, the macOS bundle id.
+/// Reverse-DNS app ID. Linux uses it as the `app_id` and desktop file name,
+/// Windows as the `AppUserModelID`, and macOS as the bundle ID once packaged.
 pub const APP_ID: &str = "{{app_id}}";
 
 pub const COPYRIGHT: &str = "Copyright © {{year}} The {{display_name}} Authors";
@@ -37,10 +37,10 @@ fn main() {
     });
 }
 
-/// Debug builds log to the terminal. Release builds log to a file, since a
-/// Windows app has no console: `<log folder>/<APP_ID>/<crate>.log`, with the
-/// previous run's log kept beside it. `RUST_LOG` sets the level, `info` by
-/// default.
+/// Debug builds log to the terminal. Release builds use `<log
+/// folder>/<APP_ID>/<crate>.log` because Windows apps have no console. The
+/// previous run's log stays beside it. `RUST_LOG` sets the level and defaults
+/// to `info`.
 fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));

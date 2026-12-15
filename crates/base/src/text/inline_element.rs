@@ -2,9 +2,10 @@ use gpui::{AnyElement, IntoElement, Pixels, TextStyle};
 
 /// A GPUI element participating as one atomic object in a text line.
 ///
-/// Use native GPUI styles, events and components on the element. TextView
-/// measures its intrinsic size and wraps around the whole object. Fixed-width
-/// elements keep their actual size; constrain them with GPUI styles as needed.
+/// Use native GPUI styles, events, and components on the element. TextView
+/// measures the element's intrinsic size and wraps around it as a unit.
+/// Fixed-width elements keep their actual size unless constrained by GPUI
+/// styles.
 pub struct InlineElement {
     pub(crate) element: AnyElement,
     pub(crate) baseline: Option<Pixels>,
@@ -28,7 +29,7 @@ impl InlineElement {
 
 /// Inherited typography for a format-independent inline renderer.
 ///
-/// TextView builds this while laying a line out; renderers only read it.
+/// TextView builds this during line layout. Renderers have read-only access.
 #[derive(Clone)]
 pub struct InlineRenderContext {
     text_style: TextStyle,

@@ -691,11 +691,8 @@ fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) 
     let listener = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
     let address = listener.local_addr().expect("listener address");
     let (progress, progress_receiver) = mpsc::channel();
-    // Closing rejects a read that has not completed yet, so the server waits to
-    // be told the client has the messages instead of closing straight after
-    // sending them. Without this the test is a race the client loses whenever
-    // the runner is slow enough, and the symptom — a rejected read — looks like
-    // a product failure rather than a starved thread.
+    // Closing the connection rejects pending reads. Wait for the client to
+    // acknowledge both messages so a slow reader still gets both.
     let (may_close, close_permission) = mpsc::channel::<()>();
     let server = thread::spawn(move || {
         let (stream, _) = listener.accept().expect("WebSocket connection");
@@ -739,8 +736,7 @@ fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) 
             Err(error) => panic!("server messages after second client write: {error}"),
         }
     }
-    // Poll for the messages rather than pumping a fixed number of times: how
-    // many turns the client needs is the runner's business, not this test's.
+    // The client may need several turns of the executor to read both messages.
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let rendered = loop {
         draw(&mut context, &view);

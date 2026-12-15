@@ -48,9 +48,8 @@ pub(super) fn init(cx: &mut App) {
         let light_theme = Theme::global(cx).light_theme.name.clone();
         let dark_theme = Theme::global(cx).dark_theme.name.clone();
 
-        // A theme of the same name but the other mode (a user's copy that
-        // changed it) doesn't take the slot: applying it would switch the
-        // app's mode and overwrite the other slot.
+        // A user's copy may keep the name but change the mode. Reject it here
+        // because applying it would switch modes and overwrite the other slot.
         if let Some(theme) = ThemeRegistry::global(cx)
             .theme(&light_theme)
             .filter(|theme| !theme.mode.is_dark())
@@ -81,29 +80,30 @@ pub(super) fn init(cx: &mut App) {
 
 /// Every theme an application can switch to, by name.
 ///
-/// Themes come from four places, later ones replacing earlier ones of the
-/// same name, compared ignoring case:
+/// Theme names are compared without regard to case. Later sources replace
+/// earlier themes with the same name, except for the two reserved defaults:
 ///
 /// 1. The kit's two defaults.
-/// 2. Themes added with [`ThemeRegistry::load_themes_from_str`], which only
-///    fill names nothing else takes.
-/// 3. Themes the application embeds in its binary, added with
+/// 2. Themes registered with [`ThemeRegistry::load_themes_from_str`]. These
+///    fill only unused names.
+/// 3. Themes bundled in the application binary and registered with
 ///    [`ThemeRegistry::add_bundled_themes`].
-/// 4. The folder [`ThemeRegistry::watch_dir`] watches (or
-///    [`ThemeRegistry::load_dir`] read), the user's own themes.
+/// 4. The user's themes from the folder watched by [`ThemeRegistry::watch_dir`]
+///    or read by [`ThemeRegistry::load_dir`].
 ///
-/// A name of one of the kit's defaults is never taken by another theme. A
-/// folder theme marked `is_default` becomes the default of its mode instead,
-/// for as long as it stays in the folder.
+/// The kit reserves the names of its default themes. A folder theme marked
+/// `is_default` becomes the default for its mode while it remains in the
+/// folder.
 ///
-/// The folder is read again whenever a file in it changes, and the other
-/// themes stay registered across those reloads.
+/// Changes to files in a watched folder trigger a reload. Themes from other
+/// sources stay registered.
 #[derive(Default, Debug)]
 pub struct ThemeRegistry {
     themes_dir: PathBuf,
     /// The kit's two defaults, as shipped.
     kit_default_themes: HashMap<ThemeMode, Rc<ThemeConfig>>,
-    /// The defaults in use: the kit's, or folder themes marked default.
+    /// The active defaults from the kit or from folder themes marked as
+    /// defaults.
     default_themes: HashMap<ThemeMode, Rc<ThemeConfig>>,
     /// Themes added from strings, filling names nothing else takes.
     loaded_themes: Vec<Rc<ThemeConfig>>,
@@ -113,16 +113,16 @@ pub struct ThemeRegistry {
     folder_themes: Vec<Rc<ThemeConfig>>,
     themes: HashMap<SharedString, Rc<ThemeConfig>>,
     has_custom_themes: bool,
-    /// Advances with each [`ThemeRegistry::watch_dir`] or
-    /// [`ThemeRegistry::load_dir`]: a read lands only if no later call
-    /// asked for a folder since.
+    /// A counter incremented by each call to [`ThemeRegistry::watch_dir`] or
+    /// [`ThemeRegistry::load_dir`]. Only the latest request can register its
+    /// themes.
     folder_generation: u64,
     /// The task that reloads the watched folder. Replacing it stops the
     /// previous watcher.
     folder_watch: Option<FolderWatch>,
 }
 
-/// The watched folder's reload task, which also owns its file watcher.
+/// The reload task keeps the folder's file watcher alive.
 struct FolderWatch(#[allow(dead_code)] gpui::Task<()>);
 
 impl std::fmt::Debug for FolderWatch {
@@ -142,16 +142,17 @@ impl ThemeRegistry {
         cx.global_mut::<Self>()
     }
 
-    /// Watch a folder of theme files, such as the user's own themes.
+    /// Watches a folder of theme files (for example, the user's own themes).
     ///
-    /// Its `*.json` files are read and parsed on a background thread, now
-    /// and whenever a file in it changes, and replace the bundled themes of
-    /// the same name (ignoring case). `on_load` runs once, after the first
-    /// read. The folder is created if it is missing. Watching another folder
-    /// stops watching this one, and a read of an earlier folder that ends
-    /// late is dropped. In tests, use [`ThemeRegistry::load_dir`]: the
-    /// watcher runs on a thread of its own, which a `#[gpui::test]`'s
-    /// deterministic executor rejects.
+    /// Creates the folder if needed. A background thread reads and parses the
+    /// `*.json` files immediately and whenever a file in the folder changes.
+    /// Folder themes replace bundled themes with the same name regardless of
+    /// case. `on_load` runs once after the first read.
+    ///
+    /// Watching a new folder stops the previous watch and discards late results
+    /// from earlier reads. Use [`ThemeRegistry::load_dir`] in tests. The
+    /// deterministic executor in `#[gpui::test]` rejects the separate thread
+    /// used by the watcher.
     #[cfg(not(target_family = "wasm"))]
     pub fn watch_dir<F>(themes_dir: PathBuf, cx: &mut App, on_load: F) -> Result<()>
     where
@@ -198,9 +199,9 @@ impl ThemeRegistry {
         Ok(())
     }
 
-    /// Load `themes_dir` now and again at each message on `changes`,
-    /// keeping `watcher` alive while it does: [`ThemeRegistry::watch_dir`]
-    /// without the file watcher, so tests can drive the reloads.
+    /// Load `themes_dir` now and after each message on `changes`. Keep
+    /// `watcher` alive throughout. Unlike [`ThemeRegistry::watch_dir`], this
+    /// lets tests trigger reloads without a file watcher.
     #[cfg(not(target_family = "wasm"))]
     fn watch_with(
         themes_dir: PathBuf,
@@ -222,15 +223,14 @@ impl ThemeRegistry {
         Self::global_mut(cx).folder_watch = Some(FolderWatch(task));
     }
 
-    /// Read a folder of theme files once, without watching it, on a
-    /// background thread, then run `on_load`. The themes replace bundled
-    /// ones as [`ThemeRegistry::watch_dir`]'s do, and it stops a watch
-    /// started before. A read of an earlier folder that ends late is
-    /// dropped.
+    /// Reads a folder of theme files once on a background thread and then calls
+    /// `on_load`. The themes replace bundled ones as in
+    /// [`ThemeRegistry::watch_dir`]. This stops any previous watch and discards
+    /// late results from earlier requests.
     ///
-    /// Use it where hot reload isn't wanted, and in tests: the watcher
-    /// `watch_dir` starts runs on a thread of its own, which a
-    /// `#[gpui::test]`'s deterministic executor rejects.
+    /// Use this when you do not need hot reload and in tests. The deterministic
+    /// executor in `#[gpui::test]` rejects the separate thread started by
+    /// `watch_dir`.
     #[cfg(not(target_family = "wasm"))]
     pub fn load_dir<F>(themes_dir: PathBuf, cx: &mut App, on_load: F)
     where
@@ -307,9 +307,9 @@ impl ThemeRegistry {
         Ok(())
     }
 
-    /// The theme named `name`: an exact match, else one whose name matches
-    /// ignoring case, so a user's theme that replaced a bundled one under a
-    /// different spelling is still found by the bundled name.
+    /// Returns an exact match for `name` if possible, then tries a
+    /// case-insensitive match. The bundled name still works if a user's theme
+    /// replaces it under a different capitalization.
     pub fn theme(&self, name: &str) -> Option<&Rc<ThemeConfig>> {
         self.themes.get(name).or_else(|| {
             self.themes
@@ -395,7 +395,7 @@ impl ThemeRegistry {
         self.rebuild();
     }
 
-    /// Compose the registered themes from the defaults, the bundled themes
+    /// Compose the registered themes from the defaults, the bundled themes,
     /// and the folder's themes, in that order of precedence from lowest,
     /// then fill free names with the themes loaded from strings.
     fn rebuild(&mut self) {
@@ -637,8 +637,8 @@ mod tests {
         });
     }
 
-    /// Two loads in a row: whichever read ends last, the folder asked for
-    /// last is the one registered, and only its callback runs.
+    /// Starts two loads in succession. Only the last requested folder should
+    /// register and run its callback, regardless of which read finishes first.
     #[gpui::test(iterations = 40)]
     fn the_folder_asked_for_last_wins(cx: &mut TestAppContext) {
         let first = ThemesDir::new("first");
@@ -663,9 +663,9 @@ mod tests {
         assert_eq!(*calls.borrow(), vec!["second"]);
     }
 
-    /// The watched folder reloads at each change, and watching another
-    /// folder stops the first watch: its changes no longer land. Driven
-    /// through the change channel `watch_dir` feeds from its file watcher.
+    /// Tests reloading a watched folder on each change. Switching folders
+    /// should stop the first watch. Send events through the same change channel
+    /// the `watch_dir` file watcher uses.
     #[gpui::test]
     fn a_watched_folder_reloads_until_another_is_watched(cx: &mut TestAppContext) {
         let first = ThemesDir::new("watch-first");
@@ -758,8 +758,8 @@ mod tests {
         assert!(registry.theme("My Default").is_none());
     }
 
-    /// A user's copy of the active light theme that turned it dark doesn't
-    /// take the light slot: the app stays in light mode on its theme.
+    /// Tests a user copy of the active light theme with its mode changed to
+    /// dark. The app should keep its light theme and stay in light mode.
     #[gpui::test]
     fn a_copy_in_the_other_mode_keeps_out_of_the_slot(cx: &mut TestAppContext) {
         let dir = ThemesDir::new("mode");

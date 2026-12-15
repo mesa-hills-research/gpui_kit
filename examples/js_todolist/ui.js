@@ -1,10 +1,7 @@
-// The application's presentation layer.
-//
-// The visual language follows `crates/base/examples/showcase`: a neutral
-// grey scale, one-pixel borders, square corners, small type, and 28px
-// controls. Where the showcase writes literal colors — it has to, because base
-// ships no palette — this reads the shell's semantic tokens instead, so the
-// same code follows a theme.
+// This example uses the neutral grays, one-pixel borders, square corners, small
+// type, and 28px controls from `crates/base/examples/showcase`. Base has no
+// palette, so the showcase specifies colors directly. Here the colors follow
+// the theme through the shell's semantic tokens.
 //
 // Spacing follows the semantic scale (2/4/8/12/16/24/32) and type stays on
 // 12/13/16/20.
@@ -33,8 +30,8 @@ export const title = (value, cx) =>
 /** @param {import("gpui-kit").Context} cx */
 export const rule = (cx) => div().h(1).w_full().bg(cx.theme().colors.border);
 
-/// The one content surface. Square, hairline bordered, no elevation: hierarchy
-/// comes from the border and the spacing, not from a shadow.
+/// A square panel with a hairline border. The border and spacing separate the
+/// content from its surroundings without a shadow.
 /** @param {import("gpui-kit").Context} cx */
 export const surface = (cx) =>
   v_flex().flex_1().bg(cx.theme().colors.surface).border(1).border_color(cx.theme().colors.border).overflow_hidden();
@@ -124,8 +121,8 @@ export const iconButton = (id, name, description, onClick, cx, options = {}) => 
     .child(icon(name, 14));
 };
 
-/// A text field. The runtime frames an input as a centered row that focuses on
-/// click; height, padding and color are still ours.
+/// The runtime provides a centered row that focuses the input on click. We set
+/// the height, padding, and color.
 /** @param {InputState} state @param {import("gpui-kit").Context} cx */
 export const field = (state, cx) =>
   Input.new(state)
@@ -137,7 +134,7 @@ export const field = (state, cx) =>
     .bg(cx.theme().colors.surface)
     .text_size(12);
 
-/// A checkbox row, indicator and all: base draws neither.
+/// Base leaves both the checkbox row and the indicator for us to draw.
 /**
  * @param {string} id
  * @param {boolean} checked

@@ -78,7 +78,7 @@ fn panel_row(cx: &App) -> Div {
         .text_sm()
 }
 
-/// The chevron of a row trigger: pointing right when collapsed, down when open.
+/// The trigger chevron points right when collapsed and down when open.
 fn chevron(open: bool, cx: &App) -> Icon {
     Icon::new(if open {
         IconName::ChevronDown
@@ -89,7 +89,7 @@ fn chevron(open: bool, cx: &App) -> Icon {
     .text_color(cx.theme().muted_foreground)
 }
 
-/// A leaf row of the tree example: a file icon and its name.
+/// A leaf row with a file icon and name.
 fn file_row(name: &'static str, cx: &App) -> impl IntoElement {
     let accent = cx.theme().accent;
 

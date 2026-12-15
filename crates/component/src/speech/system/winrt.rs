@@ -1,15 +1,14 @@
-//! The Windows recognizer: continuous dictation with
-//! `Windows.Media.SpeechRecognition`.
+//! Continuous dictation on Windows with `Windows.Media.SpeechRecognition`.
 //!
-//! The WinRT recognizer captures from the default microphone itself and has no
-//! way to consume audio from elsewhere, so the pushed PCM is ignored; the
-//! [`Microphone`](crate::speech::Microphone) keeps capturing alongside it only
-//! to drive the waveform, which WASAPI's shared mode allows.
+//! The WinRT recognizer can only capture from the default microphone and
+//! ignores the PCM we send it. [`Microphone`](crate::speech::Microphone)
+//! captures alongside it just to draw the waveform. WASAPI supports both
+//! captures in shared mode.
 //!
-//! The speech objects are agile, so they are called from the main thread, an
-//! STA that GPUI initializes with `OleInitialize`, without further apartment
-//! setup. Their completions and events arrive on WinRT threads, which only
-//! forward them over a channel to a foreground task that reports to the sink.
+//! The speech objects are agile. GPUI calls `OleInitialize` to initialize the
+//! main thread as an STA, so we can call the objects there without further
+//! apartment setup. WinRT threads forward completions and events over a
+//! channel. A foreground task reports them to the sink.
 
 use anyhow::anyhow;
 use gpui::{App, AsyncApp, SharedString, Task};
@@ -33,8 +32,8 @@ use windows::{
 
 use crate::speech::{AudioFormat, RecognitionSession, SpeechError, SpeechRecognizer, SpeechSink};
 
-/// `SPERR_SPEECH_PRIVACY_POLICY_NOT_ACCEPTED`: "Online speech recognition" is
-/// turned off in the privacy settings, which dictation requires.
+/// `SPERR_SPEECH_PRIVACY_POLICY_NOT_ACCEPTED` means the privacy setting "Online
+/// speech recognition" is off. Dictation requires it.
 const PRIVACY_POLICY_NOT_ACCEPTED: HRESULT = HRESULT(0x80045509_u32 as i32);
 /// `MF_E_NO_CAPTURE_DEVICES_AVAILABLE`.
 const NO_CAPTURE_DEVICES: HRESULT = HRESULT(0xC00DABE0_u32 as i32);
@@ -178,7 +177,8 @@ struct Session {
 }
 
 impl RecognitionSession for Session {
-    /// Ignored: the WinRT recognizer captures from the microphone itself.
+    /// Ignore supplied audio because WinRT captures directly from the
+    /// microphone.
     fn push_audio(&mut self, _: &[i16], _: &mut App) {}
 
     fn finish(&mut self, _: &mut App) {
@@ -215,7 +215,7 @@ impl Drop for Session {
     }
 }
 
-/// Compile the dictation constraint, start the continuous session and report
+/// Compile the dictation constraint, start the continuous session, and report
 /// its results to `sink` until it completes.
 async fn dictate(
     recognizer: &WinSpeechRecognizer,
@@ -270,9 +270,10 @@ async fn dictate(
                     Ok(stop) => action(stop).await,
                     Err(error) => Err(error),
                 };
-                // The session may have ended by itself, e.g. after the silence
-                // timeout, with its `Completed` still queued behind this; stopping
-                // it then fails, and that queued event ends the session instead.
+                // The session may already have ended after a silence timeout or
+                // for another reason. If `Completed` is still queued, stopping
+                // the session fails. Let the queued event finish the session
+                // instead.
                 if let Err(error) = stopped {
                     log::debug!("speech: stopping dictation failed: {error}");
                 }
@@ -302,9 +303,9 @@ fn joined(separator_due: bool, separator: &str, text: &HSTRING) -> SharedString 
     }
 }
 
-/// What goes between two phrases, which dictation returns without surrounding
-/// whitespace: a space, except in languages written without spaces between
-/// words (Chinese, Japanese, Thai, Lao, Khmer, Burmese).
+/// Dictation returns phrases without surrounding whitespace. Insert a space
+/// between phrases except for languages written without word spaces (Chinese,
+/// Japanese, Thai, Lao, Khmer, and Burmese).
 fn phrase_separator(tag: &str) -> &'static str {
     let primary = tag.split('-').next().unwrap_or_default();
     let unspaced = ["zh", "yue", "ja", "th", "lo", "km", "my"];
@@ -352,8 +353,8 @@ fn supported_language(locale: Option<&str>) -> windows::core::Result<Option<Lang
     Ok(fallback)
 }
 
-/// Await `operation` without blocking: its completion handler, which runs on a
-/// WinRT thread, only wakes this future.
+/// Await `operation` without blocking. Its completion handler runs on a WinRT
+/// thread and only wakes this future.
 async fn operation<T: RuntimeType + 'static>(
     operation: IAsyncOperation<T>,
 ) -> windows::core::Result<T> {

@@ -142,10 +142,8 @@ pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegistryE
                 },
             )])
             .with_methods(vec![
-                // Not `anchor`: the runtime's element prototype defines that
-                // name itself and would shadow this method, which is what left
-                // it unreachable by any value. `HoverCard` already carries the
-                // same method under this name.
+                // Use `card_anchor` as HoverCard does. The element prototype's
+                // `anchor` method would hide a component method of that name.
                 MethodDescriptor::new(
                     "card_anchor",
                     vec![ArgumentDescriptor::new(

@@ -26,9 +26,8 @@ impl ComponentMaterializer for RadioMaterializer {
             .downcast_ref::<RadioPayload>()
             .ok_or_else(|| anyhow::anyhow!("Radio received an incompatible payload"))?
             .0;
-        // A `Radio` inside a `RadioGroup` is driven by the group, which reports
-        // the selected index itself. One standing on its own has nothing above
-        // it, so it reports its own click.
+        // A RadioGroup reports the selected index for its children. Only a
+        // standalone Radio needs to report its own click.
         let change = request
             .methods()
             .filter_map(|m| m.payload().downcast_ref::<RadioOp>())

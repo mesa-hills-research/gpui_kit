@@ -63,9 +63,8 @@ mod tests {
             .find(|descriptor| descriptor.name() == "Pagination")
             .unwrap();
 
-        // By name, not by position: what this asserts is that the page number
-        // is a number, and a method added anywhere in the list should not be
-        // able to fail it.
+        // Look up the page number by name so adding a method won't change
+        // which type this test checks.
         let schema_of = |descriptor: &gpui_shell::ComponentDescriptor, method: &str| {
             descriptor
                 .methods()

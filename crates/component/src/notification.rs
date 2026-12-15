@@ -55,14 +55,14 @@ impl NotificationType {
     }
 }
 
-/// Where a notification is presented: as an in-app toast, in the operating
-/// system's notification center, or both.
+/// Delivery options for notifications. Show an in-app toast, post to the system
+/// notification center, or do both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NotificationDelivery {
     /// Show only the in-app toast.
     #[default]
     InApp,
-    /// Post only to the OS notification center; no in-app toast is shown.
+    /// Post only to the system notification center without an in-app toast.
     System,
     /// Show the in-app toast and post to the OS notification center.
     InAppAndSystem,
@@ -239,7 +239,7 @@ impl Notification {
         self
     }
 
-    /// Set the type and id of the notification, used to uniquely identify the notification.
+    /// Sets the type and ID that uniquely identify the notification.
     pub fn id1<T: Sized + 'static>(mut self, key: impl Into<ElementId>) -> Self {
         self.id = (TypeId::of::<T>(), key.into()).into();
         self
@@ -279,22 +279,24 @@ impl Notification {
     /// Set where this notification is delivered, overriding the global
     /// [`NotificationSettings::delivery`].
     ///
-    /// System delivery uses the OS notification center: the title and message
-    /// become the system notification's title and body (a notification with
-    /// neither is not posted). Pushing again with the same [`Notification::id`]
-    /// replaces the previous system notification. Clicking the system
-    /// notification activates the window, closes the in-app toast (if any),
-    /// and fires [`Notification::on_click`]; with
-    /// [`NotificationDelivery::System`] the toast never exists, so
+    /// The system notification center uses the title and message as the
+    /// notification's title and body. If both are missing, nothing is posted.
+    /// Posting again with the same [`Notification::id`] replaces the previous
+    /// system notification.
+    ///
+    /// Clicking a system notification activates the window, closes any in-app
+    /// toast for that notification, and calls [`Notification::on_click`]. With
+    /// [`NotificationDelivery::System`] there is no toast, so
     /// [`Notification::on_close`] is never called.
     ///
-    /// Platform requirements: on macOS the application must run from a bundled
-    /// `.app` in a location the system trusts, such as `/Applications` (posts
-    /// are silently dropped under plain `cargo run`, and the first post
-    /// triggers the authorization prompt); on Windows the application must
-    /// call [`gpui::App::set_app_identity`] early in startup; on Linux a
-    /// notification daemon must be present and retraction is unsupported
-    /// (dismissed notifications age out).
+    /// Each platform has its own requirements:
+    ///
+    /// - On macOS, run the bundled `.app` from a trusted location like
+    ///   `/Applications`. The first post prompts for permission. With plain
+    ///   `cargo run`, the system silently drops notifications.
+    /// - On Windows, call [`gpui::App::set_app_identity`] early in startup.
+    /// - Linux requires a notification daemon. Retraction is unsupported, so
+    ///   dismissed notifications expire on their own.
     pub fn delivery(mut self, delivery: NotificationDelivery) -> Self {
         self.delivery = Some(delivery);
         self
@@ -302,8 +304,9 @@ impl Notification {
 
     /// Deliver this notification only to the OS notification center.
     ///
-    /// Shorthand for [`Notification::delivery`] with
-    /// [`NotificationDelivery::System`]; see there for platform requirements.
+    /// Equivalent to [`Notification::delivery`] with
+    /// [`NotificationDelivery::System`]. See that method for platform
+    /// requirements.
     pub fn system(self) -> Self {
         self.delivery(NotificationDelivery::System)
     }
@@ -311,8 +314,8 @@ impl Notification {
     /// Deliver this notification as an in-app toast and to the OS
     /// notification center.
     ///
-    /// Shorthand for [`Notification::delivery`] with
-    /// [`NotificationDelivery::InAppAndSystem`]; see there for platform
+    /// Equivalent to [`Notification::delivery`] with
+    /// [`NotificationDelivery::InAppAndSystem`]. See that method for platform
     /// requirements.
     pub fn in_app_and_system(self) -> Self {
         self.delivery(NotificationDelivery::InAppAndSystem)
@@ -520,13 +523,11 @@ impl Render for Notification {
                             _ => px(0.),
                         };
                         let opacity = delta;
-                        // GPUI paints a drop shadow *under* the card and has no
-                        // group compositing, so a card that is still translucent
-                        // does not hide its own shadow and it shows through as a
-                        // dark slab. Ramping the ink by the cube of the fade
-                        // keeps it out of sight until the card can cover it —
-                        // where this used to drop the shadow outright past a
-                        // threshold, which popped.
+                        // GPUI paints the shadow under the card without
+                        // compositing them as a group. The shadow can show
+                        // through a translucent card during the fade. Scale
+                        // shadow opacity by the cube of the fade progress so it
+                        // appears smoothly as the card becomes opaque.
                         this.top(px(0.) + y_offset)
                             .opacity(opacity)
                             .shadow(toast_shadow(opacity.powi(3)))
@@ -539,17 +540,17 @@ impl Render for Notification {
 /// The settings for notifications.
 #[derive(Debug, Clone)]
 pub struct NotificationSettings {
-    /// The placement of the notifications, default: [`Anchor::TopRight`]
+    /// Notification placement. Defaults to [`Anchor::TopRight`].
     ///
     /// A single notification can override this with [`Notification::placement`].
     pub placement: Anchor,
     /// The margins of the notification with respect to the window edges.
     pub margins: Edges<Pixels>,
-    /// The maximum number of notifications to show at once, default: 10
+    /// The maximum number of visible notifications. Defaults to 10.
     pub max_items: usize,
-    /// The width of the notifications, default: 382px
+    /// Notification width. Defaults to 382 px.
     pub width: Pixels,
-    /// Where notifications are delivered, default: [`NotificationDelivery::InApp`]
+    /// The delivery method. Defaults to [`NotificationDelivery::InApp`].
     ///
     /// A single notification can override this with [`Notification::delivery`].
     pub delivery: NotificationDelivery,
@@ -575,10 +576,10 @@ impl Default for NotificationSettings {
 
 /// Registers the app-global system-notification response handler.
 ///
-/// gpui keeps a single such handler (later registrations replace earlier
-/// ones), so gpui-component owns it: applications must not call
-/// [`gpui::App::on_system_notification_response`] after `gpui_component::init`.
-/// Responses to notifications the application posts itself are ignored here.
+/// GPUI keeps only the last registered handler. Applications must not call
+/// [`gpui::App::on_system_notification_response`] after `gpui_component::init`
+/// or they will replace the component's handler. This handler ignores responses
+/// to notifications that the application posts itself.
 pub(crate) fn init(cx: &mut App) {
     cx.on_system_notification_response(SystemNotificationRegistry::handle_response);
 }
@@ -613,9 +614,9 @@ impl SystemNotificationRegistry {
         }
     }
 
-    /// Retract the system notification for `id`, but only if it was posted
-    /// from the given window: another window pushing the same id owns the tag
-    /// now, and this window's local dismiss must not clobber it.
+    /// Retract the system notification for `id` only if this window posted it.
+    /// Another window may have reused the ID and taken over the tag. A local
+    /// dismissal here must leave that notification alone.
     fn dismiss(cx: &mut App, id: &NotificationId, window_id: WindowId) {
         let tag = id.system_tag();
         let entries = &mut cx.default_global::<Self>().entries;
@@ -665,21 +666,21 @@ impl SystemNotificationRegistry {
         if !response.tag.starts_with(SYSTEM_TAG_PREFIX) {
             return;
         }
-        // Platforms usually remove a clicked notification themselves; retract
-        // explicitly for the ones that keep it in the notification center.
+        // Most platforms remove clicked notifications. Retract them explicitly
+        // for platforms that keep them in the notification center.
         cx.dismiss_system_notification(&response.tag);
-        // The prefix already proves the notification is ours, so activate even
-        // when nothing is left to dispatch to: the platform can deliver a
-        // response for a notification posted before the process restarted, and
-        // entries are pruned past `MAX_SYSTEM_NOTIFICATION_ENTRIES`.
+        // The prefix identifies our notification. Activate the application even
+        // if there's no entry left to dispatch to. The notification might
+        // predate a restart or its entry may have been pruned beyond
+        // `MAX_SYSTEM_NOTIFICATION_ENTRIES`.
         cx.activate(true);
         let entries = &mut cx.default_global::<Self>().entries;
         let Some(ix) = entries.iter().position(|(tag, _)| *tag == response.tag) else {
             return;
         };
         let (_, entry) = entries.remove(ix);
-        // Errs when the window is already closed: the entry is removed and the
-        // application is still brought to the foreground.
+        // A closed window returns an error. Still remove the entry and bring
+        // the application to the foreground.
         let _ = entry.window.update(cx, |_, window, cx| {
             window.activate_window();
             if let Some(list) = entry.list.upgrade() {
@@ -736,8 +737,8 @@ impl NotificationList {
             return;
         }
         self.is_advancing = true;
-        // Detached rather than kept as a `Task`: the loop ends itself, and a
-        // handle on the list would have to be dropped from inside its own future.
+        // Detach the loop because it stops itself. Storing the `Task` on the
+        // list would require dropping it from inside its own future.
         cx.spawn_in(window, async move |view, cx| {
             loop {
                 cx.background_executor()
@@ -803,9 +804,9 @@ impl NotificationList {
 
     /// The element id a placement's stack renders under.
     ///
-    /// Keyed by the placement itself rather than by position among the mounted
-    /// stacks: a stack whose id changes loses the element state of its whole
-    /// subtree, which replays the enter animation of every notification in it.
+    /// Key each stack by placement rather than by position among mounted
+    /// stacks. Changing a stack's ID resets the element state of the entire
+    /// subtree and replays every notification's entrance animation.
     fn stack_id(anchor: Anchor) -> ElementId {
         let ix = match anchor {
             Anchor::TopLeft => 0,
@@ -937,8 +938,8 @@ impl NotificationList {
         cx: &mut Context<Self>,
     ) {
         let id: NotificationId = id.into();
-        // Unconditional: a system-only notification has no toast to dismiss,
-        // but its system counterpart must still be retracted.
+        // Always retract the system notification, even when there's no toast to
+        // dismiss.
         SystemNotificationRegistry::dismiss(cx, &id, window.window_handle().window_id());
         if self
             .notifications
@@ -1171,9 +1172,9 @@ mod tests {
         );
     }
 
-    /// A stack's element id must not depend on how many other placements are
-    /// mounted: a changing id drops the element state of the whole subtree,
-    /// which replays each notification's enter animation.
+    /// Checks that the stack's element ID stays the same as other placements
+    /// appear and disappear. Changing the ID would discard the subtree's
+    /// element state and replay each notification's entrance animation.
     #[gpui::test]
     fn stack_element_id_survives_other_placements_disappearing(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_global(Theme::default()));
@@ -1579,9 +1580,9 @@ mod tests {
 
     #[gpui::test]
     fn close_with_only_type_id_does_not_match_id1_entries(cx: &mut TestAppContext) {
-        // The plain `close(TypeId)` form (used by the legacy code path) must keep
-        // its narrow semantics: it only matches `NotificationId::Id`, not
-        // `NotificationId::IdAndElementId`. The new `close_by_type` is the broad form.
+        // Tests the narrower `close(TypeId)` behavior. It matches only
+        // `NotificationId::Id`. Use `close_by_type` to match
+        // `NotificationId::IdAndElementId` too.
         cx.update(|cx| cx.set_global(Theme::default()));
         let (root, cx) = cx.add_window_view(|window, cx| TestRoot {
             list: cx.new(|cx| NotificationList::new(window, cx)),
@@ -1630,8 +1631,9 @@ mod tests {
         assert_eq!(ids(&list, cx).len(), 1);
     }
 
-    /// Applications may post their own system notifications; a response for
-    /// one of those must not be retracted or dispatched by the library.
+    /// Checks that the library leaves responses to the application's own system
+    /// notifications alone. It should neither retract those notifications nor
+    /// dispatch the responses.
     #[gpui::test]
     fn response_for_a_foreign_tag_is_ignored(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1670,7 +1672,7 @@ mod tests {
                 window,
                 cx,
             );
-            // Message-only: the message becomes the system title.
+            // With only a message, use it as the system title.
             list.push(
                 Notification::info("message only")
                     .id::<BarKind>()

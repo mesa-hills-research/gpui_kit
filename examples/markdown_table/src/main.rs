@@ -1,13 +1,14 @@
-//! A minimal markdown viewer for debugging table rendering.
+//! A minimal Markdown viewer for debugging table rendering.
 //!
 //! Cycle between the three table layouts:
-//! - wrap (default): cells wrap, columns shrink to fit the frame.
-//! - adaptive (`style.table` overflow-x: scroll): columns fit their content,
-//!   wrap down to a floor as the frame narrows, then scroll horizontally.
-//! - nowrap (adaptive + `style.table_cell` white-space: nowrap): cells stay
-//!   on a single line, the table scrolls as soon as the content overflows.
+//! - wrap (default): Columns shrink to fit the frame and cells wrap.
+//! - adaptive (`overflow-x: scroll` on `style.table`): Columns fit their
+//!   contents. As the frame narrows, cells wrap until the columns reach their
+//!   minimum width. The table then scrolls horizontally.
+//! - nowrap (adaptive with `white-space: nowrap` on `style.table_cell`): Cells
+//!   stay on one line and the table scrolls as soon as the content overflows.
 //!
-//! Edit `src/report.md` to change the markdown source.
+//! Edit `src/report.md` to change the Markdown source.
 //!
 //! Run: `cargo run -p markdown_table`
 
@@ -21,8 +22,8 @@ use gpui_kit::*;
 
 const SOURCE: &str = include_str!("report.md");
 
-/// Markdown source: `MD_FILE=<path>` overrides the bundled `report.md`, so you
-/// can iterate on a repro without recompiling.
+/// Set `MD_FILE=<path>` to try a file other than the bundled `report.md`
+/// without recompiling.
 fn source() -> SharedString {
     match std::env::var("MD_FILE") {
         Ok(path) => std::fs::read_to_string(&path)

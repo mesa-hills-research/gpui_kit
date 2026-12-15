@@ -74,8 +74,8 @@ where
     /// The label gaps of horizontal bars, measured in `prepaint` for the frame,
     /// so `tooltip_state` (which has no window) can keep the hover off the labels.
     horizontal_gaps: (f32, f32),
-    /// The value-axis gutter of vertical bars, measured in `prepaint`; see
-    /// [`value_axis_gap`].
+    /// The gutter for the value axis of vertical bars. Measured in `prepaint`.
+    /// See [`value_axis_gap`].
     value_label_gap: f32,
     hover: Option<BarHover>,
 }
@@ -125,12 +125,10 @@ where
         }
     }
 
-    /// Name this chart's [`ElementId`], replacing the default taken from the
-    /// construction site.
+    /// Sets the chart's [`ElementId`] instead of deriving it from the call site.
     ///
-    /// Pass one where a single construction site renders several of these
-    /// charts as siblings: they share the default id, and with it one hover
-    /// state and one path cache. The id must be unique among those siblings.
+    /// Give sibling charts created at the same call site unique IDs. Otherwise
+    /// they share the default ID, hover state, and path cache.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -138,31 +136,32 @@ where
 
     /// Turn this chart's interactive layer on or off. On by default.
     ///
-    /// The layer is the hitbox under the cursor and what it drives: a crosshair
-    /// marks the hovered band, and a tooltip shows its category and value. Turn
-    /// it off for a chart that only decorates, or one an element above it wants
-    /// the cursor for: without a hitbox it neither answers the mouse nor takes
-    /// the hover from what sits over it.
+    /// A crosshair marks the hovered band. The tooltip shows the category and
+    /// value.
+    ///
+    /// Disable this layer for decorative charts or when an element above the
+    /// chart needs the pointer. This removes the hitbox so the chart ignores
+    /// the mouse and leaves hover to the element above it.
     pub fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
         self
     }
 
-    /// Draw the data in the first time this chart is painted. On by default.
+    /// Animates the data on first paint. Enabled by default.
     ///
-    /// The theme sets how long it takes, and the system's reduced-motion
-    /// setting skips it. Turn it off for a chart that is painted again and
-    /// again as it scrolls in and out of view, such as one in each row of a
-    /// long list, where it would draw in every time.
+    /// The theme sets the animation duration. The system's reduced-motion
+    /// setting skips the animation. Consider disabling it for charts in long
+    /// lists. Otherwise the animation starts again each time a chart scrolls
+    /// back into view.
     pub fn appear(mut self, appear: bool) -> Self {
         self.appear.set_enabled(appear);
         self
     }
 
-    /// Draw the data in again whenever `key` changes, such as the symbol or
-    /// period a chart shows.
+    /// Replays the animation when `key` changes. For example, use the symbol or
+    /// period shown in the chart as the key.
     ///
-    /// Without one the data draws in once, and later data paints in place.
+    /// Without a key, only the initial data animates. Later data appears in place.
     pub fn appear_key(mut self, key: impl Hash) -> Self {
         self.appear.set_key(key);
         self
@@ -180,16 +179,17 @@ where
         self
     }
 
-    /// Set the text of the tooltip row's value; the raw number by default.
+    /// Formats the value in the tooltip row. Defaults to the raw number.
     ///
-    /// The closure receives the datum and the value the row reads.
+    /// The closure receives the datum and the numeric value for that row.
     pub fn tooltip_value(mut self, value: impl Fn(&T, f64) -> SharedString + 'static) -> Self {
         self.tooltip_content.set_value(move |d, _, v| value(d, v));
         self
     }
 
-    /// Color the tooltip row's value, such as green or red by its sign; the
-    /// tooltip's text color by default.
+    /// Sets the color of the value in the tooltip row. For example, use green
+    /// for positive values and red for negative ones. Defaults to the tooltip
+    /// text color.
     ///
     /// The closure receives the same arguments as
     /// [`tooltip_value`](Self::tooltip_value).
@@ -202,12 +202,13 @@ where
         self
     }
 
-    /// Draw the tooltip box's content for a datum yourself, in place of the
-    /// title and rows, for a layout they cannot express such as a table.
+    /// Sets custom tooltip content for each datum. Use it to replace the
+    /// standard title and rows with another layout, for example a table.
     ///
-    /// The highlight band and where the box sits stay the chart's, and
-    /// [`tooltip_title`](Self::tooltip_title), [`tooltip_value`](Self::tooltip_value)
-    /// and [`tooltip_value_color`](Self::tooltip_value_color) no longer apply.
+    /// The chart still draws the highlight band and positions the tooltip.
+    /// Custom content ignores [`tooltip_title`](Self::tooltip_title),
+    /// [`tooltip_value`](Self::tooltip_value), and
+    /// [`tooltip_value_color`](Self::tooltip_value_color).
     pub fn tooltip_content<E>(
         mut self,
         content: impl Fn(&T, &mut Window, &mut App) -> E + 'static,
@@ -243,10 +244,9 @@ where
     /// 4. the bar's [`BarAlignment`] (so callers can branch on orientation,
     ///    e.g. flip a gradient angle).
     ///
-    /// Both rectangles share the same coordinate system, so callers can
-    /// implement arbitrary chart-aware backgrounds — bar-local gradients,
-    /// chart-wide gradients, patterns, sampled colormaps, etc. — without any
-    /// help from the library.
+    /// Both rectangles use the same coordinates. This lets you draw custom
+    /// backgrounds like per-bar or chart-wide gradients, patterns, and sampled
+    /// colormaps without extra library support.
     ///
     /// Accepts any type convertible to [`Background`]. Setting this clears any
     /// previously set [`BarChart::fill_gradient`].
@@ -266,10 +266,10 @@ where
 
     /// Set a per-datum auto-oriented linear gradient fill.
     ///
-    /// The closure receives the datum, the chart's full data range
-    /// (`chart_range`, derived from all data values), and a `chart_to_bar`
-    /// remap helper that maps a chart-value coordinate to a bar-local
-    /// gradient position (where `0.0` is the bar's base and `1.0` is its tip).
+    /// The closure receives the datum, `chart_range`, and a `chart_to_bar`
+    /// helper. The range covers all data values in the chart. The helper
+    /// converts a chart value to a gradient position from `0.0` at the base of
+    /// the bar to `1.0` at the tip.
     ///
     /// Use bar-local positions directly for per-bar gradients (every bar
     /// looks the same regardless of its value):
@@ -292,9 +292,9 @@ where
     /// ])
     /// ```
     ///
-    /// Stop positions returned outside `[0, 1]` are clipped to the bar; the
-    /// library interpolates colors at the clip points so the on-bar gradient
-    /// still matches the chart-wide one.
+    /// Stops outside `[0, 1]` are clipped to the bar. The library interpolates
+    /// colors at the clip points so the gradient on the bar matches the
+    /// chart-wide gradient.
     ///
     /// The gradient angle is derived from [`BarAlignment`] so stop-0 is at the
     /// base and stop-1 at the tip. Setting this clears any previously set
@@ -354,9 +354,9 @@ where
         self
     }
 
-    /// Set how many ticks the value axis carries, evenly spaced from the
-    /// baseline to the far edge with both ends included, which drives both the
-    /// grid lines and the value-axis tick labels.
+    /// Sets the number of evenly spaced ticks on the value axis. The ticks
+    /// include the baseline and far edge and determine both the grid lines and
+    /// the value labels.
     ///
     /// Unlike [`Self::tick_margin`], a stride over the band axis categories,
     /// this counts the ticks themselves. Values below 2 are raised to 2.
@@ -367,8 +367,8 @@ where
         self
     }
 
-    /// Set where the value-axis tick labels sit: in a gutter beside the bars,
-    /// or inside the plot beside their grid lines, which keeps the bars' room.
+    /// Positions value-axis labels in a gutter beside the bars or beside their
+    /// grid lines inside the plot. Inside labels leave more room for the bars.
     ///
     /// Default is [`AxisLabelPlacement::Outside`].
     pub fn value_axis_label_placement(mut self, placement: AxisLabelPlacement) -> Self {
@@ -401,9 +401,8 @@ where
     /// Label `count` of the bands, spread evenly from the first to the last,
     /// instead of every `tick_margin`-th.
     ///
-    /// With [`Self::band_count`] set, the labels spread over all the bands, so
-    /// they keep their places as the data grows; one that falls on an empty band
-    /// is not drawn yet.
+    /// With [`Self::band_count`] set, labels span all bands and stay in place
+    /// as data arrives. Labels on empty bands remain hidden.
     pub fn band_tick_count(mut self, count: usize) -> Self {
         self.band_tick_count = Some(count);
         self
@@ -467,9 +466,9 @@ where
     /// Draw every bar at least `length` pixels long, so a zero or tiny value
     /// still shows a stub instead of disappearing into the baseline.
     ///
-    /// The stub grows the way the bar's value would: away from the zero line,
-    /// to the negative side for a negative value and to the positive side for
-    /// zero. A bar already that long is left alone.
+    /// The stub extends away from zero in the direction of the value. Negative
+    /// values extend to the negative side and zero to the positive side. Bars
+    /// already that long remain unchanged.
     ///
     /// Default is 0.
     pub fn min_length(mut self, length: f32) -> Self {
@@ -477,8 +476,8 @@ where
         self
     }
 
-    /// The band scale (matching `paint`): spans the height for horizontal bars, the width
-    /// otherwise. Shared by `tooltip_state` and `tooltip`.
+    /// Use the same band scale for `tooltip_state` and `tooltip` as for `paint`. It spans the
+    /// height for horizontal bars and the width otherwise.
     fn band_scale(&self, bounds: Bounds<Pixels>) -> Option<ScaleBand<B>> {
         let band_fn = self.band.as_ref()?;
         let band_extent = if self.alignment.is_horizontal() {
@@ -486,8 +485,8 @@ where
         } else {
             bounds.size.width.as_f32()
         };
-        // Value-axis labels eat into the band extent at one end; `band_offset`
-        // shifts the bands away from that end when it is the leading one.
+        // Reserve space for the value-axis labels. If they come before the
+        // bands, `band_offset` shifts the bands over to make room.
         let extent = (band_extent - self.value_axis_gap()).max(0.);
         Some(
             ScaleBand::new(self.data.iter().map(|v| band_fn(v)), [0., extent])
@@ -512,9 +511,9 @@ where
         }
     }
 
-    /// The value axis for `bounds`: the scale the bars grow along, and the
-    /// pixel positions of its baseline and far edge. `paint` lays the bars out
-    /// on it and the tooltip reads the hovered bar's frame from it.
+    /// Return the value scale for `bounds` and the pixel positions of the
+    /// baseline and far edge. `paint` lays out the bars along this scale. The
+    /// tooltip uses it to find the hovered bar's frame.
     fn value_scale(&self, bounds: Bounds<Pixels>) -> Option<(ScaleLinear<V>, f32, f32)> {
         let value_fn = self.value.as_ref()?;
         let value_dim = if self.alignment.is_horizontal() {
@@ -603,10 +602,10 @@ where
         lo..=hi
     }
 
-    /// The color a tooltip row shows for datum `d`: its bar's, the first stop
-    /// of a gradient, or the default fill when `fill` returns a gradient,
-    /// whose stops can't be read back. `frame` is the bar's, as `paint` lays it
-    /// out.
+    /// Return the tooltip swatch for `d` using the bar's `frame` from `paint`.
+    /// Use the bar's solid color or the first stop of `fill_gradient`. If
+    /// `fill` returns a gradient, the stops are unavailable, so use the default
+    /// fill.
     fn bar_color(&self, d: &T, frame: Bounds<f32>, bounds: Bounds<Pixels>, cx: &App) -> Hsla {
         let default = cx.theme().chart_2;
         if let Some(fill) = self.fill_gradient.as_ref() {
@@ -630,21 +629,21 @@ where
             .unwrap_or(default)
     }
 
-    /// The gutter the value-axis labels take along the band axis: none unless
-    /// they are shown outside the plot.
+    /// Reserve a gutter along the band axis only for value-axis labels outside
+    /// the plot.
     fn value_axis_gap(&self) -> f32 {
         if !self.value_axis || self.value_axis_label_placement != AxisLabelPlacement::Outside {
             0.
         } else if self.alignment.is_horizontal() {
-            // Below the plot, where the gap is a line of text tall.
+            // Leave one line of text below the plot.
             VALUE_AXIS_GAP
         } else {
             self.value_label_gap
         }
     }
 
-    /// The bands the band axis is laid out for: the data's, or the
-    /// [`Self::band_count`] when larger.
+    /// Lay out one band per datum or [`Self::band_count`] bands if that's
+    /// larger.
     fn band_slots(&self) -> usize {
         self.band_count.unwrap_or(0).max(self.data.len())
     }
@@ -672,10 +671,10 @@ where
             .collect()
     }
 
-    /// Label gaps `(band_side, value_end_side)` reserved along the value axis for
-    /// horizontal bars, measured from the actual label text. Measured once per frame
-    /// in `prepaint` and kept in `horizontal_gaps`, so `paint` and the tooltip share
-    /// one measurement and the crosshair lines up with the bar region.
+    /// Measure `(band_side, value_end_side)` along the value axis from the
+    /// label text for horizontal bars. Store the gaps in `horizontal_gaps` once
+    /// per frame in `prepaint`. Sharing the measurement between `paint` and the
+    /// tooltip keeps the crosshair aligned with the bars.
     fn measure_horizontal_gaps(&self, window: &mut Window) -> (f32, f32) {
         let Some(band_fn) = self.band.as_ref() else {
             return (0., 0.);
@@ -705,8 +704,8 @@ where
         (band_gap, value_end_gap)
     }
 
-    /// The extent `(start, length)` of the bars along the value axis, which the
-    /// hover is confined to so the axis labels never show a tooltip.
+    /// Return `(start, length)` for the bars along the value axis. Limit hover
+    /// to this span so axis labels don't trigger tooltips.
     fn value_extent(&self, bounds: Bounds<Pixels>) -> (f32, f32) {
         if self.alignment.is_horizontal() {
             let (band_gap, value_end_gap) = self.horizontal_gaps;
@@ -815,10 +814,9 @@ where
                 BarAlignment::Bottom | BarAlignment::Top => {
                     axis = axis.x(zero_pixel);
 
-                    // Labels are placed one at a time rather than through
-                    // `x_label`, because a chart with negative values needs them
-                    // on either side of the zero line: each label goes on the side
-                    // its own bar leaves empty.
+                    // With negative values, labels can fall on either side of
+                    // the zero line. Place each label opposite its bar instead
+                    // of using `x_label` for all of them.
                     let labeled =
                         labeled_items(self.band_slots(), self.band_tick_count, self.tick_margin);
                     let labels = self
@@ -920,9 +918,9 @@ where
                     };
                     value_axis.paint(&bounds, window, cx);
                 }
-                // Over the plot beside each grid line: above it for vertical bars
-                // but for the topmost, which would leave the plot, and along the
-                // bottom edge for horizontal ones.
+                // For vertical bars, put each label above its grid line unless
+                // it would run off the top of the plot. For horizontal bars,
+                // put the labels along the bottom edge.
                 AxisLabelPlacement::Inside => {
                     let labels = texts
                         .map(|(text, tick)| {
@@ -962,8 +960,8 @@ where
             size: Size::new(total_width, total_height),
         };
 
-        // Chart data range in f32 — passed to `fill_gradient` callers and used
-        // by the `chart_to_bar` remap helper.
+        // Each `fill_gradient` callback gets the chart's `f32` range and a
+        // `chart_to_bar` function to map chart values onto the bar.
         let chart_range = self.gradient_range();
 
         // The hovered bar keeps its color while the others fade behind it. The
@@ -1075,8 +1073,8 @@ where
             return None;
         }
 
-        // Only the band scale is needed to hit-test which bar is hovered; the label
-        // gaps were measured in `prepaint`, so no `window` is required here.
+        // Hit testing only needs the band scale. `prepaint` measured the label
+        // gaps, so we don't need a `window` here.
         let is_horizontal = self.alignment.is_horizontal();
         let band_scale = self.band_scale(bounds)?;
         let band_width = band_scale.band_width();
@@ -1091,8 +1089,8 @@ where
         let d = self.data.get(index)?;
         let center = band_scale.tick(&band_fn(d))? + band_offset + band_width / 2.;
 
-        // Vertical bars: vertical crosshair at the bar's x. Horizontal bars: horizontal
-        // crosshair at the bar's y. The box tracks the cursor either way.
+        // Center a vertical crosshair on the bar's x coordinate or a horizontal one on its y
+        // coordinate. The tooltip box follows the cursor in either case.
         let cross_line = if is_horizontal {
             point(position.x, px(center))
         } else {
@@ -1104,8 +1102,9 @@ where
 
     fn hover(&mut self, hover: Option<&PlotHover>, window: &mut Window, cx: &mut App) {
         self.hover = hover.map(|hover| {
-            // The band slides to the hovered bar; on the first hovered frame it
-            // adopts the bar instead of travelling from where the last hover ended.
+            // Start the band at the first bar under the cursor, then slide it
+            // from bar to bar. Don't animate from the end of the previous
+            // hover.
             let target = if self.alignment.is_horizontal() {
                 hover.state().cross_line.y
             } else {
@@ -1131,9 +1130,9 @@ where
         let d = self.data.get(state.index)?;
         let name = self.name.clone().unwrap_or_default();
 
-        // Highlight the hovered bar with a translucent band the width of the bar, instead
-        // of a hairline. Confined to the plot area so it doesn't cover the axis labels,
-        // and centered where the band has glided to, which the other bars also fade by.
+        // Highlight the bar with a translucent band as wide as the bar rather than a hairline. Keep
+        // the band clear of the axis labels. Use the same animated center here and when fading the
+        // other bars.
         let band_scale = self.band_scale(bounds)?;
         let band_width = band_scale.band_width();
         let center = self.hover.map_or(state.cross_line, |hover| {
@@ -1158,7 +1157,7 @@ where
         let frame = self.bar_frame(d, &band_scale, bounds).unwrap_or_default();
         let swatch = self.bar_color(d, frame, bounds, cx);
 
-        // Follow the cursor; `hover` already glides the band.
+        // The tooltip follows the cursor. `hover` already animates the band.
         let tooltip = Tooltip::new(cursor, bounds.size)
             .glide(false)
             .gap(px(8.))
@@ -1219,8 +1218,8 @@ fn extend_to_min_length(
     }
 }
 
-/// The two stops `fill` gives datum `d` with bar value `value`, mapped from the
-/// chart's `range` onto the bar and clipped to it.
+/// Map the two stops from `fill` for datum `d` and `value` from the chart's
+/// `range` onto the bar. Clip them to the bar.
 fn bar_gradient<T>(
     fill: &dyn Fn(&T, RangeInclusive<f32>, &dyn Fn(f32) -> f32) -> [LinearColorStop; 2],
     d: &T,
@@ -1284,10 +1283,9 @@ fn clip_stops_to_bar(stops: [LinearColorStop; 2]) -> [LinearColorStop; 2] {
 
 /// Whether a vertical bar's category label belongs below the zero line.
 ///
-/// A bar grows away from the zero line, so its label goes on the side the bar
-/// leaves empty. Which side that is flips with both the sign of the value and the
-/// alignment. A zero-length bar counts as positive, which puts its label in the
-/// axis gap rather than inside the plot.
+/// A bar grows away from zero. Put the label on the empty side based on the
+/// value's sign and the alignment. Treat a zero-length bar as positive so its
+/// label falls in the axis gap instead of inside the plot.
 fn label_below_zero_line(value: f32, alignment: BarAlignment) -> bool {
     (value < 0.) == (alignment == BarAlignment::Top)
 }
@@ -1309,7 +1307,7 @@ mod tests {
 
     #[test]
     fn test_label_below_zero_line() {
-        // Bottom-aligned: positive bars grow up, leaving the space below free.
+        // Positive bars grow up from the bottom and leave room below.
         assert!(label_below_zero_line(5., BarAlignment::Bottom));
         assert!(label_below_zero_line(0., BarAlignment::Bottom));
         assert!(!label_below_zero_line(-5., BarAlignment::Bottom));
@@ -1419,8 +1417,8 @@ mod tests {
         assert_eq!(inside.value_axis_gap(), 0.);
     }
 
-    /// A tooltip row shows its bar's color: a solid fill as is, a
-    /// `fill_gradient` by its first stop, and the default fill otherwise.
+    /// Tests the color of a bar's tooltip swatch. Use the solid fill, the first
+    /// stop of `fill_gradient`, or the default fill if neither is set.
     #[gpui::test]
     fn the_tooltip_swatch_follows_the_bar_color(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init);
@@ -1477,7 +1475,8 @@ mod tests {
         let up = bars.bar_frame(&1., &band_scale, bounds).expect("a frame");
         let down = bars.bar_frame(&-2., &band_scale, bounds).expect("a frame");
 
-        // Both grow from zero: one up, one down twice as far.
+        // Both bars start at zero. One extends up and the other extends twice
+        // as far down.
         assert_eq!(up.origin.y + up.size.height, down.origin.y);
         assert!((down.size.height - 2. * up.size.height).abs() < 0.01);
         assert!(up.origin.x < down.origin.x);

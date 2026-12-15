@@ -1,4 +1,4 @@
-//! Each platform's keys, so a case can check macOS, Windows and Linux from
+//! Each platform's keys, so a case can check macOS, Windows, and Linux from
 //! any one of them.
 //!
 //! The text keymaps are built for a platform given as a value, so a test can
@@ -30,7 +30,7 @@ pub fn init(platform: KeymapPlatform, cx: &mut TestAppContext) {
     });
 }
 
-/// Bind the text keymaps (CUA, Emacs and Vim) of `platform` in place of the
+/// Bind the text keymaps (CUA, Emacs, and Vim) of `platform` in place of the
 /// ones bound now. They keep their place among the other bindings, where
 /// `gpui_kit::init` put them, since the order decides between bindings of
 /// the same keys.
@@ -110,41 +110,43 @@ impl Keys {
         format!("{}-{key}", self.pick("alt", "ctrl"))
     }
 
-    /// To the start of the line: Cmd-Left on macOS, where Home only scrolls,
-    /// and Home elsewhere.
+    /// Returns the shortcut for the start of the line. Use Cmd-Left on macOS
+    /// because Home only scrolls there. Use Home elsewhere.
     pub fn line_start(self) -> &'static str {
         self.pick("cmd-left", "home")
     }
 
-    /// To the end of the line: Cmd-Right on macOS, where End only scrolls,
-    /// and End elsewhere.
+    /// Returns the shortcut for the end of the line. Use Cmd-Right on macOS
+    /// because End only scrolls there. Use End elsewhere.
     pub fn line_end(self) -> &'static str {
         self.pick("cmd-right", "end")
     }
 
-    /// To the start of the text: Cmd-Up on macOS and Ctrl-Home elsewhere.
+    /// Returns Cmd-Up on macOS or Ctrl-Home elsewhere to move to the start of
+    /// the text.
     pub fn text_start(self) -> &'static str {
         self.pick("cmd-up", "ctrl-home")
     }
 
-    /// To the end of the text: Cmd-Down on macOS and Ctrl-End elsewhere.
+    /// Returns Cmd-Down on macOS or Ctrl-End elsewhere to move to the end of
+    /// the text.
     pub fn text_end(self) -> &'static str {
         self.pick("cmd-down", "ctrl-end")
     }
 
-    /// A page up: Option-Page Up on macOS, where Page Up only scrolls, and
-    /// Page Up elsewhere.
+    /// Returns the shortcut to move up a page. Use Option-Page Up on macOS
+    /// because Page Up only scrolls there. Use Page Up elsewhere.
     pub fn page_up(self) -> &'static str {
         self.pick("alt-pageup", "pageup")
     }
 
-    /// A page down: Option-Page Down on macOS, where Page Down only scrolls,
-    /// and Page Down elsewhere.
+    /// Returns the shortcut to move down a page. Use Option-Page Down on macOS
+    /// because Page Down only scrolls there. Use Page Down elsewhere.
     pub fn page_down(self) -> &'static str {
         self.pick("alt-pagedown", "pagedown")
     }
 
-    /// Redo: Cmd-Shift-Z on macOS and Ctrl-Y elsewhere.
+    /// Returns Cmd-Shift-Z on macOS or Ctrl-Y elsewhere to redo.
     pub fn redo(self) -> &'static str {
         self.pick("cmd-shift-z", "ctrl-y")
     }

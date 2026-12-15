@@ -36,9 +36,10 @@ fn period_label(pm: bool) -> impl IntoElement {
         .child(label("PM", pm))
 }
 
-/// A segmented time editor, e.g. `09:30`, `09:30:15` or `09:30 PM`.
+/// A segmented time editor, e.g. `09:30`, `09:30:15`, or `09:30 PM`.
 ///
-/// The value lives in [`TimeFieldState`]; see it for the keyboard model.
+/// [`TimeFieldState`] holds the value. See that type for the keyboard
+/// controls.
 #[derive(IntoElement)]
 pub struct TimeField {
     id: ElementId,

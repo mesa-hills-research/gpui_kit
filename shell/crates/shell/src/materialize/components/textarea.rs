@@ -1,16 +1,12 @@
-//! `Textarea` — the frame around retained multi-line text state.
+//! `Textarea` wraps retained multiline text state. As with
+//! [`Component::Input`](crate::spec::Component), the state supplies the
+//! identity and `InputBase` provides input semantics. Clicking anywhere in the
+//! frame focuses the editor.
 //!
-//! Almost everything here is what [`Component::Input`](crate::spec::Component)
-//! does, and for the same reasons: the state is the identity, `InputBase`
-//! carries the semantics a bare `div` would not, and a click anywhere in the
-//! frame focuses the text rather than only a click on the glyphs.
-//!
-//! Two things differ. The text is laid out from the top, because a paragraph
-//! that grows downward from a vertically centred first line jumps as it is
-//! typed. And the height is the script's: the layout default is one row even
-//! for a textarea — being multi-line is carried by the mode, not by the layout
-//! — so `rows(...)` on the state or `.h(...)` on the frame is what makes it
-//! look like a textarea.
+//! Align text at the top so the first line stays put as the paragraph grows.
+//! Multiline mode still defaults to one row. Set `rows` at construction, call
+//! `set_rows(...)` on the state, or set `.h(...)` on the frame to make the
+//! editor taller.
 
 use std::rc::Rc;
 
@@ -36,9 +32,8 @@ pub(in crate::materialize) fn textarea(
     states: StateStyles,
     children: Children,
 ) -> AnyElement {
-    // The keyboard belongs to the `TextareaState`, which is what the mouse
-    // handler below hands it. A focus handle on the frame would be a target the
-    // caret never follows.
+    // Focus `TextareaState` on mouse down. A second handle on the frame could
+    // take focus without moving the caret.
     warn_unhonoured_a11y(&behavior, "Textarea", &[]);
     let Some(state) = runtime.entities().textarea(handle) else {
         tracing::error!("textarea handle {handle} is no longer live");

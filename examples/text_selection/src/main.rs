@@ -1,11 +1,11 @@
-//! Window-level text selection demo: drag across multiple chat bubbles and
-//! press cmd-c / ctrl-c to copy the merged text.
+//! Drag across chat bubbles and press Cmd-C or Ctrl-C to copy the combined
+//! text.
 //!
 //! - Drag from anywhere inside the window (even the blank space between
 //!   bubbles) to start a selection that spans multiple `TextView`s.
-//! - The copied text keeps the top-to-bottom order, joined by newlines.
-//! - Clicking the `Button` does NOT start a selection.
-//! - Dragging inside the `Input` only drives the `Input`'s own selection.
+//! - Copied text runs from top to bottom with newlines between bubbles.
+//! - Clicking the `Button` doesn't start a selection.
+//! - Dragging inside the `Input` selects text only within that input.
 //!
 //! Run: `cargo run -p text_selection`
 

@@ -1,9 +1,8 @@
-//! The filesystem surface, which is asynchronous.
+//! Tests for asynchronous filesystem calls. The calling thread checks the
+//! script's capabilities. GPUI's background executor runs the file operation.
 //!
-//! These need a real `App`, because that is where the executors are: a capability
-//! check runs on the calling thread and the syscall behind it does not. The
-//! denial cases live next to the resolver in `capability.rs` and `host.rs`,
-//! where they need no window at all — a refusal never reaches the disk.
+//! These tests use an `App` to run both stages. The resolver tests in
+//! `capability.rs` and `engine/quickjs/host.rs` check denials without a window.
 
 use std::ops::Deref;
 
@@ -13,9 +12,7 @@ use crate::{
 };
 use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
 
-/// A view that does its filesystem work in a task and records the outcome, so
-/// the assertion can be made on what the script saw rather than on what the host
-/// did.
+/// A view that runs filesystem calls in a task and displays the results.
 const PROBE: &str = r#"
 import { div, View } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -98,8 +95,8 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
 
-    // Nothing has happened yet: the calls returned promises and the work is on
-    // a background thread. That is the property this whole change is about.
+    // The calls return promises. The first frame should still show the work
+    // as pending while the background thread runs.
     draw(&mut context, &view);
     let before = snapshot_text(&mut context, &view);
     assert!(
@@ -119,16 +116,15 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-/// A file over the ceiling is refused by name rather than by an out-of-memory
-/// somewhere inside the VM.
+/// Checks that an oversized read reports the file and the limit before the
+/// VM can run out of memory.
 #[gpui::test]
 fn an_oversized_read_is_refused_by_name(cx: &mut TestAppContext) {
     let directory = std::env::temp_dir().join(format!("gpui-shell-fs-big-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a granted root");
 
-    // Sparse where the filesystem allows it: the test is about the check, not
-    // about moving sixty-five megabytes.
+    // On filesystems that support sparse files, this avoids writing 65 MiB.
     let big = directory.join("big.bin");
     let file = std::fs::File::create(&big).expect("a large file");
     file.set_len(65 * 1024 * 1024).expect("a large length");
@@ -257,12 +253,10 @@ impl gpui::Render for Empty {
     }
 }
 
-/// The store answers from memory and reaches the disk on its own.
+/// A view that reads `localStorage` immediately after writing to it.
 ///
-/// `set` stays synchronous — a setting a script can read during `render` without
-/// awaiting is the whole point of the cache — and the write it makes necessary
-/// happens on a background thread. `flush` is for a script that has to know the
-/// write landed.
+/// `setItem` updates the cache synchronously so `render` can read the new value
+/// during the background write. `flush()` resolves when the write finishes.
 const STORE_PROBE: &str = r#"
 import { div, View } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -320,7 +314,7 @@ fn the_store_answers_from_memory_and_persists_off_thread(cx: &mut TestAppContext
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
 
-    // The cache answered during `init`, before anything reached the disk.
+    // The script reads the cache during `init` without waiting for the write.
     draw(&mut context, &view);
     let immediate = snapshot_text(&mut context, &view);
     assert!(
@@ -337,10 +331,9 @@ fn the_store_answers_from_memory_and_persists_off_thread(cx: &mut TestAppContext
         "flush never resolved: {settled}"
     );
 
-    // It reached the disk, atomically, and the removed key did not. The value
-    // is the JSON the script serialized, stored as the string it is — a
-    // `localStorage` file holds strings, so the braces here are the script's
-    // own text rather than structure the store understood.
+    // The atomic write should omit the removed key and the session key.
+    // `localStorage` stores strings, so the JSON for `window` is the script's
+    // own text, not a nested object.
     let written = std::fs::read_to_string(&file).expect("the storage file exists");
     assert!(written.contains("Notes"), "{written}");
     assert!(written.contains("\"theme\": \"dark\""), "{written}");
@@ -384,8 +377,8 @@ export default class Probe extends View {
 }
 "#;
 
-/// A failed automatic write must park rather than drive the same revision in a
-/// tight loop. A later explicit durability request is allowed to retry it.
+/// Checks that a failed automatic write stops instead of retrying in a tight
+/// loop. An explicit `flush()` can retry the same revision.
 #[gpui::test]
 fn a_failed_store_write_parks_until_flush_explicitly_retries_it(cx: &mut TestAppContext) {
     let directory =
@@ -397,8 +390,8 @@ fn a_failed_store_write_parks_until_flush_explicitly_retries_it(cx: &mut TestApp
     cx.update(crate::init);
     crate::set_capabilities(Capabilities::new().storage(true));
     crate::set_storage_path(file.clone());
-    // The store's startup read has already observed a normal first run. Change
-    // the target afterwards so only the asynchronous persistence step fails.
+    // At startup the file was missing. Making the path a directory now
+    // breaks only the background write.
     std::fs::create_dir(&file).expect("a directory that makes the first rename fail");
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");

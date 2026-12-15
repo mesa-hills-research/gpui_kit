@@ -3,11 +3,11 @@ use gpui::{
     StatefulInteractiveElement, TouchPhase, Window,
 };
 
-/// gpui delimits scroll gestures with `std::time::Instant`, which is
-/// unimplemented on wasm32: the first wheel event over an axis-locked scroll
-/// area panics with "time not implemented on this platform" and takes the whole
-/// application down, leaving the canvas unresponsive. Losing the axis lock in
-/// the browser is by far the lesser cost, so the locks below are no-ops there.
+/// GPUI uses `std::time::Instant` to distinguish scroll gestures. On wasm32,
+/// `Instant` is unimplemented. The first wheel event over an axis-locked area
+/// would panic with "time not implemented on this platform" and leave the whole
+/// application unresponsive. The axis locks below do nothing in the browser to
+/// avoid that panic.
 pub trait OngoingScrollExt {
     /// Locks a wheel delta to the axis its gesture started on, where the
     /// platform supports it.

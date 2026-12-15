@@ -1,26 +1,19 @@
-//! A description recorded once, and filled per call.
-//!
-//! §20.7 of `docs/gpui-shell.md` is the argument; this is the implementation.
-//! A snapshot removes the cost of *no* change (§8.4). It does nothing for a
-//! *small* one: when a price moves, the structure around it is identical and
-//! the whole view is described again anyway — every `div()`, every `.gap()`,
-//! every crossing.
-//!
-//! A template splits that description in two:
+//! A snapshot avoids rebuilding an unchanged view (§8.4). Even a small change
+//! like a price update can otherwise repeat every builder call in the view. A
+//! template records the structure once and fills the variable parts on each
+//! call (`docs/gpui-shell.md` §20.7):
 //!
 //! ```text
 //! first call   body(sentinel, sentinel, …)  ──▶  structure  +  slot list
 //! every call   graft the structure, write the slots          (no script runs)
 //! ```
 //!
-//! # How the slots are found
+//! # Finding slots
 //!
-//! Not by a compiler, and not by reaching into the engine for a call-site key —
-//! §5.3 refuses the first and §6.5 refuses the second. The body is run **once**
-//! with a sentinel object in each parameter position, and wherever a sentinel
-//! comes to rest in the recorded description is a slot. What is left over is
-//! structure. Three positions can hold one, which is the whole of
-//! [`SlotSite`](crate::spec::SlotSite):
+//! Run the body once with a sentinel object for each parameter. Its position
+//! in the recorded description becomes a slot. This requires neither a
+//! compiler (§5.3) nor an engine-specific call site key (§6.5).
+//! [`SlotSite`](crate::spec::SlotSite) allows three kinds of slots:
 //!
 //! ```text
 //! .child(price)        ──▶  the string a Text node carries
@@ -28,30 +21,22 @@
 //! .on_click(select)    ──▶  the CallbackId of a recorded handler
 //! ```
 //!
-//! # The two rules this enforces rather than documents
+//! # Template restrictions
 //!
-//! **An argument may be passed through, not computed on.** `` `${price}` ``
-//! would consume the sentinel during discovery and bake a constant into the
-//! structure, which is a panel that silently stops updating. So the sentinel
-//! refuses to become a primitive, in the prelude, and the mistake is a
-//! diagnostic at first use.
+//! * Pass arguments through unchanged. An expression like `` `${price}` ``
+//!   would turn a sentinel into a constant during discovery. The prelude
+//!   rejects conversion to a primitive on first use.
+//! * Pass handlers as arguments. A closure defined inside the body would
+//!   capture values from the first call. The runtime rejects inline handlers
+//!   at definition.
+//! * Use separate templates for branches like loading and content. The body
+//!   runs only once, so a conditional would keep its first result.
+//! * Do not mount retained entities. A template can appear multiple times in
+//!   the tree, but GPUI cannot mount one entity in multiple positions.
 //!
-//! **A handler must arrive as an argument.** A closure written inside a body is
-//! created once and would capture that first call's values for as long as the
-//! template lived. A body that registers one is refused at definition.
-//!
-//! Two smaller ones follow from the same place: a body has no conditionals
-//! (it runs once, so a branch would freeze — a loading state and a content
-//! state are two templates), and a body may not mount a retained entity, since
-//! GPUI cannot mount one entity at two positions in a tree and a template is
-//! grafted many times.
-//!
-//! # What this does not make free
-//!
-//! Handlers. A slot in a handler position still allocates a closure per call
-//! and registers a callback per call, which on a panel with a button in every
-//! row is a third of what filling costs. That is measured rather than
-//! estimated — §20.7 carries the number.
+//! Each handler slot still needs a new closure and callback registration per
+//! call. On a panel with a button in every row, handlers account for about a
+//! third of the cost of filling the template (§20.7).
 
 use rquickjs::{Coerced, Ctx, Exception, Function, Persistent, Result as JsResult, Value};
 use smallvec::SmallVec;
@@ -65,37 +50,27 @@ use crate::{
     value::Bridged,
 };
 
-/// The property a sentinel carries, and the only thing that identifies one.
+/// The property that identifies a template sentinel.
 pub(super) const SENTINEL: &str = "__slot";
 
-/// The `CallbackId` a handler slot holds until a call fills it.
-///
-/// A value no arena ever mints, so a template that reached definition holding a
-/// *real* callback is a body that registered an inline handler — which is what
-/// [`ShellRuntime::end_template`] refuses. Distinguishing the two by a
-/// placeholder rather than by position keeps the check to one pass and cannot
-/// be fooled by a template whose first callback happened to be id zero.
+/// The placeholder for an unfilled handler slot. The callback arena never
+/// issues this id. [`ShellRuntime::end_template`] can therefore find inline
+/// handlers in one pass even if the first real callback id is zero.
 const UNFILLED: CallbackId = CallbackId::MAX;
 
-/// The template being discovered, and the description it interrupted.
+/// The template under construction and the description it interrupted.
 pub(super) struct Discovery {
     arity: usize,
     slots: Vec<Slot>,
-    /// The arena the live render was recording into when the body started.
-    ///
-    /// Swapped out rather than recorded around, so a template's ids are dense
-    /// and start at zero — which is what makes grafting one addition per id.
+    /// The interrupted render's arena. A fresh arena gives the template
+    /// consecutive ids starting at zero, so copying it into a description
+    /// takes one addition per id.
     saved: SpecArena,
 }
 
 impl ShellRuntime {
-    /// Starts recording a template body.
-    ///
-    /// Nesting is refused rather than supported. A body that defines or calls
-    /// another template would have to thread the outer sentinels through the
-    /// inner template's slots, and there is no evidence yet that anyone wants
-    /// to: refusing it now costs a message, and allowing it later costs
-    /// nothing that has been promised.
+    /// Starts recording a template body. Reject nested definitions and calls
+    /// because the inner slots cannot carry the outer sentinels.
     pub(super) fn begin_template(&self, ctx: &Ctx<'_>, arity: usize) -> JsResult<()> {
         if self.discovery.borrow().is_some() {
             return Err(Exception::throw_type(
@@ -115,21 +90,21 @@ impl ShellRuntime {
         Ok(())
     }
 
-    /// Abandons a body that threw, and puts the interrupted description back.
+    /// Restores the interrupted description after the body throws.
     pub(super) fn abort_template(&self) {
         if let Some(discovery) = self.discovery.borrow_mut().take() {
             *self.arena.borrow_mut() = discovery.saved;
         }
     }
 
-    /// Finishes a body and answers the id its closure will keep.
+    /// Finishes the template body and returns the ID stored by its closure.
     pub(super) fn end_template(&self, ctx: &Ctx<'_>, root: Option<SpecId>) -> JsResult<u32> {
         let Some(discovery) = self.discovery.borrow_mut().take() else {
             return Err(Exception::throw_type(ctx, "no template is being defined"));
         };
 
-        // The interrupted description goes back before any refusal below, or a
-        // rejected template would take the render with it.
+        // Restore the interrupted render before validating the template so the
+        // render can continue if validation fails.
         let recorded = std::mem::replace(&mut *self.arena.borrow_mut(), discovery.saved);
 
         let root = root
@@ -183,12 +158,9 @@ impl ShellRuntime {
         Ok((templates.len() - 1) as u32)
     }
 
-    /// Grafts a template into the description being recorded and writes this
-    /// call's arguments into its slots.
-    ///
-    /// The whole of an instantiation: no builder method is interpreted, nothing
-    /// crosses the bridge except the arguments themselves, and the structure is
-    /// copied rather than described.
+    /// Copies the template into the current description and fills its slots.
+    /// Only arguments cross from JavaScript. The builder methods do not run
+    /// again.
     pub(super) fn instantiate_template<'js>(
         &self,
         ctx: &Ctx<'js>,
@@ -249,7 +221,7 @@ impl ShellRuntime {
         Ok(root)
     }
 
-    /// Converts one argument for the position it fills, and checks it there.
+    /// Validates and converts an argument for its slot.
     fn slot_value<'js>(
         &self,
         ctx: &Ctx<'js>,
@@ -264,9 +236,9 @@ impl ShellRuntime {
                 argument: index,
             } => {
                 let value = super::bridge(ctx, argument)?;
-                // The check the ordinary path runs while recording. It could
-                // not run then — the value did not exist — so it runs here,
-                // which still reports one call rather than one frame later.
+                // Run the ordinary style check now that the argument has a
+                // value. Report any error at the call site rather than on the
+                // next frame.
                 if let Some(SpecOp::ParamStyle(name, existing)) = template
                     .arena()
                     .node(slot.node())
@@ -304,11 +276,9 @@ impl ShellRuntime {
         Ok(node)
     }
 
-    /// Records a sentinel that arrived at a behaviour method.
-    ///
-    /// Handlers are the only such position a template fills today. Everything
-    /// else is refused where it was written, naming what to do instead, rather
-    /// than baked in as a constant that would never change again.
+    /// Records a sentinel passed to a behavior method. Only handlers can fill
+    /// these slots. Reject other uses at the call site rather than freezing
+    /// the first value into the template.
     pub(super) fn apply_slot(
         &self,
         ctx: &Ctx<'_>,
@@ -358,11 +328,9 @@ impl ShellRuntime {
         )
     }
 
-    /// Registers one script function and answers the id a description holds it
-    /// by.
-    ///
-    /// The callback belongs to the view and the snapshot generation that are
-    /// current now, which is what retires it when that description is replaced.
+    /// Registers a script function and returns its callback id. The current
+    /// view and snapshot generation own the callback, so it retires with the
+    /// description.
     fn register_handler(&self, handler: Persistent<Function<'static>>) -> CallbackId {
         self.callbacks.borrow_mut().push(CallbackEntry {
             value: handler,
@@ -372,14 +340,10 @@ impl ShellRuntime {
         })
     }
 
-    /// Drops every template an application defined, when that application is
-    /// released.
-    ///
-    /// The slot is emptied rather than removed, because a template's id is its
-    /// index and a closure in a still-loaded module may hold one. Emptying frees
-    /// the arena, which is all of the memory; what is left is one `None` per
-    /// template ever defined, and a script that reaches a retired id is told so
-    /// rather than handed someone else's structure.
+    /// Releases the application's template arenas. Leave a `None` entry for
+    /// each retired id because a closure in another loaded module may still
+    /// hold the index. Using it must report an error rather than return
+    /// another template.
     pub(super) fn retire_templates(&self, application: &std::rc::Rc<ApplicationGeneration>) {
         let mut templates = self.templates.borrow_mut();
         for slot in templates.iter_mut() {
@@ -436,10 +400,8 @@ impl ShellRuntime {
     }
 }
 
-/// The first handler a body registered itself, if it registered one.
-///
-/// A slot-filled handler carries [`UNFILLED`] and a matching note; anything else
-/// is a closure the body created, which a template cannot hold.
+/// Finds the first inline handler, if any. A handler supplied through a slot
+/// has both an [`UNFILLED`] id and a matching slot record.
 fn inline_handler(arena: &SpecArena, slots: &[Slot]) -> Option<&'static str> {
     let filled = |node: SpecId, op: u16| {
         slots
@@ -468,7 +430,7 @@ fn inline_handler(arena: &SpecArena, slots: &[Slot]) -> Option<&'static str> {
     None
 }
 
-/// The first declared parameter that reached no builder call.
+/// Returns the index of the first parameter unused by any builder call.
 fn unused_argument(arity: usize, slots: &[Slot]) -> Option<usize> {
     (0..arity).find(|argument| {
         !slots
@@ -477,12 +439,10 @@ fn unused_argument(arity: usize, slots: &[Slot]) -> Option<usize> {
     })
 }
 
-/// What a text slot writes, from the same three types `.child(value)` accepts.
-///
-/// Validated through the bridge first, so that an object or a function is
-/// refused rather than stringified into `"[object Object]"`, and coerced after
-/// — because the ordinary path is `.child(String(value))` in the prelude, and a
-/// number has to read the same whichever path recorded it.
+/// Converts a text slot using the same three types as `.child(value)`.
+/// Validate before coercion to reject objects and functions. Then use the
+/// equivalent of `.child(String(value))` so numbers look the same with and
+/// without templates.
 fn text_of<'js>(ctx: &Ctx<'js>, value: &Value<'js>) -> JsResult<String> {
     if matches!(super::bridge(ctx, value)?, Bridged::Nil) {
         return Err(Exception::throw_type(
@@ -502,11 +462,9 @@ mod tests {
 
     use crate::{ShellRuntime, runtime::ApplicationGeneration};
 
-    /// A template is defined once and used for the life of the module, so
-    /// nothing in a render would ever free one. What frees them is the release
-    /// that already retires an application's callbacks and tasks — and it has
-    /// to, because a hot reload re-evaluates the module and defines every
-    /// template in it again.
+    /// Templates can outlive a render. A reload evaluates the module and
+    /// defines its templates again, so release the old ones with the
+    /// application's callbacks and tasks.
     #[gpui::test]
     fn releasing_an_application_drops_the_templates_it_defined(cx: &mut TestAppContext) {
         struct Host;

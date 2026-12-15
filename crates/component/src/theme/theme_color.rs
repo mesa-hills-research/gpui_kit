@@ -362,16 +362,16 @@ macro_rules! define_theme_tokens {
         }
 
         impl ThemeTokens {
-            /// Brings the tokens and `colors` back to one value per field after
-            /// an edit, given the two as they were before it.
+            /// Reconcile `colors` and the corresponding tokens by comparing
+            /// each field with its value before the edit.
             ///
-            /// A field edited on `colors` wins: when its token no longer names
-            /// that color, the token becomes that solid color, dropping any
-            /// gradient it carried — the caller asked for the solid color. A
-            /// field edited only on the tokens writes its solid color back to
-            /// `colors`. A field the edit set on both sides to one color, as
-            /// applying a theme config does, keeps its token, so a gradient
-            /// from a theme file survives; so does an untouched field.
+            /// - If an edited color differs from the token's color, replace the
+            ///   token with that solid color. This removes any gradient.
+            /// - If only the token changed, copy its solid color back to
+            ///   `colors`.
+            /// - Keep the token if the field is untouched or both sides were
+            ///   set to the same color. This preserves gradients when applying
+            ///   a theme file.
             pub(crate) fn reconcile(
                 &mut self,
                 colors: &mut ThemeColor,

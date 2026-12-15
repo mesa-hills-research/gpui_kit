@@ -1,9 +1,6 @@
-//! The JavaScript-facing process adapter.
-//!
-//! Unit tests in `crate::process` exercise the pipe, timeout and kill mechanics.
-//! These tests cross the public script boundary: a real module calls
-//! `process.run`, awaits its promise, and publishes what JavaScript observed in
-//! a render snapshot.
+//! Tests for `process.run` in JavaScript. A script awaits the promise and
+//! publishes the result in a render snapshot. The unit tests in
+//! `crate::process` cover pipes, timeouts, and process termination.
 
 use std::ops::Deref;
 

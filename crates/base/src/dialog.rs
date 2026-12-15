@@ -368,10 +368,9 @@ impl DialogClose {
         self
     }
 
-    /// Dispatches [`Cancel`] from the control's own focus node, so it reaches
-    /// the dialog the control sits in whatever holds focus at that moment: a
-    /// surface that keeps taking focus back (a native web view, an
-    /// always-on-top window) would otherwise leave the control inert.
+    /// Dispatches [`Cancel`] from the control's focus node so it reaches the
+    /// enclosing dialog even if a native web view or an always-on-top window
+    /// keeps taking focus back.
     fn activate(anchor: &RefCell<Option<FocusHandle>>, window: &mut Window, cx: &mut App) {
         // Clone out before dispatching so the dialog's handlers never run
         // while the cell is borrowed.
@@ -407,9 +406,9 @@ impl RenderOnce for DialogClose {
         let cell = self.anchor;
         div()
             .id("dialog-close")
-            // A zero-size, out-of-flow node that tracks the anchor: it is never
-            // hovered, so it takes no focus on its own and does not enter the
-            // Tab order, but it sits inside this dialog's dispatch path.
+            // Keep the anchor in the dialog's dispatch path but out of layout
+            // and the Tab order. With zero size it can't receive hover or take
+            // focus on its own.
             .child(div().absolute().size_0().track_focus(&anchor))
             .when(self.trigger.is_none(), |this| {
                 this.on_click(move |_, window, cx| Self::activate(&cell, window, cx))
@@ -555,8 +554,8 @@ impl RenderOnce for Dialog {
                     .left_0()
                     .w(viewport.width)
                     .h(viewport.height)
-                    // A popup in normal flow lands centered; `refine_style`
-                    // below lets the caller lay the host out differently.
+                    // Center the popup in normal flow. Callers can override the
+                    // host layout through `refine_style` below.
                     .flex()
                     .items_center()
                     .justify_center()

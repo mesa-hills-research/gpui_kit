@@ -16,9 +16,8 @@ use super::{
     DEFAULT_SHADOW, SemanticThemeTokens, Theme, ThemeColor, ThemeMode, ThemeToken, ThemeTokens,
 };
 
-/// Other names theme files use for color keys, as `(alias, key)`: the names in
-/// Zed themes and in earlier default themes. A key set under its own name wins
-/// over its alias.
+/// Aliases from Zed themes and earlier default themes. Each pair is
+/// `(alias, key)`. A value set under the key itself takes precedence.
 const COLOR_ALIASES: [(&str, &str); 9] = [
     ("link.foreground", "link"),
     ("link.hover.foreground", "link.hover"),
@@ -41,7 +40,7 @@ const COLOR_ALIASES: [(&str, &str); 9] = [
 /// `comment.doc` is the name the highlighter and Zed themes use.
 const SYNTAX_ALIASES: [(&str, &str); 1] = [("comment.doc", "comment_doc")];
 
-/// The contrast of text colors the kit derives: WCAG's 4.5:1 for body text.
+/// Use the WCAG body-text contrast ratio of 4.5:1 for derived text colors.
 const TEXT_CONTRAST: f32 = 4.5;
 
 /// Moves each value `map` sets under an alias to the key the alias stands for,
@@ -866,9 +865,9 @@ impl ThemeColor {
         let hover_opacity = 0.9;
         let transparent = gpui::transparent_black();
 
-        // A tinted status button: the status color at 20%, 30% and 40% over the
-        // background, with text in the same color, darkened or lightened until it
-        // reads on all three.
+        // Blend the status color over the background at 20%, 30%, and 40%
+        // opacity. Use the same color for the text and adjust its lightness
+        // until it's legible on all three fills.
         macro_rules! apply_tinted_button {
             ($color:ident, $button:ident, $hover:ident, $active:ident, $foreground:ident) => {
                 apply_background_color!(
@@ -1142,12 +1141,14 @@ impl ThemeColor {
 impl Theme {
     /// Apply the given theme configuration to the current theme.
     ///
-    /// Every setting the file leaves out takes its default for the file's
-    /// mode, so nothing of the theme applied before carries over: its colors,
-    /// syntax highlighting, fonts and sizes, radii and shadow. Settings a
-    /// theme file has no key for, such as [`Theme::scrollbar_mode`] and
-    /// [`Theme::focus_ring`], stay as they are. The application's
-    /// [`FontOverrides`](super::FontOverrides) win over the file's fonts.
+    /// Missing settings use the defaults for the file's mode. Colors, syntax
+    /// highlighting, fonts, sizes, radii, and shadow do not carry over from the
+    /// previous theme. The application's
+    /// [`FontOverrides`](super::FontOverrides) take precedence over the file's
+    /// fonts.
+    ///
+    /// Settings without theme file keys stay unchanged. Examples include
+    /// [`Theme::scrollbar_mode`] and [`Theme::focus_ring`].
     pub fn apply_config(&mut self, config: &Rc<ThemeConfig>) {
         if config.mode.is_dark() {
             self.dark_theme = config.clone();
@@ -1385,8 +1386,8 @@ mod tests {
         let mut theme = Theme::default();
         theme.apply_config(&std::rc::Rc::new(config));
 
-        // The keys match the fields; an unparsable or missing one falls back
-        // to the ramp of the base blue.
+        // Each key sets its matching field. Missing or invalid colors fall back
+        // to shades of the base blue.
         assert_eq!(theme.chart_1, try_parse_color("#111111").unwrap());
         assert_eq!(theme.chart_2, theme.blue.lighten(0.2));
         assert_eq!(theme.chart_3, try_parse_color("#333333").unwrap());
@@ -1401,9 +1402,8 @@ mod tests {
         assert_eq!(theme.chart_grid, theme.border.opacity(0.6));
     }
 
-    /// A theme's radius, shadow, fonts and syntax colors last only until the
-    /// next theme: one that leaves them out gets the defaults, whichever
-    /// theme came before.
+    /// Checks that switching themes restores the default radius, shadow, fonts,
+    /// and syntax colors for any settings the new theme omits.
     #[test]
     fn test_apply_config_resets_the_settings_a_theme_leaves_out() {
         let square = std::rc::Rc::new(
@@ -1755,12 +1755,13 @@ mod tests {
         let mut theme = Theme::default();
         theme.apply_config(&std::rc::Rc::new(config));
 
-        // Solid: representative color and rendered background both capped at 0.2.
+        // Cap both the representative color and the rendered solid background
+        // at 0.2.
         let blue = try_parse_color("#3b82f6").unwrap();
         assert_eq!(theme.list_active, blue.alpha(0.2));
         assert_eq!(theme.tokens.list_active.background, blue.alpha(0.2).into());
 
-        // Gradient: the opaque `to` stop is clamped to 0.2, not left fully opaque.
+        // Clamp the opaque `to` stop to 0.2.
         let faint = try_parse_color("#bfdbfe33").unwrap();
         assert_eq!(
             theme.tokens.table_active.background,
@@ -1771,8 +1772,8 @@ mod tests {
             )
         );
 
-        // Gradient: a transparent `from` stop stays transparent while the opaque
-        // `to` stop is still clamped to 0.3 (selection cap).
+        // Keep the `from` stop transparent and clamp the opaque `to` stop to
+        // the selection limit of 0.3.
         let clear = try_parse_color("#3b82f600").unwrap();
         assert_eq!(
             theme.tokens.selection.background,

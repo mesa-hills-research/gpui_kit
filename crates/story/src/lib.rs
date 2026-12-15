@@ -529,9 +529,9 @@ impl RenderOnce for StoryToolbar {
 
         self.base
             .children(self.items.into_iter().enumerate().map(|(ix, item)| {
-                // Join the buttons into one segmented control: square off the
-                // inner corners, and let each button after the first sit on its
-                // neighbour's border instead of drawing a second one.
+                // Join the buttons into one segmented control. Square off the
+                // inner corners and overlap adjacent borders so each pair
+                // shares one line.
                 let joined = |button: Button| {
                     button
                         .outline()
@@ -775,8 +775,8 @@ impl BasePanel for StoryContainer {
         self.closable
     }
 
-    /// The presentation half decides *where* the control appears; this decides
-    /// whether zooming is possible at all.
+    /// Enable or disable zoom here. The presentation layer decides where the
+    /// control appears.
     fn zoomable(&self, _cx: &App) -> bool {
         self.zoomable.is_some()
     }
@@ -977,9 +977,8 @@ impl StoryRoot {
         window.close_dialog(cx);
     }
 
-    /// Preview the highlighted theme while the palette is open: moving the
-    /// highlight applies the theme, Enter keeps it, Escape puts back the one
-    /// that was in force when the palette opened.
+    /// Preview each theme as the highlight moves. Enter keeps the preview and
+    /// Escape restores the theme in use when the palette opened.
     fn on_theme_palette_select(
         &mut self,
         index: gpui_kit::component::IndexPath,

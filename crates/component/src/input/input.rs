@@ -196,9 +196,9 @@ impl crate::FocusableExt for Input {
 }
 
 impl Input {
-    /// The element each atomic inline token renders as, in place of the default
-    /// [`InputToken`](super::InputToken); editing and history stay
-    /// with the input.
+    /// Sets the renderer for each atomic inline token in place of the default
+    /// [`InputToken`](super::InputToken). The input still handles editing and
+    /// history.
     pub fn token<R: IntoElement>(
         mut self,
         render: impl Fn(&super::InlineTokenContext, &mut Window, &mut App) -> R + 'static,
@@ -315,8 +315,7 @@ impl Input {
         self
     }
 
-    /// Set the developer-assigned identifier exposed to accessibility clients.
-    /// The state this input renders; a compound control reads focus and
+    /// Return the state this input renders. A compound control reads focus and
     /// presentation from it.
     pub(crate) fn state(&self) -> &TextInputState {
         &self.state
@@ -364,7 +363,7 @@ impl Input {
         self
     }
 
-    /// Set the bordered for the input, default: true
+    /// Sets whether to draw a border. Defaults to `true`.
     pub fn bordered(mut self, bordered: bool) -> Self {
         self.bordered = bordered;
         self
@@ -411,11 +410,11 @@ impl Input {
         self
     }
 
-    /// Set the input field to read-only, default is `false`.
+    /// Sets the input field to read-only. Defaults to `false`.
     ///
-    /// Unlike [`Self::disabled`], a read-only input keeps the normal appearance
-    /// and still can be focused, selected and copied, it only rejects the changes
-    /// made by the user.
+    /// Unlike [`Self::disabled`], read-only mode preserves the input's
+    /// appearance. Users can focus the input and select and copy text. Only
+    /// user edits are blocked.
     pub fn readonly(mut self, readonly: bool) -> Self {
         self.readonly = readonly;
         self
@@ -430,8 +429,8 @@ impl Input {
     /// Sets a custom context menu builder for the input, shown in its
     /// [`Self::context_menu_style`].
     ///
-    /// If set, this overrides the built-in right-click context menu. It shows
-    /// only while the state's context menu is enabled, which is the default.
+    /// This replaces the built-in right-click menu. The state must allow
+    /// context menus (the default).
     pub fn context_menu(
         mut self,
         f: impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static,
@@ -440,9 +439,9 @@ impl Input {
         self
     }
 
-    /// What draws the right-click menu: the operating system's menu on macOS
-    /// and Windows, the default, or GPUI's menu in the theme's colors with
-    /// [`ContextMenuStyle::Drawn`].
+    /// Sets the right-click menu style. On macOS and Windows the default is the
+    /// operating system's menu. Use [`ContextMenuStyle::Drawn`] for a GPUI menu
+    /// in the theme's colors.
     ///
     /// Without it the input follows [`ContextMenuStyle::set_app_default`].
     pub fn context_menu_style(mut self, style: ContextMenuStyle) -> Self {
@@ -452,19 +451,19 @@ impl Input {
 
     /// Intercept paste payloads (images, files) before the default text insertion.
     ///
-    /// The handler receives the clipboard item and returns whether it took the
-    /// paste: `true` stops the `input::Paste` action so the input inserts
-    /// nothing, `false` lets it reach the engine, which inserts
-    /// `clipboard.text()` as today. Text stays in the `Rope`; images and
-    /// copied files (`ClipboardEntry::Image`, `ClipboardEntry::ExternalPaths`)
-    /// belong in app-owned state beside the input (e.g. `Attachment`s), never
-    /// inside it.
+    /// The handler receives the clipboard item. Return `true` to stop the
+    /// `input::Paste` action without inserting anything. Return `false` to let
+    /// the engine insert `clipboard.text()`.
     ///
-    /// Known limit: on web `read_from_clipboard()` is `None`, so the handler
-    /// is skipped there and the input inserts the plain text itself (a
-    /// keyboard paste arrives through the platform input handler, a menu
-    /// paste through the asynchronous clipboard read); image paste there
-    /// needs `read_from_clipboard_async` and permission, out of scope here.
+    /// Keep text in the `Rope`. Store images (`ClipboardEntry::Image`) and
+    /// copied files (`ClipboardEntry::ExternalPaths`) separately in application
+    /// state, for example as `Attachment`s.
+    ///
+    /// On the web, `read_from_clipboard()` returns `None`, so the input skips
+    /// the handler and inserts plain text itself. Keyboard pastes go through
+    /// the platform input handler. Menu pastes use an asynchronous clipboard
+    /// read. Pasting images there requires `read_from_clipboard_async` and
+    /// permission and is unsupported here.
     pub fn on_paste(
         mut self,
         handler: impl Fn(&gpui::ClipboardItem, &mut Window, &mut App) -> bool + 'static,
@@ -475,10 +474,10 @@ impl Input {
 
     /// The handles and the edit menu of the selection a long press made.
     ///
-    /// The menu offers what the native context menu would: Cut, Copy, Paste
-    /// and Select All, leaving out what cannot apply right now rather than
-    /// disabling it. Cut, Copy and Paste go through the input's actions, so a
-    /// custom key binding or an open completion menu sees them the same way.
+    /// Offer Cut, Copy, Paste, and Select All as in the native context menu.
+    /// Omit unavailable commands rather than disabling them. Cut, Copy, and
+    /// Paste use the input's actions so custom key bindings and an open
+    /// completion menu see the same actions.
     fn render_touch_selection(
         state: &TextInputState,
         window: &Window,
@@ -490,9 +489,8 @@ impl Input {
         let capabilities = state.context_menu_capabilities(cx);
         let editable = capabilities.is_editable();
         let copyable = capabilities.is_copyable();
-        // Offered whenever the text can change, without peeking at the
-        // clipboard: on iOS every read of it shows the system's paste banner,
-        // and an empty clipboard pastes nothing.
+        // Offer Paste whenever the text is editable. Checking the clipboard on
+        // iOS shows the system paste banner. An empty clipboard pastes nothing.
         let pasteable = editable;
         let selectable = state.text(cx).len() > 0 && !state.is_all_selected(cx);
         let focus_handle = state.presentation(cx).focus_handle().clone();
@@ -725,7 +723,8 @@ impl RenderOnce for Input {
         let custom_at = self.context_menu_target_builder.clone();
         let context_menu_style = self.context_menu_style;
         let fallback_context_menu_style = self.fallback_context_menu_style;
-        // Weak: the state keeps this handler, and must not keep itself alive.
+        // Use a weak reference so the stored handler doesn't keep its own state
+        // alive.
         let textarea = match &state {
             TextInputState::Textarea(textarea) => Some(textarea.downgrade()),
             _ => None,
@@ -775,8 +774,8 @@ impl RenderOnce for Input {
             }),
             cx,
         );
-        // The engine ignores `Paste` on a read-only or disabled input; the hook
-        // must not see a paste the input itself would refuse.
+        // The engine ignores `Paste` for read-only or disabled inputs. Skip the
+        // hook for pastes the engine would refuse.
         let paste_handler = self
             .paste_handler
             .clone()
@@ -1202,8 +1201,8 @@ mod tests {
         cx.update(|window, cx| {
             let _ = window.draw(cx);
         });
-        // Normal builds leave the value lazy without an accessibility client;
-        // test-support reads that same production value path eagerly.
+        // Without an accessibility client, normal builds defer reading the
+        // value. The `test-support` feature reads the same value eagerly.
         let expected_value = cfg!(feature = "test-support").then(|| "initial".to_owned());
         assert_eq!(*captured.lock().unwrap(), Some((expected_value, true)));
 
@@ -1510,9 +1509,9 @@ mod tests {
             Some(input.clone())
         );
 
-        // Remove the input from the tree while it holds focus and move focus
-        // elsewhere in the same update (e.g. closing a sidebar containing the
-        // input) — the input never re-renders to unregister itself.
+        // Remove the focused input and move focus elsewhere in the same update,
+        // as when closing a sidebar. The input won't render again to unregister
+        // itself.
         cx.update(|window, cx| {
             probe.update(cx, |probe, cx| {
                 probe.show_input = false;

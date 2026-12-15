@@ -37,9 +37,8 @@ type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 /// keyboard opening and dismissal, and focus transfer between the trigger and
 /// popup content.
 ///
-/// GPUI marks the active option on the option element itself rather than on the
-/// container, so the application marks its highlighted option with
-/// `aria_active_descendant()`; this root cannot do it on the caller's behalf.
+/// Call `aria_active_descendant()` on the highlighted option. GPUI marks the
+/// option itself rather than the container, so the root can't do this for you.
 #[derive(IntoElement)]
 pub struct Select {
     base: crate::ObservedElement<gpui::Stateful<gpui::Div>>,
@@ -129,8 +128,8 @@ impl Select {
         self
     }
 
-    /// Handles a dismissal, however it was requested: the Cancel action, or
-    /// the accessible activation that closes an open control.
+    /// Handles dismissal through the Cancel action or an accessibility action
+    /// that closes the open control.
     ///
     /// This runs before the controlled open state is asked to close, so a
     /// caller that commits its pending value on dismissal can still read that
@@ -430,17 +429,14 @@ mod tests {
         );
     }
 
-    /// Closing runs `on_dismiss`, and runs it before the open state is asked
-    /// to close, so a caller that commits a pending value on dismissal can
-    /// still read that value.
+    /// Checks that closing calls `on_dismiss` before `on_open_change` so the
+    /// caller can still read and commit a pending value.
     ///
-    /// Every close shares one path, which is the point: the accessible
-    /// activation used to close by calling `on_open_change` alone, so a
-    /// consumer wiring `on_dismiss` — `crates/shell` forwards it to JS as
-    /// `onDismiss` — saw Escape but not a screen reader pressing the same
-    /// control. GPUI exposes no way to dispatch an accessibility action in a
-    /// test (`Window::handle_a11y_action` is `pub(crate)`), so this covers the
-    /// shared path through the route a test can reach.
+    /// Escape and screen reader activation must use the same close path.
+    /// Otherwise callers can miss a dismissal, including JavaScript code
+    /// using `on_dismiss` through `shell/crates/shell`. Exercise the path
+    /// through Escape because GPUI keeps `Window::handle_a11y_action`
+    /// private to the crate.
     #[gpui::test]
     fn every_close_dismisses_before_it_closes(cx: &mut TestAppContext) {
         let (cx, state) = harness(cx, false);

@@ -23,16 +23,15 @@ use unsupported as platform;
 
 /// The operating system's speech recognizer.
 ///
-/// - **macOS**: `SFSpeechRecognizer`, recognizing on the device only. A
-///   language the device cannot recognize offline is not available, so audio
-///   never leaves the machine.
-/// - **Windows**: `Windows.Media.SpeechRecognition`. Dictation needs the
-///   language's speech pack and the "Online speech recognition" privacy
-///   setting, and runs through Microsoft's online service.
-/// - **Other platforms**: never available.
+/// - On macOS, `SFSpeechRecognizer` runs on the device. Audio stays on the
+///   machine, so only languages with offline recognition are available.
+/// - On Windows, `Windows.Media.SpeechRecognition` uses Microsoft's online
+///   dictation service. Install the language's speech pack and turn on "Online
+///   speech recognition" in the privacy settings.
+/// - The recognizer is unavailable on other platforms.
 ///
-/// A [`SpeechState`](super::SpeechState) without its own recognizer uses this
-/// one; create it directly to choose the language.
+/// A [`SpeechState`](super::SpeechState) uses this recognizer by default.
+/// Create the recognizer directly to choose the language.
 pub struct SystemRecognizer {
     locale: Option<SharedString>,
     platform: OnceCell<Rc<platform::PlatformRecognizer>>,

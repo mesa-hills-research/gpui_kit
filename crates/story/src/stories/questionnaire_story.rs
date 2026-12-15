@@ -236,7 +236,7 @@ impl QuestionnaireStory {
         size: Size,
         items: &[(&'static str, &'static [&'static str])],
     ) -> Questionnaire {
-        // The root is the only place the scale is named; every part follows it.
+        // Set the scale once at the root. Every part inherits it.
         let mut questionnaire = Questionnaire::new(state)
             .with_size(size)
             .child(QuestionnaireProgress::new(state));

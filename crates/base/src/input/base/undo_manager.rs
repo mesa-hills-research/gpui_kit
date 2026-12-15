@@ -364,9 +364,8 @@ impl UndoManager {
         Some(replay)
     }
 
-    /// A mark for [`Self::changes_since`] and [`Self::group_since`]: the
-    /// history as it stands, with any open bracket committed and the next edit
-    /// starting a transaction of its own.
+    /// A history mark for [`Self::changes_since`] and [`Self::group_since`].
+    /// Commit any open bracket so the next edit starts a new transaction.
     pub(super) fn mark(&mut self) -> usize {
         self.break_transaction_coalescing();
         self.undo_transactions.len()
@@ -457,9 +456,9 @@ fn is_noop_batch(changes: &[Change]) -> bool {
 /// True when every change in `current` continues the change at the same
 /// position in `previous`, so the two batches are one editing gesture.
 ///
-/// A batch applies from the highest offset down, so each of its changes is
-/// still to be shifted by the ones that follow it before the next batch, made
-/// against the settled document, can line up with it.
+/// A batch applies edits from the highest offset down. Later edits in the batch
+/// can still shift earlier ones. Account for those shifts before comparing
+/// positions with the next batch, which starts from the finished document.
 fn is_adjacent_batch(intent: EditIntent, previous: &[Change], current: &[Change]) -> bool {
     if previous.len() != current.len() {
         return false;

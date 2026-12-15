@@ -25,8 +25,8 @@ use tree_sitter::{
 pub(super) const MAX_INJECTION_RANGES: usize = 4096;
 pub(super) const MAX_INJECTION_BYTES: usize = 512 * 1024;
 const MAX_INJECTION_LANGUAGE_BYTES: usize = 64;
-/// Parse attempts, not resulting layers: a failed parse still spends budget.
-/// Matches past it keep host highlighting but get no injected tokens.
+/// Count parse attempts, including failures. After the limit, matches keep host
+/// highlighting but get no injected tokens.
 pub(super) const MAX_NON_COMBINED_INJECTION_PARSES: usize = 512;
 pub(super) const INJECTION_PARSE_TIMEOUT: Duration = Duration::from_millis(20);
 
@@ -138,8 +138,8 @@ pub(crate) struct InjectionParseData {
     pub(crate) query: Arc<Query>,
     pub(crate) content_capture_index: Option<u32>,
     pub(crate) language_capture_index: Option<u32>,
-    /// Old injection layers, edited to match the text being parsed, whose
-    /// trees are reused as the old trees of the new layers.
+    /// Apply the same edits to the previous injection layers so the new layers
+    /// can reuse their trees.
     pub(crate) old_layers: Vec<ReusableInjectionLayer>,
 }
 
@@ -216,10 +216,10 @@ impl<'a> Iterator for ByteChunks<'a> {
 
 /// Answer a tree-sitter read request at byte `offset`.
 ///
-/// Tree-sitter reads bytes, not chars: a stale tree or stale included ranges
-/// can ask for an offset inside a multi-byte character. Slicing `&str` there
-/// panics, and a panic inside tree-sitter's `extern "C"` read callback aborts
-/// the process, so the chunk is sliced as bytes.
+/// Slice the chunk as bytes. Tree-sitter uses byte offsets, so a stale tree or
+/// included range can point inside a multibyte character. Slicing a `&str`
+/// there would panic and a panic inside the `extern "C"` read callback aborts
+/// the process.
 pub(crate) fn parse_input_bytes(text: &Rope, offset: usize) -> &[u8] {
     if offset >= text.len() {
         return &[];
@@ -248,7 +248,8 @@ pub(super) fn edit_range(edit: &InputEdit, range: &mut tree_sitter::Range) {
     fn edit_position(edit: &InputEdit, byte: &mut usize, point: &mut Point) {
         if *byte >= edit.old_end_byte {
             *byte = edit.new_end_byte + (*byte - edit.old_end_byte);
-            // The point's offset from the old end of the edit, moved to the new end.
+            // Keep the point's offset from the end of the edit as that end
+            // moves.
             *point = if point.row > edit.old_end_position.row {
                 Point::new(
                     edit.new_end_position.row + point.row - edit.old_end_position.row,
@@ -276,12 +277,12 @@ pub(super) fn injection_ranges_within_limits(ranges: &[tree_sitter::Range]) -> b
         && injection_ranges_byte_count(ranges) <= MAX_INJECTION_BYTES
 }
 
-/// Read a captured injection language without ever allocating an unbounded
-/// amount of source text. Language identifiers in fenced code blocks are tiny;
-/// longer captures cannot name a registered language and are ignored.
+/// Read the injection language without allocating unbounded source text.
+/// Language identifiers in fenced code blocks are short. Ignore captures too
+/// long to name a registered language.
 ///
-/// The range comes from a tree that can be stale relative to `text`; one that
-/// no longer lands on char boundaries cannot name a language either.
+/// A stale tree can supply a range that no longer falls on character boundaries
+/// in `text`. Ignore that range too.
 pub(super) fn captured_injection_language(
     text: &Rope,
     range: Range<usize>,
@@ -370,11 +371,11 @@ pub(super) fn should_include_injection_range(
 /// Returns whether an inline range contains any byte that could start a
 /// Markdown inline construct, so plain prose ranges skip the injected parse.
 ///
-/// The byte set must stay a superset of the trigger characters for every node
-/// captured by `languages/markdown_inline/highlights.scm` (emphasis, code
-/// spans, links, images, autolinks). If that query gains a construct with a new
-/// trigger character (e.g. GFM bare autolinks), add it here or the construct
-/// will silently lose highlighting.
+/// Include every trigger byte for nodes captured by
+/// `languages/markdown_inline/highlights.scm`. This covers emphasis, code
+/// spans, links, images, and autolinks. When adding a construct like GFM bare
+/// autolinks to the query, include any new trigger here or the construct will
+/// silently lose highlighting.
 ///
 /// The range comes from a tree that can be stale relative to `text`, so it is
 /// clipped to the text's char boundaries before slicing.
@@ -398,12 +399,12 @@ struct HighlightSummary {
     max_end: usize,
 }
 
-/// The highlight item, the range is offset of the token in the tree.
+/// A highlight and the range of bytes its token occupies in the syntax tree.
 #[derive(Debug, Default, Clone)]
 struct HighlightItem {
     /// The byte range of the highlight in the text.
     range: Range<usize>,
-    /// The highlight name, like `function`, `string`, `comment`, etc.
+    /// The highlight name, for example `function`, `string`, or `comment`.
     name: SharedString,
 }
 
@@ -619,9 +620,9 @@ impl SyntaxHighlighter {
         self.update_edits(edit.as_slice(), text, timeout)
     }
 
-    /// Like [`Self::update`] for several edits, in the order they were applied
-    /// to reach `text`: the tree takes every edit, then reparses once. No
-    /// edits means the change is unknown, as `None` does for `update`.
+    /// Apply several edits in the order that produced `text`, then reparse
+    /// once. An empty edit list indicates an unknown change, like passing
+    /// `None` to [`Self::update`].
     pub(crate) fn update_edits(
         &mut self,
         edits: &[InputEdit],
@@ -737,8 +738,8 @@ impl SyntaxHighlighter {
         }
 
         impl CombinedRanges {
-            /// Ranges are already filtered by `should_include_injection_range`
-            /// before being pushed here; this only enforces the count/byte caps.
+            /// `should_include_injection_range` already filtered the ranges.
+            /// Only enforce the count and byte limits here.
             fn push_limited(&mut self, ranges: Vec<tree_sitter::Range>) {
                 for range in ranges {
                     if self.ranges.len() >= MAX_INJECTION_RANGES {
@@ -1014,8 +1015,8 @@ impl SyntaxHighlighter {
         self.injection_layers = injection_layers;
     }
 
-    /// Parse injection layers after the main tree is updated.
-    /// pattern: parse once in update, query many times in render.
+    /// Parse injection layers once after updating the main tree so rendering
+    /// can query them repeatedly.
     fn parse_injection_layers(&mut self, tree: &Tree) {
         let Some(query) = self.injections_query.clone() else {
             self.injection_layers.clear();
@@ -1179,9 +1180,9 @@ impl SyntaxHighlighter {
     /// let range = 0..code.len();
     /// let styles = highlighter.styles(&range, &*theme);
     /// ```
-    /// Returns the highlight names over a range of text, such as `string`
-    /// or `comment`, with their byte ranges relative to the text. Where two
-    /// overlap, the later one is the more specific.
+    /// Returns highlight names and their byte ranges relative to the text.
+    /// Examples include `string` and `comment`. When ranges overlap, the later
+    /// highlight is more specific.
     ///
     /// Keep the names and resolve them against the theme as you paint, so
     /// a theme switch is a repaint rather than another highlight.
@@ -1220,11 +1221,10 @@ impl SyntaxHighlighter {
             if node_range.start > node_range.end {
                 node_range.end = node_range.start;
             }
-            // The tree can be stale while a background reparse is pending
-            // (sync-parse timeout, or the large-text `edit_tree` path), so
-            // node offsets may fall inside multi-byte characters of the
-            // current text. Snap to char boundaries — text shaping panics on
-            // a mid-char style boundary.
+            // A background reparse can leave a stale tree after a synchronous
+            // timeout or the large-text `edit_tree` path. Node offsets may then
+            // land inside multibyte characters. Snap styles to character
+            // boundaries to avoid a panic during text shaping.
             node_range = self.text.clip_offset(node_range.start, Bias::Left)
                 ..self.text.clip_offset(node_range.end, Bias::Right);
             if node_range.is_empty() {
@@ -1278,7 +1278,7 @@ pub(crate) fn unique_styles(
         return styles;
     }
 
-    // Create intervals: (position, is_start, style_index)
+    // Represent interval endpoints as `(position, is_start, style_index)`.
     let mut intervals: Vec<(usize, bool, usize)> = Vec::with_capacity(styles.len() * 2 + 2);
     for (i, (range, _)) in styles.iter().enumerate() {
         intervals.push((range.start, true, i));
@@ -1390,8 +1390,9 @@ mod tests {
 
     #[test]
     fn test_parse_input_bytes_inside_multibyte_char() {
-        // Stale trees make tree-sitter read from offsets inside a character;
-        // the read callback must return bytes instead of panicking.
+        // Tests reads from stale trees. Tree-sitter can request an offset
+        // inside a character, so the callback must return bytes without
+        // panicking.
         let rope = Rope::from("let s = \"你好\";");
         let start = "let s = \"".len();
         assert_eq!(
@@ -1441,7 +1442,7 @@ mod tests {
             }
         }
 
-        // "ab\ncd\nef": insert "x\n" at byte 1, in the first line.
+        // Insert "x\n" at byte 1 on the first line of "ab\ncd\nef".
         let insert = InputEdit {
             start_byte: 1,
             old_end_byte: 1,
@@ -1463,8 +1464,8 @@ mod tests {
         edit_range(&insert, &mut before);
         assert_eq!(before, range((0, 0, 0), (3, 1, 0)));
 
-        // Delete bytes 1..4 ("b\nc"): a range that ends inside the deletion
-        // now ends where the deletion starts.
+        // Delete bytes 1..4 ("b\nc"). A range ending inside the deletion should
+        // now end at its start.
         let delete = InputEdit {
             start_byte: 1,
             old_end_byte: 4,
@@ -1481,8 +1482,9 @@ mod tests {
         assert_eq!(later, range((1, 0, 1), (5, 1, 2)));
     }
 
-    /// A comment captured for spell checking first and as a comment second
-    /// took the spell-check name, which no theme colors.
+    /// Tests a comment captured for spell checking before the comment capture.
+    /// Use the comment style because themes don't color the spell-check
+    /// capture.
     #[cfg(feature = "tree-sitter-scala")]
     #[test]
     fn spell_check_and_helper_captures_leave_the_highlight_to_others() {
@@ -1537,8 +1539,8 @@ mod tests {
         assert!(highlighter.update(None, &old, None));
         assert!(highlighter.tree().is_some());
 
-        // Swap the text without reparsing: the tree is now stale and its node
-        // offsets point into the middle of the new text's CJK characters.
+        // Replace the text without reparsing so stale node offsets fall inside
+        // the new CJK characters.
         let new = Rope::from("# 你好，世界\n你好，*世界* 与 `代码`\n");
         highlighter.edit_tree(None, &new);
 

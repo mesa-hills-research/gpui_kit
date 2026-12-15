@@ -37,7 +37,7 @@ impl BlinkCursor {
     /// Start blinking from a visible cursor.
     ///
     /// Starting a cursor that is already blinking leaves it as it is. Focusing an
-    /// input, its focus event and the window's activation can each start it, and
+    /// input, its focus event, and the window's activation can each start it, and
     /// a second start would otherwise hide the cursor until the next blink.
     pub(crate) fn start(&mut self, cx: &mut Context<Self>) {
         if self.epoch != 0 {

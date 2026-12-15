@@ -1,9 +1,10 @@
-//! The gpui-component appearance for a tab group.
+//! The tab group renderer for GPUI Component.
 //!
-//! `gpui_base::dock::TabGroup` owns the behavior — membership, the displayed
-//! tab, drag hit-testing, the zoom flag — and draws none of it. Everything
-//! visible is here: the tab bar, the toolbar, the ellipsis menu, the dock
-//! collapse affordances, the drop placeholder, and the styled drag preview.
+//! `gpui_base::dock::TabGroup` tracks the tabs in the group, the displayed tab,
+//! and the zoom flag. It also handles drag hit-testing but draws nothing. This
+//! module draws the tab bar, toolbar, and ellipsis menu. It also draws the
+//! controls to collapse the dock, the drop placeholder, and the styled drag
+//! preview.
 
 use std::{
     cell::{Cell, RefCell},
@@ -43,14 +44,14 @@ const ZOOM_CONTROL_SELECTOR: &str = "dock-tab-bar-zoom-control";
 /// Debug-bounds selector for a tab's close (X) button, for tests.
 const CLOSE_BUTTON_SELECTOR: &str = "dock-tab-close-button";
 
-/// The size the styled drag preview occupies, reported to base so a drop
-/// placeholder knows where to fly in from.
+/// Report the size of the styled drag preview to `gpui_base` so it knows where
+/// the drop placeholder starts its animation.
 const DRAG_PREVIEW_SIZE: gpui::Size<gpui::Pixels> = gpui::size(px(96.), px(30.));
 
 /// The preview that follows the cursor while a panel is dragged.
 ///
-/// `gpui_base::dock::DragPanel` is the payload and draws nothing; this is the
-/// appearance half, reintroduced here.
+/// `gpui_base::dock::DragPanel` carries the drag payload but draws nothing.
+/// This type draws the preview.
 pub struct DragPanelPreview {
     panel: Arc<dyn gpui_base::dock::PanelView>,
 }
@@ -91,25 +92,21 @@ pub(crate) fn panel_title(
 }
 
 thread_local! {
-    /// Panels already warned about. `panel_title` sits on the render path, so
-    /// an unguarded warning would repeat at frame rate and bury the very
-    /// signal it exists to give.
+    /// Track panels that have already triggered a warning. Otherwise
+    /// `panel_title` would repeat it every frame.
     ///
-    /// Keyed by panel rather than a bare `Once` so a second wrongly installed
-    /// panel is still named, and a runtime set rather than a `debug_assert!`
-    /// so a release build says it too — the consequence is a shipped app whose
-    /// tabs are titleless, which is exactly when someone needs to be told.
-    /// Thread-local because rendering happens on one thread, so no lock is
-    /// needed.
+    /// Track each panel separately so the warning names every affected panel.
+    /// Use a runtime check instead of `debug_assert!` because missing tab
+    /// titles also matter in release builds. Rendering runs on one thread, so
+    /// thread-local storage needs no lock.
     static WARNED_UNWRAPPED: RefCell<HashSet<PanelId>> = RefCell::new(HashSet::new());
 }
 
-/// Say once, per panel, that a panel reached the skin without its
-/// presentation handle. Silent otherwise, and visual-only: the panel docks,
-/// drags and persists, it just has no title. The shorter method is the wrong
-/// one — `DockLayout::panel` and `DockArea::add_panel` accept a
-/// `gpui_component::dock::Panel` and store the bare entity — so this says
-/// which panel and what to call instead.
+/// Warn once per panel if the skin receives it without a presentation handle.
+/// It can still dock, drag, and persist but lacks its title.
+/// `DockLayout::panel` and `DockArea::add_panel` accept a
+/// `gpui_component::dock::Panel` but store the bare entity. Name the panel and
+/// the method to use instead.
 fn warn_unwrapped_once(panel: PanelId, name: &'static str) {
     if !WARNED_UNWRAPPED.with(|warned| warned.borrow_mut().insert(panel)) {
         return;
@@ -124,16 +121,13 @@ fn warn_unwrapped_once(panel: PanelId, name: &'static str) {
     );
 }
 
-/// Where the zoom affordance goes for the group's displayed panel, or `None`
-/// when there is none to offer.
+/// Returns the zoom control's location for the displayed panel, or `None` to
+/// hide it.
 ///
-/// Two questions, and both have to be asked. [`Panel::zoom_control`] says
-/// *where* the control appears; [`gpui_base::dock::Panel::zoomable`] says
-/// whether zooming happens at all, and base refuses a zoom that fails it. The
-/// old dock had a single `zoomable() -> Option<PanelControl>` that could not
-/// disagree with itself; split across the seam it can, and a panel answering
-/// `zoomable() == false` with `zoom_control() == Some(Toolbar)` would
-/// otherwise draw a button that does nothing.
+/// Check both zoom settings. [`Panel::zoom_control`] chooses the control's
+/// location. [`gpui_base::dock::Panel::zoomable`] decides whether the panel can
+/// zoom at all. If `zoom_control()` returns `Some(Toolbar)` but `zoomable()`
+/// returns `false`, hide the button because `gpui_base` would refuse to zoom.
 fn zoom_control(group: &TabGroupContext, cx: &App) -> Option<PanelControl> {
     let panel = group.active_panel()?;
     panel
@@ -142,14 +136,13 @@ fn zoom_control(group: &TabGroupContext, cx: &App) -> Option<PanelControl> {
         .flatten()
 }
 
-/// The payload for dragging the tab at `ix` out of its group, or `None` when
-/// this group must not be rearranged.
+/// Returns the payload for dragging the tab at `ix`, or `None` if this group
+/// can't be rearranged.
 ///
-/// The guard is the skin's. [`TabGroupContext::drag_panel`] answers for any
-/// tab in range whether or not the group may be rearranged, so a tab bar that
-/// forgets to ask [`TabGroupContext::is_draggable`] makes a group that has
-/// nowhere to go — a dock's last group, a locked dock — draggable anyway. The
-/// old dock asked the same question, spelled `state.draggable`.
+/// The skin must check [`TabGroupContext::is_draggable`] before enabling drag.
+/// [`TabGroupContext::drag_panel`] returns a payload for any valid tab index,
+/// even in a locked dock or the last group of a dock. Without the check, users
+/// could drag tabs that can't move.
 fn tab_drag(group: &TabGroupContext, ix: usize, cx: &App) -> Option<DragPanel> {
     group
         .is_draggable()
@@ -157,8 +150,7 @@ fn tab_drag(group: &TabGroupContext, ix: usize, cx: &App) -> Option<DragPanel> {
         .flatten()
 }
 
-/// The left-most, top-most tab group in a container — where a left dock's
-/// collapse affordance goes. Mirrors the old `StackPanel::left_top_tab_panel`.
+/// Find the top-left tab group for the left dock's collapse control.
 fn left_top_group(node: &PaneNode) -> Option<NodeId> {
     match node.kind() {
         PaneRef::Tabs { .. } => Some(node.id()),
@@ -166,9 +158,8 @@ fn left_top_group(node: &PaneNode) -> Option<NodeId> {
     }
 }
 
-/// The right-most, top-most tab group. A vertical split stacks its children,
-/// so its *first* child is the top one; a horizontal split's last child is the
-/// right-most. Mirrors the old `StackPanel::right_top_tab_panel`.
+/// Find the top-right tab group. In a vertical split, follow the first child to
+/// the top. In a horizontal split, follow the last child to the right.
 fn right_top_group(node: &PaneNode) -> Option<NodeId> {
     match node.kind() {
         PaneRef::Tabs { .. } => Some(node.id()),
@@ -182,15 +173,14 @@ fn right_top_group(node: &PaneNode) -> Option<NodeId> {
 
 /// One tab group's appearance.
 ///
-/// Built per group — `DockAreaRenderer::tab_group_renderer` is called once per
-/// container — so the tab bar's scroll position belongs to the group whose
-/// tabs it scrolls.
+/// `DockAreaRenderer::tab_group_renderer` runs once per container. Each tab
+/// group therefore keeps its own scroll position.
 pub(crate) struct TabGroupSkin {
     shared: Rc<SkinShared>,
     scroll_handle: ScrollHandle,
-    /// The displayed tab the last frame drew, so a change scrolls the new tab
-    /// into view. The old dock recorded this at the moment of selection; the
-    /// group now owns selection, so the skin notices instead of being told.
+    /// The tab shown in the last frame. The group manages selection, so the
+    /// skin compares frames to detect a change and scroll the newly selected
+    /// tab into view.
     last_active_ix: Cell<Option<usize>>,
 }
 
@@ -203,8 +193,8 @@ impl TabGroupSkin {
         }
     }
 
-    /// Whether a dock's collapse affordance belongs in *this* group's tab bar,
-    /// and which way it points. `None` means this group draws none.
+    /// Returns the button for opening or closing the dock, or `None` if this
+    /// group shouldn't show it. The icon depends on the dock's side and state.
     fn dock_toggle_button(
         &self,
         placement: DockPlacement,
@@ -217,8 +207,7 @@ impl TabGroupSkin {
 
         let area = self.shared.area().upgrade()?;
         let area = area.read(cx);
-        // A dock that does not exist is not collapsible, so this covers the
-        // old `left_dock.is_some()` test too.
+        // This check also excludes missing docks.
         if !area.is_dock_collapsible(placement) {
             return None;
         }
@@ -267,8 +256,8 @@ impl TabGroupSkin {
         )
     }
 
-    /// The trailing controls: the panel's own buttons, the zoom affordance,
-    /// and the ellipsis menu.
+    /// Draw the panel's buttons, zoom control, and ellipsis menu at the
+    /// trailing edge.
     fn render_toolbar(
         &self,
         group: &TabGroupContext,
@@ -313,10 +302,9 @@ impl TabGroupSkin {
                             .tab_stop(false)
                             .tooltip_with_action(tooltip, &ToggleZoom, None)
                             .selected(zoomed)
-                            // Whether this button was drawn is the whole of
-                            // the `zoom_control` decision, and there is no
-                            // other way to ask a drawn tree about it. A no-op
-                            // outside test builds; see `debug_selector`.
+                            // Tests use `debug_selector` to tell whether
+                            // `zoom_control` caused this button to render.
+                            // Outside test builds, the selector has no effect.
                             .debug_selector(|| ZOOM_CONTROL_SELECTOR.to_string())
                             .on_click({
                                 let group = group.clone();
@@ -353,7 +341,7 @@ impl TabGroupSkin {
             )
     }
 
-    /// The one-panel title bar: no tabs, just the title and the controls.
+    /// Draw a single panel's title and controls without a tab strip.
     fn render_title(
         &self,
         group: &TabGroupContext,
@@ -458,8 +446,8 @@ impl TabGroupSkin {
                 .position(|panel| panel.panel_id(cx) == displayed)
         });
 
-        // Bring a newly displayed tab into view. The group owns selection now,
-        // so the skin notices the change rather than being told about it.
+        // The group owns the selection. Watch for changes so we can scroll the
+        // newly displayed tab into view.
         if self.last_active_ix.replace(Some(active_ix)) != Some(active_ix) {
             if let Some(visible_ix) = visible.iter().position(|ix| *ix == active_ix) {
                 self.scroll_handle.scroll_to_item(visible_ix);
@@ -500,11 +488,11 @@ impl TabGroupSkin {
                                 Some(tab_name) => this.child(tab_name),
                                 None => this.child(panel_title(panel, window, cx)),
                             })
-                            // Per-tab close (X) button. The gate mirrors
-                            // `TabGroup::close_panel`, plus `!collapsed`, since a
-                            // collapsed strip is a way back in, not a place to
-                            // close. Stops propagation so the click closes by id
-                            // without also selecting the tab.
+                            // Show the close button when
+                            // `TabGroup::close_panel` allows closing and the
+                            // group is open. A collapsed strip only reopens the
+                            // group. Stop propagation so closing the tab by ID
+                            // doesn't also select it.
                             .when(
                                 !collapsed
                                     && self.shared.close_button_visible.get()
@@ -525,12 +513,12 @@ impl TabGroupSkin {
                                                     .hover(*cx.theme().tokens.secondary_hover)
                                                     .active(*cx.theme().tokens.secondary_active),
                                             )
-                                            // The 20px XS button has a 12px icon:
-                                            // 4px inside plus 8px outside matches
-                                            // the label's 12px leading padding.
-                                            // Offset the label's own 12px right
-                                            // padding and the tab's 4px gap so the
-                                            // text-to-icon distance is also 12px.
+                                            // The 20px XS button leaves 4px around the
+                                            // 12px icon. Another 8px outside matches the
+                                            // label's 12px leading padding. Subtract 8px
+                                            // from the label's 12px right padding and the
+                                            // tab's 4px gap to leave 12px between text
+                                            // and icon.
                                             .ml(-px(8.))
                                             .mr_2()
                                             .tab_stop(false)
@@ -546,11 +534,11 @@ impl TabGroupSkin {
                                     )
                                 },
                             )
-                            // A collapsed group shows no tab as active: the
-                            // strip is a way back in, not a selection. The
-                            // comparison is against the panel on screen, not
-                            // the stored index: a hidden displayed tab falls
-                            // back to the first visible one.
+                            // A collapsed strip lets users reopen the group, so
+                            // no tab looks active. Otherwise, highlight the
+                            // displayed panel. If the stored index points to a
+                            // hidden tab, the first visible tab takes its
+                            // place.
                             .selected(!collapsed && Some(ix) == displayed_ix)
                             .on_click({
                                 let group = group.clone();
@@ -634,9 +622,9 @@ impl TabGroupSkin {
                             let group = group.clone();
                             let node = group.node();
                             move |drag: &DragPanel, window, cx| {
-                                // A panel dropped past its own last tab lands
-                                // in the final slot; one from elsewhere is
-                                // appended in the background.
+                                // A drop past the last tab moves a panel from
+                                // this group to the final slot. Append panels
+                                // from other groups in the background.
                                 let ix = (drag.source() == node).then(|| tabs_count - 1);
                                 group.drop_panel(drag.clone(), ix, false, window, cx);
                             }
@@ -683,22 +671,20 @@ impl TabGroupRenderer for TabGroupSkin {
     fn frame(&self, group: &TabGroupContext, _: &mut Window, cx: &mut App) -> Stateful<Div> {
         let control = zoom_control(group, cx);
 
-        // The column, the fill and the clip are base's now, applied around
-        // this. What is left is the background and the two actions.
+        // `gpui_base` handles column layout, fill, and clipping. This skin adds
+        // the background and the two actions.
         div()
             .id("tab-panel")
             .bg(cx.theme().tokens.background)
-            // A collapsed group is a strip of tabs with no content, and the
-            // actions act on content. The old dock gated them the same way.
+            // Both actions need content. A collapsed group shows only the tab
+            // strip.
             .when(!group.is_collapsed(), |this| {
                 this.on_action({
                     let group = group.clone();
                     move |_: &ToggleZoom, window, cx| {
-                        // The affordance decides the control, so a panel that
-                        // offers none is not zoomed *in* by the keybinding
-                        // either. Zooming out is never refused: a panel that
-                        // stopped offering the control while zoomed would
-                        // otherwise strand the user with no way back.
+                        // Only let the shortcut zoom in when the panel offers a
+                        // zoom control. Always allow it to zoom out in case the
+                        // control disappears while the panel is zoomed in.
                         if !group.is_zoomed() && control.is_none() {
                             return;
                         }
@@ -730,8 +716,8 @@ impl TabGroupRenderer for TabGroupSkin {
                 .and_then(PanelHandle::of)
                 .is_none_or(|handle| handle.inner_padding(cx));
 
-        // The fill and the collapsed-group exception are base's; the padding
-        // is this skin's, and is the only reason this hook is implemented.
+        // `gpui_base` handles the fill and the exception for collapsed groups.
+        // This skin only adds padding.
         div().id("active-panel").when(padded, |this| this.pt_2())
     }
 
@@ -790,11 +776,9 @@ impl TabGroupRenderer for TabGroupSkin {
         cx: &mut App,
     ) -> Option<AnyElement> {
         let to = indicator.to();
-        // The placeholder chases the drop it would land in. Its rect was
-        // previously replayed from the drag source on every epoch, so crossing
-        // several drop zones in one drag restarted the walk at each one; the
-        // springs carry it through instead, and the element no longer needs an
-        // outer frame to hold the destination while an inner one walks to it.
+        // Animate the placeholder's bounds with springs. When the pointer
+        // crosses several drop zones, the placeholder heads for the new target
+        // from its current position instead of restarting at the drag source.
         let id = "drop-placeholder";
         let placeholder_spring = cx.theme().motion_tokens().spring_move.with_epsilon(0.5);
         let left = spring((id, "left"), to.origin().x, placeholder_spring, window, cx);
@@ -882,11 +866,11 @@ mod tests {
         }
     }
 
-    /// Draws nothing, but runs the real gates the skin's tab bar runs and
-    /// records what they decided for every group it was asked to draw.
+    /// A renderer that records the tab bar's decisions for each group without
+    /// drawing any tabs.
     #[derive(Default)]
     struct Recorded {
-        /// One entry per tab: whether its tab would start a drag.
+        /// Whether each tab can start a drag.
         draggable: Vec<bool>,
     }
 
@@ -939,9 +923,9 @@ mod tests {
         (area, log, cx)
     }
 
-    /// The gate carried forward from the old `TabPanel::render`, which wrapped
-    /// `on_drag` in `.when(state.draggable, ..)`. Base does not enforce it:
-    /// `TabGroupContext::drag_panel` answers for any tab in range.
+    /// Checks that the skin prevents dragging the last group out of a dock.
+    /// `TabGroupContext::drag_panel` accepts any tab in range, so the skin has
+    /// to enforce the restriction.
     #[gpui::test]
     fn the_last_group_in_a_dock_offers_no_drag(cx: &mut TestAppContext) {
         let (area, log, cx) = recording_area(cx);
@@ -989,8 +973,8 @@ mod tests {
         );
     }
 
-    /// A panel that allows zooming and asks for the control in the toolbar.
-    /// `Probe`'s default is `PanelControl::Menu`, which draws no button.
+    /// A panel that allows zooming and requests a toolbar button. `Probe`
+    /// defaults to `PanelControl::Menu` and shows no toolbar button.
     struct ToolbarZoomProbe {
         focus_handle: FocusHandle,
     }
@@ -1029,8 +1013,9 @@ mod tests {
         }
     }
 
-    /// A panel that offers no zoom control but leaves base's `zoomable`
-    /// default alone. Withholding the control is meant to be enough.
+    /// A panel that requests no zoom control but keeps the default `zoomable`
+    /// setting in `gpui_base`. Hiding the control alone should disable zooming
+    /// in.
     struct NoControlProbe {
         focus_handle: FocusHandle,
     }
@@ -1069,8 +1054,8 @@ mod tests {
         }
     }
 
-    /// A panel that says "never zoom" in base's half but still names a place
-    /// for the control in this crate's half.
+    /// A panel that requests a control through the skin but disallows zooming
+    /// in `gpui_base`.
     struct UnzoomableProbe {
         focus_handle: FocusHandle,
     }
@@ -1108,9 +1093,8 @@ mod tests {
     /// Draw one panel through the real [`DockSkin`] and report whether its tab
     /// bar offered a zoom control.
     ///
-    /// The real skin, not a recorder: the bug this guards is `render_toolbar`
-    /// asking only half the question, so a test that calls `zoom_control`
-    /// itself would pass with the bug in place.
+    /// Exercise `render_toolbar` directly. Testing `zoom_control` alone
+    /// wouldn't catch a toolbar that checked only one of the two conditions.
     fn drew_zoom_control(
         cx: &mut TestAppContext,
         panel: impl FnOnce(&mut App) -> Arc<dyn gpui_base::dock::PanelView>,
@@ -1132,9 +1116,9 @@ mod tests {
         cx.debug_bounds(ZOOM_CONTROL_SELECTOR).is_some()
     }
 
-    /// The two halves of the old `zoomable()` can now disagree, and base is
-    /// the one that decides. A control drawn against base's refusal is dead:
-    /// pressing it does nothing.
+    /// Checks that the toolbar hides the zoom control when `gpui_base`
+    /// disallows zooming. Otherwise the user could press a button that does
+    /// nothing.
     #[gpui::test]
     fn a_panel_base_will_not_zoom_gets_no_zoom_control(cx: &mut TestAppContext) {
         let drew = drew_zoom_control(cx, |cx| {
@@ -1149,9 +1133,8 @@ mod tests {
         );
     }
 
-    /// The other half: a panel that allows zoom and asks for a toolbar control
-    /// gets one drawn. Without this the test above would also pass a skin that
-    /// never draws a zoom control at all.
+    /// Checks that a zoomable panel requesting a toolbar control gets one. A
+    /// skin that never drew the control would pass the preceding test.
     #[gpui::test]
     fn a_zoomable_panel_gets_its_zoom_control(cx: &mut TestAppContext) {
         let drew = drew_zoom_control(cx, |cx| panel_handle(ToolbarZoomProbe::new(cx)));
@@ -1162,15 +1145,12 @@ mod tests {
         );
     }
 
-    /// The centre and the bottom dock share the centre column, and both get
-    /// height.
+    /// Checks that the center and bottom dock share the center column and both
+    /// get height.
     ///
-    /// `DockSkin::center_frame` is a flex column holding the centre's root
-    /// split and the bottom dock, and the centre's split frame sits between
-    /// them. This pins that the frame carries a size at all: strip
-    /// `split_frame` of both `size_full` and `flex_1` and every panel here
-    /// measures zero. It does not pin *which* of the two does the work —
-    /// either alone passes.
+    /// `DockSkin::center_frame` contains the root split above the bottom dock.
+    /// Its split frame needs a size or every panel here measures zero. Either
+    /// `size_full` or `flex_1` suffices for this test.
     #[gpui::test]
     fn the_centre_and_the_bottom_dock_share_the_column(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1188,9 +1168,8 @@ mod tests {
             let centre_panel = MeasuredProbe::new(centre_probe, cx);
             let bottom_panel = MeasuredProbe::new(bottom_probe, cx);
             area.update(cx, |area, cx| {
-                // A split inside a split, so the *nested* `split_frame` — the
-                // one that sits inside a `resizable_panel` — is exercised too,
-                // not only the centre's root.
+                // Nest a split inside another to exercise `split_frame` inside
+                // a `resizable_panel` as well as at the root.
                 area.set_center(
                     DockLayout::v_split().child(
                         DockLayout::h_split().child(
@@ -1233,20 +1212,18 @@ mod tests {
         );
     }
 
-    /// Whichever slots of a split are hidden, the drawn ones fill it.
+    /// Checks that the visible slots fill the split regardless of which slots
+    /// are hidden.
     ///
-    /// `render_node` pins every slot but one to a fixed size and lets the
-    /// remaining one absorb whatever the container has spare. Picking that
-    /// slot by tree position alone picks a hidden one whenever the trailing
-    /// container's panels are all hidden — nothing draws there, nothing
-    /// grows, and the split stops short of its frame, showing a band of the
-    /// frame's own background under the last visible panel. Hiding a slot is
-    /// an everyday event: a panel that is only meaningful for some symbols
-    /// answers `visible` with `false` for the rest.
+    /// `render_node` gives all but one slot a fixed size. The remaining slot
+    /// must be visible to use the extra space. If the last slot in the tree is
+    /// hidden, assigning the space to it leaves a band of frame background
+    /// below the last visible panel. This can happen when a panel returns
+    /// `false` from `visible` for certain symbols.
     ///
-    /// Every subset is covered because the defect is positional: only the
-    /// cases that hide the trailing slot fail, and a test that hid one fixed
-    /// slot would pass against a fix that only special-cased that slot.
+    /// Exercise every combination with a visible slot. Hiding just one fixed
+    /// slot could miss a failure specific to the trailing position or a fix
+    /// that handles only one case.
     #[gpui::test]
     fn a_split_fills_its_container_whichever_slots_are_hidden(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1292,9 +1269,8 @@ mod tests {
         draw(cx);
 
         let dock_height = cx.update(|window, _| window.viewport_size().height);
-        // Each slot spends a tab bar out of its height and the probe under it
-        // measures the rest, so the drawn slots account for the whole dock
-        // once one tab bar per drawn slot is added back.
+        // Each probe measures the space below its tab bar. Add one tab bar per
+        // visible slot to recover the full dock height.
         let drawn: Pixels = heights.iter().map(|height| height.get()).sum();
         let bar = (dock_height - drawn) / 3.;
         assert!(
@@ -1303,14 +1279,14 @@ mod tests {
              that leaves {bar:?} per slot of {dock_height:?}"
         );
 
-        // Every subset except "all three hidden", which gives the whole node
-        // up to *its* parent and so has no container of its own to fill.
+        // Skip the case with all three slots hidden. The node gives up its
+        // space to its parent and has no container to fill.
         for hidden in 1..0b111u8 {
             let shown = (0..3).filter(|slot| hidden & (1 << slot) == 0);
             cx.update(|_, cx| {
                 for (slot, probe) in probes.iter().enumerate() {
-                    // A sentinel, so a slot that stopped drawing is not read
-                    // as one that kept the height it had.
+                    // Use a sentinel to distinguish a hidden slot from one that
+                    // kept its previous height.
                     heights[slot].set(px(-1.));
                     probe.update(cx, |probe, cx| {
                         probe.set_visible(hidden & (1 << slot) == 0, cx)
@@ -1341,9 +1317,9 @@ mod tests {
         }
     }
 
-    /// The old dock installed `ToggleZoom` and `ClosePanel` on the tab panel
-    /// itself; base installs neither, so the skin's `frame` is the only place
-    /// the keybindings reach.
+    /// Checks that the zoom shortcut reaches the group. `gpui_base` installs
+    /// neither `ToggleZoom` nor `ClosePanel`, so only the skin's `frame`
+    /// handles those shortcuts.
     #[gpui::test]
     fn the_zoom_action_reaches_the_group_through_the_skin(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1380,11 +1356,9 @@ mod tests {
         assert_eq!(cx.read(|cx| area.read(cx).is_zoomed()), false);
     }
 
-    /// Withholding the control withholds the whole affordance, keybinding
-    /// included. The two halves of the zoom question are asked in one place —
-    /// the skin's `frame` — so a doc claiming the action gets through anyway
-    /// would send a panel author looking for a second switch that does not
-    /// exist.
+    /// Checks that withholding the zoom control also disables the shortcut for
+    /// zooming in. The skin's `frame` checks both conditions in one place.
+    /// Panel authors need no separate setting for the shortcut.
     #[gpui::test]
     fn the_zoom_action_refuses_a_panel_that_offers_no_control(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1418,18 +1392,15 @@ mod tests {
 
     /// The tab group's own frame has to be a flex column.
     ///
-    /// gpui's default display is Block, and block layout ignores a child's
-    /// `flex_grow`. With a plain `div()` frame the content region's `flex_1`
-    /// does nothing, `#tab-content` sizes to its content, and its only child
-    /// is the panel view positioned absolutely by `cached` — which
-    /// contributes no content height. The whole chain resolves to zero and
-    /// the dock draws a tab bar with nothing under it.
+    /// Tests the height of the panel below its tab bar. GPUI defaults to block
+    /// layout and ignores `flex_grow` there. Inside a plain `div()`, `flex_1`
+    /// has no effect and `#tab-content` sizes itself to its children. Its only
+    /// child is a panel view that `cached` positions absolutely. The view
+    /// contributes no height, so only the tab bar appears.
     ///
-    /// This asserts a dimension, which the project's testing guidance
-    /// discourages, because a zero-height content region is not a cosmetic
-    /// difference: it is the panel not rendering at all, and no behavioral
-    /// test in this crate can see it. `set_active` still fires, the layout
-    /// still round-trips, and the window still opens.
+    /// Measure the content region directly. A zero-height panel still receives
+    /// `set_active`, survives a layout round trip, and opens a window even
+    /// though it never appears.
     #[gpui::test]
     fn the_panel_content_region_gets_the_height_below_the_tab_bar(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1465,12 +1436,10 @@ mod tests {
         );
     }
 
-    /// A collapsed group is a strip of tabs with no content, and the actions
-    /// act on content. The old `TabPanel::bind_actions` gated them the same
-    /// way.
+    /// Checks that a collapsed group ignores actions on its hidden content.
     ///
-    /// The bottom dock, not a side one: a closed left or right dock draws
-    /// nothing at all, so it would pass this whether or not the gate exists.
+    /// Use the bottom dock. Closed side docks draw nothing and would pass even
+    /// without the check.
     #[gpui::test]
     fn a_collapsed_dock_ignores_the_zoom_action(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1505,8 +1474,8 @@ mod tests {
         );
     }
 
-    /// A panel that carries its own chrome declines the one-panel title bar
-    /// and gets the whole group.
+    /// Tests a panel with its own controls. It declines the single-panel title
+    /// bar and gets the entire group.
     #[gpui::test]
     fn a_panel_without_a_title_bar_gets_the_whole_group(cx: &mut TestAppContext) {
         struct Chromeless {
@@ -1628,10 +1597,9 @@ mod tests {
         }
     }
 
-    /// Render a two-tab group through the real [`DockSkin`] and report whether
-    /// the first tab drew a close button. The second tab is a non-closable
-    /// filler (a lone panel draws no tab bar) that never draws one, so the
-    /// probe is unambiguous.
+    /// Renders two tabs through [`DockSkin`] and reports whether the first has
+    /// a close button. A single panel would have no tab bar. The second tab
+    /// can't be closed, so any close button belongs to the first.
     fn drew_close_button(cx: &mut TestAppContext, closable: bool, enabled: bool) -> bool {
         cx.update(|cx| crate::init(cx));
         let mut skin = None;
@@ -1674,7 +1642,7 @@ mod tests {
         );
     }
 
-    /// A non-closable panel draws no close button (the gate is real).
+    /// Checks that a panel that can't be closed has no close button.
     #[gpui::test]
     fn a_non_closable_panel_gets_no_close_button(cx: &mut TestAppContext) {
         assert!(
@@ -1720,9 +1688,9 @@ mod tests {
         }
     }
 
-    /// Clicking a non-active tab's close button removes that panel by id and
-    /// does not select it (`stop_propagation`). The displayed tab is a
-    /// non-closable filler, so the only close button is the one under test.
+    /// Clicks an inactive tab's close button. It should remove that panel by ID
+    /// without selecting it because `stop_propagation` stops the click. The
+    /// displayed tab can't be closed, so the button is unambiguous.
     #[gpui::test]
     fn clicking_a_close_button_removes_only_that_tab(cx: &mut TestAppContext) {
         cx.update(|cx| crate::init(cx));
@@ -1741,8 +1709,8 @@ mod tests {
             let filler_handle = panel_handle(filler);
             let closable_handle = panel_handle(closable);
             let ids = (closable_handle.panel_id(cx), filler_handle.panel_id(cx));
-            // Filler at ix 0 is the displayed tab; the closable tab at ix 1 is
-            // never active, so its close button is the only one drawn.
+            // Keep the filler at index 0 active. The closable tab at index 1 is
+            // never active and has the only close button.
             let layout = DockLayout::tabs()
                 .panel_view(filler_handle, cx)
                 .panel_view(closable_handle, cx);
@@ -1778,9 +1746,8 @@ mod tests {
         );
     }
 
-    /// A collapsed group offers no close button, though the same group does
-    /// while open. Before/after collapse isolates `!collapsed`; nothing else
-    /// changes.
+    /// Compares the same group before and after collapse to isolate
+    /// `!collapsed`. Only the open group should show close buttons.
     #[gpui::test]
     fn a_collapsed_group_draws_no_close_button(cx: &mut TestAppContext) {
         cx.update(|cx| crate::init(cx));
@@ -1813,8 +1780,8 @@ mod tests {
             "an open group with two closable panels offers a close button"
         );
 
-        // Collapse the bottom dock: its strip stays clickable, but the close
-        // buttons on it must not.
+        // Collapse the bottom dock. The strip should stay clickable but the
+        // close buttons should disappear.
         cx.update(|window, cx| {
             area.update(cx, |area, cx| {
                 area.toggle_dock(DockPlacement::Bottom, window, cx)

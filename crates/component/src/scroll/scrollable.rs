@@ -85,8 +85,8 @@ where
 
     /// Set a specific element id, default is the [`std::panic::Location::caller`].
     ///
-    /// Only needed when one call site creates several scrollables, which would
-    /// otherwise share a single scroll position.
+    /// Only needed when several scrollables created at the same call site would
+    /// otherwise share a scroll position.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -157,10 +157,9 @@ where
                 ScrollbarAxis::Both => this.size_auto().min_size_full(),
             });
 
-        // Keep the scroll area in the normal flow: its content size must
-        // propagate to auto-sized ancestors (e.g. a Dialog that grows with
-        // its content). An absolutely positioned scroll area would collapse
-        // such ancestors to zero height.
+        // Keep the scroll area in normal flow so its content contributes to the
+        // size of ancestors like a dialog that grows with its body. Absolute
+        // positioning would collapse those ancestors to zero height.
         let scroll_area = div()
             .id(area_id)
             .size_full()
@@ -236,19 +235,16 @@ fn scroll_handle_for(id: &ElementId, window: &mut Window, cx: &mut App) -> Scrol
 /// Copies the outer layout styles from the element, so the wrapper can
 /// participate in the parent's layout the same way the source element would.
 ///
-/// A flex item only drops its content-based automatic minimum size when its own
-/// overflow is not [`Overflow::Visible`]; otherwise the item refuses to shrink
-/// around its content. The scrolled overflow lives on the inner scroll area, so
-/// the wrapper has to declare the scrolled axis clipped itself — without it a
-/// scroll region used as a flex item pushes its siblings out of the container
-/// instead of scrolling, and every call site has to remember `min_h_0()` /
-/// `min_w_0()`.
+/// A flex item keeps its content-based minimum size while its own overflow is
+/// [`Overflow::Visible`]. The inner area scrolls, so the wrapper must also clip
+/// the scrolling axis. Otherwise it can push siblings outside the container
+/// instead of shrinking to allow scrolling. Every caller would then need
+/// `min_h_0()` or `min_w_0()`.
 ///
-/// [`Overflow::Hidden`] rather than a zero minimum: it is the axis' real
-/// behavior, it leaves an explicit `min_size` from the caller in charge, and it
-/// keeps the region's content size contributing to an auto-sized ancestor such
-/// as a Dialog that grows with its body. The mask it installs matches the inner
-/// scroll area's own mask, so nothing new is clipped.
+/// Use [`Overflow::Hidden`] instead of a zero minimum. It describes the actual
+/// clipping, respects an explicit `min_size`, and lets the content contribute
+/// to the size of an auto-sized ancestor like a dialog. The wrapper's mask
+/// matches the inner area's mask, so it clips nothing extra.
 #[inline]
 fn root_style_from<E>(element: &mut E, axis: ScrollbarAxis) -> StyleRefinement
 where
@@ -298,8 +294,8 @@ fn render_scrollbar<H: ScrollbarHandle + Clone>(
         )
 }
 
-// `test_support()` returns `Observed` whenever gpui-base's `test-support` is on,
-// which another crate in the build can turn on without this crate's feature.
+// `test_support()` returns `Observed` whenever `gpui-base` enables
+// `test-support`. Another crate can enable it without this crate's feature.
 gpui_base::with_test_support! {
     impl<E> ScrollableElement for gpui_base::test_support::Observed<E> where
         E: ScrollableElement + Element<PrepaintState = Option<gpui::Hitbox>>
@@ -378,11 +374,11 @@ mod tests {
 
     impl Render for AutoHeightParentTest {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            // Mimics Dialog: the panel height is auto (content-driven), the
-            // body is flex_1 + overflow_hidden, and the scrollable content
-            // should give the panel its intrinsic height.
-            // GPUI window roots with auto dimensions stretch to the viewport,
-            // so keep the auto-height panel below an explicit viewport root.
+            // Reproduce a dialog with an auto-height panel and a body styled
+            // with `flex_1` and `overflow_hidden`. The scrollable content
+            // should determine the panel's intrinsic height. An auto-sized
+            // window root stretches to the viewport, so put the panel inside an
+            // explicit viewport root.
             div().size_full().child(
                 crate::v_flex()
                     .w(px(200.))
@@ -406,8 +402,9 @@ mod tests {
 
     impl Render for MaxHeightParentTest {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            // Mimics a Dialog with `max_h`: the panel grows with content up
-            // to the max height, then the body starts scrolling.
+            // Reproduce a dialog with `max_h`. The panel grows with its
+            // contents until it reaches the maximum height, then the body
+            // scrolls.
             crate::v_flex()
                 .w(px(200.))
                 .max_h(px(100.))
@@ -446,8 +443,8 @@ mod tests {
         let cx: &mut VisualTestContext = cx;
         draw(cx);
 
-        // Content (150) + footer (10) exceeds max_h(100): the footer is
-        // pinned at the bottom and the body gets the remaining 90px viewport.
+        // The 150px body and 10px footer exceed `max_h(100)`. Pin the footer to
+        // the bottom and give the body the remaining 90px.
         let footer = cx.debug_bounds("max-height-footer").unwrap();
         assert_eq!(footer.top(), px(90.));
 
@@ -1086,7 +1083,8 @@ mod tests {
         let page = top(cx, "page-first-row");
         let inner = top(cx, "inner-first-row");
 
-        // Past the end of the nested area: it stops there, and the page stays.
+        // Scroll past the end of the nested area. The inner view should stop
+        // there without moving the page.
         scroll(cx, 10., 60., 0., -500.);
         assert_eq!(top(cx, "inner-first-row"), inner - px(100.));
         assert_eq!(top(cx, "page-first-row"), page);

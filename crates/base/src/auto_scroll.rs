@@ -5,11 +5,10 @@ use gpui::{AsyncApp, Bounds, Context, Pixels, Point, Task, WeakEntity, px};
 
 /// Manages timer-based auto-scrolling during drag interactions.
 ///
-/// Delta convention: positive moves toward the bottom and negative moves
-/// toward the top.
+/// Positive deltas move toward the bottom and negative deltas toward the top.
 pub struct AutoScroll {
-    /// Shared between the main thread and the background task.
-    /// Writing `None` is the stop signal; the task exits on its next tick.
+    /// State shared by the main thread and the background task. Write `None` to
+    /// stop the task on its next tick.
     shared: Arc<Mutex<Option<Pixels>>>,
     task: Option<Task<()>>,
     /// Last drag position, available to the interaction that owns selection.

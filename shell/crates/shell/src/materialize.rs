@@ -1,56 +1,37 @@
-//! Turns element descriptions into real GPUI elements.
+//! Builds GPUI elements from a snapshot without consuming it. GPUI can repaint
+//! a view from the same snapshot until the script replaces it.
 //!
-//! This runs entirely in Rust: it never calls back into the script, which is what
-//! makes it possible to benchmark and snapshot-test the render path
-//! independently of the VM — and, more importantly, what lets GPUI repaint a
-//! script view as often as it likes without entering one.
+//! Rust builds the ordinary element tree without calling the script. We can
+//! benchmark that work and test snapshots independently of the VM. Event
+//! handlers use the runtime to dispatch events later.
 //!
-//! Reading a snapshot leaves it intact, so the same description is replayed by
-//! every frame until script state replaces it. The runtime is still needed here,
-//! but only to dispatch events: no path through this module calls into the
-//! script while an element is being built.
+//! # Lazy lists
 //!
-//! # The one exception: the lazy lists
+//! Some components need to call the script during layout. Besides dock chrome
+//! and component callbacks, these include lazy lists. GPUI can call a list's
+//! item renderer even when the script state hasn't changed. It can call twice
+//! in one frame, once to measure and once to place the rows during prepaint.
 //!
-//! A lazy list is the single kind of component whose description is not the
-//! whole of what it draws. Its rows are produced by a script callback that
-//! GPUI runs from *inside* layout and prepaint — twice per frame, once to
-//! measure and once to place — so a frame that contains one does enter the VM,
-//! no matter what changed.
+//! The script describes only the rows GPUI needs. If 20 of 10,000 rows fit on
+//! screen, the cost depends on those 20 rows and any overdraw. The GPUI API
+//! determines how often the renderer runs:
 //!
-//! That is not a leak in the design; it is the trade the design was for. The
-//! alternative is describing every row up front, which is exactly the cost
-//! virtualization exists to avoid: ten thousand rows described so that twenty
-//! can be seen. What the exception buys is that the VM is entered for the
-//! *visible window* rather than for the collection, so the script cost of a
-//! ten-thousand-row list is the script cost of a twenty-row one.
+//! * [`Component::VirtualList`] and `uniform_list` request the visible range
+//!   in one call regardless of its size.
+//! * `list` measures each item separately so the script needn't supply
+//!   heights. It makes one call per index. With 20 visible rows it needs 20
+//!   calls plus one per row in the overdraw band.
 //!
-//! How often it is entered depends on which list, because that is set by the
-//! GPUI API each one wraps. [`Component::VirtualList`] and `uniform_list` take
-//! a renderer over a range, so one frame is one call however many rows are on
-//! screen. `list` — the one that measures each item rather than placing them
-//! all by one — takes a renderer over a single index, so one frame is *one
-//! call per visible row*, plus the rows in its overdraw band. Both are bounded
-//! by the viewport rather than by the collection, which is the property that
-//! matters; but a `list` of twenty visible rows costs twenty crossings where a
-//! virtual list costs one, and that is the price of not stating heights.
+//! Item renderers run in [`ScopePhase::Layout`] with the render time budget.
+//! They can't create retained state or call `cx.notify()`. Requesting another
+//! render during layout would cause a loop. They also can't register
+//! callbacks. See [`components::virtual_list`] for how to handle row events.
 //!
-//! Three things confine it, and they are worth naming because each is what
-//! stops the exception from spreading:
-//!
-//! * **It is scoped.** Item rendering runs under [`ScopePhase::Layout`], which
-//!   forbids `cx.notify()` (a re-render requested from inside layout is a loop),
-//!   forbids creating retained state, and runs on the render-time budget.
-//! * **It registers nothing.** Callbacks cannot be registered from an item
-//!   renderer — see [`components::virtual_list`] for why, and for what a script
-//!   uses instead.
-//! * **It owns no arena.** Each batch describes itself into a temporary
-//!   [`SpecArena`] that is materialized through [`materialize_subtree`] and
-//!   dropped before the call returns, so nothing a row described outlives the
-//!   frame that drew it.
-//!
-//! The cost lands in `materialize_time` rather than in `script_render_time`;
-//! [`crate::metrics`] says what that means for reading the two counters.
+//! Each batch uses a temporary [`SpecArena`]. The shell builds the rows with
+//! [`materialize_subtree`] and drops their descriptions before returning. Both
+//! the script call and the work to build the rows count towards
+//! `materialize_time` rather than `script_render_time`. See
+//! [`crate::metrics`].
 //!
 //! [`ScopePhase::Layout`]: crate::scope::ScopePhase::Layout
 
@@ -61,20 +42,17 @@ use std::{
     time::Duration,
 };
 
-// Failures raised by registered components while a subtree is being built.
-//
-// `materialize_node` returns an element rather than a `Result`, because a
-// component that fails still has to leave something on screen for the rest of
-// the frame. A caller that materializes a subtree *on behalf of an adapter* —
-// a deferred slot factory, a temporary build — needs the failure instead, so it
-// opens a frame here and reads back the first error recorded under it. Nothing
-// outside this file may push or pop; `with_error_frame` is the only way in.
+// `materialize_node` returns a fallback element on failure so the rest of the
+// frame can still render. Adapters building a deferred slot or temporary
+// subtree need the error too. Use `with_error_frame` to capture the first
+// registered component failure in a build. Only that function manages this
+// stack.
 thread_local! {
     static FACTORY_MATERIALIZE_ERRORS: RefCell<Vec<Option<anyhow::Error>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Runs `build`, turning the first registered-component failure inside it into
-/// an `Err`.
+/// Runs `build`. If any registered component fails, returns the first such
+/// error.
 fn with_error_frame(build: impl FnOnce() -> AnyElement) -> anyhow::Result<AnyElement> {
     FACTORY_MATERIALIZE_ERRORS.with(|errors| errors.borrow_mut().push(None));
     // Pops the frame if `build` unwinds, so a panic cannot leave the stack one
@@ -148,69 +126,56 @@ use crate::{
     value::Bridged,
 };
 
-/// The children of one node, inline until there are more than a row's worth.
-///
-/// Eight because a quote row is six cells and a wrapper, which is the widest
-/// ordinary shape; past that the spill is one allocation for a node that was
-/// always going to be expensive.
+/// The children of one node. Up to eight fit inline. More require a heap
+/// allocation.
 use crate::component_registry::Children;
 
-/// The named slots a node's ops filled, in the order the script filled them.
-///
-/// A list rather than a set of fields because the slot names belong to the
-/// components, not to this module: a `Collapsible` fills one, a popover fills a
-/// trigger and a content, a number input fills three. Two inline covers every
-/// component bound today and every one on the way; a third is one allocation on
-/// a node that already carries whole subtrees.
+/// The component's named slots in the order the script filled them. The two
+/// inline slots can hold a `Collapsible`'s content or a popover's trigger and
+/// content. A number input needs a third slot and a heap allocation.
 use crate::component_registry::Slots;
 
 /// The same list before the slots are materialized.
 use crate::component_registry::SlotSpecs;
 
-/// The children of a node whose component takes a *typed* child.
+/// Child descriptions for components that require a specific child type.
 ///
-/// [`materialize_node`] flattens every child into [`Children`], because
-/// `ParentElement::child` is what every component bound so far accepts. A few
-/// base containers do not: `ResizablePanelGroup::child` takes a
-/// `ResizablePanel`, and that type carries `size`, `size_range` and `visible` —
-/// constraints with no counterpart on an `AnyElement`. Base will wrap a finished
-/// element in a panel, but the panel it produces has already lost all three.
+/// For most components [`materialize_node`] builds [`Children`] with
+/// `AnyElement` entries for `ParentElement::child`. But
+/// `ResizablePanelGroup::child` takes a `ResizablePanel`. Base can wrap an
+/// `AnyElement` in a panel, but the wrapper loses the original `size`,
+/// `size_range`, and `visible` constraints.
 ///
-/// So those components are handed the *descriptions* instead of the elements.
-/// A parent looks at what constructed each child, builds the typed value itself
-/// for the ones it owns, and sends everything else back down the ordinary path.
-/// A `Tabs` that took `Tab` values, or a dock that takes panels, is the same
-/// shape — which is why this is a type rather than five more parameters on one
-/// component's function.
+/// The parent inspects the descriptions, builds the typed children itself, and
+/// delegates the rest to the usual builder.
 #[derive(Clone, Copy)]
 struct ChildSpecs<'a> {
     runtime: &'a Rc<ShellRuntime>,
     snapshot: Option<&'a RenderSnapshot>,
     arena: &'a SpecArena,
     ids: &'a [SpecId],
-    /// The text color the parent passes down, already resolved.
+    /// The resolved text color inherited from the parent.
     inherited: gpui::Hsla,
 }
 
 impl<'a> ChildSpecs<'a> {
-    /// The described children, in the order the script attached them.
+    /// Returns the child IDs in the order the script attached them.
     fn ids(&self) -> &'a [SpecId] {
         self.ids
     }
 
-    /// Wiring a callback is the one thing a component cannot do from a
-    /// description alone.
+    /// Returns the runtime that dispatches callbacks.
     fn runtime(&self) -> &'a Rc<ShellRuntime> {
         self.runtime
     }
 
-    /// What constructed the child at `id`, so a parent can tell the children it
-    /// owns from the rest.
+    /// Returns the component at `id` so the parent can identify typed
+    /// children.
     fn component(&self, id: SpecId) -> Option<&'a Component> {
         self.arena.node(id).and_then(SpecNode::component)
     }
 
-    /// The ordinary path, for every child the parent does not own.
+    /// Builds a child the parent does not handle.
     fn element(&self, id: SpecId, window: &mut Window, cx: &mut App) -> AnyElement {
         materialize_node(
             self.runtime,
@@ -223,15 +188,12 @@ impl<'a> ChildSpecs<'a> {
         )
     }
 
-    /// Everything [`materialize_node`] resolves before it decides what to
-    /// construct. What is left is the construction, which is the part the parent
-    /// is here to do itself.
+    /// Resolves the styles, behavior, and children of a typed child as
+    /// [`materialize_node`] does. The parent builds the child.
     ///
-    /// Deliberately narrower than that preamble: a typed child is a container
-    /// the parent builds, so there is no retained path geometry to keep and no
-    /// slot to fill. A slot it filled anyway is reported, because filling one
-    /// detached the element from the tree — silence there is content that
-    /// vanished.
+    /// These containers have no retained path geometry or slots. Warn if the
+    /// script filled a slot anyway. Filling a slot detaches its content from
+    /// the tree, so ignoring it would lose the content.
     fn parts(&self, id: SpecId, window: &mut Window, cx: &mut App) -> Option<NodeParts> {
         let node = self.arena.node(id)?;
         let component = node.component()?;
@@ -282,14 +244,13 @@ struct NodeParts {
     children: Children,
 }
 
-/// Whether this component reads its children as descriptions. See
-/// [`ChildSpecs`].
+/// Returns whether the component takes child descriptions. See [`ChildSpecs`].
 fn takes_typed_children(component: &Component) -> bool {
     matches!(component, Component::Resizable(..))
 }
 
-/// Behavior collected from a node's ops, applied after styling.
-/// Style refinements that apply only in a runtime state.
+/// Style refinements that apply only in a runtime state. The shell collects
+/// behavior separately and applies it after styling.
 #[derive(Default)]
 struct StateStyles {
     hover: Option<StyleRefinement>,
@@ -298,7 +259,8 @@ struct StateStyles {
 }
 
 impl StateStyles {
-    /// `active` and `focus` need a stable element identity; `hover` does not.
+    /// Returns whether the element needs a stable identity for `active` or
+    /// `focus`. `hover` works without one.
     fn needs_identity(&self) -> bool {
         self.active.is_some() || self.focus.is_some()
     }
@@ -311,26 +273,24 @@ struct Behavior {
     text_scrollable: Option<bool>,
     on_link_click: Option<CallbackId>,
 
-    /// Whether a `NumberInput` stacks both step buttons to the right of the
-    /// text, rather than putting one on each side of it.
+    /// Whether to stack both step buttons to the right of the `NumberInput`
+    /// text instead of placing one on each side.
     controls_right: bool,
     selected: bool,
     checked: bool,
-    /// A `Toggle`'s controlled state. Separate from `checked` because that is
-    /// what base calls it, and because the two announce differently: a pressed
-    /// toggle is a button in a toggled state, not a checked box.
+    /// The controlled state of a `Toggle`. Base distinguishes `pressed` from
+    /// `checked` so a screen reader announces a toggle button rather than a
+    /// checkbox.
     pressed: bool,
-    /// A name the script gave this element, used as its GPUI identity.
+    /// The GPUI ID assigned by the script with a call like `id("toolbar")`.
     ///
-    /// Without one, identity falls back to the node's address in the
-    /// description — which is stable only while the script builds the same tree
-    /// in the same order. A conditional child earlier in the tree shifts every
-    /// address after it, and with it the active state, the focus, and anything
-    /// else GPUI keys by id. `id("toolbar")` is how a script says which element
-    /// this is, rather than where it happened to land.
+    /// By default GPUI identifies a node by its position in the description.
+    /// Inserting a conditional child shifts later positions. Focus, active
+    /// state, and other state keyed by ID can then move to a different
+    /// element.
     key: Option<SharedString>,
-    /// What a screen reader announces. An icon-only control has no text of its
-    /// own, so without this it announces nothing.
+    /// The label a screen reader announces. An icon-only control needs one
+    /// because it has no text.
     accessibility_label: Option<SharedString>,
     href: Option<SharedString>,
     on_click: Option<CallbackId>,
@@ -340,229 +300,185 @@ struct Behavior {
     on_token_hover: Option<CallbackId>,
     on_mouse_move: Option<CallbackId>,
     on_hover: Option<CallbackId>,
-    /// Reports a key press that reached this element.
-    ///
-    /// GPUI routes a key event down the focus path, so an element only hears
-    /// one while it — or something inside it — holds the keyboard. That makes
-    /// `track_focus(handle)` half of the registration rather than an unrelated
-    /// call: without it the handler is installed on an element the keyboard
-    /// never reaches, and nothing arrives.
+    /// A handler for key presses on the focus path. GPUI delivers them only
+    /// when this element or a descendant has focus. Use `track_focus(handle)`
+    /// so the element itself can receive keyboard focus.
     on_key_down: Option<CallbackId>,
-    /// Reports the release of a key, on the same focus path as
+    /// A handler for key releases on the same focus path as
     /// [`Behavior::on_key_down`].
     on_key_up: Option<CallbackId>,
-    /// Reports modifier-only changes on the keyboard focus path.
+    /// A handler for modifier-only changes on the keyboard focus path.
     on_modifiers_changed: Option<CallbackId>,
-    /// Presses on this element, one entry per button listened for.
-    ///
-    /// A list rather than one field, because GPUI takes the button as an
-    /// argument and an element may well want two of them — a left press that
-    /// selects and a right press that opens a menu are one element's job.
+    /// Mouse press handlers by button. GPUI takes the button as an argument.
+    /// One element can use a left press to select and a right press to open a
+    /// menu.
     on_mouse_down: SmallVec<[(MouseButton, CallbackId); 1]>,
-    /// Releases on this element, listed the same way.
+    /// Mouse release handlers by button.
     on_mouse_up: SmallVec<[(MouseButton, CallbackId); 1]>,
-    /// A press anywhere outside this element, delivered during the capture
-    /// phase.
-    ///
-    /// The one event here that is about somewhere else, and the reason a
-    /// script can dismiss a surface it drew itself: base's own components close
-    /// on an outside press through exactly this listener, and until now a
-    /// script had no way to.
+    /// A handler for presses outside this element during capture. Scripts can
+    /// use it to dismiss a surface on an outside press just as Base does.
     on_mouse_down_out: Option<CallbackId>,
     /// Wheel and trackpad scrolling over this element.
     on_scroll_wheel: Option<CallbackId>,
-    /// Handlers for named actions, one entry per action listened for.
-    ///
-    /// A list because an element that responds to actions usually responds to
-    /// several — a pane handling Save, Close and Split is one element's job —
-    /// and because every script action shares one GPUI type, so the id is what
-    /// tells them apart.
+    /// Handlers for named actions. A pane might handle Save, Close, and Split.
+    /// All script actions use the same GPUI type, so the id distinguishes
+    /// them.
     on_action: SmallVec<[(SharedString, CallbackId); 1]>,
-    /// A heading's announced level, for an `AccordionHeader`.
+    /// The heading level a screen reader announces for an `AccordionHeader`.
     aria_level: Option<usize>,
-    /// Whether a shut `AccordionPanel` stays in the tree.
+    /// Whether a closed `AccordionPanel` stays in the tree.
     keep_mounted: bool,
-    /// The key-binding context this element and its subtree sit in.
-    ///
-    /// What a keymap's `context` predicate is matched against, so a chord can
-    /// mean one thing in a list and another in an editor.
+    /// The key binding context for this element and its descendants. A keymap
+    /// can match `context` to bind the same chord to different actions in a
+    /// list and an editor.
     key_context: Option<SharedString>,
 
-    /// Reports which way a `NumberInput` was asked to step.
-    ///
-    /// Setting it takes the stepping away from base entirely: the built-in
-    /// increment, the `min`/`max` clamp and the numeric mask all live in the
-    /// closure this one replaces, so from here on the script is the only thing
-    /// that can move the value.
+    /// A handler for step requests on a `NumberInput`. It receives the
+    /// direction and replaces the entire Base handler. The script must update
+    /// the value, enforce `min` and `max`, and apply the numeric mask itself.
     on_step: Option<CallbackId>,
-    /// Reports the open state of an anchored surface after something other than
-    /// the script changed it — a click on the trigger, a click outside, Escape.
+    /// A handler for changes to an anchored surface's open state from outside
+    /// the script. Examples include clicking the trigger, clicking outside,
+    /// and pressing Escape.
     on_open_change: Option<CallbackId>,
-    /// Reports Enter on an open `Select` or `Combobox`. It carries no payload:
-    /// the root holds no value, so what was confirmed is whatever the script
-    /// had highlighted.
+    /// A handler for Enter on an open `Select` or `Combobox`. The root stores
+    /// no value. The event has no payload and confirms whatever the script
+    /// highlighted.
     on_confirm: Option<CallbackId>,
-    /// Reports Escape on an open `Select` or `Combobox`, before the open state
-    /// is asked to close — which is what lets a script commit a pending value
-    /// on the way out.
+    /// A handler for Escape on an open `Select` or `Combobox`. It runs before
+    /// the close request so the script can commit a pending value.
     on_dismiss: Option<CallbackId>,
     scroll_x: bool,
     scroll_y: bool,
     scrollbar: bool,
-    /// A `Scrollbar`'s show mode. `None` keeps the theme's own projection,
-    /// which is what every bar the shell already paints follows.
+    /// The display mode for a `Scrollbar`. `None` uses the theme setting.
     scrollbar_mode: Option<gpui_base::ScrollbarMode>,
-    /// The content size a `Scrollbar` measures its thumb against, when the
-    /// script knows it and the scroll area does not — a list that paints a
-    /// window of rows rather than all of them.
+    /// The content size used to calculate the `Scrollbar` thumb size. A script
+    /// can supply it when the scroll area sees only part of the content, as in
+    /// a list that draws only visible rows.
     scroll_size: Option<gpui::Size<Pixels>>,
-    /// Whether a `Scrollbar` takes its viewport from its own layout box rather
-    /// than from the scroll area. The way to keep a bar off a fixed header.
+    /// Whether the `Scrollbar` uses its own layout box as the viewport instead
+    /// of the scroll area. Use this to keep the bar below a fixed header.
     viewport_from_layout: bool,
-    /// A resizable panel's initial size along its group's axis.
+    /// The initial size of a resizable panel along the group axis.
     ///
-    /// Recorded under a name no script spells. `ResizablePanel::size` is base's
-    /// own inherent builder and shadows `Styled::size` for that one type; the
-    /// prelude reproduces the shadowing with an own property on the panel
-    /// object, so the script still writes `.size(200)` and every other
-    /// element's `size` still means width-and-height.
+    /// `ResizablePanel::size` shadows `Styled::size` in Base. The prelude
+    /// gives the panel object its own `size` property and records the
+    /// operation under an internal name. Scripts can write `.size(200)` for a
+    /// panel and still use `size` to set both width and height on other
+    /// elements.
     panel_size: Option<Pixels>,
-    /// How far a resizable panel may be dragged. `None` keeps base's own
-    /// `PANEL_MIN_SIZE..Pixels::MAX`.
+    /// The range of sizes allowed when dragging the panel. `None` keeps Base's
+    /// default of `PANEL_MIN_SIZE..Pixels::MAX`.
     size_range: Option<std::ops::Range<Pixels>>,
-    /// Whether a resizable panel is rendered at all. `None` keeps base's
-    /// default, which is that it is.
+    /// Whether to render a resizable panel. Base shows it by default.
     visible: Option<bool>,
-    /// Reports the panel sizes of a resizable group once a drag has ended.
+    /// A handler that receives the panel sizes when a drag ends.
     on_resize: Option<CallbackId>,
-    /// Reports which item of a `VirtualList` was clicked.
-    ///
-    /// One handler for the whole list rather than one per row, and that is a
-    /// deliberate limit rather than a convenience: see
-    /// [`components::virtual_list`].
+    /// A single click handler for the whole `VirtualList`. It receives the key
+    /// of the clicked item. See [`components::virtual_list`] for why rows
+    /// cannot register their own handlers.
     on_item_click: Option<CallbackId>,
-    /// Reports a secondary press on a virtual list row, with the row's key and
-    /// the press itself. Registered on the list for the same reason
-    /// `on_item_click` is.
+    /// A list handler for secondary presses. Like `on_item_click`, it receives
+    /// the row key. It also receives the press event.
     on_item_secondary_click: Option<CallbackId>,
-    /// Which item a `VirtualList` measures to infer its cross-axis size.
-    /// `None` keeps base's own default, which is the first.
+    /// The item a `VirtualList` measures to infer its cross-axis size. Base
+    /// measures the first by default.
     item_to_measure_index: Option<usize>,
-    /// The dock commands a chrome element carries — what base is asked to do
-    /// when it is clicked or dragged.
-    ///
-    /// A list, because one element can carry two: a tab both selects and drags.
+    /// The commands Base runs on a click or drag in the dock chrome. A tab can
+    /// support both selection and dragging.
     dock_commands: SmallVec<[crate::dock::DockAction; 2]>,
-    /// Which script handler draws each piece of a `dock_area`'s chrome.
-    ///
-    /// Six handlers in one field rather than six fields, because they are
-    /// written together: they leave here for the [`DockChromeSlots`] the skin
-    /// reads, and a skin reads all six or none.
+    /// The script handlers that draw the chrome of a `dock_area`. The shell
+    /// writes all four entries to [`DockChromeSlots`] together so the skin can
+    /// read them as a group.
     ///
     /// [`DockChromeSlots`]: crate::dock::DockChromeSlots
     dock_chrome: crate::dock::DockChromeHooks,
     /// The retained scroll position a `VirtualList` was told to drive.
     virtual_scroll: Option<crate::entities::EntityHandle>,
-    /// This item's one-based position in its collection, and the collection's
-    /// size — "tab 2 of 5". Announced, never drawn.
+    /// The one-based position and collection size for announcements like “tab
+    /// 2 of 5”. The element does not display them.
     position_in_set: Option<(usize, usize)>,
-    /// The announced progress percentage. `None` leaves base's own default,
-    /// which is 0 — a bar the script never told how far along it is.
+    /// The progress percentage to announce. Base defaults to 0.
     value: Option<f32>,
-    /// Withdraws the value from the accessibility tree instead of changing it:
-    /// "still working, no idea how far" is a different announcement from
-    /// "at 40%".
+    /// Whether to omit the value from the accessibility tree. A screen reader
+    /// can then announce progress without giving a percentage.
     indeterminate: bool,
-    /// The semantic orientation a grouping container announces. `None` keeps
-    /// the container's own default, which differs between them: a radio group
-    /// is vertical, a toolbar horizontal.
+    /// The orientation to announce. By default a radio group is vertical and a
+    /// toolbar is horizontal.
     axis: Option<gpui::Axis>,
-    /// The whole table's size, including rows and columns outside the range
-    /// the script rendered. A table that draws every row it has needs neither.
+    /// The full table dimensions. Include rows and columns outside the
+    /// rendered range. Omit both counts if the script renders the whole table.
     row_count: Option<usize>,
     column_count: Option<usize>,
-    /// Which thumb of a range slider a `SliderThumb` is. `false`, the
-    /// default, is the thumb at the end of the range — the only one a
-    /// single-value slider has.
+    /// Whether a `SliderThumb` marks the start of a range. By default it marks
+    /// the end. A single-value slider has only the end thumb.
     start: bool,
-    /// How the filled part of a `SliderIndicator` looks. Only how it looks:
-    /// where it is comes from the state on every frame, because a fill the
-    /// script positioned would be frozen at the value the render that
-    /// positioned it saw.
+    /// The style of the fill in a `SliderIndicator`. Base computes its
+    /// position from the current state on each frame. A position set by the
+    /// script would reflect only the value at the last script render.
     range_style: Option<StyleRefinement>,
-    /// How every cell of an `OtpInput` looks, how the cell taking the next
-    /// digit differs, and what the caret in it looks like.
+    /// Style templates for `OtpInput` cells, the cell awaiting the next digit,
+    /// and its caret. As with [`Self::range_style`], Base rebuilds the
+    /// elements from current state on each frame. Elements built by the script
+    /// would show the digits from the last script render.
     ///
-    /// Three templates rather than three described elements, for the reason
-    /// [`Self::range_style`] is one: the cells are rebuilt from the state on
-    /// every frame, and a cell the script described would still be showing the
-    /// digit the render that described it saw. `cell_active_style` is layered
-    /// on top of `cell_style` the way a hover is layered on a base style, so a
-    /// script declares only what differs.
+    /// `cell_active_style` overrides `cell_style` like a hover style, so the
+    /// script supplies only the differences.
     cell_style: Option<StyleRefinement>,
     cell_active_style: Option<StyleRefinement>,
     caret_style: Option<StyleRefinement>,
-    /// Whether a `Collapsible` renders the element in its `content` slot, or
-    /// whether a `Popover` is showing.
+    /// Whether a `Collapsible` renders its `content` slot or a `Popover` is
+    /// open.
     ///
-    /// `None` means the script never said, which is not the same as `false`: a
-    /// popover that was never given an `open` is uncontrolled and starts from
-    /// its own `default_open`, while one told `open(false)` is controlled and
-    /// stays shut until the script says otherwise.
+    /// With `None` the popover controls its own state and starts at
+    /// `default_open`. An explicit `open(false)` keeps it closed until the
+    /// script opens it.
     open: Option<bool>,
-    /// A `Popover`'s starting state, used only while it is uncontrolled.
+    /// The initial state of an uncontrolled `Popover`.
     default_open: bool,
-    /// Whether pressing outside a `Popover` closes it. `None` keeps base's own
-    /// default, which is that it does.
+    /// Whether an outside press closes a `Popover`. Defaults to true.
     overlay_closable: Option<bool>,
-    /// Which corner of the surface is pinned to the trigger. `None` keeps the
-    /// component's own default, and the two differ: a popover anchors top-left,
-    /// a hover card top-center.
+    /// The point on the surface to pin to the trigger. A popover defaults to
+    /// the top left and a hover card to the top center.
     anchor: Option<gpui::Anchor>,
     frame_budget: Option<Duration>,
     /// The pointer button that opens a `Popover`.
     mouse_button: Option<MouseButton>,
-    /// The label a hover shows over this element. A string rather than an
-    /// element: the overlay rebuilds the content once a frame while it is up,
-    /// which is the one place a retained script closure would put the VM back
-    /// on the frame path.
+    /// The label to show on hover. The overlay rebuilds its content each frame
+    /// while visible. A string lets it do this without calling a script
+    /// closure on every frame.
     tooltip: Option<SharedString>,
-    /// How long the pointer rests on a `HoverCard`'s trigger before it appears,
-    /// and how long it may leave before it goes away.
+    /// The time the pointer must rest on a `HoverCard` trigger to open it.
+    /// `close_delay` sets how long the pointer can stay away before it closes.
     open_delay: Option<Duration>,
     close_delay: Option<Duration>,
-    /// The handle of a script-created `FocusHandle` this element tracks.
-    ///
-    /// Stored as the handle rather than the resolved `gpui::FocusHandle`
-    /// because resolving it needs the runtime, which [`resolve_ops`] does not
-    /// have — and because a released handle has to be reported once, where it
-    /// is used, rather than turned into silence here.
+    /// The script handle for the `FocusHandle` this element tracks.
+    /// [`resolve_ops`] lacks the runtime needed to look up the
+    /// `gpui::FocusHandle`. Resolving it at the point of use also lets us
+    /// report a released handle once.
     focus_handle: Option<crate::entities::EntityHandle>,
-    /// The handle the keyboard moves to when a `Select` or `Combobox` opens.
-    ///
-    /// A second handle rather than a second use of [`Self::focus_handle`],
-    /// because a combobox has two focus targets at once: the trigger, which
-    /// holds the keyboard while it is shut, and the list, which takes it while
-    /// it is open.
+    /// The focus target when a `Select` or `Combobox` opens. A combobox needs
+    /// this handle as well as [`Self::focus_handle`]. The trigger takes focus
+    /// while closed and the list takes focus while open.
     content_focus_handle: Option<crate::entities::EntityHandle>,
-    /// Where this element sits in the window's focus traversal order.
+    /// The element's position in the window's focus order.
     tab_index: Option<isize>,
-    /// Whether Tab can land on it at all. Separate from [`Self::tab_index`]
-    /// because a container that keeps its place in the order without being
-    /// reachable is the whole point of `tab_stop(false)`.
+    /// Whether Tab can reach this element. `tab_stop(false)` skips a container
+    /// without changing its place in the order set by [`Self::tab_index`].
     tab_stop: Option<bool>,
-    /// What this element announces itself as.
+    /// The element's accessibility role.
     role: Option<gpui::Role>,
     aria_selected: Option<bool>,
-    /// Announces this element as the focused node while an ancestor holds real
-    /// focus — the highlighted option of a combobox whose input keeps the
-    /// keyboard.
+    /// Whether to announce this node as focused while an ancestor has keyboard
+    /// focus. A combobox can highlight an option while its input retains
+    /// focus.
     aria_active_descendant: bool,
 }
 
 impl Behavior {
-    /// Whether anything asked for a pointer listener, and so for the box every
-    /// pointer position is reported against.
+    /// Returns whether a pointer listener needs the element bounds to report
+    /// local coordinates.
     fn wants_pointer_geometry(&self) -> bool {
         !self.on_mouse_down.is_empty()
             || !self.on_mouse_up.is_empty()
@@ -570,12 +486,9 @@ impl Behavior {
             || self.on_scroll_wheel.is_some()
     }
 
-    /// Whether focus or accessibility gave this element a reason to be
-    /// identified.
-    ///
-    /// A tab stop that changes identity between renders is a tab stop the
-    /// keyboard loses on the next repaint, and GPUI produces an accessibility
-    /// node only for an element that has an id — so both halves need one.
+    /// Returns whether this behavior needs an element id. A tab stop loses
+    /// focus if its identity changes between renders. GPUI creates
+    /// accessibility nodes only for elements with ids.
     fn needs_identity(&self) -> bool {
         self.focus_handle.is_some()
             || self.tooltip.is_some()
@@ -650,17 +563,12 @@ enum MotionPolicy {
     },
 }
 
-/// Materializes a snapshot's root and every descendant.
+/// Builds the element tree without consuming the snapshot. GPUI can reuse it
+/// for a hover, cursor blink, or animation frame without asking the script to
+/// render again.
 ///
-/// Reading is non-destructive, so this may be called any number of times on the
-/// same snapshot and produces the same interface each time. That is the whole
-/// point: a hover, a cursor blink or an animation frame repaints through here
-/// and never through the VM.
-///
-/// `window` and `cx` are threaded through even though only the recursion uses
-/// them today: entity-backed components (Input, Tree, Table) and tooltips need
-/// both at construction time, and they are part of this function's contract
-/// rather than an oversight.
+/// `window` and `cx` provide the context for building tooltips and components
+/// backed by entities.
 pub fn materialize(
     runtime: &Rc<ShellRuntime>,
     snapshot: &RenderSnapshot,
@@ -685,9 +593,9 @@ pub fn materialize(
     })
 }
 
-/// Builds the same eager element tree as a view render, preserving registered
-/// component failures for a source check instead of only showing a fallback.
-/// Deferred slots, nested views, and layout callbacks are not driven here.
+/// Builds the eager element tree for a source check. Returns errors from
+/// registered components instead of just displaying a fallback. Skips deferred
+/// slots, nested views, and layout callbacks.
 pub(crate) fn try_materialize(
     runtime: &Rc<ShellRuntime>,
     snapshot: &RenderSnapshot,
@@ -697,16 +605,10 @@ pub(crate) fn try_materialize(
     with_error_frame(|| materialize(runtime, snapshot, window, cx))
 }
 
-/// Materializes one described subtree from an arena that is not a snapshot's.
-///
-/// The public entry above takes a [`RenderSnapshot`] because that is what a
-/// view has. A virtualized list has something else: a batch of rows the script
-/// described a moment ago into a temporary arena that will be dropped as soon
-/// as the elements exist. It is the same walk, over descriptions with a shorter
-/// life — which is the whole of what separates the two entry points.
-///
-/// Not timed. The caller times the script call and this walk together, because
-/// from a frame's point of view they are one cost.
+/// Builds a subtree from an arena outside a [`RenderSnapshot`]. A virtual list
+/// uses a temporary arena for each batch of rows and drops it as soon as the
+/// elements exist. The caller times the script call and this traversal
+/// together.
 pub(crate) fn materialize_subtree(
     runtime: &Rc<ShellRuntime>,
     arena: &SpecArena,
@@ -728,14 +630,11 @@ pub(crate) fn try_materialize_subtree(
     with_error_frame(|| materialize_subtree(runtime, arena, root, window, cx))
 }
 
-/// Materializes one node, carrying the text color down the description.
-///
-/// GPUI resolves inherited text color while painting, but an svg needs the
-/// color on its *own* style before it will paint at all — and by then the
-/// description is gone. So inheritance is resolved here, walking the tree the
-/// script built: each node passes down its own `text_color` if it set one, and
-/// the ambient color otherwise. That is what makes an icon inside a dark button
-/// come out light without the script saying so twice.
+/// Builds a node and passes the text color to its children. GPUI normally
+/// resolves inherited text color during paint. An SVG needs the color on its
+/// own style before it can paint, so we resolve it here while the description
+/// is available. Each node passes down its `text_color` or the inherited
+/// color.
 fn materialize_node(
     runtime: &Rc<ShellRuntime>,
     snapshot: Option<&RenderSnapshot>,
@@ -757,14 +656,9 @@ fn materialize_node(
     apply_motion(motion_identity, &motions, &mut refinement, window, cx);
     let inherited = refinement.text.color.unwrap_or(inherited);
 
-    // `SmallVec` rather than `Vec`: this runs per node, per frame, and the
-    // overwhelming majority of nodes have a handful of children or none. A
-    // heap allocation for each of them is a cost the snapshot was supposed to
-    // remove, arriving one layer down.
-    //
-    // A component that takes typed children is handed the descriptions instead:
-    // flattening them here would throw away the very thing it needs. See
-    // [`ChildSpecs`].
+    // Most nodes have few children. `SmallVec` avoids a heap allocation for
+    // each such node on every frame. Keep the descriptions intact for
+    // components that need typed children. See [`ChildSpecs`].
     let children: Children = if takes_typed_children(&component)
         || matches!(component, Component::Registered(_))
     {
@@ -776,9 +670,8 @@ fn materialize_node(
             .collect()
     };
 
-    // A slot's element is built here, beside the children, so it inherits the
-    // same text color: where the component chooses to put it is the component's
-    // business, but what it looks like should not depend on that choice.
+    // Build slots alongside children so they inherit the same text color
+    // wherever the component places them.
     let slots: Slots = if matches!(component, Component::Registered(_)) {
         SmallVec::new()
     } else if materializes_slots(&component, &behavior) {
@@ -812,10 +705,9 @@ fn materialize_node(
         warn_unread_slots(&slots, component.name());
     }
 
-    // Reported here rather than in the component, because this is the last
-    // place the description is addressable: a `Slider` with no
-    // `SliderIndicator` under it records no geometry, and every pointer
-    // position it is later asked about divides by a zero-sized box.
+    // Check while we can still inspect the tree. Without a `SliderIndicator`,
+    // nothing records the bounds needed to convert pointer positions to
+    // values.
     if let Component::Slider(handle) = &component {
         components::slider::warn_without_indicator(arena, id, *handle);
     }
@@ -849,13 +741,12 @@ fn materialize_node(
     }
 }
 
-/// Dispatches an already-materialized node to its concrete component.
+/// The parts of a node passed to a registered component.
 ///
-/// Keeping this large, monomorphization-heavy match out of `materialize_node`
-/// is not cosmetic: the latter is recursive, so every byte of its stack frame
-/// is multiplied by the depth of the script's element tree. Components can
-/// grow independently without making ordinary nested layouts exhaust Rust's
-/// default test-thread stack.
+/// Keep the large component dispatch outside the recursive `materialize_node`.
+/// Each level of the tree needs a stack frame. Adding the space for the
+/// monomorphized builders to each frame could exhaust the default Rust test
+/// thread stack even for ordinary nested layouts.
 struct RegisteredMaterializeParts {
     refinement: StyleRefinement,
     behavior: Behavior,
@@ -917,10 +808,9 @@ fn materialize_registered_component(
             (*child, name)
         })
         .collect();
-    // A factory leases the snapshot and allocates an `Rc` per slot, and most
-    // adapters read their slots eagerly. So the request is handed the recipe
-    // rather than the product, and builds one only for a slot actually asked
-    // for by name.
+    // Each factory holds a snapshot lease and allocates an `Rc`. Most adapters
+    // use eager slots, so create a factory only when the adapter asks for one
+    // by name.
     let slot_factory_specs: crate::component_registry::SlotSpecs = match snapshot {
         Some(_) => slot_specs.iter().copied().collect(),
         None => SmallVec::new(),
@@ -1100,16 +990,9 @@ fn materialize_component(
             text_view::with_policy(view, spec.policy).into_any_element()
         }
         Component::Text(value) => {
-            // A text run, not a `div` holding one. GPUI implements
-            // `IntoElement` for a string, so `div().child("x")` is one element
-            // with text in it — and a string only ever reaches here as a child,
-            // because that is the only way to write text now. Wrapping it would
-            // put a second box inside every label, which is a layout the script
-            // did not ask for.
-            //
-            // Nothing can be hung on it: it has no identity and no
-            // interactivity, so a role or a tab stop belongs on the element
-            // holding it.
+            // GPUI can render a string directly. A `div` would add a box to
+            // every label. Text has no identity or interaction of its own, so
+            // put roles and tab stops on its parent.
             warn_unhonoured_a11y(&behavior, "text", &[]);
             warn_without_surface("text", &refinement, &states, &children);
             SharedString::from(value).into_any_element()
@@ -1129,9 +1012,9 @@ fn materialize_component(
                 button = button.accessibility_label(label);
             }
 
-            // Base's own builders, not GPUI's: `Button::render` builds the
-            // focus handle it tracks from these three fields, so the trait
-            // methods of the same name would be overwritten a moment later.
+            // Use Base's builders. `Button::render` uses these three fields to
+            // build its focus handle and would overwrite GPUI's trait
+            // settings.
             if let Some(focus) = tracked_focus(runtime, &behavior, "Button") {
                 button = button.track_focus(&focus);
             }
@@ -1141,8 +1024,8 @@ fn materialize_component(
             if let Some(stop) = behavior.tab_stop {
                 button = button.tab_stop(stop);
             }
-            // `Button::role` overrides the implicit `Role::Button`, which is
-            // what makes a button that opens a menu announce itself as one.
+            // Override the implicit `Role::Button` for controls such as menu
+            // buttons.
             if let Some(role) = behavior.role {
                 button = button.role(role);
             }
@@ -1162,9 +1045,8 @@ fn materialize_component(
         }
         Component::Link(id) => {
             warn_ignored_key(&behavior, "Link");
-            // No `track_focus`: base's `Link` builds its own keyed handle and
-            // has no builder to replace it, so a script's handle would name a
-            // focus target the link never focuses.
+            // Base's `Link` always uses its own keyed focus handle. A
+            // script-supplied handle wouldn't receive focus.
             warn_unhonoured_a11y(&behavior, "Link", &["tab_index", "tab_stop"]);
             let mut link = Link::new(SharedString::from(id)).disabled(behavior.disabled);
             if let Some(label) = behavior.accessibility_label.clone() {
@@ -1216,8 +1098,8 @@ fn materialize_component(
             if let Some(stop) = behavior.tab_stop {
                 checkbox = checkbox.tab_stop(stop);
             }
-            // The override is what turns a checkbox into a menu item that
-            // carries a check, which is a different announcement.
+            // A checked menu item needs a different announcement from a
+            // checkbox.
             if let Some(role) = behavior.role {
                 checkbox = checkbox.role(role);
             }
@@ -1263,9 +1145,8 @@ fn materialize_component(
                 });
             }
 
-            // `Switch` itself is not interactive — `SwitchTrack` is — so a
-            // state style on the switch root has nowhere to land. Saying so is
-            // better than dropping it without a word.
+            // Only `SwitchTrack` handles input. Warn about state styles on the
+            // noninteractive switch root.
             if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
                 tracing::warn!(
                     "state styles on a Switch are ignored; style the row around it instead"
@@ -1353,8 +1234,7 @@ fn materialize_component(
             window,
             cx,
         ),
-        // Only reachable when the panel never made it into a group, which base
-        // cannot render at all.
+        // Base can render a panel only inside a group.
         Component::ResizablePanel => {
             components::resizable::orphan_panel(refinement, behavior, states, children)
         }
@@ -1392,12 +1272,10 @@ fn materialize_component(
             runtime, id, focus, refinement, behavior, states, children,
         ),
         Component::Svg(path) => {
-            // GPUI paints an svg only when the element's own style carries a
-            // text color, and an inherited color reaches children as a text
-            // style rather than as this element's style — so an icon with no
-            // color of its own silently draws nothing. `inherited` already
-            // accounts for this node's own `text_color`, so an explicit color
-            // still wins and an icon in a dark button comes out light.
+            // GPUI paints an SVG only if its own style sets a text color.
+            // Inheritance alone changes the text style passed to children.
+            // Copy the resolved color onto the SVG so icons inherit the
+            // surrounding text color unless they specify their own.
             warn_unhonoured_a11y(&behavior, "svg", &[]);
             let mut image = gpui::svg().path(SharedString::from(path));
             image.style().refine(&refinement);
@@ -1468,31 +1346,20 @@ fn materialize_component(
             runtime, &spec, refinement, behavior, states, children, window, cx,
         ),
         Component::Input(handle) => {
-            // An input's focus belongs to its `InputState`, which is what
-            // `on_mouse_down` below hands it. A second handle on the frame
-            // would be a focus target the caret never follows.
+            // Focus the `InputState` on mouse down. A second handle on the
+            // frame would receive focus without moving the caret.
             warn_unhonoured_a11y(&behavior, "Input", &[]);
             let Some(state) = runtime.entities().input(handle) else {
                 tracing::error!("input handle {handle} is no longer live");
                 return div().into_any_element();
             };
 
-            // `InputBase` rather than a bare `div`: it is the foundational input
-            // frame, so it carries the input semantics, the focused state style
-            // and the accessibility role that a `div` around a text run does
-            // not. `Input` itself draws the text and nothing else.
+            // `Input` draws the text. `InputBase` provides the frame, focus
+            // styling, and accessibility role.
             //
-            // Three defaults are applied before the script's own styling, so a
-            // script can override any of them but does not have to remember
-            // them:
-            //
-            // * a centered row — otherwise the text sits at the top of whatever
-            //   height the frame was given, which is what a missing `h` looks
-            //   like on screen;
-            // * full width, so the editable area is the frame rather than the
-            //   width of the text already in it;
-            // * a click anywhere in the frame focuses the input, because the
-            //   padding is part of the control as far as a user is concerned.
+            // Set defaults before applying the script's styles. Center the
+            // text vertically and fill the available width. Clicking anywhere
+            // in the frame, including the padding, focuses the input.
             let focus_target = state.clone();
             let mut frame = InputBase::new(("gpui-shell-input", handle))
                 .flex()
@@ -1549,27 +1416,19 @@ fn materialize_component(
 }
 
 fn materializes_slots(component: &Component, behavior: &Behavior) -> bool {
-    // A `NumberInput` skips them for the opposite reason a closed `Collapsible`
-    // does: not because they might not be drawn, but because it reads the
-    // descriptions itself. Building them here would be the same subtree built
-    // twice, under the same element id.
-    // An `Avatar` is here for the same reason: `Avatar::image` takes an
-    // `AvatarImage`, not an element, so the slot has to be read back for its
-    // path rather than handed over already built.
-    // An `AccordionItem` is here for the strongest version of the reason: its
-    // header and panel are concrete types, and the header's own trigger is a
-    // third one under that. The whole subtree is read back rather than built.
+    // These components read slot descriptions directly. Building `NumberInput`
+    // slots here would duplicate a subtree under the same ID. `Avatar` needs
+    // the image path, and `AccordionItem` needs concrete types for its header,
+    // trigger, and panel.
     if matches!(
         component,
         Component::NumberInput(_) | Component::Avatar | Component::AccordionItem
     ) {
         return false;
     }
-    // A `Popover` or a `HoverCard` is not here, and not by oversight: its
-    // `trigger` slot is what is on screen while it is shut, so skipping its
-    // slots would remove the one element that has to stay. Skipping only the
-    // content needs a per-slot predicate and, for the uncontrolled case, an
-    // open state this side does not hold — base owns it.
+    // A closed `Collapsible` can skip every slot. Popovers and hover cards
+    // still need their triggers. Filter out only the content of an explicitly
+    // closed popover above. Base owns the uncontrolled state.
     !matches!(component, Component::Collapsible) || behavior.open.unwrap_or(false)
 }
 
@@ -1582,12 +1441,10 @@ where
     element.into_any_element()
 }
 
-/// Applies the state refinements a component supports.
-///
-/// `active` needs a stable element identity, which only a `Stateful` element
-/// has; `div()` becomes stateful lazily and Button already is, so the two arms
-/// differ. Components that are not interactive silently ignore state styles
-/// rather than failing the render — the script gets a `tracing` warning.
+/// Applies the hover style. Unlike `active`, it works without a stable element
+/// id. A `Button` is already stateful but a `div()` becomes stateful only when
+/// needed. Noninteractive components ignore state styles and log a `tracing`
+/// warning instead of failing the render.
 fn with_hover<E: InteractiveElement>(element: E, states: &StateStyles) -> E {
     match states.hover.clone() {
         Some(hover) => element.hover(move |mut style| {
@@ -1615,12 +1472,10 @@ fn with_active_and_focus<E: StatefulInteractiveElement>(element: E, states: &Sta
     element
 }
 
-/// The focus handle a script gave this element, if it is still live.
-///
-/// A released handle is reported rather than substituted: an element that
-/// quietly fell back to base's own keyed focus would still be focusable, so
-/// nothing on screen would say that `handle.is_focused()` is now asking about
-/// somebody else.
+/// Resolves the focus handle the script supplied. Report a released handle
+/// rather than silently switching to keyed focus. Otherwise
+/// `handle.is_focused()` would check a different handle from the one the
+/// element uses.
 fn tracked_focus(
     runtime: &Rc<ShellRuntime>,
     behavior: &Behavior,
@@ -1660,13 +1515,11 @@ fn resolve_focus(
     resolved
 }
 
-/// GPUI's own focus builders, for elements that carry no focus wiring of their
-/// own.
+/// Applies GPUI focus settings to elements that rely on GPUI for focus.
 ///
-/// Base's controls do — `Button`, `Checkbox`, `Radio`, `Toggle`, `Switch` and
-/// `Link` each have an inherent `tab_index` and `tab_stop` feeding the handle
-/// they build in their own `render` — so those call theirs instead. Using this
-/// on one of them would set a field that `render` overwrites a moment later.
+/// `Button`, `Checkbox`, `Radio`, `Toggle`, `Switch`, and `Link` use their own
+/// `tab_index` and `tab_stop` builders. Their `render` methods build the focus
+/// handle and would overwrite any setting applied here.
 fn with_gpui_focus<E: InteractiveElement>(
     element: E,
     behavior: &Behavior,
@@ -1674,13 +1527,8 @@ fn with_gpui_focus<E: InteractiveElement>(
 ) -> E {
     let mut element = element;
     match focus {
-        // Once an element tracks a handle, `Interactivity`'s own `tab_index`
-        // and `tab_stop` are never read again: GPUI applies them only on the
-        // path where it has to create a handle itself (`div.rs`, "ensure we
-        // store a focus handle in our element state"). Setting them on the
-        // element instead of the handle would leave a tab stop that is not one
-        // — the exact silence this method exists to remove — so they go on the
-        // handle, which is what base's own controls do with theirs.
+        // Set `tab_index` and `tab_stop` on the tracked handle. GPUI reads
+        // them from `Interactivity` only when it creates the handle itself.
         Some(handle) => {
             let mut handle = handle.clone();
             if let Some(index) = behavior.tab_index {
@@ -1705,23 +1553,15 @@ fn with_gpui_focus<E: InteractiveElement>(
     element
 }
 
-/// GPUI's own input listeners, for the components that can carry them.
+/// Installs the keyboard and pointer listeners together so a component cannot
+/// omit half of its input support. GPUI listeners require
+/// `InteractiveElement`. The `on_prepaint` canvas that records the bounds
+/// needs `ParentElement`.
 ///
-/// One function for the whole family rather than one per kind. The alternative
-/// was tried: the keyboard was factored out here while the pointer stayed
-/// inline in the `div` arm, so every component this was applied to answered
-/// keys and silently ignored presses — while the table saying which components
-/// honour "input" claimed all of it.
-///
-/// The bound is `InteractiveElement + ParentElement`: the listeners need the
-/// first and the bounds capture needs the second, because `on_prepaint` is a
-/// canvas child.
-///
-/// Wired is not the same as reachable. A key event travels the focus path and
-/// a pointer event travels the hitbox, so a component that accepts no script
-/// focus handle — `Tab` — hears presses and never hears keys, however well
-/// both are wired here. That is a property of the component, reported where
-/// focus is.
+/// Pointer events depend on the hitbox and key events follow the focus path. A
+/// `Tab` accepts no script focus handle, so it receives pointer presses but
+/// not key events even with both listeners installed. The focus check reports
+/// this limitation.
 fn with_input_handlers<E>(element: E, behavior: &Behavior, runtime: &Rc<ShellRuntime>) -> E
 where
     E: InteractiveElement + ParentElement,
@@ -1786,11 +1626,9 @@ where
                 let Some(runtime) = runtime.upgrade() else {
                     return;
                 };
-                // A line delta is converted here rather than in the script,
-                // because the line height it needs is the window's and a
-                // script has no way to ask for it. Both delta shapes therefore
-                // arrive as pixels, and `delta_lines` keeps the original when
-                // there was one.
+                // Convert lines to pixels using the window's line height so
+                // the script always gets pixel deltas. Keep the original line
+                // counts in `delta_lines` when available.
                 let line_height = window.line_height();
                 runtime.dispatch_scroll_wheel(
                     callback,
@@ -1804,16 +1642,11 @@ where
         }
     }
 
-    // The context has to be installed before the listeners for the same reason
-    // GPUI's own components do it in that order: a keymap predicate is matched
-    // against the context stack of the element the dispatch reached, so an
-    // element that names its context after registering a listener is an
-    // element whose own bindings do not see it.
+    // Install the key context before the listeners so keymap predicates can
+    // match against it.
     if let Some(context) = behavior.key_context.as_deref() {
-        // Parsed rather than taken: a key context is a predicate grammar, not
-        // a name, and `"my pane"` is not one. Reported rather than refused,
-        // because the element is otherwise fine and losing a whole frame to a
-        // typo in a context string is the worse trade.
+        // Parse the context with GPUI. Log a malformed context but keep the
+        // element and the rest of the frame.
         match gpui::KeyContext::try_from(context) {
             Ok(context) => element = element.key_context(context),
             Err(error) => {
@@ -1821,22 +1654,13 @@ where
             }
         }
     }
-    // One GPUI listener for every action this element handles, rather than one
-    // per action, and the difference is not tidiness.
+    // Use one GPUI listener for all actions on this element. GPUI matches by
+    // `TypeId` and normally stops bubbling after the first match. Since every
+    // script action is a `ShellAction`, separate listeners would let the first
+    // one swallow actions meant for the others.
     //
-    // GPUI matches an action listener by `TypeId` and, during the bubble
-    // phase, stops the dispatch after the first listener it finds: an action
-    // is handled once, by the innermost element that claims it. That is right
-    // when every action is its own Rust type, which is how GPUI's own actions
-    // work. Every script action is one `ShellAction`, so two registrations on
-    // one element would be two listeners with the same `TypeId` — and the
-    // first would swallow every action, including the ones meant for the
-    // second, which would then never run at all.
-    //
-    // So the routing that GPUI does by type is done here by id, in one
-    // listener. An action this element does not handle re-opens propagation,
-    // which is what lets it carry on to an element further out — the behavior
-    // a per-action listener would have had.
+    // Route by ID instead. Resume propagation for unknown IDs so an ancestor
+    // can handle them.
     if !behavior.on_action.is_empty() {
         let runtime = Rc::downgrade(runtime);
         let handlers: SmallVec<[(SharedString, CallbackId); 1]> = behavior.on_action.clone();
@@ -1856,11 +1680,9 @@ where
     element
 }
 
-/// One dispatch for the three press-and-release builders.
-///
-/// `MouseDownEvent` and `MouseUpEvent` are different types carrying the same
-/// four fields, and `on_mouse_down_out` produces the first — so one small
-/// trait over both beats writing the same six lines three times.
+/// Dispatches mouse presses and releases through the four fields shared by
+/// `MouseDownEvent` and `MouseUpEvent`. `on_mouse_down_out` also uses
+/// `MouseDownEvent`.
 fn dispatch_mouse_button<E: MouseButtonEventFields>(
     runtime: &std::rc::Weak<ShellRuntime>,
     callback: CallbackId,
@@ -1914,23 +1736,10 @@ macro_rules! mouse_button_event_fields {
 mouse_button_event_fields!(gpui::MouseDownEvent);
 mouse_button_event_fields!(gpui::MouseUpEvent);
 
-/// Reports the input behaviors a component does not wire.
-///
-/// The same problem `tooltip` has, and the same answer: these are GPUI's own
-/// `InteractiveElement` builders, and the shell installs them on the one
-/// element it fully owns — a plain `div`, `h_flex` or `v_flex`. Every other
-/// component builds its own base type and hangs its own listeners on it, so a
-/// handler written there would be recorded in the description and never reach
-/// GPUI.
-///
-/// Saying so is not a consolation prize. `Button.new("save").on_key_down(...)`
-/// is a reasonable thing for a script author to write, it reads as though it
-/// works, and the failure is a key that does nothing — which looks like a bug
-/// in their own code for as long as it takes them to find this. A line in the
-/// log names the cause and the workaround in one place.
-///
-/// Widening this is one call per component rather than a new mechanism, the
-/// same as [`components::tooltip::warn_unhonoured_tooltip`] says of its own.
+/// Warns when a component cannot use an input handler. A script can still
+/// record the call, but the listener would never reach GPUI. The log names the
+/// method and suggests moving it to a wrapper. See also
+/// [`components::tooltip::warn_unhonoured_tooltip`].
 fn warn_unhonoured_input(component: &Component, behavior: &Behavior) {
     if honours_input(component) {
         return;
@@ -1959,19 +1768,12 @@ fn warn_unhonoured_input(component: &Component, behavior: &Behavior) {
     }
 }
 
-/// The components [`with_input_handlers`] is applied to.
+/// Returns whether the shell calls [`with_input_handlers`] for this component.
 ///
-/// Every one implements `InteractiveElement` and `ParentElement`, which is what
-/// the listeners and the bounds capture need, and every one is something a
-/// script puts input on. The rest either build no interactive base
-/// (`Collapsible`, `Progress`) or own the keyboard themselves (`Input`,
-/// `Select`, `OtpInput`), where a second set of listeners would fight the
-/// first. Widening this is one call per component, not a new mechanism.
-///
-/// Wired is not the same as reachable. A key event travels the focus path, so
-/// a component that accepts no script focus handle — `Tab` — hears presses and
-/// never hears keys. That is a property of the component, reported where focus
-/// is, not something this list can express.
+/// Some components have no interactive base element (`Collapsible` and
+/// `Progress`). Others already handle keyboard input (`Input`, `Select`, and
+/// `OtpInput`), so a second set of listeners would conflict. To add support
+/// for another component, add it here and call the helper in its builder.
 fn honours_input(component: &Component) -> bool {
     matches!(
         component,
@@ -2004,12 +1806,9 @@ fn with_aria<E: StatefulInteractiveElement>(element: E, behavior: &Behavior) -> 
     element
 }
 
-/// Reports focus and accessibility calls a component cannot honour.
-///
-/// Each bound component wires the subset base gives it a builder for; the rest
-/// would be set on an `Interactivity` the component's own `render` overwrites,
-/// which is a method that looks bound and does nothing. `honoured` lists what
-/// this one does wire, so the warning names only what was actually lost.
+/// Warns about unsupported focus and accessibility settings. `honoured` lists
+/// the settings the component applies through its own builders. Its `render`
+/// method would overwrite the rest on `Interactivity`.
 fn warn_unhonoured_a11y(behavior: &Behavior, component: &str, honoured: &[&str]) {
     let asked = [
         ("track_focus", behavior.focus_handle.is_some()),
@@ -2033,16 +1832,11 @@ fn warn_unhonoured_a11y(behavior: &Behavior, component: &str, honoured: &[&str])
     }
 }
 
-/// A plain `div` becomes stateful when a state style needs an identity, or when
-/// the script named it.
-///
-/// A script-given name wins, because it is the only identity that survives the
-/// script reordering its own tree. Without one the identity is the node's
-/// address in the description, which is stable for as long as the snapshot lives
-/// and across rebuilds only while the tree keeps its shape.
-// Nine arguments, because a scroll area now also has to reach window element
-// state for the position it shares with an explicit `Scrollbar`. Bundling them
-// into a struct would move the same nine values one line up and no further.
+/// Assigns an id to a `div` if the script names it or its styles or
+/// behavior require one. Prefer the name. A node's position is stable for
+/// the life of the snapshot but can change when the script reorders the tree.
+// A scroll area needs window element state to share its position with an
+// explicit `Scrollbar`.
 #[allow(clippy::too_many_arguments)]
 fn flex_element(
     runtime: &Rc<ShellRuntime>,
@@ -2079,10 +1873,9 @@ fn flex_element(
 
     let scroll_x = behavior.scroll_x;
     let scroll_y = behavior.scroll_y;
-    // A plain element has no focus or role of its own, so GPUI's builders are
-    // the whole of what it can carry — and they are exactly what a script
-    // needs to build the thing base has no component for: a listbox option, a
-    // toolbar, a composite whose keyboard focus stays on its container.
+    // Plain elements have no implicit focus or role. Scripts can use GPUI's
+    // builders to define a listbox option, a toolbar, or a composite that
+    // keeps focus on its container.
     let focus = tracked_focus(runtime, &behavior, "div");
     let identity = element_id(id, behavior.key.clone());
     let stateful = element.id(identity.clone());
@@ -2143,11 +1936,9 @@ fn flex_element(
             (false, false) => stateful.into_any_element(),
         };
     }
-    // The scroll position lives in window element state under this element's
-    // own identity, which is the slot an explicit `Scrollbar` elsewhere in the
-    // tree looks in when the script gives it the same name. The
-    // `overflow_*_scrollbar` path above is deliberately left out of this: its
-    // `Scrollable` owns a position of its own, on the inner area it builds.
+    // An explicit `Scrollbar` with the same name reads the scroll position
+    // from this element's window state. With `overflow_*_scrollbar`, the inner
+    // `Scrollable` manages its own position instead.
     let stateful = match (scroll_x, scroll_y) {
         (true, true) => {
             components::scrollbar::track_scroll_position(stateful, &identity, window, cx)
@@ -2166,12 +1957,10 @@ fn flex_element(
     finish(stateful, refinement, children)
 }
 
-/// Whether a hover transition from this snapshot still describes the pointer.
-///
-/// GPUI can deliver an outgoing snapshot's `false` after a callback rebuilt
-/// the element under a stationary pointer. The outgoing bounds still describe
-/// that pointer, so only that exit is stale; entries and exits outside the box
-/// remain real transitions.
+/// Returns whether to dispatch a hover transition. A callback can rebuild an
+/// element under a stationary pointer before GPUI delivers the old snapshot's
+/// exit event. Ignore that exit if the pointer is still inside the old bounds.
+/// Keep all entries and exits outside those bounds.
 fn should_dispatch_hover(
     hovered: bool,
     bounds: Option<Bounds<Pixels>>,
@@ -2180,11 +1969,8 @@ fn should_dispatch_hover(
     hovered || !bounds.is_some_and(|bounds| bounds.contains(&mouse_position))
 }
 
-/// Materializes the children of a described node.
-///
-/// For a slot a component resolves itself rather than receiving as a finished
-/// element: the node is read back for its own type and styles, and its
-/// children still have to be built the ordinary way.
+/// Builds the children of a slot whose parent resolves the slot type and
+/// styles itself.
 pub(in crate::materialize) fn materialize_children(
     runtime: &Rc<ShellRuntime>,
     snapshot: Option<&RenderSnapshot>,
@@ -2203,34 +1989,18 @@ pub(in crate::materialize) fn materialize_children(
         .collect()
 }
 
-/// A slot node's own styles, with its motion sampled and its leftovers named.
+/// Resolves slot styles, behavior, and nested slots. Samples motion under the
+/// same element id as an ordinary node. Without this step, a call like
+/// `AccordionPanel.new().transition("height", ...)` would register a
+/// transition without animating the panel.
 ///
-/// # Not covered by a test, and why
+/// All slot builders use this helper to sample motion. The sampler needs the
+/// current element during `request_layout`, `prepaint`, or `paint`. Tests that
+/// inspect the description tree cannot see the resulting refinement.
 ///
-/// The sampling is the part that matters and the part nothing here can assert.
-/// It shows up only in the refinement after materialize, which this suite
-/// cannot read — it reads description trees — and it cannot be called from a
-/// unit test either: the motion sampler keys its state off the element being
-/// laid out and refuses to run outside `request_layout`, `prepaint` or `paint`.
-/// Reading the resulting geometry would need every script element to carry a
-/// `debug_bounds` marker, which is a debugging feature rather than a fix.
-///
-/// So what stands in for a test is that there is one of these rather than five
-/// copies. The bug this replaced was five resolvers that each read the
-/// refinement and ignored the motion beside it; a single function cannot drift
-/// from itself.
-///
-/// The two things a slot resolver would otherwise silently drop. Motion is the
-/// one that bites: `AccordionPanel.new().transition("height", ...)` is the most
-/// ordinary thing anyone writes on an accordion, and a resolver that read only
-/// the refinement would record it and animate nothing. It is sampled against
-/// the same identity an ordinary node's is, so a slot animates exactly as it
-/// would anywhere else.
-///
-/// State styles are reported rather than applied. Every type these resolvers
-/// rebuild is a `RenderOnce` the shell hands finished values to, so there is no
-/// `Interactivity` on this side to attach a hover to — the same position
-/// `Collapsible` and `Switch` are already in, and the same answer: say so.
+/// Report unsupported state styles. The shell hands finished values to
+/// `RenderOnce` components and has no `Interactivity` to attach hover, active,
+/// or focus styles to.
 pub(in crate::materialize) fn resolve_slot(
     arena: &SpecArena,
     slot: SpecId,
@@ -2263,8 +2033,8 @@ pub(in crate::materialize) fn resolve_slot(
     (refinement, behavior, inner)
 }
 
-/// Takes the `SpecId` filling `name`, for a component that resolves its own
-/// slots rather than receiving them materialized.
+/// Takes the `SpecId` from the named slot so the component can build it
+/// itself.
 pub(in crate::materialize) fn take_slot_spec(slots: &mut SlotSpecs, name: &str) -> Option<SpecId> {
     slots
         .iter()
@@ -2272,7 +2042,7 @@ pub(in crate::materialize) fn take_slot_spec(slots: &mut SlotSpecs, name: &str) 
         .map(|index| slots.remove(index).1)
 }
 
-/// Takes the element filling `name`, leaving any other slot for its own reader.
+/// Removes and returns the element in the named slot, if present.
 fn take_slot(slots: &mut Slots, name: &str) -> Option<AnyElement> {
     slots
         .iter()
@@ -2280,11 +2050,8 @@ fn take_slot(slots: &mut Slots, name: &str) -> Option<AnyElement> {
         .map(|index| slots.remove(index).1)
 }
 
-/// Slots nothing rendered.
-///
-/// Filling a slot detaches the element from the tree, so a slot the component
-/// does not read is not content in the wrong place — it is content that
-/// disappears, which is worth more than silence.
+/// Warns about unused slots. Filling a slot detaches its content from the
+/// tree, so the content disappears if the component ignores it.
 fn warn_unread_slots(slots: &Slots, component: &str) {
     for (name, _) in slots.iter() {
         tracing::warn!(
@@ -2341,13 +2108,7 @@ fn motion_element_id(
         | Component::Popup(id)
         | Component::Select(id)
         | Component::Combobox(id)
-        // An or-pattern has to agree on the bindings it makes, not on how many
-        // fields each variant carries, so the picker's focus handle costs it
-        // nothing to sit here.
         | Component::DatePicker(id, _) => gpui::ElementId::Name(id.clone().into()),
-        // One arm for all seven: an or-pattern only has to agree on the
-        // bindings it makes, not on how many fields each variant carries, so
-        // the indexed three sit here beside the rest.
         Component::Table(id)
         | Component::TableHeader(id)
         | Component::TableBody(id)
@@ -2356,18 +2117,15 @@ fn motion_element_id(
         | Component::TableHead(id, _)
         | Component::TableCell(id, _) => gpui::ElementId::Name(id.clone().into()),
         Component::Scrollbar(id) => gpui::ElementId::Name(id.clone().into()),
-        // The list's name is also the name a `Scrollbar` pairs with and the
-        // key its scroll position is filed under, so motion has to follow the
-        // same name rather than a tree position.
+        // Use the same name for motion, scrollbar pairing, and scroll position
+        // so they survive a reorder.
         Component::VirtualList(spec) => gpui::ElementId::Name(spec.id().to_owned().into()),
         Component::List(spec) => gpui::ElementId::Name(spec.id().to_owned().into()),
-        // The group's id is also where base files the panel sizes, so motion
-        // has to key off the same name rather than a tree position.
+        // Use the group ID for both motion and panel sizes.
         Component::Resizable(id, _) => gpui::ElementId::Name(id.clone().into()),
-        // One state, four parts, so the handle alone would give all four the
-        // same motion channel. `SliderThumb` is left out on purpose: a range
-        // slider has two of them on one state, so the thumb keeps the script's
-        // `id(...)` and falls through to the address below.
+        // Slider parts share a handle but need separate motion channels. A
+        // range slider also has two thumbs, so let `SliderThumb` use the
+        // script's `id(...)` or the fallback address below.
         Component::Slider(handle) => {
             gpui::ElementId::NamedInteger("gpui-shell-slider".into(), *handle)
         }
@@ -2492,14 +2250,9 @@ pub(in crate::materialize) fn resolve_ops(
                     "hover" => states.hover = Some(resolved),
                     "active" => states.active = Some(resolved),
                     "focus" => states.focus = Some(resolved),
-                    // Not a runtime state at all: the one style from which
-                    // a component draws a box of its own. It rides the same op
-                    // because what it collects is a refinement built from the
-                    // ordinary style methods, which is what a state style is.
+                    // Range and OTP styles use the state-style operation
+                    // because they also collect ordinary style refinements.
                     "range_style" => behavior.range_style = Some(resolved),
-                    // The three an `OtpInput` draws its own boxes from. Same
-                    // op, same reason: what they collect is a refinement built
-                    // from the ordinary style methods.
                     "cell_style" => behavior.cell_style = Some(resolved),
                     "cell_active_style" => behavior.cell_active_style = Some(resolved),
                     "caret_style" => behavior.caret_style = Some(resolved),
@@ -2514,10 +2267,8 @@ pub(in crate::materialize) fn resolve_ops(
                 "on_key_down" => behavior.on_key_down = Some(*id),
                 "on_key_up" => behavior.on_key_up = Some(*id),
                 "on_modifiers_changed" => behavior.on_modifiers_changed = Some(*id),
-                // The button is carried in the op name rather than beside it:
-                // `SpecOp::Callback` is a `&'static str` and a handle, and
-                // three fixed names cost nothing next to widening every op to
-                // carry an argument only these four use.
+                // Encode the mouse button in the name so `SpecOp::Callback`
+                // still needs only a static string and a handle.
                 "on_mouse_down_left" => behavior.on_mouse_down.push((MouseButton::Left, *id)),
                 "on_mouse_down_right" => behavior.on_mouse_down.push((MouseButton::Right, *id)),
                 "on_mouse_down_middle" => behavior.on_mouse_down.push((MouseButton::Middle, *id)),
@@ -2547,9 +2298,8 @@ pub(in crate::materialize) fn resolve_ops(
                 behavior.on_action.push((id.clone(), *callback))
             }
             SpecOp::RegisteredMethod(_) => {}
-            // Filling the same slot twice replaces it, the way a second
-            // `open(...)` replaces the first: the last call in the chain is
-            // what the script meant.
+            // If a chain sets the same slot more than once, the last call
+            // wins.
             SpecOp::Slot(name, slot) => match slots.iter_mut().find(|(held, _)| held == name) {
                 Some(existing) => existing.1 = *slot,
                 None => slots.push((*name, *slot)),
@@ -2727,9 +2477,8 @@ fn sample_pixels(
     }
 }
 
-/// Resolves a detached state node into a refinement. Only style ops are
-/// meaningful there; anything else is a script mistake already reported at the
-/// call site.
+/// Resolves a detached state node into a style refinement. The call site
+/// already reports operations other than styling.
 fn resolve_state(arena: &SpecArena, node: SpecId) -> StyleRefinement {
     let Some(node) = arena.node(node) else {
         return StyleRefinement::default();
@@ -2750,22 +2499,15 @@ fn resolve_state(arena: &SpecArena, node: SpecId) -> StyleRefinement {
     refinement
 }
 
-/// A count of rows or columns, clamped at zero.
-///
-/// A negative total is not a table one row shorter than it says; it is a
-/// number the script computed wrongly, and announcing "row 3 of 0" is the
-/// least confusing thing to do with it.
+/// Reads a row or column count. A negative total is announced as zero.
 fn whole_count(args: &[Bridged]) -> Option<usize> {
     args.first()
         .and_then(|value| value.as_f32().ok())
         .map(|count| count.max(0.0) as usize)
 }
 
-/// A duration a script gave in milliseconds, clamped at zero.
-///
-/// Milliseconds because that is what `transition` and a toast's `timeout`
-/// already take, and a script that has to remember which host call wants
-/// seconds has been given two grammars for one idea.
+/// Reads a duration in milliseconds, the same unit as `transition` and a
+/// toast's `timeout`. Negative durations become zero.
 fn milliseconds(args: &[Bridged]) -> Option<Duration> {
     args.first()
         .and_then(|value| value.as_f32().ok())
@@ -2778,13 +2520,9 @@ fn checked_milliseconds(ms: f64) -> Option<Duration> {
         .flatten()
 }
 
-/// Every anchor name a script may pass to `anchor(...)`, in the order
-/// `gpui::Anchor` declares them.
-///
-/// Written out rather than derived: GPUI has no name table for `Anchor`, and
-/// the script API is the snake_case spelling of the variant. One list serves
-/// the parser below, the check the prelude makes at the call site, and the
-/// union `gpui-kit.d.ts` declares — so the three cannot drift.
+/// The names `anchor(...)` accepts in `gpui::Anchor` declaration order. GPUI
+/// provides no name table. The prelude and `gpui-kit.d.ts` use these names,
+/// and `anchor_from_name` must recognize each one.
 pub(crate) const ANCHOR_NAMES: [&str; 8] = [
     "top_left",
     "top_right",
@@ -2796,7 +2534,7 @@ pub(crate) const ANCHOR_NAMES: [&str; 8] = [
     "right_center",
 ];
 
-/// The anchor a script named, or `None` if no variant spells it.
+/// Returns the matching anchor or `None` for an unknown name.
 pub(crate) fn anchor_from_name(name: &str) -> Option<gpui::Anchor> {
     match name {
         "top_left" => Some(gpui::Anchor::TopLeft),
@@ -2811,13 +2549,10 @@ pub(crate) fn anchor_from_name(name: &str) -> Option<gpui::Anchor> {
     }
 }
 
-/// Reports the styling and the children a component with no surface of its own
-/// cannot take.
-///
-/// `Popover` and `HoverCard` are behavior, not boxes: neither implements
-/// `Styled` or `ParentElement`, because what is on screen is the trigger and
-/// the content and the script owns both. A style call here is not a style in
-/// the wrong place — it is a style that disappears.
+/// Warns about styles and children on components that have no surface of their
+/// own. Neither `Popover` nor `HoverCard` implements `Styled` or
+/// `ParentElement`. Apply styles and add children to the trigger or content
+/// instead.
 fn warn_without_surface(
     component: &str,
     refinement: &StyleRefinement,
@@ -2845,11 +2580,9 @@ fn warn_without_surface(
     }
 }
 
-/// Reports builder methods a component does not have.
-///
-/// Every element shares one prototype, so a delay reaches a popover and an
-/// overlay reaches a hover card. Dropping the call in silence would leave a
-/// popover that never opens on the right button looking like a positioning bug.
+/// Warns about unsupported builder calls. All elements share one prototype, so
+/// scripts can set a hover delay on a popover or an overlay on a hover card
+/// even though the component ignores the setting.
 fn warn_unsupported(component: &str, methods: &[(&str, bool)]) {
     for (method, called) in methods {
         if *called {
@@ -2861,13 +2594,12 @@ fn warn_unsupported(component: &str, methods: &[(&str, bool)]) {
     }
 }
 
-/// The dock command one chrome method names, or `None` for a method that is
-/// not one.
+/// Returns whether a chrome method names a dock command.
 ///
-/// Every one of them takes the dock handle first, because a command is resolved
-/// against the contexts of *that* area — the script passes the container object
-/// it was handed, and the prelude unpacks the handle out of it. What follows
-/// names the container inside the area: a group's node or a dock's placement.
+/// Each command starts with a handle for the dock area whose contexts it uses.
+/// The prelude extracts the handle from the container object passed by the
+/// script. The next argument identifies the group node or dock placement
+/// within that area.
 fn is_dock_command(name: &str) -> bool {
     matches!(
         name,
@@ -2915,8 +2647,7 @@ fn dock_action(name: &str, args: &[Bridged]) -> Option<crate::dock::DockAction> 
             node: node()?,
             index: whole(2)?,
         },
-        // The one optional argument in the set: a tab bar that names no slot
-        // means "append", which is what a drop past the last tab is.
+        // A drop past the last tab has no index and appends the panel.
         "drop_tab" => DockCommand::DropTab {
             node: node()?,
             index: whole(2),
@@ -2952,9 +2683,8 @@ pub(crate) fn dock_placement(name: &str) -> Option<gpui_base::dock::DockPlacemen
 
 fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
     let flag = args.first().map(Bridged::is_truthy);
-    // Before the table below, and with its own early return: a dock command
-    // that failed to parse must not fall through to a name-keyed match whose
-    // last arm is `accessibility_label`.
+    // Handle dock commands separately so a malformed one can't fall through to
+    // the ordinary behavior handlers.
     if is_dock_command(name) {
         match dock_action(name, args) {
             Some(action) => behavior.dock_commands.push(action),
@@ -3025,8 +2755,7 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
             behavior.scrollbar = true;
         }
         "mode" => {
-            // Only an explicit mode is recorded: unset means the theme's own
-            // projection, which is what the rest of the application follows.
+            // Leave the mode unset to follow the theme.
             behavior.scrollbar_mode =
                 args.first()
                     .and_then(|value| value.as_str().ok())
@@ -3038,8 +2767,8 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
                     });
         }
         "scroll_size" => {
-            // Both halves or neither: one axis sized by the script and the
-            // other by the scroll area is a thumb that lies about one of them.
+            // Accept both dimensions together so the thumb reflects one
+            // consistent size.
             let width = args.first().and_then(|value| value.as_f32().ok());
             let height = args.get(1).and_then(|value| value.as_f32().ok());
             if let (Some(width), Some(height)) = (width, height) {
@@ -3056,17 +2785,15 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
                 .map(gpui::px);
         }
         "size_range" => {
-            // The floor is required and the ceiling optional, because that is
-            // the shape of the constraint: a panel always has a minimum — base's
-            // own is `PANEL_MIN_SIZE` — and usually no maximum at all.
+            // Every panel has a minimum size (`PANEL_MIN_SIZE` by default). A
+            // maximum is optional.
             if let Some(min) = args.first().and_then(|value| value.as_f32().ok()) {
                 let max = args.get(1).and_then(|value| value.as_f32().ok());
                 behavior.size_range = Some(gpui::px(min)..max.map_or(Pixels::MAX, gpui::px));
             }
         }
         "set_position" => {
-            // Both halves or neither: "tab 2 of" announces nothing a reader
-            // can place, so a malformed pair is dropped rather than halved.
+            // An announcement needs both the position and the total.
             let position = args.first().and_then(|value| value.as_f32().ok());
             let size = args.get(1).and_then(|value| value.as_f32().ok());
             if let (Some(position), Some(size)) = (position, size) {
@@ -3074,9 +2801,7 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
             }
         }
         "axis" => {
-            // Only an explicit value is recorded: each grouping container has
-            // its own default orientation, and substituting one of ours would
-            // be a choice base did not make.
+            // Each grouping container supplies its own default orientation.
             behavior.axis = args
                 .first()
                 .and_then(|value| value.as_str().ok())
@@ -3086,16 +2811,10 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
                     _ => None,
                 });
         }
-        // A handle crosses the bridge as a JavaScript number, which is exact
-        // to 53 bits — the layout `EntityHandle` was chosen for. Anything else
-        // reaching here is a host bug, and dropping it is what makes the
-        // element fall back to base's own keyed focus rather than track a
-        // handle nobody named.
-        // Same shape as `track_focus` below, and same reasoning: a handle
-        // crosses as a JavaScript number, and anything else reaching here is a
-        // host bug. Dropping it leaves the list on the scroll position keyed by
-        // its own name, which still scrolls — it just cannot be driven from the
-        // script.
+        // `EntityHandle` fits in the 53 bits of integer precision in a
+        // JavaScript number. Ignore malformed arguments to `track_scroll` and
+        // `track_focus`. The list can still scroll using its own keyed
+        // position, and Base provides its usual keyed focus.
         "track_scroll" => {
             behavior.virtual_scroll = match args.first() {
                 Some(Bridged::Number(handle)) if *handle >= 0.0 && handle.fract() == 0.0 => {
@@ -3147,9 +2866,8 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
         "open" => behavior.open = Some(flag.unwrap_or(true)),
         "default_open" => behavior.default_open = flag.unwrap_or(true),
         "overlay_closable" => behavior.overlay_closable = Some(flag.unwrap_or(true)),
-        // Only an explicit value is recorded, as with `axis`: a popover anchors
-        // top-left and a hover card top-center, and substituting one of ours
-        // would be a choice base did not make.
+        // Keep the default anchor unless the script overrides it. Popovers
+        // default to top left and hover cards to top center.
         "anchor" => {
             behavior.anchor = args
                 .first()
@@ -3268,13 +2986,9 @@ mod motion_identity_tests {
         assert!(matches!(motions[0].policy, MotionPolicy::Spring { .. }));
     }
 
-    /// The accessibility calls land on the fields GPUI reads them back from.
-    ///
-    /// Asserted on the concrete element rather than end to end, because
-    /// `AnyElement` does not forward `a11y_role` or `write_a11y_info` — it
-    /// captures them while prepainting into a tree a test outside GPUI cannot
-    /// reach. This is the level base tests its own controls at, and for the
-    /// same reason.
+    /// Check the concrete element as Base does for its controls. `AnyElement`
+    /// doesn't forward `a11y_role` or `write_a11y_info`. During prepaint it
+    /// records the results in a tree only GPUI can inspect.
     #[test]
     fn accessibility_calls_land_where_gpui_reads_them() {
         use gpui::Element as _;
@@ -3296,8 +3010,8 @@ mod motion_identity_tests {
         assert_eq!(node.is_selected(), Some(true));
     }
 
-    /// A tracked handle carries the tab order, because the element stops
-    /// carrying it the moment there is a handle to carry it instead.
+    /// When an element tracks a focus handle, GPUI takes the tab order from
+    /// the handle instead of the element.
     #[gpui::test]
     fn a_tracked_handle_carries_the_tab_order_the_element_would_have(
         cx: &mut gpui::TestAppContext,
@@ -3307,15 +3021,15 @@ mod motion_identity_tests {
         let mut behavior = Behavior::default();
         apply_behavior(&mut behavior, "tab_index", &[Bridged::Number(3.0)]);
         let _ = with_gpui_focus(div().id("custom"), &behavior, Some(&handle));
-        // Cloning re-reads the window's focus map, which is where the builders
-        // write and where the tab order is read from.
+        // Cloning the handle reads the window's focus map after the builders
+        // have updated it.
         assert_eq!(handle.clone().tab_index, 3);
         assert!(
             handle.clone().tab_stop,
             "a tab index implies a tab stop, as GPUI's own does"
         );
 
-        // And an explicit refusal still wins over that implication.
+        // `tab_stop(false)` cancels the implicit tab stop.
         let mut behavior = Behavior::default();
         apply_behavior(&mut behavior, "tab_index", &[Bridged::Number(3.0)]);
         apply_behavior(&mut behavior, "tab_stop", &[Bridged::Bool(false)]);
@@ -3323,10 +3037,8 @@ mod motion_identity_tests {
         assert!(!handle.clone().tab_stop);
     }
 
-    /// One written list of anchors serves the parser, the check the prelude
-    /// makes at the call site and the union in `gpui-kit.d.ts`. A declared name
-    /// that does not parse is a name a script could type and the runtime would
-    /// silently drop.
+    /// A name accepted by the prelude and TypeScript but missing from the
+    /// parser would have no effect at runtime.
     #[test]
     fn every_declared_anchor_name_parses_back_to_a_variant() {
         for name in ANCHOR_NAMES {
@@ -3344,9 +3056,8 @@ mod motion_identity_tests {
         assert_eq!(anchor_from_name(""), None);
     }
 
-    /// `open` is three-valued because a popover is uncontrolled until the
-    /// script says otherwise, and "never said" has to be distinguishable from
-    /// "said false" for `default_open` to mean anything.
+    /// `default_open` applies when the script omits `open`, not when it
+    /// explicitly sets `open(false)`.
     #[test]
     fn an_unsaid_open_state_is_not_a_closed_one() {
         let mut behavior = Behavior::default();
@@ -3362,8 +3073,7 @@ mod motion_identity_tests {
         apply_behavior(&mut behavior, "open_delay", &[Bridged::Number(250.0)]);
         assert_eq!(behavior.open_delay, Some(Duration::from_millis(250)));
 
-        // A negative delay is a number the script computed wrongly, not a
-        // request to open before the pointer arrives.
+        // Clamp negative delays to zero.
         apply_behavior(&mut behavior, "close_delay", &[Bridged::Number(-5.0)]);
         assert_eq!(behavior.close_delay, Some(Duration::ZERO));
     }
@@ -3394,11 +3104,9 @@ mod motion_identity_tests {
     }
 }
 
-/// Hands a resizable group's panel sizes, in pixels, to the script.
-///
-/// Base's own callback is given the `ResizableState` entity; a script has no
-/// handle for one, and the sizes are the whole of what that entity is read for
-/// here.
+/// Reports the panel sizes of a resizable group in pixels. Base supplies the
+/// `ResizableState` entity, but the script has no handle to it and needs only
+/// the sizes.
 fn dispatch_resize(
     runtime: &Weak<ShellRuntime>,
     callback: CallbackId,
@@ -3425,12 +3133,9 @@ fn dispatch_change(
     runtime.dispatch_change(callback, checked, window, cx);
 }
 
-/// A callback with nothing to report but that it happened.
-///
-/// `on_confirm` and `on_dismiss` carry no payload: the combobox root holds no
-/// value, so the only news is the action itself. The script still receives the
-/// `(payload, cx)` pair every other handler takes, with an empty payload, so
-/// that a handler written as `(_, cx) => …` reads the same everywhere.
+/// Dispatches `on_confirm` or `on_dismiss` with an empty payload. The combobox
+/// root holds no value. Keeping the usual `(payload, cx)` signature lets
+/// scripts write `(_, cx) => …` for either event.
 fn dispatch_signal(
     runtime: &Weak<ShellRuntime>,
     callback: CallbackId,

@@ -1,5 +1,5 @@
-//! Runs the Shell story in a window of its own. It lives here and not in the
-//! gallery because the gallery's workspace has no git dependencies.
+//! Runs the Shell story in its own window. Keeping it in the shell workspace
+//! keeps Git dependencies out of the gallery's workspace.
 
 use gpui_component_story::{StoryContainer, create_new_window, init};
 use gpui_kit::assets::AllAssets;

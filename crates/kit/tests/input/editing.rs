@@ -541,7 +541,7 @@ fn clipboard_normalization_preserves_tabs_and_unicode_graphemes(cx: &mut TestApp
             assert_edit(&input, value, end..end, end, cx);
             window.press("left", cx);
             // Arrow selection advances by Unicode scalar, so select the woman,
-            // joiner and laptop before replacing the complete pasted sequence.
+            // joiner, and laptop before replacing the complete pasted sequence.
             for _ in 0..3 {
                 window.press("shift-left", cx);
             }

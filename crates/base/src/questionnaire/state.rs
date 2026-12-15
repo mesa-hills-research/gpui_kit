@@ -29,7 +29,7 @@ struct ItemRuntime {
     input_focus_handle: Option<FocusHandle>,
 }
 
-/// Owns questionnaire answers, validation, navigation and focus state.
+/// Owns questionnaire answers, validation, navigation, and focus state.
 pub struct QuestionnaireState {
     items: Vec<QuestionnaireItemDefinition>,
     runtime: Vec<ItemRuntime>,
@@ -281,8 +281,8 @@ impl QuestionnaireState {
         )
     }
 
-    /// The active validation failure for an item, if any. Base reports the
-    /// reason; the presentation layer turns a built-in reason into text.
+    /// Current validation failure for an item, if any. Base reports the reason
+    /// and the presentation layer supplies the text for built-in reasons.
     pub fn error(&self, name: &str) -> Option<&QuestionnaireValidationError> {
         self.item_ix_opt(name).and_then(|ix| self.error_at(ix))
     }
@@ -580,9 +580,9 @@ impl QuestionnaireState {
         cx.notify();
     }
 
-    /// Selects a choice, or toggles it on a multiple-answer item, without
-    /// confirming the item. Arrow-key movement inside a radio group uses this;
-    /// a person's click, Space, Enter or shortcut goes through [`Self::choose`].
+    /// Selects a choice or toggles it on a multiple-answer item without
+    /// confirming the item. Arrow keys in a radio group use this method.
+    /// Clicks, Space, Enter, and shortcuts use [`Self::choose`].
     pub fn activate_choice(
         &mut self,
         item: &str,
@@ -620,17 +620,19 @@ impl QuestionnaireState {
         Ok(())
     }
 
-    /// Applies a person's activation of a choice: a click, Space or Enter on the
-    /// focused choice, or its shortcut.
+    /// Handles a click, Space, or Enter on the focused choice, or the choice's
+    /// keyboard shortcut.
     ///
-    /// A multiple-answer item only toggles the choice. A single-answer item
-    /// selects it and then confirms the current item as [`Self::confirm_current`]
-    /// does: it moves to the next enabled item, or submits on the last one,
-    /// unless validation fails. A choice that changes the answer stays selected
-    /// on screen for a moment before the confirm runs, so the person sees what
-    /// they picked; with reduced motion the confirm runs as soon as the answer
-    /// change has been delivered. Choosing the selected answer again confirms
-    /// at once. Disabled items and choices ignore activation.
+    /// Disabled items and choices ignore activation. On a multiple-answer item,
+    /// activation only toggles the choice. On a single-answer item, it selects
+    /// the choice and confirms the current item as [`Self::confirm_current`]
+    /// does. If validation passes, the questionnaire advances to the next
+    /// enabled item or submits on the last one.
+    ///
+    /// A new selection stays on screen briefly before confirmation so the user
+    /// can see it. With reduced motion, confirmation follows delivery of the
+    /// answer change immediately. Choosing an already selected answer confirms
+    /// it at once.
     ///
     /// Arrow-key movement inside a radio group uses [`Self::activate_choice`]
     /// and never confirms.
@@ -660,10 +662,10 @@ impl QuestionnaireState {
         Ok(())
     }
 
-    /// Confirms `item_ix` after the selection has had time to show. The task
-    /// runs on the next turn of the event loop at the earliest, after
-    /// `AnswerChanged` subscribers have reacted (a host enabling a follow-up
-    /// item, say), and does nothing if another item became current meanwhile.
+    /// Confirms `item_ix` no earlier than the next turn of the event loop. This
+    /// gives the selection time to appear and lets `AnswerChanged` subscribers
+    /// react, for example by enabling a follow-up item. Skips confirmation if
+    /// another item becomes current.
     fn schedule_confirm(&mut self, item_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let delay = (!cx.reduce_motion()).then_some(CHOICE_CONFIRM_DELAY);
         self.pending_confirm = Some(cx.spawn_in(window, async move |this, cx| {
@@ -973,10 +975,9 @@ impl QuestionnaireState {
             (None, false) => 0,
         };
 
-        // GPUI's Radio primitive intentionally leaves group arrow behavior to
-        // its owner. Let the root emulate native radio movement only when both
-        // adjacent answers are radios; crossing the boundary to an Input stays
-        // in this schema-ordered answer sequence.
+        // GPUI leaves arrow navigation between radios to the group. Emulate
+        // native radio navigation at the root only when both adjacent answers
+        // are radios. Keep the schema order when moving to an Input.
         if !self.items[item_ix].is_multiple()
             && focused.is_some_and(|focused_ix| {
                 matches!(targets[focused_ix], Target::Choice(_))
@@ -1781,8 +1782,8 @@ mod tests {
         );
     }
 
-    /// Two single-answer items around a multiple-answer one; `rejected` fails
-    /// validation on the first item.
+    /// Two single-answer items with a multiple-answer item between them.
+    /// `rejected` fails validation on the first item.
     struct ChooseHarness {
         state: Entity<QuestionnaireState>,
         input: Entity<InputState>,

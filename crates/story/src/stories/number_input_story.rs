@@ -60,8 +60,8 @@ impl NumberInputStory {
         });
         number_input1.update(cx, |state, cx| state.set_step(None, window, cx));
 
-        // With min, the NumberInput steps the value internally (step
-        // default: 1) and clamps it to the range, no event handling needed.
+        // With `min` set, NumberInput steps and clamps the value without an
+        // event handler. The default step is 1.
         let number_input2 = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Unsized Integer")
@@ -81,8 +81,7 @@ impl NumberInputStory {
                 .min(0.)
         });
 
-        // The step varies by direction at the boundary 1.0: 0.1 going down,
-        // 0.5 going up.
+        // At 1.0, step down by 0.1 or up by 0.5.
         let number_input4 = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Styling")

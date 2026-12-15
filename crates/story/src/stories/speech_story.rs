@@ -22,14 +22,14 @@ const SCRIPT: [&str; 2] = [
     "Any recognizer plugs in through one trait.",
 ];
 
-/// How much 16 kHz mono audio [`DemoRecognizer`] takes per word: 0.3 s.
+/// Samples per word for [`DemoRecognizer`] at 16 kHz mono (0.3 s).
 const SAMPLES_PER_WORD: usize = 4_800;
 
-/// A recognizer that needs no service: it types [`SCRIPT`] one word per
-/// [`SAMPLES_PER_WORD`] of audio, whatever the audio contains.
+/// A local recognizer that emits one word of [`SCRIPT`] per
+/// [`SAMPLES_PER_WORD`] samples regardless of the audio content.
 ///
-/// A real recognizer has the same shape: `start` opens a connection, the
-/// session streams audio to it and reports the service's results to the sink.
+/// A service-backed recognizer opens a connection in `start`. Its session
+/// streams audio to the service and reports results to the sink.
 struct DemoRecognizer;
 
 impl SpeechRecognizer for DemoRecognizer {
@@ -109,8 +109,8 @@ impl RecognitionSession for DemoSession {
     }
 }
 
-/// Stands in for the microphone on the web, which the story cannot capture:
-/// pushes a tone whose loudness rises and falls like speech.
+/// Simulates microphone input on the web because this story can't capture it
+/// there. Sends a tone that rises and falls in volume like speech.
 #[cfg(target_family = "wasm")]
 struct GeneratedInput;
 

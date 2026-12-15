@@ -90,10 +90,10 @@ const NESTED_RADIUS_FLOOR: Pixels = px(3.);
 /// ```
 ///
 /// A 6 or 8 px frame gives its rows at least 3 px, a 4 px frame gives them
-/// 2 px, and a frame with no radius stays square. Use it for rows, tiles and
+/// 2 px, and a frame with no radius stays square. Use it for rows, tiles, and
 /// buttons inside a frame. Use [`concentric_radius`] where the shape must meet
 /// its frame exactly, such as a table header fill, a focus line, a segmented
-/// tab or a switch thumb.
+/// tab, or a switch thumb.
 pub fn nested_radius(outer: Pixels, inset: Pixels) -> Pixels {
     concentric_radius(outer, inset).max(NESTED_RADIUS_FLOOR.min(outer / 2.))
 }
@@ -124,13 +124,11 @@ pub trait StyledExt: Styled + Sized {
 
     /// Lays children out in a row, centered on the cross axis.
     ///
-    /// The centering is the desktop default for a row of controls — an icon
-    /// beside its label lines up without either side asking for it — but it is
-    /// **not** the mirror image of [`Self::v_flex`], which leaves the cross axis
-    /// stretching. A column placed in a row therefore does not take the row's
-    /// height: it takes its content's height and is centered inside the row.
-    /// When its content is taller than the row, it overflows equally above and
-    /// below, so the column's header is pushed off the top edge and clipped.
+    /// Centering aligns an icon with its label by default. Unlike
+    /// [`Self::v_flex`], a row centers children on the cross axis rather than
+    /// stretching them. A nested column therefore takes the height of its
+    /// content. If it's taller than the row, it overflows equally above and
+    /// below and can lose its header to clipping.
     ///
     /// Give a full-height column `h_full()` (or the row `items_start()` /
     /// `items_stretch()`) whenever the child owns a header, a footer, or a
@@ -337,8 +335,8 @@ mod tests {
 
     #[test]
     fn nested_radius_never_drops_below_the_minimum() {
-        // The default popup frames. Rows 4 px in, tiles 7 px in and rows 5 px
-        // in all get 3 px, where the exact rule gives 2, 1 and 3.
+        // The default popup frames. Rows 4 px in, tiles 7 px in, and rows 5 px
+        // in all get 3 px, where the exact rule gives 2, 1, and 3.
         assert_eq!(nested_radius(px(6.), px(4.)), px(3.));
         assert_eq!(nested_radius(px(8.), px(7.)), px(3.));
         assert_eq!(nested_radius(px(8.), px(5.)), px(3.));

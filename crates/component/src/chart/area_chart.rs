@@ -79,12 +79,10 @@ where
         }
     }
 
-    /// Name this chart's [`ElementId`], replacing the default taken from the
-    /// construction site.
+    /// Sets the chart's [`ElementId`] instead of deriving it from the call site.
     ///
-    /// Pass one where a single construction site renders several of these
-    /// charts as siblings: they share the default id, and with it one hover
-    /// state and one path cache. The id must be unique among those siblings.
+    /// Give sibling charts created at the same call site unique IDs. Otherwise
+    /// they share the default ID, hover state, and path cache.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -92,31 +90,32 @@ where
 
     /// Turn this chart's interactive layer on or off. On by default.
     ///
-    /// The layer is the hitbox under the cursor and what it drives: a crosshair
-    /// and a dot per series mark the hovered point, and a tooltip shows a row
-    /// each. Turn it off for a chart that only decorates, or one an element above
-    /// it wants the cursor for: without a hitbox it neither answers the mouse nor
-    /// takes the hover from what sits over it.
+    /// A crosshair and one dot per series mark the hovered point. The tooltip
+    /// shows one row per series.
+    ///
+    /// Disable this layer for decorative charts or when an element above the
+    /// chart needs the pointer. This removes the hitbox so the chart ignores
+    /// the mouse and leaves hover to the element above it.
     pub fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
         self
     }
 
-    /// Draw the data in the first time this chart is painted. On by default.
+    /// Animates the data on first paint. Enabled by default.
     ///
-    /// The theme sets how long it takes, and the system's reduced-motion
-    /// setting skips it. Turn it off for a chart that is painted again and
-    /// again as it scrolls in and out of view, such as one in each row of a
-    /// long list, where it would draw in every time.
+    /// The theme sets the animation duration. The system's reduced-motion
+    /// setting skips the animation. Consider disabling it for charts in long
+    /// lists. Otherwise the animation starts again each time a chart scrolls
+    /// back into view.
     pub fn appear(mut self, appear: bool) -> Self {
         self.appear.set_enabled(appear);
         self
     }
 
-    /// Draw the data in again whenever `key` changes, such as the symbol or
-    /// period a chart shows.
+    /// Replays the animation when `key` changes. For example, use the symbol or
+    /// period shown in the chart as the key.
     ///
-    /// Without one the data draws in once, and later data paints in place.
+    /// Without a key, only the initial data animates. Later data appears in place.
     pub fn appear_key(mut self, key: impl Hash) -> Self {
         self.appear.set_key(key);
         self
@@ -136,10 +135,10 @@ where
         self
     }
 
-    /// Set the text of each tooltip row's value; the raw number by default.
+    /// Formats the value in each tooltip row. Defaults to the raw number.
     ///
-    /// The closure receives the datum, the row's index (the series' index in the order `y` added
-    /// them) and the value the row reads.
+    /// The closure receives the datum, the row index, and the numeric value for that row. The index
+    /// follows the order in which you added series with `y`.
     pub fn tooltip_value(
         mut self,
         value: impl Fn(&T, usize, f64) -> SharedString + 'static,
@@ -148,8 +147,9 @@ where
         self
     }
 
-    /// Color each tooltip row's value, such as green or red by its sign; the
-    /// tooltip's text color by default.
+    /// Sets the color of the value in each tooltip row. For example, use green
+    /// for positive values and red for negative ones. Defaults to the tooltip
+    /// text color.
     ///
     /// The closure receives the same arguments as
     /// [`tooltip_value`](Self::tooltip_value).
@@ -161,12 +161,13 @@ where
         self
     }
 
-    /// Draw the tooltip box's content for a datum yourself, in place of the
-    /// title and rows, for a layout they cannot express such as a table.
+    /// Sets custom tooltip content for each datum. Use it to replace the
+    /// standard title and rows with another layout, for example a table.
     ///
-    /// The crosshair, the dots and where the box sits stay the chart's, and
-    /// [`tooltip_title`](Self::tooltip_title), [`tooltip_value`](Self::tooltip_value)
-    /// and [`tooltip_value_color`](Self::tooltip_value_color) no longer apply.
+    /// The chart still draws the crosshair and dots and positions the tooltip.
+    /// Custom content ignores [`tooltip_title`](Self::tooltip_title),
+    /// [`tooltip_value`](Self::tooltip_value), and
+    /// [`tooltip_value_color`](Self::tooltip_value_color).
     pub fn tooltip_content<E>(
         mut self,
         content: impl Fn(&T, &mut Window, &mut App) -> E + 'static,
@@ -233,11 +234,10 @@ where
 
     /// Pin the y axis to `min..=max` instead of fitting every series from zero.
     ///
-    /// Pin it where zero is not a meaningful baseline, such as a price line
-    /// that would otherwise be pressed flat against the top. The range keeps
-    /// the `y_padding` headroom above `max`, 10px by default,
-    /// and the series are clipped to the plot, so a value outside the range
-    /// stops at its edge. Nothing is drawn when `min` equals `max`.
+    /// Set a range when zero is not a useful baseline. For example, including
+    /// zero can flatten a price line against the top of the chart. The plot
+    /// keeps `y_padding` above `max` (10 px by default) and clips the series at
+    /// its edges. Nothing is drawn when `min` equals `max`.
     pub fn y_domain(mut self, min: Y, max: Y) -> Self {
         self.y_domain = Some((min, max));
         self
@@ -246,11 +246,10 @@ where
     /// Lay the x axis out for `count` evenly spaced points instead of the
     /// data's own length.
     ///
-    /// The data takes the leading points in order, the i-th item on the i-th
-    /// point, and the rest stay empty, as an intraday chart does before the
-    /// close. The data has to be contiguous from the first point: a missing
-    /// item shifts every later one a point to the left. A `count` below the
-    /// data's length has no effect.
+    /// Items fill consecutive points starting at the first. Later points stay
+    /// empty, as on an intraday chart before the close. A missing item shifts
+    /// every subsequent one left by one point. A `count` smaller than the
+    /// number of items has no effect.
     pub fn point_count(mut self, count: usize) -> Self {
         self.point_count = Some(count);
         self
@@ -264,8 +263,8 @@ where
         self
     }
 
-    /// Set where the y-axis tick labels sit: in a gutter left of the plot, or
-    /// inside it beside their grid lines.
+    /// Positions y-axis tick labels in a gutter to the left of the plot or
+    /// inside the plot next to their grid lines.
     ///
     /// Default is [`AxisLabelPlacement::Outside`].
     pub fn y_axis_label_placement(mut self, placement: AxisLabelPlacement) -> Self {
@@ -298,9 +297,8 @@ where
     /// Label `count` of the x values, spread evenly from the first to the
     /// last, instead of every `tick_margin`-th.
     ///
-    /// With [`Self::point_count`] set, the labels spread over all the points the
-    /// axis is laid out for, so they keep their places as the data grows; one
-    /// that falls past the data is not drawn yet.
+    /// With [`Self::point_count`] set, labels span all points and stay in place
+    /// as data arrives. Labels beyond the available data remain hidden.
     pub fn x_tick_count(mut self, count: usize) -> Self {
         self.axes.x_tick_count = Some(count);
         self
@@ -323,7 +321,8 @@ where
         self
     }
 
-    /// Draw a dashed line across the plot at `value`, such as a previous close.
+    /// Draws a dashed line across the plot at `value` (for example, the
+    /// previous close).
     ///
     /// Call again for more lines. A value outside the y axis is not drawn.
     pub fn reference_line(mut self, value: Y) -> Self {
@@ -465,7 +464,8 @@ where
                 .unwrap_or(self.curves.first().unwrap_or(&Default::default()));
 
             Area::new()
-                // One x domain entry per datum: project by index, not by lookup.
+                // The x domain has one entry per datum, so use the index
+                // directly.
                 .data(self.data.iter().enumerate())
                 .x(move |(i, _)| x.tick_at(*i))
                 .y0(height)
@@ -564,7 +564,8 @@ where
         let dot_stroke = cx.theme().background;
         let color = |i: usize| *self.strokes.get(i).unwrap_or(&default_color);
 
-        // Follow the cursor; the crosshair and dots glide to the data point.
+        // The tooltip follows the cursor while the crosshair and dots glide to
+        // the data point.
         let tooltip = Tooltip::new(cursor, bounds.size)
             .gap(px(8.))
             // Confine the crosshair to the plot area so it doesn't cross the x-axis.
@@ -584,7 +585,7 @@ where
             tooltip,
             d,
             || Some(x_fn(d).into()),
-            // One row per series: swatch + label + value.
+            // Each series gets a row with a swatch, a label, and a value.
             || {
                 self.y
                     .iter()

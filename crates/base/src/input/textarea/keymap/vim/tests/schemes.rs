@@ -1,6 +1,5 @@
-//! Vim among the other schemes and on each platform: the platform's
-//! shortcuts that stay, the context menu, and the keys that apply only while
-//! Vim does.
+//! Checks platform shortcuts, the context menu, and bindings that apply only
+//! when Vim is active.
 
 use std::{cell::RefCell, rc::Rc};
 

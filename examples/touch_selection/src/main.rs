@@ -1,20 +1,16 @@
-//! Touch selection demo: the handles and the edit menu a long press leaves
-//! behind in an `Input`, a `Textarea` and a `TextView`, driven from a desktop.
+//! Try touch selection in an `Input`, a `Textarea`, and a `TextView` on the
+//! desktop. Each `Long press` button simulates the gesture GPUI recognizes when
+//! you hold a finger on the control. The control then handles the selection as
+//! usual:
 //!
-//! A desktop has no long press, so each `Long press` button injects the
-//! gesture GPUI would recognize from a finger held on the control. From there
-//! everything is the real thing:
-//!
-//! - The word under the press is selected, with a grab handle at each end and
-//!   an edit menu above it (Cut / Copy / Paste / Select All as they apply).
-//! - Drag a handle with the mouse to move that end; the other end stays put.
-//! - Drag one handle past the other: they swap, and the selection runs the
-//!   other way.
-//! - Scroll the page or the textarea: a handle whose end left the view goes
-//!   away, and the menu steps aside until the scroll ends.
-//! - Click anywhere else to drop the handles; an `Input` also drops them when
-//!   you type or press `Escape`, and brings the menu back when you click the
-//!   selected text.
+//! - The word under the press gets a handle at each end. The menu above it
+//!   offers Cut, Copy, Paste, and Select All as applicable.
+//! - Drag one handle with the mouse. The other end stays put. If the handles
+//!   cross, they swap roles and the selection reverses direction.
+//! - Scroll the page or the textarea. Handles disappear as their ends leave the
+//!   view. The menu hides until scrolling stops.
+//! - Click elsewhere to dismiss the handles. In an `Input`, typing or pressing
+//!   `Escape` also dismisses them. Click the selected text to reopen the menu.
 //!
 //! Run: `cargo run -p touch_selection`
 
@@ -81,9 +77,8 @@ impl TouchSelectionExample {
             .on_click(move |_, window, cx| {
                 let bounds = bounds.get();
                 let position = point(bounds.left() + px(48.), bounds.top() + first_line);
-                // The click that runs this is itself being dispatched; an
-                // event sent from inside it would find no listeners. Send the
-                // gesture once the click is over.
+                // The click is still being dispatched, so a nested event would
+                // find no listeners. Send the gesture after the click finishes.
                 window.defer(cx, move |window, cx| {
                     for phase in [TouchPhase::Started, TouchPhase::Ended] {
                         window.dispatch_event(
@@ -163,8 +158,8 @@ impl Render for TouchSelectionExample {
                         Self::press_button("press-text", &self.text_bounds, window),
                         cx,
                     ))
-                    // One paragraph above keeps the pressed one on screen at
-                    // start; scroll to move it out either way.
+                    // One paragraph above the target keeps it visible at first.
+                    // Scroll either way to move it out of view.
                     .child(Self::filler("text-before", 1))
                     .child(Self::measured(
                         TextView::markdown(

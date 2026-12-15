@@ -31,9 +31,8 @@ use crate::{
 
 /// The style applied to one range of inline text.
 ///
-/// A [`HighlightStyle`] carries no font family, so the family an inline code
-/// span is set in rides beside it; `None` keeps the family of the enclosing
-/// text style.
+/// [`HighlightStyle`] has no font family. Store the family for inline code
+/// separately. `None` inherits the enclosing text style's family.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct InlineHighlight {
     pub(super) style: HighlightStyle,
@@ -111,9 +110,8 @@ pub(super) fn combine_highlights(
     combined
 }
 
-/// Adds the highlights of the next inline node of a paragraph, `next`, to
-/// those of the nodes before it, `highlights`, as [`combine_highlights`]
-/// does for the two.
+/// Merge highlights from the next inline node (`next`) into the paragraph's
+/// accumulated `highlights` as [`combine_highlights`] would.
 ///
 /// The highlights of a node lie past those of the nodes before it, so they
 /// are combined among themselves and appended. Combining every node's with
@@ -138,9 +136,9 @@ pub(super) fn append_highlights(
     }
 }
 
-/// Layers a streamed fade-in over `highlights`: text inside each fade range
-/// loses that share of its color, and a highlight background fades with it so
-/// an inline code chip does not appear before its text.
+/// Apply the streamed fade to `highlights`. Fade each range's text and
+/// background together so an inline code background won't appear before the
+/// text.
 pub(super) fn fade_highlights(
     highlights: Vec<(Range<usize>, InlineHighlight)>,
     fades: &[(Range<usize>, f32)],
@@ -168,9 +166,9 @@ pub(super) fn fade_highlights(
     combined
 }
 
-/// Builds the [`TextRun`]s for `text_len` bytes of inline text: each
-/// highlight refines `default_style` over its range, and a highlight that
-/// names a font family or features shapes its run with them.
+/// Build [`TextRun`]s for `text_len` bytes of inline text. Each highlight
+/// refines `default_style` over its range. Shape the run with the highlight's
+/// font family or features if specified.
 pub(super) fn text_runs(
     text_len: usize,
     default_style: &TextStyle,
@@ -377,21 +375,19 @@ pub(crate) struct InlineState {
 /// One frame's [`StyledText`], kept for the next frame's [`Inline`] of the
 /// same [`InlineState`].
 ///
-/// A [`TextLayout`] remembers the size and the shaped lines of its last
-/// measurement and answers a repeated measure at the same wrap width from
-/// them, but a fresh `StyledText` every frame throws that away, so every
-/// frame of a scroll paid for a line wrapper, a shaping-cache lookup that
-/// hashes the whole paragraph, and the allocations around them for every
-/// visible paragraph. Handing the same `StyledText` to the next frame makes
-/// those measurements hits. A layout is only reused when the text, the runs
-/// (colors, fades, fonts) and the text style (font size, line height) it was
-/// shaped with are unchanged; a different wrap width misses inside
-/// `TextLayout` and reshapes as before.
+/// [`TextLayout`] caches the size and shaped lines from its last measurement.
+/// Reuse the `StyledText` across frames so a measurement at the same wrap width
+/// can use that cache. Otherwise each scroll frame would allocate a line
+/// wrapper and hash every visible paragraph to look up its shaping.
 ///
-/// `StyledText` is main-thread only (an `Rc` inside), while `InlineState`
-/// travels through the background parse, so the layouts live in a
-/// thread-local table keyed by the state's address, with a `Weak` to tell a
-/// live state from a reused address.
+/// Reuse requires the same text, runs (colors, fades, and fonts), and text
+/// style (font size and line height). A different wrap width still makes
+/// `TextLayout` reshape the text.
+///
+/// `InlineState` passes through the background parser, but `StyledText`
+/// contains an `Rc` and stays on the main thread. Store layouts in a
+/// thread-local table indexed by state address. A `Weak` distinguishes the
+/// original state from a new one at the same address.
 ///
 /// A layout no frame takes for [`RETAINED_UNUSED_FRAMES`] frames of its
 /// window is dropped. A list keeps the states of rows it no longer lays out,
@@ -539,9 +535,9 @@ fn take_retained_layout(state: &Arc<Mutex<InlineState>>) -> Option<RetainedLayou
     })
 }
 
-/// Whether the table already holds a layout for `state`: every entry left
-/// by the previous frame is taken at layout time, so one that is present
-/// afterwards was put there this frame, by another element of the same state.
+/// Whether the table already holds a layout for `state`. Layout takes the
+/// previous frame's entry, so any entry found afterward came from another
+/// element sharing this state in the current frame.
 fn has_retained_layout(state: &Arc<Mutex<InlineState>>) -> bool {
     RETAINED_LAYOUTS.with(|layouts| layouts.borrow().layouts.contains_key(&state_key(state)))
 }
@@ -573,15 +569,15 @@ impl InlineState {
 }
 
 impl Inline {
-    /// Hands the shaped text to the next frame (see [`RetainedLayout`]).
-    /// Called after prepaint, so an element that is laid out but never
-    /// painted (scrolled out of view) keeps its layout too; paint takes it
-    /// back for the duration of painting.
+    /// Save the shaped text for the next frame after prepaint (see
+    /// [`RetainedLayout`]). This preserves the layout even if the element
+    /// scrolls out of view before paint. Paint borrows the text back for the
+    /// duration of the draw.
     ///
-    /// When another element of the same state already handed one over this
-    /// frame (the same document shown twice), this one keeps its own: the
-    /// table holds one layout per state, and an element must never be left
-    /// to paint without its shaped text.
+    /// When two elements display the same document, the table has room for only
+    /// one layout per state. If another element already saved its layout this
+    /// frame, keep this one locally so the element still has shaped text to
+    /// paint.
     fn retain_styled_text(&mut self, window: &Window, cx: &mut App) {
         if self.handed_over || self.retained_key.is_none() || has_retained_layout(&self.state) {
             return;
@@ -708,8 +704,8 @@ impl Inline {
             window.text_style().text_align,
             bounds.size.width,
         );
-        // The glyph drawing the text at the offset, or, for text with no
-        // glyph of its own such as a line break, the next glyph, or the last.
+        // Glyph at the text offset. For a line break or other text without its
+        // own glyph, use the next glyph or the last one if none follows.
         let offset = reveal.offset();
         let (row, left, right) = range_boxes(&glyphs, offset..offset + 1)
             .first()
@@ -856,32 +852,27 @@ impl Inline {
         // Use for debug selection bounds
         // self.paint_selected_bounds(Bounds::from_corners(selection_start, selection_end), window, cx);
 
-        // NOTE: the selection is computed purely from the geometric band
-        // (`selection_start`..`selection_end`), NOT from what is currently
-        // visible. Every glyph of a *painted* element is laid out (its
-        // `position_for_index` is valid) even when it is scrolled out of, or
-        // clipped by, an ancestor's viewport — the content mask only clips the
-        // painted pixels. Because the copied text is derived from
-        // `InlineState.selection`, gating the selection on `content_mask` here
-        // used to drop scrolled-out-but-selected glyphs, so a selection taller
-        // than the viewport (e.g. a long chat message, or a drag with
-        // auto-scroll) copied only the portion that happened to be on screen.
+        // Compute the selection from the band between `selection_start` and
+        // `selection_end`. For every painted element, `position_for_index`
+        // works for all glyphs, even those outside an ancestor's viewport. The
+        // content mask clips pixels, not layout.
         //
-        // This does not resurrect the #2156 clipped-hit-testing behavior: a
-        // selection can only START on visible text (window selection resolves
-        // endpoints with hitbox hover testing against visible Inline bounds),
-        // so the band's endpoints are always anchored to on-screen text.
-        // Content that is merely `overflow_hidden`
-        // (not scrolled) lies outside that band and is still excluded, while
-        // the highlight quads painted for off-screen glyphs are clipped away by
-        // GPUI's content mask as before.
+        // Copy uses `InlineState.selection`. Restricting it to `content_mask`
+        // would drop selected text outside the viewport, for example in a long
+        // chat message or during a drag with auto-scroll.
         //
-        // Each character is tested with its row's top and height, so an inline
-        // whose rows all miss the band, or all lie strictly inside it with no
-        // endpoint on any row, has the same answer for every character. Decide
-        // those without the walk below, which scans the layout twice per
-        // character: one long code block alone made every paint of a held
-        // selection cost tens of milliseconds.
+        // This doesn't bring back the clipped hit testing in #2156. Window
+        // selection checks hitbox hover against visible `Inline` bounds, so a
+        // selection starts only on visible text and both ends of the band are
+        // on screen. Content hidden by `overflow_hidden` without scrolling
+        // stays outside the band. GPUI's content mask clips highlights for
+        // offscreen glyphs.
+        //
+        // Each character uses its row's top and height. If every row misses the
+        // band, or all lie strictly inside it without an endpoint, every
+        // character has the same result. Handle these cases before the
+        // per-character loop. Scanning the layout twice per character took tens
+        // of milliseconds per paint for one long selected code block.
         if self.text.is_empty() {
             return (true, true, None);
         }
@@ -947,16 +938,14 @@ impl Inline {
     /// One box per laid-out row, from the row's start to its last character,
     /// clipped to `mask_bounds`.
     ///
-    /// Walks the wrapped line layouts rather than every character:
-    /// [`TextLayout::position_for_index`] scans a line's rows and glyphs on
-    /// each call, so a per-character walk cost O(chars × glyphs) for every
-    /// selectable inline on every frame — the largest single cost of painting
-    /// a long chat message while it scrolls.
+    /// Walk wrapped rows instead of characters. Each call to
+    /// [`TextLayout::position_for_index`] scans a line's rows and glyphs.
+    /// Calling it for every character cost O(chars × glyphs) per selectable
+    /// inline per frame, the largest expense when scrolling long chat messages.
     ///
-    /// A row followed by another row (a wrap or a newline) is extended by half
-    /// a line height past its last glyph: the character walk gave that width
-    /// to a character whose successor sits on the next row, and the selection
-    /// geometry was tuned against it.
+    /// Extend rows followed by a wrap or newline by half a line height beyond
+    /// the last glyph. The selection geometry assumes that width for a
+    /// character whose successor starts on the next row.
     fn text_line_bounds(
         text_layout: &TextLayout,
         line_height: Pixels,
@@ -1151,11 +1140,10 @@ impl Element for Inline {
         let code_highlights = self.styles.code_highlights_id();
         let retained = take_retained_layout(&self.state);
 
-        // Reuse the previous frame's shaped text when it was shaped from the
-        // same text, runs and style; `StyledText` consumes its runs on every
-        // layout, so they are handed over again either way. The runs of a
-        // code block's highlights are known by the highlights, so a long
-        // block does not build them again to find them unchanged.
+        // Reuse the previous frame's shaped text when the text, runs, and style
+        // match. Pass the runs back in either way because `StyledText` consumes
+        // them during layout. For code blocks, compare the highlights directly
+        // to avoid rebuilding long lists of identical runs.
         let (styled_text, runs) = match retained {
             Some(retained)
                 if code_highlights.is_some()
@@ -1239,9 +1227,9 @@ impl Element for Inline {
         let current_view = window.current_view();
         let hitbox = prepaint;
         if !self.reclaim_styled_text() {
-            // Cannot happen (only this element takes what it handed over,
-            // and a live state is never swept); skip the frame rather than
-            // paint an unmeasured placeholder.
+            // Only this element can reclaim its layout and live states survive
+            // cleanup. If the layout is missing anyway, skip this frame rather
+            // than paint an unmeasured placeholder.
             return;
         }
         let text_layout = self.styled_text.layout().clone();
@@ -1366,10 +1354,10 @@ impl Element for Inline {
                         return;
                     }
 
-                    // A finger selects read-only text with a long press only;
-                    // a double tap selects nothing here, neither the mouse's
-                    // plain word nor the window layer's touch selection. The
-                    // handles and the menu on a double tap belong to `Input`.
+                    // Only a long press selects read-only text by touch. Ignore
+                    // double taps here for both mouse word selection and window
+                    // touch selection. `Input` handles its own double-tap
+                    // handles and menu.
                     if event.click_count == 2 && GlobalState::is_touch_press(cx) {
                         GlobalState::suppress_text_selection(cx);
                         return;
@@ -1415,9 +1403,9 @@ impl Element for Inline {
             });
         }
 
-        // Mouse move: repaint only when the pointer enters, leaves or moves
-        // between links, so the link cursor follows it. Hovering plain text
-        // changes nothing painted.
+        // Repaint when the pointer enters, leaves, or switches links so the
+        // cursor follows the active link. Moving over plain text changes
+        // nothing visible.
         if !self.links.is_empty() {
             window.on_mouse_event({
                 let hitbox = hitbox.clone();
@@ -1490,9 +1478,8 @@ impl Element for Inline {
     }
 }
 
-/// Where one glyph of laid-out text paints: its row, and its horizontal
-/// extent past the text's origin, alignment applied. `text` is the byte range
-/// of the text it draws.
+/// A glyph's row and horizontal extent relative to the text origin after
+/// alignment. `text` is the byte range the glyph draws.
 #[derive(Clone, Debug, PartialEq)]
 struct GlyphBox {
     text: Range<usize>,
@@ -1501,9 +1488,9 @@ struct GlyphBox {
     right: Pixels,
 }
 
-/// The glyphs of `text_layout`, sorted by the text they draw, each placed
-/// the way GPUI paints it: every row aligned in `align_width` by `align`,
-/// and a glyph reaching to the next one on its row, or to the row's end.
+/// Sort glyphs in `text_layout` by the text they draw. Match GPUI's placement
+/// by applying `align` within `align_width` to each row. Each glyph extends to
+/// the next glyph on its row or to the row end.
 ///
 /// Glyphs are read in the order they paint, so right-to-left text, whose
 /// glyphs paint in the reverse order of its text, is placed as it shows.
@@ -1590,9 +1577,9 @@ fn aligned_row_left(align: TextAlign, align_width: Pixels, width: Pixels) -> Pix
     }
 }
 
-/// The boxes behind the text of `range`, as a row and the horizontal extent
-/// on it, from `glyphs` sorted by the text they draw: every glyph drawing
-/// some of that text, joined where they touch on a row.
+/// Find the boxes behind `range` in `glyphs` sorted by source text. Include
+/// every glyph that draws part of the range. Join touching boxes on each row
+/// and return the row and horizontal extent for each box.
 fn range_boxes(glyphs: &[GlyphBox], range: Range<usize>) -> Vec<(usize, Pixels, Pixels)> {
     let first = glyphs.partition_point(|glyph| glyph.text.end <= range.start);
     let mut hits = glyphs[first..]
@@ -1631,9 +1618,9 @@ fn selection_for_multi_click(
 
     match kind {
         TextViewMultiClickKind::Word => word_range_at(text, offset),
-        // Known limitation: a paragraph maps to a single Inline run here. When a
-        // paragraph embeds an inline image it is split into multiple Inline runs,
-        // so triple-click only selects the run on the clicked side of the image.
+        // Triple-click selects one Inline run. A paragraph usually has one run,
+        // but an inline image splits it into several. In that case only the run
+        // on the clicked side of the image is selected.
         TextViewMultiClickKind::Paragraph | TextViewMultiClickKind::Line => {
             (!text.is_empty()).then_some(0..text.len())
         }
@@ -1731,8 +1718,8 @@ mod line_bounds_tests {
     };
     use gpui::{AvailableSpace, TestApp, size};
 
-    /// The character walk this replaced, kept as the oracle: one box per
-    /// character from `position_for_index`, unioned per row.
+    /// Reference calculation using `position_for_index`. Find one box per
+    /// character and take the union on each row.
     fn by_character(
         text: &str,
         text_layout: &TextLayout,
@@ -1818,12 +1805,12 @@ mod line_bounds_tests {
                         let expected = by_character(text, &layout, line_height, mask);
                         let actual = Inline::text_line_bounds(&layout, line_height, mask);
                         let context = format!("{text:?} at {wrap_width}px in {mask:?}");
-                        // The character walk placed a wrapped row's first
-                        // character at the end of the row before it: that row's
-                        // box started one glyph in, and a row holding only that
-                        // one glyph had no box at all. The row walk covers every
-                        // row from its start, so it may see more rows, never
-                        // fewer, and agrees on every row the walk could see.
+                        // Walking characters counted the first glyph of a
+                        // wrapped row on the preceding row. That left a gap of
+                        // one glyph at the start and missed single-glyph rows
+                        // entirely. Walking rows starts at the first glyph. It
+                        // may find more rows but must agree on every row the
+                        // character walk found.
                         assert!(
                             actual.len() >= expected.len(),
                             "rows of {context}: {} < {}",
@@ -1871,9 +1858,9 @@ mod range_highlight_tests {
     };
     use gpui::{AvailableSpace, TestApp, size};
 
-    /// Lays `text` out at `wrap_width` and returns the highlight boxes of
-    /// `range` with rows aligned by `align`: the left and right edges past
-    /// the text's origin, and the row.
+    /// Lay out `text` at `wrap_width` with rows aligned by `align`. For each
+    /// highlight box in `range`, return its row and the left and right edges
+    /// relative to the text origin.
     fn boxes(
         text: &'static str,
         wrap_width: f32,
@@ -1912,11 +1899,11 @@ mod range_highlight_tests {
         })
     }
 
-    /// The selection fast paths decide a whole inline from this extent, so it
-    /// must start exactly at the first row the per-character walk tests and
-    /// reach at least the bottom of the last one. It may reach further: a
-    /// trailing empty line, or a last row whose only character the walk
-    /// places at the end of the row before it, holds no row the walk tests.
+    /// Whole-inline selection checks rely on this extent. It must start exactly
+    /// at the first row the per-character walk tests and reach at least the
+    /// bottom of the last row tested. It can extend farther if the final row is
+    /// empty or the walk places its only character at the end of the previous
+    /// row.
     #[test]
     fn text_rows_extent_matches_the_character_walk() {
         let mut app = TestApp::with_text_system(Arc::new(WideMonoTextSystem));
@@ -2060,10 +2047,10 @@ pub(super) mod test_draw {
 
     /// Runs `f` inside a real prepaint pass and returns its value.
     ///
-    /// Measuring an inline object lays its GPUI element out through the
-    /// window, which GPUI only permits while a frame is being drawn, so a test
-    /// that builds a real element cannot call the measurement helpers straight
-    /// from `TestAppWindow::update`.
+    /// Measuring an inline object lays out its GPUI element through the window.
+    /// GPUI allows this only while drawing a frame, so tests using real
+    /// elements can't call the measurement helpers directly from
+    /// `TestAppWindow::update`.
     pub(crate) fn in_prepaint<R: 'static>(
         app: &mut TestApp,
         f: impl FnOnce(&mut Window, &mut App) -> R + 'static,
@@ -2790,8 +2777,8 @@ mod retained_layout_tests {
     use super::RETAINED_LAYOUTS;
     use crate::text::{RangeHighlight, TextView, TextViewState};
 
-    /// The same document shown twice in one window, as a preview beside the
-    /// text: both `Inline`s share every `InlineState`.
+    /// Showing the same document twice in one window, for example beside its
+    /// preview, makes both `Inline`s share each `InlineState`.
     struct Twice {
         state: Entity<TextViewState>,
     }
@@ -2856,7 +2843,7 @@ mod retained_layout_tests {
             cx.update(|window, cx| window.draw(cx).clear(cx));
         }
 
-        // "Call ", "foo" and " now.": three fragments on one line.
+        // "Call ", "foo", and " now.": three fragments on one line.
         let (retained, alive) = RETAINED_LAYOUTS.with(|layouts| {
             let layouts = layouts.borrow();
             (
@@ -2908,7 +2895,7 @@ mod retained_layout_tests {
         assert_eq!(alive, 3, "one live layout per remaining fragment");
     }
 
-    /// The text, runs and shaped lines the table holds for each element, in
+    /// The text, runs, and shaped lines the table holds for each element, in
     /// the order of their states.
     fn retained_shapes() -> Vec<(SharedString, Vec<TextRun>, Vec<Arc<WrappedLineLayout>>)> {
         RETAINED_LAYOUTS.with(|layouts| {
@@ -2949,11 +2936,9 @@ mod retained_layout_tests {
         }
     }
 
-    /// A range highlight's text color is painted over the text as it was
-    /// laid out. The text keeps its runs and the very lines it was shaped
-    /// into while the color comes, moves and goes, in a link, in the
-    /// fragments of a paragraph with a code span and in a code block's
-    /// syntax colors.
+    /// Applying, moving, or removing a range highlight must leave text runs and
+    /// shaped lines intact. Only the painted text color changes. Check links,
+    /// paragraphs split by a code span, and syntax colors in code blocks.
     #[gpui::test]
     fn text_colors_keep_the_retained_layouts(cx: &mut TestAppContext) {
         cx.update(crate::init);
@@ -2969,7 +2954,7 @@ mod retained_layout_tests {
         };
         draw(cx);
         let plain = draw(cx);
-        // The paragraph with the link, the three fragments around `foo` and the code block.
+        // The paragraph with the link, the three fragments around `foo`, and the code block.
         assert!(plain.len() >= 5, "{} elements laid out", plain.len());
 
         let (yellow, black) = (gpui::yellow(), gpui::black());
@@ -3025,7 +3010,7 @@ mod retained_layout_tests {
             view.state.update(cx, |state, cx| state.select_all(cx))
         });
         let all = laid_out(cx);
-        // "word ", "code" and " " per repeat, a few lines of them in view.
+        // "word ", "code", and " " per repeat, a few lines of them in view.
         assert!(all >= 600, "{all} fragments laid out with a selection");
         assert!(
             in_view > 0 && in_view * 10 < all,
@@ -3033,9 +3018,9 @@ mod retained_layout_tests {
         );
     }
 
-    /// A streamed block is a new state with every chunk, so each chunk left
-    /// the layout of the whole block before it behind, until four thousand
-    /// had piled up, gigabytes for a long code block.
+    /// Each streamed chunk creates a new block state. Retaining every earlier
+    /// layout could leave four thousand complete layouts in memory, taking
+    /// gigabytes for a long code block.
     #[gpui::test]
     fn a_streamed_block_does_not_keep_a_layout_per_chunk(cx: &mut TestAppContext) {
         cx.update(crate::init);

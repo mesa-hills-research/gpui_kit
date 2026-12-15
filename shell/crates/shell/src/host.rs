@@ -1,13 +1,12 @@
-//! `gpui-shell` — runs a script application directory.
+//! Runs an application from a script directory with `gpui-shell`.
 //!
 //! ```text
 //! gpui-shell <directory> [--watch] [--dev] [--help] [--version]
 //! ```
 //!
-//! The binary is the thin host the library documents: it parses a command line,
-//! installs a log sink, builds one runtime, opens one window, and — when asked —
-//! drives the source watcher from a GPUI timer. Every decision that outlives a
-//! single invocation lives in the library instead.
+//! To run an application, the CLI parses the arguments, installs a log sink,
+//! creates one runtime, and opens one window. With `--watch` or `--dev`, a
+//! GPUI timer also drives the source watcher.
 
 use std::{
     cell::RefCell,
@@ -28,14 +27,11 @@ use tracing::{
     span,
 };
 
-/// The entry file an application directory must contain. Duplicated from the
-/// engine because the host resolves the application root itself: it needs the
-/// resolved directory for the window title and for the watcher, both of which
-/// are decided before any script is loaded.
+/// The CLI looks for this file when resolving the application directory for
+/// the window title and source watcher.
 const ENTRY: &str = "main.js";
 
-/// The exit code for a command line this binary could not act on. Distinct from
-/// 1, which is a runtime that failed to start.
+/// Exit status for invalid arguments. Startup failures use 1.
 const EXIT_USAGE: i32 = 2;
 
 #[allow(dead_code)] // Also compiled as the shared `crate::host` module.
@@ -59,10 +55,9 @@ pub fn main_with_brand_and_components(
     let arguments = match parse(std::env::args().skip(1), brand) {
         Ok(Invocation::Run(arguments)) => arguments,
         Ok(Invocation::Types(directory)) => {
-            // The root always, whether or not anything there imports the module:
-            // this command was asked for explicitly, and an empty directory is a
-            // reasonable place to start an application. Every other directory
-            // that imports `gpui-kit` comes along with it.
+            // Write declarations at the root even for a new, empty
+            // application. Also include subdirectories whose scripts reference
+            // built-in modules.
             match crate::write_type_declarations_with_components(&directory, &components) {
                 Ok(_) => {}
                 Err(error) => {
@@ -89,9 +84,7 @@ pub fn main_with_brand_and_components(
         }
     };
 
-    // Installed before anything else: the runtime reports script errors,
-    // unhandled promise rejections and illegal-phase calls through `tracing`,
-    // and until a subscriber exists every one of them is discarded silently.
+    // Subscribe before starting the runtime so early errors reach stderr.
     install_log_sink(if arguments.is_development() {
         Level::DEBUG
     } else {
@@ -105,11 +98,8 @@ pub fn main_with_brand_and_components(
 // Command line
 // ---------------------------------------------------------------------------
 
-/// What a successfully parsed command line asks the host to do.
-///
-/// `--help` and `--version` answer without starting a runtime, so they are a
-/// separate outcome rather than a flag on [`Arguments`]: nothing downstream
-/// should have to remember to check them.
+/// The parsed command. `--help` and `--version` produce text without starting
+/// a runtime or requiring [`Arguments`].
 #[derive(Debug, PartialEq, Eq)]
 enum Invocation {
     Run(Arguments),
@@ -121,11 +111,11 @@ enum Invocation {
     Print(String),
 }
 
-/// The command name and version shown by the reusable CLI host.
+/// The command name and version displayed by the reusable CLI host.
 ///
-/// Private fields for the same reason the component descriptors have them: an
-/// embedding binary constructs one across the crate boundary, so a later field
-/// should be an added builder method rather than a break.
+/// Like component descriptors, this type keeps its fields private so a new
+/// field can be added through a builder method without breaking embedding
+/// binaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostBrand {
     name: &'static str,
@@ -150,7 +140,8 @@ impl HostBrand {
     }
 }
 
-/// Stable command classification exposed for wrapper-binary parser tests.
+/// A stable command classification for testing how wrapper binaries parse
+/// arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InvocationKind {
     Run,
@@ -175,11 +166,8 @@ pub fn parse_invocation(
     })
 }
 
-/// The command line, parsed.
-///
-/// A value rather than a set of locals so the parsing can be tested without
-/// opening a window, which is the only part of this binary that has to run on a
-/// desktop.
+/// The parsed launch arguments. Keeping them separate from the window lets the
+/// parser run without a desktop.
 #[derive(Debug, PartialEq, Eq)]
 struct Arguments {
     directory: PathBuf,
@@ -188,31 +176,27 @@ struct Arguments {
 }
 
 impl Arguments {
-    /// Whether sources are polled for changes. Always true in development mode:
-    /// a REPL that cannot reload is half a workflow.
+    /// Returns whether to watch for changes. Development mode implies
+    /// `--watch`.
     fn is_watching(&self) -> bool {
         self.watch || self.development
     }
 
-    /// Whether the sandbox relaxations are on.
+    /// Returns whether to relax the sandbox for development.
     fn is_development(&self) -> bool {
         self.development
     }
 }
 
-/// Parses the arguments after the program name.
-///
-/// Hand-rolled because the whole surface is three flags and one path: a parser
-/// dependency would be larger than the thing it parses. The error is the exact
-/// sentence printed to stderr, so the caller decides nothing about wording.
+/// Parses the arguments after the program name. On error, returns the message
+/// for stderr.
 fn parse(
     arguments: impl IntoIterator<Item = String>,
     brand: HostBrand,
 ) -> Result<Invocation, String> {
     let arguments: Vec<String> = arguments.into_iter().collect();
 
-    // Answered before anything else can fail. A caller who mistyped one flag is
-    // exactly the caller who needs `--help` to still work.
+    // Show help and version information even if another flag is invalid.
     if arguments.iter().any(|it| it == "--help" || it == "-h") {
         return Ok(Invocation::Print(help(brand)));
     }
@@ -229,16 +213,15 @@ fn parse(
 
     for argument in arguments {
         match argument.as_str() {
-            // A subcommand rather than a flag, because it does something else
-            // entirely: it never shows a window and it exits with a status.
+            // Unlike a launch flag, `check` runs without showing a window and
+            // exits with a status.
             "check" if directory.is_none() && !check && !types => check = true,
             "types" if directory.is_none() && !check && !types => types = true,
             "--watch" => watch = true,
             "--dev" => development = true,
             "--print-spec" => print_spec = true,
-            // A path is never mistaken for a flag, and an unknown flag is never
-            // mistaken for a path: silently treating a mistyped `--watch` as a directory
-            // would report a missing entry file instead of the typo.
+            // Report a mistyped flag here rather than treating it as a
+            // directory and reporting a missing entry file.
             other if other.starts_with('-') => {
                 return Err(format!("unknown flag `{other}`"));
             }
@@ -274,15 +257,12 @@ fn parse(
     }))
 }
 
-/// What `check` was asked to do.
 #[derive(Debug, PartialEq, Eq)]
 struct CheckArguments {
     directory: PathBuf,
     print_spec: bool,
 }
 
-/// One line per flag, no decoration — the tone the repository's documentation
-/// uses everywhere else.
 fn help(brand: HostBrand) -> String {
     format!(
         "\
@@ -325,11 +305,8 @@ fn version(brand: HostBrand) -> String {
 // ---------------------------------------------------------------------------
 
 fn run(arguments: Arguments, components: crate::FrozenComponentRegistry, brand: HostBrand) {
-    // Assets are served from the application directory, so the source has to be
-    // installed on the `Application` before the loop starts. Resolving the root
-    // here rather than inside the loop is what makes that possible; a path that
-    // does not resolve falls back to the argument and fails later with the
-    // message that explains why.
+    // Install the asset source before starting the event loop. Fall back to
+    // the argument if resolution fails so loading can report the error.
     let asset_root = crate::resolve_app_root(&arguments.directory, ENTRY)
         .unwrap_or_else(|_| arguments.directory.clone());
 
@@ -340,13 +317,12 @@ fn run(arguments: Arguments, components: crate::FrozenComponentRegistry, brand: 
             install_palette(cx);
 
             if arguments.is_development() {
-                // Before `ShellRuntime::new`: the policy is read when the
-                // context is created.
+                // Creating the context reads the policy.
                 crate::set_development_mode(true);
                 tracing::debug!("development mode: eval and the built-in prototypes are open");
             }
 
-            // Read before the catalog is handed to the runtime, which takes it.
+            // The runtime takes ownership of the catalog.
             let window_opener = components.window_opener();
 
             let runtime = match ShellRuntime::new_with_components(cx, components) {
@@ -357,21 +333,17 @@ fn run(arguments: Arguments, components: crate::FrozenComponentRegistry, brand: 
                 }
             };
 
-            // What `process.exit(code)` means here. The runtime never decides
-            // this — one plugin must not be able to end an application somebody
-            // is working in — but this host *is* the process, so ending it is
-            // the honest answer. An embedded host installs something else:
-            // closing a panel, closing a window, or refusing.
+            // The CLI exits with the code from `process.exit(code)`. An
+            // embedded host can close a panel or window instead, or deny the
+            // request.
             crate::on_exit_request(|request, _, _| {
                 let code = request.code();
                 tracing::info!("the application asked to exit with {code}");
                 std::process::exit(code);
             });
 
-            // Resolving here rather than leaving it to `load_app` gives the window
-            // title and the watcher the real application root even when the command
-            // line named `main.js`. A path that does not resolve is not reported
-            // twice: the load below fails with the message that explains why.
+            // The window title and watcher need the application directory even
+            // when the user passed `main.js`. Let the loader report any error.
             let root = crate::resolve_app_root(&arguments.directory, ENTRY)
                 .unwrap_or_else(|_| arguments.directory.clone());
 
@@ -382,15 +354,9 @@ fn run(arguments: Arguments, components: crate::FrozenComponentRegistry, brand: 
                 grant_local_access(&root, manifest.as_ref());
             }
 
-            // The declarations describe the runtime that is about to run this
-            // script, which is the only version worth editing against. Doing it
-            // here rather than asking the author to remember a command is what
-            // keeps a stale `gpui-kit.d.ts` from being possible at all.
-            //
-            // Every launch rather than development mode only: this binary runs an
-            // application from its source directory, which is where somebody is
-            // editing. Nothing is written when the file already matches, and a
-            // directory that refuses the write is logged rather than fatal.
+            // Loading refreshes `gpui-kit.d.ts` on every launch, even outside
+            // development mode. It skips identical files and logs write
+            // failures without stopping the application.
             let manifest_error = manifest.err();
             let built: Rc<RefCell<Option<Entity<ShellRoot>>>> = Rc::new(RefCell::new(None));
             let sink = built.clone();
@@ -415,10 +381,9 @@ fn run(arguments: Arguments, components: crate::FrozenComponentRegistry, brand: 
                 }
             };
 
-            // A catalog whose components require a particular window root opens
-            // the window itself; see `ComponentWindowOpener`. Everything after
-            // this point only wants a `&mut Window`, so the handle is untyped
-            // either way.
+            // A catalog can supply a custom root through
+            // `ComponentWindowOpener`. Use an untyped handle because the host
+            // needs only `&mut Window`.
             let options = window_options(&root, brand, cx);
             let window = match window_opener {
                 Some(open) => {
@@ -453,11 +418,7 @@ fn run(arguments: Arguments, components: crate::FrozenComponentRegistry, brand: 
 fn check(arguments: CheckArguments, components: crate::FrozenComponentRegistry) -> ! {
     let directory = arguments.directory.clone();
 
-    // Assets are served from the application directory, so the source has to be
-    // installed on the `Application` before the loop starts. Resolving the root
-    // here rather than inside the loop is what makes that possible; a path that
-    // does not resolve falls back to the argument and fails later with the
-    // message that explains why.
+    // Install the asset source before the event loop, as in `run`.
     let asset_root = crate::resolve_app_root(&arguments.directory, ENTRY)
         .unwrap_or_else(|_| arguments.directory.clone());
 
@@ -468,7 +429,7 @@ fn check(arguments: CheckArguments, components: crate::FrozenComponentRegistry) 
             crate::init_with_components(cx, &components);
             install_palette(cx);
 
-            // Read before the catalog is handed to the runtime, which takes it.
+            // The runtime takes ownership of the catalog.
             let window_opener = components.window_opener();
 
             let runtime = match ShellRuntime::new_with_components(cx, components) {
@@ -516,18 +477,16 @@ fn check(arguments: CheckArguments, components: crate::FrozenComponentRegistry) 
                 Err(error) => outcome.fail(format!("{error:#}")),
             }
 
-            // Reporting and exiting happen here rather than after `run` returns:
-            // an application loop that has opened a window does not unwind just
-            // because nothing is shown, and a check that never terminates is worse
-            // than one that reports nothing.
+            // Exit inside the loop. Even a hidden window can keep `run` from
+            // returning.
             outcome.exit(&directory);
         });
 
     unreachable!("the check exits from inside the application loop")
 }
 
-/// A window is needed to render, but nothing should appear on screen for a
-/// check: it runs in editors, in CI, and in an agent's loop.
+/// Checks need a window to render but should run without taking focus or
+/// showing anything on screen.
 fn hidden_window_options(cx: &App) -> WindowOptions {
     WindowOptions {
         show: false,
@@ -541,8 +500,7 @@ fn hidden_window_options(cx: &App) -> WindowOptions {
     }
 }
 
-/// What the check found. Defaults to "nothing ran", which is itself a failure:
-/// a check that silently does nothing must not report success.
+/// A check that never ran counts as a failure.
 #[derive(Default)]
 struct CheckOutcome {
     error: Option<String>,
@@ -599,10 +557,8 @@ impl CheckOutcome {
 
 /// Installs the storage location and the capability grant for a local run.
 fn grant_local_access(root: &Path, manifest: Option<&crate::plugin::PluginManifest>) {
-    // A directory this command was pointed at has no name of its own, so its
-    // path is its identity — which is right while someone is editing it, and is
-    // exactly what an installed application should not do. An installed one
-    // passes its own bundle id.
+    // Use the source path as the local identity. Installed applications supply
+    // a stable bundle ID instead.
     let id = crate::bundle_id_for_path(root);
     let store = match crate::set_bundle_id(&id) {
         Ok(store) => store,
@@ -624,12 +580,8 @@ fn grant_local_access(root: &Path, manifest: Option<&crate::plugin::PluginManife
     tracing::debug!("storage: {}", store.display());
 }
 
-/// The palette this command ships.
-///
-/// It lives with the binary rather than with the runtime because a palette is a
-/// product decision: `gpui-shell` the command is an application and gets to
-/// have a look, while `gpui_shell` the library must not decide how everything
-/// built on it appears. An embedder installs its own the same way.
+/// The CLI installs its own palette so the library leaves the choice to each
+/// embedding application.
 const PALETTE: &str = include_str!("default-tokens.json");
 
 #[derive(serde::Deserialize)]
@@ -661,8 +613,7 @@ fn install_palette(cx: &mut App) {
                 shadow: themes.light.shadow,
             };
         }
-        // The file is compiled in, so a parse error is a build-time mistake
-        // that reached a user; the neutral fallback keeps the window legible.
+        // Keep the neutral palette if the bundled palette fails to parse.
         Err(error) => tracing::error!("shipped palette did not parse: {error}"),
     }
 }
@@ -679,14 +630,13 @@ fn read_local_manifest(root: &Path) -> Result<Option<crate::plugin::PluginManife
         .map_err(|error| format!("invalid {}: {error}", path.display()))
 }
 
-/// What a locally run application is allowed to do.
+/// The CLI grants read access to the source and storage directories, write
+/// access to the storage directory, and permission to exit. These settings
+/// replace any file roots and exit permission from the manifest.
 ///
-/// Running a directory from the command line is an explicit act of trust, the
-/// same as `node app.js`: the application may read its own sources and use its
-/// own storage. It is deliberately narrower than "everything" — no network, no
-/// process execution, no clipboard, and no filesystem access outside those two
-/// directories — because an installed plugin will run through the same code
-/// path with a manifest deciding instead.
+/// The manifest supplies the remaining permissions. Without one, the CLI
+/// allows private storage but denies network access, process execution, and
+/// clipboard access.
 fn local_capabilities(
     root: &Path,
     store: &Path,
@@ -695,9 +645,6 @@ fn local_capabilities(
     let capabilities = if let Some(manifest) = manifest {
         manifest.capabilities(root, store)
     } else {
-        // Preserve the original local-app experience for source directories
-        // that are not plugin bundles. Their private store is the only ambient
-        // state they receive; network and clipboard stay denied.
         Capabilities::new().storage(true)
     };
 
@@ -719,8 +666,8 @@ fn window_options(root: &Path, brand: HostBrand, cx: &App) -> WindowOptions {
             size(px(880.), px(720.)),
             cx,
         ))),
-        // A window with no title is unidentifiable in a switcher or a tiling
-        // layout, which is how this one first reached a user.
+        // A title identifies the application in a window switcher or tiling
+        // layout.
         titlebar: Some(TitlebarOptions {
             title: Some(title.into()),
             ..Default::default()
@@ -729,39 +676,29 @@ fn window_options(root: &Path, brand: HostBrand, cx: &App) -> WindowOptions {
     }
 }
 
-/// Polls the application directory and reloads the view when it changes.
-///
-/// The loop, the failure toast and the exit conditions all live in
-/// `ShellRuntime` — the binary used to carry its own copy of them, which
-/// meant an embedded host got a quieter hot-reload than the CLI for no reason
-/// anyone had decided. `--watch` is the one thing that is this binary's to
-/// answer, because the person running it is the person editing; an embedded
-/// host has no such flag and takes the debug build as the answer.
+/// Starts the watcher for `--watch` or `--dev`. `ShellRuntime` handles
+/// polling, error toasts, and shutdown for both CLI and embedded hosts.
 fn watch_sources(
     runtime: Rc<ShellRuntime>,
     root: Entity<ShellRoot>,
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
-    // Untyped on purpose. A typed `WindowHandle::update` leases the root view
-    // for the length of the closure, and `watch` reads that same entity to find
-    // the mounted application — a second borrow GPUI answers with a panic. All
-    // this call wants from the window is a `&mut Window`.
+    // Use an untyped handle. A typed `WindowHandle::update` borrows the root
+    // for the entire closure, so `watch` would panic when it tried to read the
+    // same entity.
     let started = window.update(cx, |_, window, cx| runtime.watch(&root, window, cx));
 
     match started {
-        // Detached on purpose: this watcher lasts as long as the window, and
-        // the window is the whole application.
+        // Keep watching for the lifetime of the application window.
         Ok(Ok(watch)) => watch.forget(),
         Ok(Err(error)) => tracing::error!("cannot watch for changes: {error}"),
         Err(error) => tracing::error!("cannot watch for changes: {error}"),
     }
 }
 
-/// What the window shows when the application could not be loaded.
-///
-/// A failed load still opens a window: the error belongs on screen, not only in
-/// a terminal the user may not be watching.
+/// Show load errors in the window as well as on stderr so the user doesn't
+/// need a terminal to see them.
 struct LoadFailure(String);
 
 impl Render for LoadFailure {
@@ -781,19 +718,11 @@ impl Render for LoadFailure {
 // Logging
 // ---------------------------------------------------------------------------
 
-/// Sends `tracing` events to stderr.
-///
-/// The crate depends on `tracing` but not on `tracing-subscriber`, so without
-/// this every `tracing::error!` the runtime emits — a throwing event handler, an
-/// unhandled promise rejection, an overlay opened from the wrong phase — is
-/// dropped on the floor and the author sees a view that simply stopped
-/// responding. One line per event on stderr is the whole requirement here;
-/// filtering, spans, and formatting are what `tracing-subscriber` is for, and
-/// the day this binary wants any of them it should take that dependency rather
-/// than grow the subscriber below.
+/// Writes one line per `tracing` event to stderr. Without a subscriber, script
+/// errors, unhandled promise rejections, and calls in the wrong phase would go
+/// unreported.
 fn install_log_sink(max_level: Level) {
-    // An error means something already installed a subscriber, which is a
-    // better sink than this one by definition.
+    // Keep any subscriber the host already installed.
     let _ = tracing::subscriber::set_global_default(StderrSubscriber { max_level });
 }
 
@@ -806,8 +735,7 @@ impl Subscriber for StderrSubscriber {
         *metadata.level() <= self.max_level
     }
 
-    /// Lets `tracing` skip the callsite entirely instead of asking on every
-    /// event, which is what keeps a disabled `debug!` in a render path free.
+    /// Lets `tracing` skip disabled call sites in the render path.
     fn max_level_hint(&self) -> Option<LevelFilter> {
         Some(LevelFilter::from_level(self.max_level))
     }
@@ -838,7 +766,7 @@ impl Subscriber for StderrSubscriber {
     fn exit(&self, _: &span::Id) {}
 }
 
-/// One event's fields, flattened to a line.
+/// The fields of one event formatted on a single line.
 #[derive(Default)]
 struct EventFields(String);
 
@@ -847,8 +775,7 @@ impl Visit for EventFields {
         if !self.0.is_empty() {
             self.0.push(' ');
         }
-        // The `message` field is the event's own text and is printed bare;
-        // everything else is structured data and keeps its name.
+        // Print the message alone and keep the names of structured fields.
         let _ = if field.name() == "message" {
             write!(self.0, "{value:?}")
         } else {
@@ -902,8 +829,8 @@ mod tests {
 
     #[test]
     fn check_is_a_command_not_a_directory() {
-        // A directory literally named `check` would be ambiguous; the command
-        // wins, which is why the error for a missing path has to be clear.
+        // `check` takes precedence over a directory with the same name, so the
+        // error must tell the user to supply a path.
         assert_eq!(
             parse_args(&["check"]).unwrap_err(),
             "expected an application directory"
@@ -956,8 +883,6 @@ mod tests {
 
     #[test]
     fn help_and_version_answer_before_anything_else() {
-        // Reachable even when the rest of the line is unusable, which is when a
-        // caller most needs to be told what the accepted arguments are.
         for arguments in [&["--help"][..], &["--nope", "--help"][..]] {
             assert!(matches!(parse_args(arguments), Ok(Invocation::Print(_))));
         }

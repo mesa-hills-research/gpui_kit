@@ -16,49 +16,44 @@ const FOCUS_RING_OPACITY: f32 = 0.5;
 /// Gap between a borderless element's edge and a focus line drawn off it, in rem.
 const FOCUS_LINE_GAP: f32 = 0.125;
 
-/// Ink every layer of a surface's shadow carries — the `rgb(0 0 0 / 0.1)`
-/// shadcn/ui spends at each elevation.
+/// Alpha for each shadow layer. shadcn/ui uses `rgb(0 0 0 / 0.1)` at every
+/// elevation.
 const SURFACE_SHADOW_INK: f32 = 0.1;
 
 /// Ink of the hairline ring standing in for a popover's border.
 ///
-/// shadcn/ui draws no border on a popup surface at all: its edge is a 1px
-/// `rgb(0 0 0 / 0.1)` ring spent as a shadow layer. Because the ring is
-/// translucent the shadow shows *through* it, which is what makes the edge read
-/// as part of one grounded surface rather than as an outline with a separate
-/// shadow below it. An opaque border cannot reproduce that — a border composites
-/// over the element's own background, not over the shadow.
+/// Instead of a border, shadcn/ui draws a 1px `rgb(0 0 0 / 0.1)` ring as a
+/// shadow layer. The shadow shows through the ring so the two blend together.
+/// An opaque border can't reproduce this effect because it composites over the
+/// element's background rather than the shadow.
 const POPOVER_RING_INK: f32 = 0.1;
 
 /// The colour of a popup surface's hairline ring in this theme.
 ///
-/// shadcn spends black on it in light mode and white in dark
-/// (`oklch(1 0 0 / 10%)`), so it follows the foreground rather than the border
-/// token: a fixed black ring would all but vanish on a dark surface.
+/// shadcn uses black in light mode and white in dark mode
+/// (`oklch(1 0 0 / 10%)`). Use the foreground rather than the border token so
+/// the ring stays visible on dark surfaces.
 ///
 pub(crate) fn popover_ring(cx: &App) -> Hsla {
     cx.theme().foreground.alpha(POPOVER_RING_INK)
 }
 
-/// shadcn/ui's popup surface shadow — a hairline `ring` plus `shadow-md` — at
-/// `strength` of its full ink.
+/// Draw a shadcn/ui popup shadow with a hairline `ring` and `shadow-md` at a
+/// fraction of full opacity.
 ///
-/// Callers animating a surface in pass a rising `strength`; a resting surface
-/// passes `1.0`.
+/// Increase `strength` during the opening animation and use `1.0` at rest.
 ///
-/// The two blurred layers use Tailwind's radii **halved**, which is the
-/// conversion CSS requires and not a taste adjustment. CSS defines a box
-/// shadow's blur radius as twice the gaussian's standard deviation, while GPUI's
-/// shader takes the field as the deviation itself (`gaussian(y, sigma)`).
-/// Copying Tailwind's `6px` and `4px` across therefore spreads the shadow over
-/// twice the distance, which is why [`Styled::shadow_md`] reads as a wide grey
-/// haze next to a browser's compact one.
+/// Halve Tailwind's blur radii for both layers. CSS defines the blur radius as
+/// twice the Gaussian standard deviation. GPUI's shader expects the standard
+/// deviation itself (`gaussian(y, sigma)`). Using Tailwind's `6px` and `4px`
+/// directly spreads the shadow twice as far. That's why [`Styled::shadow_md`]
+/// looks more diffuse than the same shadow in a browser.
 ///
 /// Measured against shadcn's own render, this lands within a luminance step of
 /// it the whole way down the falloff.
 ///
-/// The ring is taken as a colour rather than read from the theme here so that an
-/// animation can hold it across frames, where no `App` is in hand.
+/// Pass the ring color explicitly so animations can reuse it across frames
+/// without an `App`.
 pub(crate) fn popover_shadow(ring: Hsla, strength: f32) -> Vec<BoxShadow> {
     let strength = strength.clamp(0., 1.);
     let ink = hsla(0., 0., 0., SURFACE_SHADOW_INK * strength);
@@ -80,9 +75,9 @@ pub(crate) fn popover_shadow(ring: Hsla, strength: f32) -> Vec<BoxShadow> {
 /// shadcn/ui's `shadow-lg`, the elevation it lifts a toast to, at `strength` of
 /// its full ink.
 ///
-/// A toast sits higher than a popover and is built differently: shadcn gives it
-/// a real 1px border rather than the translucent ring it puts on a popup, so
-/// there is no ring layer here. Its corner radius is left to the caller.
+/// A toast sits above a popover. shadcn gives it a solid 1px border instead of
+/// the translucent ring on a popup, so omit the ring layer. The caller sets the
+/// corner radius.
 ///
 /// The radii are Tailwind's halved, for the reason [`popover_shadow`] explains.
 pub(crate) fn toast_shadow(strength: f32) -> Vec<BoxShadow> {
@@ -99,44 +94,40 @@ pub(crate) fn toast_shadow(strength: f32) -> Vec<BoxShadow> {
 
 /// Finished styles that read the theme.
 ///
-/// Separate from [`StyledExt`], which holds neutral helpers that make no
-/// visual decisions. Everything here does: it reaches into the theme and
-/// produces a specific look, which is why it belongs above the base layer.
+/// [`StyledExt`] provides neutral helpers. These methods use the theme to give
+/// elements a specific appearance, so they belong above the base layer.
 pub trait ThemeStyled: Styled + Sized {
-    /// Give this element the focus appearance the framework's own controls
-    /// use: its border tinted with the focus colour, and the ring outside it.
+    /// Applies the same focus style as the framework's controls. It tints the
+    /// border with the focus colour and draws a ring outside it.
     ///
-    /// The ring is dropped when [`crate::Theme::focus_ring`] is off, leaving
-    /// the tinted border — an application whose layout clips its containers can
-    /// turn it off rather than finding room for the ring in each of them. An
-    /// element without a border draws a 1px line on its edge instead, so
-    /// borderless controls still show focus.
+    /// Turn off [`crate::Theme::focus_ring`] if the layout clips the ring and
+    /// you cannot leave room for it in each container. The border stays tinted.
+    /// Borderless elements show a 1 px line on the edge instead.
     ///
-    /// Calling this turns the ring on; gate it with `when` for the conditions
-    /// that decide whether the control shows one at all — its focus state,
-    /// [`FocusableExt::focus_ring`], appearance, and so on.
+    /// Calling this method requests a ring. Use `when` to check whether to show
+    /// one based on focus, [`FocusableExt::focus_ring`], appearance, or other
+    /// conditions.
     ///
-    /// The ring sits outside the element's border, so an ancestor that clips
-    /// its content will cut it off — leave it a few pixels of room, or don't
-    /// clip.
+    /// An ancestor that clips its content can cut off the ring outside the
+    /// border. Leave a few pixels of room or disable clipping.
     fn focus_ring_style(self, window: &Window, cx: &App) -> Self
     where
         Self: ParentElement;
 
-    /// Give this element the surface, edge, shadow and radius of a popover.
+    /// Give this element the surface, edge, shadow, and radius of a popover.
     ///
-    /// This is the one surface every popup shares — Popover, PopupMenu, Select,
-    /// Combobox, DatePicker and the editor's hover popovers — so they cannot
-    /// drift apart. See [`popover_shadow`] for what the shadow is modelled on.
+    /// Popover, PopupMenu, Select, Combobox, DatePicker, and the editor's hover
+    /// popovers share this surface to keep their appearance consistent. See
+    /// [`popover_shadow`] for the basis of the shadow.
     fn popover_style(self, cx: &App) -> Self;
 
-    /// Round this element as far as its size allows — a circle if it is square,
-    /// a pill if it is not — unless the theme squares its corners.
+    /// Rounds a square element into a circle and a rectangular one into a pill
+    /// unless the theme specifies square corners.
     ///
-    /// Use this instead of [`gpui::Styled::rounded_full`] on anything the theme
-    /// owns. A hardcoded `rounded_full` survives [`crate::Theme::radius`] being
-    /// set to zero, which leaves avatars, badge dots and slider thumbs round in
-    /// a UI that is square everywhere else. See [`crate::Theme::radius_full`].
+    /// Use this instead of [`gpui::Styled::rounded_full`] for themed elements.
+    /// A hardcoded `rounded_full` leaves avatars, badge dots, and slider thumbs
+    /// round even when [`crate::Theme::radius`] is zero and everything else is
+    /// square. See [`crate::Theme::radius_full`].
     fn rounded_full_style(self, cx: &App) -> Self {
         self.rounded(cx.theme().radius_full())
     }
@@ -145,8 +136,8 @@ pub trait ThemeStyled: Styled + Sized {
     /// edge is `inset` away from the parent's edge, and never less than the
     /// minimum a nested shape gets. See [`nested_radius`].
     ///
-    /// Use [`concentric_radius`] with `rounded` for a shape that must meet its
-    /// parent exactly, such as a segmented tab.
+    /// For an exact fit against the parent (for example, a segmented tab), use
+    /// [`concentric_radius`] with `rounded`.
     fn rounded_inside(self, outer: Pixels, inset: Pixels) -> Self {
         self.rounded(nested_radius(outer, inset))
     }
@@ -155,13 +146,12 @@ pub trait ThemeStyled: Styled + Sized {
 impl<T: Styled + Sized> ThemeStyled for T {
     /// Draw the focus ring the framework's own controls use.
     ///
-    /// Calling this turns the ring on; gate it with `when` for the conditions
-    /// that decide whether the control shows one at all — its focus state,
-    /// [`crate::FocusableExt::focus_ring`], appearance, and so on.
+    /// Calling this method requests a ring. Use `when` to check whether to show
+    /// one based on focus, [`crate::FocusableExt::focus_ring`], appearance, or
+    /// other conditions.
     ///
-    /// The ring sits outside the element's border, so an ancestor that clips
-    /// its content will cut it off — leave it a few pixels of room, or don't
-    /// clip.
+    /// An ancestor that clips its content can cut off the ring outside the
+    /// border. Leave a few pixels of room or disable clipping.
     fn focus_ring_style(self, window: &Window, cx: &App) -> Self
     where
         Self: ParentElement,
@@ -171,8 +161,8 @@ impl<T: Styled + Sized> ThemeStyled for T {
 
     fn popover_style(self, cx: &App) -> Self {
         let theme = cx.theme();
-        // No border: the edge is the ring inside `popover_shadow`, which is how
-        // shadcn draws it and the only way the shadow can show through it.
+        // Use the ring in `popover_shadow` instead of a border. This lets the
+        // shadow show through the ring as in shadcn.
         self.bg(theme.popover)
             .text_color(theme.popover_foreground)
             .shadow(popover_shadow(popover_ring(cx), 1.))
@@ -222,12 +212,12 @@ pub(crate) enum FocusLine {
     /// On the element's edge, in the `ring` colour. For elements whose
     /// content sits clear of the edge and that have no fill of their own.
     Edge,
-    /// Inset from the edge, in the given colour. For filled elements, where
-    /// the `ring` colour can land close to the fill; pass a colour that
-    /// contrasts with it, such as the element's foreground.
+    /// A line inset from the edge in the specified colour. If the `ring` colour
+    /// is close to the fill, choose a contrasting colour like the element's
+    /// foreground.
     Inside(Hsla),
-    /// Just outside the edge, in the `ring` colour. For elements with no
-    /// padding, where a line on the edge would touch their text.
+    /// A line just outside the edge in the `ring` colour. Use it when a line on
+    /// the edge would touch the text of an element without padding.
     Outside,
 }
 
@@ -248,9 +238,9 @@ pub(crate) fn focus_style<T: Styled + ParentElement>(
         );
     }
 
-    // The ring is painted outside the border, so a clipping ancestor cuts it
-    // off. An application whose layout clips heavily turns it off in the theme
-    // and keeps the tinted border, which takes no space.
+    // A clipping ancestor cuts off the ring outside the border. Applications
+    // that clip heavily can disable it in the theme and keep the tinted border
+    // without adding space.
     let rem_size = window.rem_size();
     if border_widths(element.style(), rem_size).any(|width| *width > Pixels::ZERO) {
         return element.border_color(theme.ring);

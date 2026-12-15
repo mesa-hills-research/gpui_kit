@@ -1,33 +1,33 @@
 //! Alignment and spacing by ink.
 //!
-//! A line of text reserves room above its capitals and below its baseline, and an icon's view
-//! box leaves margins around its drawing. Aligning and padding those boxes puts the visible
-//! shapes off centre and makes equal gaps look unequal. The helpers here make an element's
-//! layout box its ink box, the way CSS's `text-box-trim` with `text-box-edge: cap alphabetic`
-//! does for text.
+//! A line of text reserves space above its capitals and below its baseline. An icon's view
+//! box can include margins around the drawing. Aligning and padding these boxes can leave the
+//! visible shapes off centre and make equal gaps look uneven. These helpers use the ink box
+//! for layout, like CSS `text-box-trim` with `text-box-edge: cap alphabetic`.
 //!
-//! The element keeps painting and taking clicks over its whole drawing, while flex layout, gaps
-//! and its parent's padding see only its ink. In a row of trimmed children, `items_center`
-//! aligns ink centres and `items_end` aligns ink bottoms, which for text is its baseline.
-//! [`between`] centres an element between the inks of two others.
+//! The element still paints and accepts clicks over its full drawing. Flex layout, gaps, and
+//! parent padding use only its ink. In a row of trimmed children, `items_center` aligns ink
+//! centres and `items_end` aligns ink bottoms (the baseline for text). [`between`] centres an
+//! element between two others using their ink edges.
 //!
 //! | Element | Ink box |
 //! | ------- | ------- |
 //! | Text ([`ink_text`]) | Cap top of the first line to baseline of the last, and for text that doesn't wrap, first glyph's ink to last's |
 //! | SVG icon ([`svg_ink`], [`ink_box`]) | The edges of its drawing as painted at its size |
 //!
-//! Text trims through GPUI's `StyledText::text_box_trim`, measured from the lines as shaped,
-//! wrapped and truncated. A line with no glyph in the text's own fonts, such as one in Chinese
-//! or a lone emoji, runs from the top to the bottom of its glyphs' ink.
+//! GPUI's `StyledText::text_box_trim` measures lines after shaping, wrapping, and truncation.
+//! If a line has no glyphs in the text's own fonts (for example, a line in Chinese or a
+//! single emoji), the box spans the actual ink from top to bottom.
 //!
-//! Boxes and baselines land on whole device pixels. Every ink box is an even number of device
-//! pixels tall, so its centre lands on a pixel boundary wherever layout centres it, and its ink
-//! is centred in it to within half a device pixel. Text can't come closer, since its baseline
-//! sits on a whole pixel and its cap height rarely spans a whole number of them. At 1×, two
-//! texts of different sizes in one row can sit up to about 0.9 px apart, though each is within
-//! half a pixel of the icons and boxes beside it. At 2× they all agree within half a pixel.
-//! Within one component, text sizes whose cap heights come near an even number of pixels line
-//! up best.
+//! Boxes and baselines align to whole device pixels. Every ink box is an even number of
+//! device pixels tall, so its centre always falls on a pixel boundary. Ink is centred within
+//! half a device pixel. Text can't align more closely because its baseline falls on a whole
+//! pixel and its cap height rarely spans a whole number of pixels.
+//!
+//! At 1×, two text sizes in a row can differ in alignment by up to about 0.9 px. Each still
+//! aligns within half a pixel of neighbouring icons and boxes. At 2× all align within half a
+//! pixel. For the closest alignment in a component, choose text sizes with cap heights near
+//! an even number of pixels.
 
 use std::{
     collections::HashMap,
@@ -120,7 +120,8 @@ impl TextMetrics {
     }
 }
 
-/// The font size of `style` and its line height, rounded as a text element rounds it.
+/// Returns the font size and line height with the same rounding as a text
+/// element.
 fn sizes(style: &TextStyle, window: &Window) -> (Pixels, Pixels) {
     let rem_size = window.rem_size();
     let font_size = style.font_size.to_pixels(rem_size);
@@ -128,8 +129,8 @@ fn sizes(style: &TextStyle, window: &Window) -> (Pixels, Pixels) {
     (font_size, line_height)
 }
 
-/// The font whose cap height stands for `line`: `own_font` when a visible glyph comes from it,
-/// otherwise the font of the first visible glyph.
+/// Chooses the font for measuring the cap height of `line`. Uses `own_font` if
+/// it supplies a visible glyph or the first visible glyph's font otherwise.
 fn cap_font(line: &str, own_font: FontId, runs: &[gpui::ShapedRun]) -> FontId {
     let visible = |glyph: &gpui::ShapedGlyph| {
         line.get(glyph.index..)
@@ -148,23 +149,24 @@ fn cap_font(line: &str, own_font: FontId, runs: &[gpui::ShapedRun]) -> FontId {
     fallback.unwrap_or(own_font)
 }
 
-/// Rounds an offset from an element's origin to the nearest integer the way GPUI rounds the
-/// position it lands on. GPUI rounds halves toward zero, which in a window, where positions are
-/// positive, means up and to the left, so halves round down here whatever the offset's sign.
+/// Rounds an offset to match how GPUI rounds the resulting position. GPUI
+/// rounds ties toward zero. Window positions are positive, so ties move up or
+/// left. Round ties down here regardless of the offset's sign.
 fn round_half_down(value: f32) -> f32 {
     (value - 0.5).ceil()
 }
 
 /// Rounds the `insets` of an element of `size` to whole device pixels.
 ///
-/// Layout puts every box on whole device pixels, so a box an even number of device pixels across
-/// always has its centre on a pixel boundary, wherever it is centred, and one an odd number
-/// across has its centre halfway across a pixel. Keeping every ink box an even number of pixels
-/// tall and wide keeps their centres on the same boundaries, beside markers, pills and other even
-/// boxes, in rows and in columns. So the bottom and left insets round to the nearest pixel,
-/// keeping ink on a baseline and a starting edge to within half a pixel, and the top and right
-/// ones take what the even size and centring need, keeping the ink centred to within half a
-/// pixel and those edges within a pixel and a half.
+/// Layout places boxes on whole device pixels. The centre of an even span falls on a pixel
+/// boundary and the centre of an odd span falls halfway across a pixel. Ink boxes use even
+/// widths and heights so their centres align with markers, pills, and other even-sized boxes
+/// in rows and columns.
+///
+/// The bottom and left insets round to the nearest pixel. This keeps the baseline and
+/// starting edge within half a pixel of their intended positions. The top and right insets
+/// adjust to keep the dimensions even and the ink centred within half a pixel. Those two
+/// edges may move by up to one and a half pixels.
 pub fn snap_ink_insets(
     insets: Edges<Pixels>,
     size: Size<Pixels>,
@@ -190,9 +192,9 @@ pub fn snap_ink_insets(
     }
 }
 
-/// Rounds the insets at the two ends of a span `length` device pixels long: `exact` to the
-/// nearest pixel, and `other` to keep the span between them even and its ink as near its centre
-/// as that allows, which is within half a pixel.
+/// Rounds both insets of a span `length` device pixels wide. Rounds `exact` to
+/// the nearest pixel and chooses `other` to leave an even span with the ink
+/// within half a pixel of the center.
 fn snap_span(exact: f32, other: f32, length: f32) -> (f32, f32) {
     let exact_snapped = exact.round();
     // The other inset with the same rounding error keeps the ink centred.
@@ -202,9 +204,9 @@ fn snap_span(exact: f32, other: f32, length: f32) -> (f32, f32) {
     (exact_snapped, other_snapped)
 }
 
-/// Lays out `element`, drawn at `size`, by the ink `insets` inside it: a box the size of the
-/// ink, with the element over it at its full size, so that it paints and takes clicks over its
-/// full size. The insets are rounded by [`snap_ink_insets`].
+/// Lays out `element` using the ink box defined by `size` and `insets`. The element sits over
+/// that box and still paints and accepts clicks at full size. [`snap_ink_insets`] rounds the
+/// insets.
 pub fn ink_box(
     element: impl IntoElement,
     size: Size<Pixels>,
@@ -227,11 +229,11 @@ pub fn ink_box(
         )
 }
 
-/// Text whose layout box is its ink box, from the cap top of its first line to the baseline of
-/// its last, and for text that doesn't wrap, from its first glyph's ink to its last's. Style it
-/// as a `div`.
+/// Text laid out from the cap top of the first line to the baseline of the last. For
+/// unwrapped text the width spans the ink of the first through last glyphs. Style it like a
+/// `div`.
 ///
-/// Its ascenders, descenders and accents reach past its box. Hidden overflow clips them, as it
+/// Its ascenders, descenders, and accents reach past its box. Hidden overflow clips them, as it
 /// does in CSS, and `truncate` hides overflow, so to truncate it without clipping use
 /// `whitespace_nowrap().text_ellipsis().min_w_0()`.
 #[derive(IntoElement)]
@@ -275,14 +277,16 @@ enum SvgKey {
 
 impl Global for SvgInkCache {}
 
-/// How far the drawing of the SVG at the asset `path` sits inside an element of `size`, or
-/// `None` when it doesn't load or draws nothing.
+/// Returns the insets of the SVG at `path` in an element of `size`. Returns `None` if the asset
+/// fails to load or draws nothing.
 ///
-/// The ink is measured on the SVG as GPUI paints it, drawn at twice the element's device size,
-/// scaled down, fitted to its width and centred. Each edge falls where a straight edge of the
-/// same coverage would, so a round end counts as far as it darkens its pixels. Each SVG is
-/// measured once per device size and kept for the life of the app. An asset that doesn't load
-/// yet is tried again next time.
+/// Measure the SVG as GPUI paints it. Draw at twice the device size, scale down, fit to the
+/// element's width, and center it. Each edge lies where a straight edge would give the same
+/// coverage. A rounded end therefore contributes in proportion to how much it darkens the
+/// pixels.
+///
+/// Cache measurements for the life of the app by SVG and device size. Retry an unloaded asset
+/// on the next call.
 pub fn svg_ink(
     path: &SharedString,
     size: Size<Pixels>,
@@ -458,13 +462,15 @@ fn trailing_edge(profile: &[f32]) -> Option<f32> {
     Some(profile.len() as f32 - leading_edge(&reversed)?)
 }
 
-/// A row that centres `center` in the space between the inks of `leading` and `trailing`, such
-/// as a title between a back button and a close button. Give the outer elements their ink boxes
-/// (trimmed text, trimmed icons and buttons), and text on one line `whitespace_nowrap`, which
-/// trims its side bearings too. `center` may shrink, for example with
-/// `whitespace_nowrap().text_ellipsis().min_w_0()`.
+/// Centers `center` between the visible edges of `leading` and `trailing`, for example a title
+/// between a back button and a close button.
 ///
-/// The row centres its children's ink on the cross axis. Size and pad it as any `div`.
+/// Give the outer elements their ink boxes. These can be trimmed text, trimmed icons, or
+/// buttons. Use `whitespace_nowrap` for single-line text to trim the side bearings too. To let
+/// `center` shrink, try `whitespace_nowrap().text_ellipsis().min_w_0()`.
+///
+/// The row centers the ink of its children on the cross axis. Set its size and padding as on
+/// any `div`.
 pub fn between(
     leading: impl IntoElement,
     center: impl IntoElement,
@@ -517,7 +523,7 @@ mod tests {
             vec![0., 0.8, 0.8, 0.4],
             vec![0., 0., 0., 0.],
         ];
-        // Columns reach 0.5, 1, 1 and 0.5 of the most covered pixel, so the right edge is half
+        // Columns reach 0.5, 1, 1, and 0.5 of the most covered pixel, so the right edge is half
         // into the last column.
         let bounds = coverage_bounds(&coverage).unwrap();
         assert_eq!(bounds.origin, point(1., 1.));

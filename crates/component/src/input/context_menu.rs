@@ -1,5 +1,5 @@
-//! A textarea's right-click menu, with what is under the position it opened
-//! at.
+//! The right-click menu for a textarea and the text and marks at the position
+//! where it opened.
 
 use std::ops::Range;
 
@@ -15,19 +15,18 @@ const MAX_SPELLING_SUGGESTIONS: usize = 5;
 
 /// What draws a text field's right-click menu.
 ///
-/// [`super::TextEditor`] uses [`Self::Drawn`], and inputs and textareas
-/// [`Self::Native`]. [`Self::set_app_default`] chooses one style for every
-/// text field in the application, the ones inside other components too.
-/// `context_menu_style` on [`super::Input`], [`super::Textarea`] or
-/// [`super::TextEditor`] sets the style of one field, which wins over the
-/// application's.
+/// [`super::TextEditor`] defaults to [`Self::Drawn`]. Inputs and textareas
+/// default to [`Self::Native`]. Use [`Self::set_app_default`] for an
+/// application-wide style that includes fields inside other components. To
+/// override it for one field, call `context_menu_style` on [`super::Input`],
+/// [`super::Textarea`], or [`super::TextEditor`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ContextMenuStyle {
     /// A [`PopupMenu`](crate::menu::PopupMenu) drawn by GPUI in the theme's
     /// colors, on every platform. It stays inside the window.
     Drawn,
-    /// The operating system's menu on macOS and Windows, which can reach past
-    /// the window's edge. Other platforms have none, and show the drawn menu.
+    /// The system menu on macOS and Windows. It can extend beyond the window.
+    /// Other platforms use the drawn menu because they lack a native one.
     #[default]
     Native,
 }
@@ -41,11 +40,10 @@ impl ContextMenuStyle {
     /// Use `style` for the right-click menu of every text field that sets no
     /// style of its own with `context_menu_style`, text editors included.
     ///
-    /// This reaches the fields that other components build for themselves,
-    /// such as the search field of [`crate::setting::Settings`] or of a
-    /// searchable [`crate::select::Select`], which an application can't style
-    /// one by one. A menu reads the style as it opens, so calling this again
-    /// changes the next menu of every field.
+    /// The default also applies to fields you can't style individually.
+    /// Examples include the search fields in [`crate::setting::Settings`] and a
+    /// searchable [`crate::select::Select`]. Each menu checks the style when it
+    /// opens, so a new default applies the next time a field opens a menu.
     ///
     /// ```ignore
     /// gpui_kit::init(cx);
@@ -61,9 +59,8 @@ impl ContextMenuStyle {
         cx.try_global::<AppContextMenuStyle>().map(|style| style.0)
     }
 
-    /// The style a text field's menu opens in: the field's `own` when it set
-    /// one, else the application's `app` default, else the component's
-    /// `fallback`.
+    /// Choose the field's `own` menu style if set. Otherwise use the `app`
+    /// default or the component's `fallback` if neither is set.
     pub(crate) fn resolve(own: Option<Self>, app: Option<Self>, fallback: Self) -> Self {
         own.or(app).unwrap_or(fallback)
     }
@@ -167,13 +164,15 @@ impl ContextMenuTarget {
         self.offset
     }
 
-    /// What the textarea allows: editing, copying, whether text is selected.
+    /// Returns whether the textarea allows editing and copying and whether any
+    /// text is selected.
     pub fn capabilities(&self) -> InputContextMenuCapabilities {
         self.capabilities
     }
 
-    /// The word at [`Self::offset`]: the misspelled word when there is one,
-    /// otherwise the run of letters, digits and underscores there.
+    /// Returns the misspelled word at [`Self::offset`] if there is one.
+    /// Otherwise returns the run of letters, digits, and underscores at that
+    /// position.
     pub fn word(&self) -> Option<&SharedString> {
         self.word.as_ref().map(|(_, word)| word)
     }
@@ -189,8 +188,8 @@ impl ContextMenuTarget {
         self.misspelling.as_ref()
     }
 
-    /// The spell checker's replacements for [`Self::misspelling`], best
-    /// first: at most five.
+    /// Returns up to five replacements for [`Self::misspelling`] from the spell
+    /// checker, best first.
     pub fn spelling_suggestions(&self) -> &[SharedString] {
         &self.suggestions
     }
@@ -200,10 +199,10 @@ impl ContextMenuTarget {
         &self.marks
     }
 
-    /// Add the fixes for the misspelled word: its replacements (or a
-    /// disabled **No Suggestions**), then **Add to Dictionary** and **Ignore**,
-    /// each group followed by a separator. Adds nothing when no word there is
-    /// misspelled.
+    /// Adds spelling corrections to the menu if a word is misspelled. The first
+    /// group lists replacements or a disabled **No Suggestions** item. The
+    /// second contains **Add to Dictionary** and **Ignore**. A separator
+    /// follows each group.
     pub fn spelling_items(&self, mut menu: NativeMenu) -> NativeMenu {
         let Some(misspelling) = &self.misspelling else {
             return menu;
@@ -229,20 +228,20 @@ impl ContextMenuTarget {
             .separator()
     }
 
-    /// Add Cut, Copy, Paste and Select All, each disabled when it cannot
+    /// Add Cut, Copy, Paste, and Select All, each disabled when it cannot
     /// apply.
     pub fn standard_items(&self, menu: NativeMenu) -> NativeMenu {
         standard_items(menu, self.capabilities)
     }
 
-    /// The menu a textarea shows without a builder of its own: the spelling
-    /// fixes, then the standard items.
+    /// Build the default textarea menu with spelling fixes followed by the
+    /// standard items.
     pub(crate) fn default_menu(&self) -> NativeMenu {
         self.standard_items(self.spelling_items(NativeMenu::new()))
     }
 }
 
-/// Cut, Copy, Paste and Select All, as every input's menu shows them.
+/// Cut, Copy, Paste, and Select All, as every input's menu shows them.
 pub(crate) fn standard_items(
     menu: NativeMenu,
     capabilities: InputContextMenuCapabilities,
@@ -259,9 +258,9 @@ pub(crate) fn standard_items(
         !capabilities.is_copyable(),
         Box::new(gpui_base::input::Copy),
     )
-    // Offered whenever the text can change, without peeking at the clipboard:
-    // the synchronous read is always empty on the web, and an empty clipboard
-    // pastes nothing.
+    // Offer Paste whenever the text is editable. Synchronous clipboard reads
+    // always return empty on the web and pasting from an empty clipboard does
+    // nothing.
     .menu_with_disabled(
         t!("Input.Paste"),
         !editable,
@@ -362,10 +361,10 @@ mod tests {
         *shown.last().expect("the menu opened")
     }
 
-    /// Without an application default, inputs, textareas and code editors
-    /// keep the native menu and text editors draw theirs. An application
-    /// default reaches every field without a style of its own, as its next
-    /// menu opens, and a field's own style still wins.
+    /// Tests context menu styles. By default, inputs, textareas, and code
+    /// editors use the native menu. Text editors draw their own. An application
+    /// default applies the next time each field opens its menu unless the field
+    /// sets its own style.
     #[gpui::test]
     fn fields_follow_the_app_default(cx: &mut TestAppContext) {
         use ContextMenuStyle::{Drawn, Native};

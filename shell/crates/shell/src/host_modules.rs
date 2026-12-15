@@ -1,11 +1,9 @@
-//! HostModule registrations — Rust functions the host lends to a script, imported by name.
+//! Host modules let scripts import Rust functions by name.
 //!
-//! A script cannot load a native extension. `dlopen`-ed Rust has no stable ABI
-//! and, once inside the process, holds every permission the process holds — a
-//! sandbox that permits it does not mean anything. So the direction is
-//! reversed: **the host registers, at compile time, the Rust it is willing to
-//! expose**, and a script may reach exactly that and nothing else (design doc
-//! §17.6).
+//! Scripts cannot load native extensions. Rust has no stable ABI, and code
+//! loaded with `dlopen` would have every permission of the host process. The
+//! host compiles in the Rust code it wants to expose and registers it before
+//! loading the script (design doc §17.6).
 //!
 //! ```no_run
 //! use gpui_shell::{HostModule, HostValue};
@@ -23,85 +21,70 @@
 //! project_name();
 //! ```
 //!
-//! # Why an import rather than a lookup
+//! # Importing functions
 //!
-//! A registered module is resolved by the engine's module loader, so a host
-//! module is imported exactly like `gpui-kit` or `path` is. The obvious alternative
-//! is a lookup — `native("workspace")` answering with a bag of functions — and
-//! it loses twice, both times on *when* a mistake surfaces.
+//! The engine resolves a host module through the same loader as `gpui-kit` or
+//! `path`. If you misspell an export, linking fails before any application
+//! code runs. With a runtime lookup like `native("workspace")`, the script
+//! could pass type checking, load, and render before throwing on the first
+//! frame that calls the function.
 //!
-//! A lookup puts every misspelled export on the run-time path: the call
-//! type-checks, loads, renders, and throws on the frame that first reaches it.
-//! An import fails while the module graph is linked, before a line of the
-//! application runs.
+//! Only the host knows which functions it registered. A runtime lookup would
+//! return untyped functions. A module name lets the generator list the
+//! registered exports in the `.d.ts` file.
 //!
-//! A lookup also leaves the type declarations with nothing to say. Only the
-//! host knows what it registered, so the best a generated `.d.ts` can offer for
-//! A runtime registry lookup can only return a bag of untyped functions. A module specifier is
-//! a name declarations can be written against, so the generated ones name the
-//! exports in this registry directly.
+//! Register modules before loading the application. Linking fixes the set of
+//! export names, but each imported function looks up its implementation on
+//! every call. If the host withdraws a module, the next call fails even if the
+//! script kept a reference to the function.
 //!
-//! What the import does *not* freeze is the function behind the name. Every
-//! export is a forwarding stub that resolves through the registry on each call,
-//! so revoking a module still takes effect immediately — a script holding an
-//! imported function gets a refusal rather than the withdrawn closure. Only the
-//! *set of names* is fixed, at the moment the importing module is linked, which
-//! is why a host registers before it loads an application.
+//! # Asynchronous functions
 //!
-//! # Why an asynchronous function is two halves
+//! [`HostModule::async_function`] accepts a closure that runs on the main
+//! thread and returns a `Send` future. The closure can read host state in the
+//! caller's scope. The future runs on another thread without a `Ctx`, so it
+//! cannot re-enter the engine. The script receives a promise and rendering can
+//! continue during a network request, database query, or large file read.
 //!
-//! [`HostModule::async_function`] takes a closure that runs on the main thread
-//! and returns a `Send` future that does not. The script gets a promise, and
-//! slow work — a request, a query, a large file — stops holding the thread that
-//! renders.
+//! # Passing data
 //!
-//! The split is not a concession to `Send`. It is the rule below made physical:
-//! the synchronous half may read host state because it runs inside the caller's
-//! scope, and the future cannot re-enter the engine because on another thread
-//! there is no `Ctx` to re-enter it with.
-//!
-//! # Why the boundary is plain data
-//!
-//! A host function receives [`HostArguments`] and returns a [`HostValue`]:
-//! null, boolean, number, string, array, object. It never receives a script
-//! handle. That is not a convenience — a handle would let the host keep a
-//! reference to a script value past the call that produced it, and past the
-//! internal call-scope frame that made the surrounding context valid. It is
-//! also what lets one registry serve both engines, since neither engine's value
-//! type appears in this file.
+//! A host function receives [`HostArguments`] and returns a [`HostValue`].
+//! Values can be null, booleans, numbers, strings, arrays, or objects. Passing
+//! a script handle would let the host keep a script value beyond the call and
+//! the frame that makes its context valid. Passing plain data instead also
+//! lets different engines share the registry without exposing engine-specific
+//! types.
 //!
 //! # Why a host function must not re-enter the engine
 //!
-//! A host call happens *inside* a script call, which is itself inside a host
-//! call. Calling back into the VM from there would run script code with an
-//! engine frame already on the stack — re-entering QuickJS, and re-entering the
-//! render pass that is currently building an element tree. Holding no script
-//! handle makes that impossible to express, and the internal dispatcher refuses a nested
-//! call outright so a host that finds another route (pumping GPUI until a view
-//! re-renders, say) gets a diagnosable error instead of undefined behavior.
+//! The host calls a script and the script calls the host function. Calling
+//! back into QuickJS at this point would re-enter the engine with its frame
+//! still on the stack. During rendering it would also re-enter the render
+//! pass that's building the element tree.
 //!
-//! Reading and writing host state is fine, and is the point: a function may
-//! reach for the ambient `App` through [`crate::scope::with_current_app`] and
-//! request a re-render with `cx.notify()`, which is delivered after the current
-//! call unwinds.
+//! The function has no script handle to call directly. The dispatcher rejects
+//! indirect attempts too, for example if the host processes GPUI events until
+//! a view renders again. This turns undefined behavior into an error the host
+//! can diagnose.
 //!
-//! # Reaching HostModule registrations is itself a capability
+//! Use [`crate::scope::with_current_app`] to read or update host state through
+//! the current `App`. You can request a render with `cx.notify()`. GPUI
+//! delivers the notification after the current call returns.
 //!
-//! The default registry is empty, and every entry point into it fails while it
-//! stays that way — the same shape as [`crate::Capabilities::default`], which
-//! permits nothing. A host that installs no modules has granted no extension
-//! surface, and a script that imports one is told so by name. There is
-//! deliberately no per-module grant: the host chose the module list, so the
-//! list *is* the grant.
+//! # Granting access
 //!
-//! # Why the runtime's own modules cannot be taken
+//! The list of registered modules determines what scripts can import from the
+//! host. You don't need a separate grant for each module. The registry starts
+//! empty, just as [`crate::Capabilities::default`] grants nothing. Until the
+//! host registers a module, all attempts to use the registry fail. An import
+//! error names the requested module.
 //!
-//! A HostModule shares one specifier namespace with the built-in modules and
-//! the Standard Runtime, and the resolver chain reaches the built-ins first. A
-//! host registering `path` would therefore not shadow the real `path` — it
-//! would register a module nothing can ever import, and never find out. So the
-//! names in [`RESERVED_SPECIFIERS`] are refused at registration, where the
-//! author can still see the sentence.
+//! # Reserved names
+//!
+//! Host modules share a namespace with built-ins and the Standard Runtime. The
+//! engine resolves those first, so registering a host module called `path`
+//! would leave it unreachable. Registration rejects the names in
+//! [`RESERVED_SPECIFIERS`] so the host learns of the conflict immediately.
 
 use std::{
     cell::Cell, collections::BTreeMap, fmt, fmt::Write as _, future::Future, pin::Pin, rc::Rc,
@@ -109,11 +92,10 @@ use std::{
 
 use crate::component::ComponentFactory;
 
-/// A value crossing the host boundary, in either direction.
+/// A value passed between the host and a script in either direction.
 ///
-/// The six cases are the intersection of what a script engine and JSON can both
-/// carry, which is what keeps one registry usable from any engine behind the
-/// seam rather than from QuickJS alone.
+/// The six variants cover the types common to JSON and script engines. The
+/// registry can work with engines other than QuickJS.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HostValue {
     Null,
@@ -121,8 +103,8 @@ pub enum HostValue {
     Number(f64),
     Str(String),
     Array(Vec<HostValue>),
-    /// Insertion-ordered, because an object is frequently a record the script
-    /// renders in order, and a map would decide that order for it.
+    /// An object in insertion order. Scripts often render fields in the order
+    /// the host added them. A map could reorder them.
     Object(Vec<(String, HostValue)>),
 }
 
@@ -166,7 +148,8 @@ impl HostValue {
         }
     }
 
-    /// The value of one object field, or `None` for a non-object.
+    /// Returns the field value, or `None` if the field is missing or the value
+    /// is not an object.
     pub fn get(&self, key: &str) -> Option<&HostValue> {
         self.as_object()?
             .iter()
@@ -174,7 +157,7 @@ impl HostValue {
             .map(|(_, value)| value)
     }
 
-    /// The type name used in error messages.
+    /// Returns the type name used in error messages.
     pub fn describe(&self) -> &'static str {
         match self {
             HostValue::Null => "null",
@@ -231,11 +214,10 @@ impl<T: Into<HostValue>> From<Option<T>> for HostValue {
     }
 }
 
-/// Builds a [`HostValue::Object`] one field at a time.
+/// A builder for [`HostValue::Object`] that preserves field order.
 ///
-/// A record is the common return shape — a row, a settings snapshot, a
-/// progress report — and building it with a builder keeps the field order the
-/// host wrote it in.
+/// Use it to return a record one field at a time, such as a row, settings
+/// snapshot, or progress report.
 #[derive(Clone, Debug, Default)]
 pub struct HostObject {
     fields: Vec<(String, HostValue)>,
@@ -265,11 +247,10 @@ impl From<HostObject> for HostValue {
     }
 }
 
-/// The positional arguments of one host call.
+/// The positional arguments to a host function.
 ///
-/// The typed readers exist so that a wrong argument reports which position was
-/// wrong and what arrived there, rather than the host writing that sentence
-/// once per function.
+/// The typed accessors report the position and actual type of an invalid
+/// argument so each host function can reuse the same diagnostics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HostArguments {
     values: Vec<HostValue>,
@@ -294,7 +275,7 @@ impl HostArguments {
         self.values.get(index)
     }
 
-    /// The argument at `index`, or an error naming the position.
+    /// Returns the argument at `index` or an error naming the position.
     pub fn value(&self, index: usize) -> Result<&HostValue, HostError> {
         self.values.get(index).ok_or_else(|| {
             HostError::new(format!(
@@ -319,7 +300,7 @@ impl HostArguments {
             .ok_or_else(|| mistyped(index, "a number", value))
     }
 
-    /// A number that has to be whole — an identifier, a count, an index.
+    /// Reads a whole number for an identifier, count, or index.
     pub fn integer(&self, index: usize) -> Result<i64, HostError> {
         let number = self.number(index)?;
         if number.fract() != 0. {
@@ -347,11 +328,10 @@ fn mistyped(index: usize, expected: &str, got: &HostValue) -> HostError {
     ))
 }
 
-/// A host function said no.
+/// An error message from a host function.
 ///
-/// It carries a sentence and nothing else: the engine adds the module and
-/// function names when it turns this into a script exception, so a host writing
-/// a function never repeats its own name in the message.
+/// The engine adds the module and function names when it converts the error to
+/// a script exception. Omit those names from the message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostError {
     message: String,
@@ -389,48 +369,43 @@ impl From<&str> for HostError {
     }
 }
 
-/// What a host function returns.
+/// The result of a host function call.
 pub type HostResult = Result<HostValue, HostError>;
 
-/// `Rc` rather than `Box` because the registry is handed out by clone on every
-/// call — see [`modules`] — and a boxed closure cannot be shared that way.
+/// A closure shared by all clones of the registry. See [`modules`].
 type HostFunction = Rc<dyn Fn(&HostArguments) -> HostResult>;
 
-/// The work an asynchronous host function hands back.
+/// The future returned by an asynchronous host function.
 ///
-/// `Send` because it is driven on the background executor, and `'static`
-/// because it outlives the call that produced it. Both fall out of the split
-/// described on [`HostModule::async_function`]: whatever the future needs from
-/// the `App` was copied out before it was built.
+/// It must be `Send` to run on the background executor and `'static` to
+/// outlive the call. Copy any data you need from `App` before building the
+/// future. See [`HostModule::async_function`].
 pub type HostFuture = Pin<Box<dyn Future<Output = HostResult> + Send>>;
 
-/// Builds one asynchronous call. Fallible so that argument checking can refuse
-/// before any work is scheduled.
+/// A host function that can reject invalid arguments before scheduling
+/// asynchronous work.
 type HostAsyncFunction = Rc<dyn Fn(&HostArguments) -> Result<HostFuture, HostError>>;
 
-/// One registered module: a name and the functions under it.
+/// A named module of host functions and component constructors.
 #[derive(Clone)]
 pub struct HostModule {
     name: String,
-    /// Sorted, so the "it provides: …" line in a diagnostic reads the same on
-    /// every run regardless of registration order.
+    /// Sort names in diagnostic messages regardless of registration order.
     functions: BTreeMap<String, HostFunction>,
-    /// Sorted alongside `functions`, and disjoint from it: one name is either
-    /// synchronous or asynchronous, never both.
+    /// Sorted like `functions`. A name can belong to only one of the two maps.
     async_functions: BTreeMap<String, HostAsyncFunction>,
     components: BTreeMap<String, ComponentFactory>,
-    /// The module's TypeScript face, if the host wrote one. See
+    /// Optional TypeScript declarations from the host. See
     /// [`HostModule::declarations`].
     declarations: Option<String>,
 }
 
 impl HostModule {
-    /// Names a module a script may import.
+    /// Creates a module with the given import specifier.
     ///
-    /// The name is the specifier: `HostModule::new("workspace")` is what makes
-    /// `import { … } from "workspace"` resolve. A name the runtime already owns
-    /// is refused by [`Self::validate`], which [`crate::export_module`] calls —
-    /// see [`RESERVED_SPECIFIERS`].
+    /// For example, register `HostModule::new("workspace")` to support `import
+    /// { … } from "workspace"`. During registration, [`crate::export_module`]
+    /// calls [`Self::validate`] to reject names in [`RESERVED_SPECIFIERS`].
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -476,11 +451,11 @@ impl HostModule {
         &self.name
     }
 
-    /// Registers one function.
+    /// Registers a synchronous function.
     ///
-    /// The body must not call back into the script engine; see the module
-    /// header. It may read and write host state, and may ask a view to
-    /// re-render — the notification is delivered after the call unwinds.
+    /// The function can read and update host state, but it must not call back
+    /// into the script engine (see the module documentation). If it requests a
+    /// render, GPUI delivers the notification after the call returns.
     pub fn function(
         mut self,
         name: impl Into<String>,
@@ -493,22 +468,22 @@ impl HostModule {
         self
     }
 
-    /// Registers one function whose work runs off the main thread.
+    /// Registers an asynchronous function.
     ///
-    /// The script gets a promise. What it awaits is driven on GPUI's background
-    /// executor, so a slow call — a request, a query, a large file — does not
-    /// hold the thread that renders.
+    /// The script receives a promise. GPUI runs the future on its background
+    /// executor so rendering can continue during a network request, database
+    /// query, or large file read.
     ///
     /// ```no_run
     /// # use gpui_shell::{HostModule, HostValue};
     /// HostModule::new("db")
     ///     .declarations("export function query(sql: string): Promise<unknown[]>;")
     ///     .async_function("query", |arguments| {
-    ///         // Synchronous half: on the main thread, so it may read host
-    ///         // state, and refusing here costs nothing.
+    ///         // Check arguments on the main thread. You can still read
+    ///         // host state here and reject the call before scheduling work.
     ///         let sql = arguments.string(0)?.to_owned();
     ///
-    ///         // Asynchronous half: on the background executor.
+    ///         // The future runs on the background executor.
     ///         Ok(Box::pin(async move {
     ///             let _ = sql;
     ///             Ok(HostValue::Null)
@@ -516,34 +491,28 @@ impl HostModule {
     ///     });
     /// ```
     ///
-    /// # The two halves, and why the split is the design
+    /// # Preparing and running the future
     ///
-    /// The closure runs on the main thread, inside the calling script's scope,
-    /// and returns the future. So the *arguments* can be checked against host
-    /// state — [`crate::with_current_app`] works here, exactly as it does in a
-    /// synchronous function — and anything the work needs is copied out before
-    /// the future is built.
+    /// The closure runs on the main thread in the calling script's scope. Use
+    /// [`crate::with_current_app`] to check arguments against host state and
+    /// copy the data you need before returning the future.
     ///
-    /// The future is then `Send + 'static` and driven on another thread, where
-    /// there is no `App` and no `Ctx` to reach for. That is not a restriction
-    /// bolted on: it is the same rule the module header states for synchronous
-    /// functions — a host function may not re-enter the engine — made physical.
-    /// A synchronous body is held to it by a runtime guard; an asynchronous one
-    /// simply cannot express the violation.
+    /// Host functions must not re-enter the engine. A runtime guard enforces
+    /// this rule for synchronous code. The `Send + 'static` future runs on
+    /// another thread without access to `App` or `Ctx`, so it cannot re-enter
+    /// the engine.
     ///
     /// # Cancellation
     ///
-    /// If the view that made the call goes away, or its application is
-    /// reloaded, the promise stays pending for ever and the script's
-    /// continuation never runs. No error is invented for code that was asked to
-    /// stop — the same answer `cx.sleep` gives.
+    /// If the calling view goes away or its application reloads, the promise
+    /// stays pending indefinitely. The script receives no error and its
+    /// continuation never runs. `cx.sleep` behaves the same way.
     ///
-    /// # Declaring it
+    /// # Return type
     ///
-    /// Write the return type as a `Promise` in [`Self::declarations`]. The
-    /// registry checks that the *names* on both sides agree; it does not read
-    /// signatures, so nothing stops a declaration from omitting the `Promise`
-    /// and nothing catches it later either.
+    /// Specify `Promise` as the return type in [`Self::declarations`]. The
+    /// registry checks names but not signatures, so omitting `Promise` goes
+    /// undetected.
     pub fn async_function<F>(
         mut self,
         name: impl Into<String>,
@@ -554,9 +523,8 @@ impl HostModule {
     {
         let name = name.into();
         self.components.remove(&name);
-        // One name, one kind. Registering over the other table rather than
-        // beside it keeps `function_names` a single list and stops a call
-        // having to decide which of two entries it meant.
+        // Each name must identify one export. Otherwise `function_names` could
+        // list duplicates and dispatch would be ambiguous.
         self.functions.remove(&name);
         self.async_functions.insert(
             name,
@@ -568,10 +536,10 @@ impl HostModule {
         self
     }
 
-    /// Describes this module in TypeScript, for the generated declarations.
+    /// Sets the TypeScript declarations for this module.
     ///
-    /// The body of a `declare module`, so it may carry helper types alongside
-    /// the exports:
+    /// Pass the body of a `declare module` block. You can include helper types
+    /// alongside the exports:
     ///
     /// ```no_run
     /// # use gpui_shell::{HostModule, HostValue};
@@ -585,32 +553,29 @@ impl HostModule {
     ///     );
     /// ```
     ///
-    /// Writing it here rather than in a `.d.ts` beside the script is what keeps
-    /// the two halves one thing. A `.d.ts` is a second file, in a second
-    /// language, with nothing holding it to the registry; here, [`Self::validate`]
-    /// checks that every registered function is declared and every declared
-    /// function is registered, so renaming one half fails at start-up instead of
-    /// at the call site.
+    /// [`Self::validate`] checks the names of declared exports against the
+    /// registered functions and components. A mismatch fails registration
+    /// before the script runs.
     ///
-    /// Declaring nothing is allowed and costs only precision: an undeclared
-    /// module is emitted with `(...args: any[]) => any` signatures, which still
-    /// checks the module name and every export name.
+    /// Without declarations, functions take `HostValue` arguments and return
+    /// `HostValue` or `Promise<HostValue>`. Component constructors take a
+    /// string ID and `HostValue` props and return `NativeElement`. Supply
+    /// declarations for more specific argument and return types.
     pub fn declarations(mut self, typescript: impl Into<String>) -> Self {
         self.declarations = Some(typescript.into());
         self
     }
 
-    /// The TypeScript body [`Self::declarations`] was given.
+    /// Returns the TypeScript passed to [`Self::declarations`].
     pub fn declared(&self) -> Option<&str> {
         self.declarations.as_deref()
     }
 
-    /// Every name this module exports, synchronous and asynchronous together,
-    /// sorted.
+    /// Returns the sorted names of all synchronous and asynchronous functions
+    /// in the module.
     ///
-    /// One list because the script sees one list: both kinds are `export const`
-    /// in the generated module, and which is which is the return type's
-    /// business, not the import's.
+    /// The generated module uses `export const` for both. The return type
+    /// distinguishes them. Scripts import them the same way.
     pub fn function_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self
             .functions
@@ -630,22 +595,22 @@ impl HostModule {
         self.has(name) || self.components.contains_key(name)
     }
 
-    /// Whether this name answers with a promise.
+    /// Returns whether the named function returns a promise.
     ///
-    /// Read by the engine when it builds the binding, because the two return
-    /// different things to the script and the difference cannot be deferred to
-    /// call time: a promise borrows the context lifetime.
+    /// A promise borrows the context for its lifetime, so the engine must
+    /// choose the return type when it builds the binding rather than at call
+    /// time.
     pub fn is_async(&self, function: &str) -> bool {
         self.async_functions.contains_key(function)
     }
 
-    /// Refuses a name the runtime owns, and a TypeScript face that disagrees
-    /// with what was registered.
+    /// Rejects reserved module names and mismatches between declared and
+    /// registered exports.
     ///
-    /// Called by [`crate::export_module`] and [`crate::policy::Policy::with_host_module`],
-    /// which is where a host still has somewhere to put the sentence. Building
-    /// a module is infallible on purpose: a builder that returned a `Result`
-    /// from every step could not be a chain.
+    /// The builder methods are infallible so you can chain them. Both
+    /// [`crate::export_module`] and
+    /// [`crate::policy::Policy::with_host_module`] validate at registration so
+    /// the host can handle errors there.
     pub fn validate(&self) -> Result<(), HostError> {
         if RESERVED_SPECIFIERS.contains(&self.name.as_str()) {
             return Err(HostError::new(format!(
@@ -659,13 +624,10 @@ impl HostModule {
         self.check_declarations()
     }
 
-    /// Compares the declared exports with the registered ones.
-    ///
-    /// Only `export function` and `export const` at the start of a line are
-    /// read as exports — enough to name every function a module can have, and
-    /// deliberately not a TypeScript parser: anything it cannot recognize it
-    /// leaves alone, so a helper type or a comment is never mistaken for a
-    /// missing function.
+    /// Compares registered functions and components with declared exports.
+    /// Only lines starting with `export function`, `export declare function`,
+    /// or `export const` after indentation count. Other TypeScript
+    /// declarations, such as helper types, are ignored.
     fn check_declarations(&self) -> Result<(), HostError> {
         let Some(declarations) = self.declared() else {
             return Ok(());
@@ -714,8 +676,8 @@ impl HostModule {
         Err(HostError::new(message))
     }
 
-    /// Calls one synchronous function, reporting an unknown name against what
-    /// this module actually provides.
+    /// Calls a synchronous function. If the name is unknown, the error lists
+    /// the available functions.
     pub fn call(&self, function: &str, arguments: &HostArguments) -> HostResult {
         let Some(body) = self.functions.get(function) else {
             return Err(self.no_such_function(function));
@@ -723,11 +685,11 @@ impl HostModule {
         body(arguments)
     }
 
-    /// Starts one asynchronous call, returning the work to be driven.
+    /// Starts an asynchronous call and returns its future.
     ///
-    /// The argument checking inside `body` happens here, on the main thread and
-    /// inside the caller's scope, which is why this is fallible separately from
-    /// the future it returns.
+    /// The function checks arguments on the main thread in the caller's scope.
+    /// An argument error can prevent the call from starting. The future can
+    /// also fail later.
     pub fn begin(
         &self,
         function: &str,
@@ -748,13 +710,12 @@ impl HostModule {
     }
 }
 
-/// The specifiers a host may not register, because something else answers them.
+/// Module names reserved for built-ins and the Standard Runtime.
 ///
-/// Two groups, and the reason is the same for both: the resolver chain reaches
-/// them before it reaches this registry, so a HostModule wearing one of these
-/// names is unreachable rather than overriding. The engine asserts this list
-/// against its own resolvers, so a module added there and not here is a failing
-/// test rather than a name a host can quietly lose.
+/// The engine resolves both groups before checking the registry. A host module
+/// with one of these names would be unreachable. An engine test checks the
+/// list against the resolvers so adding a module without reserving its name
+/// fails the test.
 pub const RESERVED_SPECIFIERS: &[&str] = &[
     // The runtime's own modules.
     "gpui-kit",
@@ -789,14 +750,9 @@ fn next_generation() -> u64 {
     })
 }
 
-/// Every HostModule a host has granted.
-///
-/// Crate-internal: a host builds [`HostModule`]s and hands them over one at a
-/// time, through [`crate::export_module`] or [`crate::Policy::with_host_module`].
-/// Registering several at once is rare enough that a second public type for it
-/// would cost more than it saved.
-///
-/// Empty by default, which denies everything.
+/// The host grants access to one [`HostModule`] at a time through
+/// [`crate::export_module`] or [`crate::Policy::with_host_module`]. The
+/// registry starts empty.
 #[derive(Clone)]
 pub(crate) struct HostModules {
     modules: BTreeMap<String, HostModule>,
@@ -817,36 +773,26 @@ impl HostModules {
         Self::default()
     }
 
-    /// What distinguishes this registry from every other one built on this
-    /// thread.
+    /// Identifies this version of the registry on the current thread.
     ///
-    /// The engine caches a linked module by its resolved name, for the lifetime
-    /// of the runtime — so two plugins importing `workspace`, or one host adding
-    /// a module after another was linked, would otherwise share whichever module
-    /// was linked first, exports and all. Tagging the resolved name with this
-    /// makes each version of the registry a distinct module as far as that cache
-    /// is concerned, the same trick a reload uses to re-read an application's
-    /// own files.
+    /// The engine caches linked modules by resolved name for the lifetime of
+    /// the runtime. Include this generation in the name so two plugins
+    /// importing `workspace` can have different exports. A host that changes
+    /// the registry also gets a fresh cache entry.
     pub(crate) fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Adds one module, and takes a new identity.
-    ///
-    /// The identity changes because the set of importable names just did: a
-    /// module linked against the old set must not be served for the new one.
-    ///
-    /// Registering the same name twice replaces the earlier module rather than
-    /// merging into it: two registrations of one name are a mistake, and
-    /// merging would hide it behind a module that half works.
+    /// Adds a module and advances the generation so the engine won't reuse
+    /// modules linked against the old registry. Registering the same name
+    /// again replaces the previous module rather than merging the exports.
     pub(crate) fn insert(&mut self, module: HostModule) {
         self.modules.insert(module.name.clone(), module);
         self.generation = next_generation();
     }
 
-    /// Whether this host has granted anything at all. Read by the tests that
-    /// check a refusal left nothing installed; `get` asks the map directly, so
-    /// that its two failure sentences stay side by side.
+    /// Tests use this to check that a failed registration left the registry
+    /// empty.
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.modules.is_empty()
@@ -856,12 +802,8 @@ impl HostModules {
         self.modules.keys().map(String::as_str).collect()
     }
 
-    /// Looks a module up, reporting a miss against the granted set.
-    ///
-    /// The two failures are different facts and get different sentences: a host
-    /// that granted nothing is a host that has not wired its extension surface
-    /// up, and telling that author "unknown module" would send them hunting for
-    /// a typo that is not there.
+    /// Distinguishes an unknown name from a host that hasn't granted any
+    /// modules.
     pub(crate) fn get(&self, name: &str) -> Result<&HostModule, HostError> {
         if let Some(module) = self.modules.get(name) {
             return Ok(module);
@@ -881,8 +823,7 @@ impl HostModules {
         }))
     }
 
-    /// Resolves and calls in one step. Reached through [`dispatch`], which adds
-    /// the re-entry guard.
+    /// Looks up and calls the function. [`dispatch`] guards against reentry.
     pub(crate) fn call(
         &self,
         module: &str,
@@ -902,56 +843,38 @@ fn list(names: &[&str]) -> String {
 }
 
 thread_local! {
-    /// The installed registry.
-    ///
-    /// Thread-local for the same reason the capability grant is: the VM and
-    /// Depth guard for [`dispatch`].
+    /// Prevents nested calls through [`dispatch`] and `dispatch_async` on this
+    /// thread.
     static IN_CALL: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Adds one module to the set a script may import, replacing a same-named one.
-///
-/// Must be called before the application is loaded, because a script's imports
-/// are resolved against this registry while its module graph is linked. Only
-/// the set of names is fixed at that point: an export forwards through
-/// [`dispatch`] on every call, so revoking a module takes effect on the next
-/// call rather than on the next restart.
+/// Register the module before loading the application. Linking fixes the set
+/// of names the script can import, but synchronous exports still go through
+/// [`dispatch`] on every call. Revoking a module takes effect on the next
+/// call. A new module with the same name replaces the old one.
 pub(crate) fn add_module(module: HostModule) -> Result<(), HostError> {
     module.validate()?;
     crate::policy::update_default(move |policy| policy.with_module_unchecked(module));
     Ok(())
 }
 
-/// Removes every installed module.
+/// Removes the host's modules from the default policy.
 ///
-/// A host closure typically captures a GPUI entity handle — that is how a host
-/// function reaches host state at all — so the registry keeps those handles
-/// alive for as long as it holds the closure. A host that goes away without
-/// clearing leaves them registered, which GPUI reports as a leaked handle at
-/// shutdown and which would be a real leak for a plugin host that unloads and
-/// reloads.
-///
-/// So clearing is the installer's job, in the same place it would drop anything
-/// else it owns.
+/// A host closure can keep GPUI entity handles alive. Clear the registry when
+/// the host unloads so those handles can drop. Otherwise GPUI may report
+/// leaked handles on shutdown.
 pub(crate) fn clear_modules() {
     crate::policy::update_default(|policy| policy.without_host_modules());
 }
 
-/// The registry the code now running may reach.
-///
-/// Read through the calling frame, so a plugin sees the modules its own host
-/// registered for it rather than whichever set was installed most recently.
+/// Looks up the registry on the current call frame so each plugin sees only
+/// its own modules.
 pub(crate) fn modules() -> Rc<HostModules> {
     crate::scope::policy().modules()
 }
 
-/// The one path from an engine into host code.
-///
-/// Refuses a nested call: a host function that has found a way to run script
-/// code — and so to reach a second host function — has re-entered the engine,
-/// which the module header explains is not allowed. Reporting it is the whole
-/// value here; the alternative is a re-entrant render pass that fails somewhere
-/// else entirely.
+/// Rejects nested calls. A host function that runs a script to call another
+/// host function would reenter the engine.
 pub(crate) fn dispatch(module: &str, function: &str, arguments: &HostArguments) -> HostResult {
     if IN_CALL.with(Cell::get) {
         return Err(HostError::new(format!(
@@ -965,13 +888,9 @@ pub(crate) fn dispatch(module: &str, function: &str, arguments: &HostArguments) 
     registry.call(module, function, arguments)
 }
 
-/// Starts an asynchronous call, under the same guard.
-///
-/// The guard covers the synchronous half only — checking the arguments and
-/// building the future. The future itself is driven on another thread, where
-/// there is no engine to re-enter, so nothing needs to be held across it. That
-/// is also why a nested *asynchronous* call is not a special case: the body
-/// that would make one is not running under this guard by the time it could.
+/// Guards the synchronous part of an asynchronous call against reentry.
+/// Argument checks and construction of the future run under the guard. The
+/// future runs on another thread without access to the engine.
 pub(crate) fn dispatch_async(
     module: &str,
     function: &str,
@@ -989,8 +908,7 @@ pub(crate) fn dispatch_async(
     registry.get(module)?.begin(function, arguments)
 }
 
-/// Clears the depth guard however the call leaves — returned, failed, or
-/// unwound. A flag left set would deny every later call.
+/// Clears the flag on return or unwind so later calls can proceed.
 struct CallGuard;
 
 impl CallGuard {
@@ -1066,11 +984,8 @@ mod tests {
         let error = HostModules::new()
             .call("workspace", "project_name", &HostArguments::default())
             .unwrap_err();
-        // Both halves of the sentence are the invariant, not incidental
-        // wording: a host that granted nothing has not wired its extension
-        // surface up, and telling that author "unknown module" would send them
-        // hunting for a typo that is not there. So the message has to say which
-        // of the two failures this is, and where to go to fix it.
+        // An empty registry calls for `export_module`, not a spelling
+        // correction. The error should explain both the cause and the fix.
         assert!(
             error.message().contains("this Host registered none"),
             "an empty registry must not read like an unknown name: {}",
@@ -1192,8 +1107,8 @@ mod tests {
         assert!(error.message().contains("websocket"), "{}", error.message());
     }
 
-    /// Two registries are two modules to the engine's module cache, which is
-    /// what keeps one plugin's `workspace` from being served to another.
+    /// The module cache must distinguish two plugins' registries even if both
+    /// export `workspace`.
     #[test]
     fn every_registry_has_its_own_generation() {
         let first = HostModules::new();
@@ -1228,8 +1143,8 @@ mod tests {
             .expect("a face that names exactly the registered functions is valid");
     }
 
-    /// The drift this check exists for: the host renamed a function and the
-    /// declarations still describe the old one.
+    /// The host renamed `prices` to `quotes` but hasn't updated the
+    /// declarations.
     #[test]
     fn a_declared_face_that_drifts_names_both_sides() {
         let error = HostModule::new("market")
@@ -1253,7 +1168,8 @@ mod tests {
         );
     }
 
-    /// A helper type is not an export, and must not be read as a missing one.
+    /// Ignore helper types and commented-out function declarations when
+    /// checking for missing exports.
     #[test]
     fn only_exported_functions_are_read_as_exports() {
         let module = HostModule::new("market")
@@ -1279,9 +1195,8 @@ mod tests {
         );
     }
 
-    /// Adding a module changes which names are importable, so the registry has
-    /// to become a different one as far as the engine's module cache is
-    /// concerned.
+    /// Adding a module changes the available imports, so the module cache
+    /// needs a new key.
     #[test]
     fn adding_a_module_takes_a_new_generation() {
         let mut modules = HostModules::new();

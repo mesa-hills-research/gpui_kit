@@ -7,7 +7,7 @@ use super::{EditorState, InputState, TextareaState};
 
 /// Any input-like state, regardless of which input element renders it.
 ///
-/// [`InputState`], [`TextareaState`], [`EditorState`] and [`OtpState`] are
+/// [`InputState`], [`TextareaState`], [`EditorState`], and [`OtpState`] are
 /// separate types, so an API that refers to “whatever input is here” takes this
 /// enum instead of one of them. [`crate::WindowExt::focused_input`] returns it.
 ///
@@ -27,12 +27,11 @@ pub enum AnyInputState {
 
 /// The three states the [`crate::input::Input`] element can render.
 ///
-/// [`AnyInputState`] also covers `OtpState`, which is a different engine with
-/// none of these methods, so the element takes this narrower enum instead.
+/// The element uses this narrower enum because [`AnyInputState`] also covers
+/// `OtpState`. That engine lacks these methods.
 ///
-/// Everything here forwards to a method the shared engine offers for every
-/// mode, which is why the element does not need to be generic over the mode to
-/// call them.
+/// Every method forwards to a shared engine method available in all modes. The
+/// element can call these without a mode parameter.
 #[derive(Debug, Clone)]
 pub(crate) enum TextInputState {
     Input(Entity<InputState>),
@@ -80,9 +79,9 @@ impl TextInputState {
         dispatch!(self, |state| state.read(cx).presentation())
     }
 
-    /// The text of the input, borrowed from the state that owns it.
+    /// Borrow the input text from its state.
     ///
-    /// The state holds the only copy; nothing on the render path snapshots it.
+    /// The state holds the only copy. Rendering takes no snapshot.
     pub(crate) fn text<'a>(&self, cx: &'a App) -> &'a Rope {
         dispatch!(self, |state| state.read(cx).text())
     }

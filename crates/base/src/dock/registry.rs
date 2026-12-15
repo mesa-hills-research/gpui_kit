@@ -37,25 +37,23 @@ impl<'a> PanelBuildContext<'a> {
     }
 }
 
-/// Global registry of panel builders, keyed by panel name, used to reconstruct
-/// a panel view from persisted [`PanelState`]/[`PanelInfo`] data.
+/// A global registry of builders by panel name. Each builder restores a panel
+/// view from saved [`PanelState`] and [`PanelInfo`] data.
 ///
-/// A builder returns an [`Arc<dyn PanelView>`](PanelView), not a bare
-/// `AnyView`. An earlier revision of this module returned `AnyView` so that a
-/// builder would not have to depend on the panel traits, on the reasoning
-/// that "a caller that needs a richer handle downcasts or wraps the
-/// `AnyView` itself". [`DockArea::load`](super::DockArea::load) is that
-/// caller, and it cannot: downcasting needs the concrete type, which the
-/// registry is precisely the mechanism for not knowing. Without a
-/// `PanelView` a restored panel could not be asked for its
-/// [`dump`](PanelView::dump), so every registered panel's own persisted
-/// payload would be dropped on the first save after a load.
+/// Builders return an [`Arc<dyn PanelView>`](PanelView). The registry used to
+/// return `AnyView` to keep builders independent of the panel traits. A caller
+/// could then wrap or downcast the view to recover a richer handle.
 ///
-/// Building a panel that was never registered returns `None` rather than a
-/// placeholder view: rendering an "invalid panel" placeholder is presentation
-/// behavior that belongs above this seam, not inside `gpui-base`. `DockArea`
-/// substitutes a draw-nothing placeholder that carries the original
-/// `PanelState` forward, so an unknown panel survives a round trip.
+/// That approach failed for [`DockArea::load`](super::DockArea::load). It uses
+/// the registry precisely because it doesn't know the concrete type required
+/// for a downcast. Without a `PanelView`, the loader couldn't call
+/// [`dump`](PanelView::dump) on restored panels. The first save after loading
+/// would lose the stored data for every registered panel.
+///
+/// An unregistered panel returns `None`. The presentation layer decides how to
+/// display an invalid panel. If it supplies no placeholder, `DockArea` uses an
+/// invisible one that retains the original `PanelState` so the unknown panel
+/// survives a load and save.
 pub struct PanelRegistry {
     items: HashMap<
         String,

@@ -1,12 +1,8 @@
-//! The engine-neutral error type.
-//!
-//! Style resolution, value coercion, and the spec arena all produce errors that
-//! must reach the script author as a script-level exception. They must not name
-//! a particular VM, or the whole layer above `engine/` would stop being
-//! engine-independent. Each engine converts this into its own error at the
-//! boundary.
+//! Style resolution, value coercion, and the spec arena use the same error
+//! type regardless of the VM. The engine converts these errors to script
+//! exceptions.
 
-/// An error that will surface to the script author.
+/// An error reported to the script author.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellError(String);
 

@@ -1,14 +1,10 @@
-//! Script access to retained state.
+//! JavaScript bindings for [`crate::entities`]. A GPUI entity retains a text
+//! input's content, cursor, and undo history across renders. The script holds
+//! a handle to it (design doc §7.3).
 //!
-//! An element description lives for one render pass, but a text input's
-//! content, cursor and undo history must survive every pass — so they live in a
-//! GPUI entity and the script holds a handle (design doc §7.3). This module is
-//! the JavaScript face of [`crate::entities`].
-//!
-//! Every function here takes and returns scalars. That is not a style
-//! preference: a closure that both takes `Ctx<'js>` and returns a borrowed
-//! `Object<'js>` cannot unify the two elided lifetimes, so the handle object
-//! itself is assembled in the JS prelude, exactly as element objects are.
+//! The prelude builds handle objects from scalar ids. A Rust closure cannot
+//! infer the shared lifetime required by a `Ctx` argument and a borrowed
+//! `Object` result.
 
 use std::rc::Weak;
 
@@ -29,14 +25,9 @@ use crate::{
 
 use super::{InputCallbackOwner, ShellRuntime};
 
-/// A script callback, persisted at conversion time.
-///
-/// Shared with the dock binding, whose `on(...)` takes a handler the same way.
-///
-/// A closure cannot take both `Ctx<'js>` and `Function<'js>` — the two elided
-/// lifetimes will not unify — so the function is saved into a `Persistent`
-/// inside `FromJs`, where both are still the same lifetime. The same reason the
-/// engine's `Arguments` type exists.
+/// A script handler shared by the entity and dock bindings. Save the function
+/// in `FromJs` while `Ctx` and `Function` share a lifetime. A closure would
+/// infer separate lifetimes.
 pub(super) struct Handler(pub(super) Persistent<Function<'static>>);
 
 impl<'js> FromJs<'js> for Handler {
@@ -48,9 +39,8 @@ impl<'js> FromJs<'js> for Handler {
     }
 }
 
-/// Installs the host half of the retained-state API. The prelude wraps these
-/// into `InputState`, `TextareaState`, `FocusHandle` and the elements built
-/// from them.
+/// Installs the functions the prelude uses to build `InputState`,
+/// `TextareaState`, `FocusHandle`, and related controls.
 pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) -> JsResult<()> {
     let _ = module;
     let globals = ctx.globals();
@@ -101,10 +91,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         )?;
     }
 
-    // Every entity call reaches its store through the runtime, because the
-    // store belongs to the runtime rather than to the thread — see
-    // `crate::entities`. Each closure carries its own `Weak`, since a `Func`
-    // owns what it captures.
+    // Each runtime owns its entity store (`crate::entities`). Give each `Func`
+    // its own weak reference because it owns its captures.
     let create = runtime.clone();
     globals.set(
         "__input_state_new",
@@ -159,10 +147,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // The numeric half of a text state. There is no separate numeric state
-    // type — `NumberInput` reads these fields off the same `InputState` — so
-    // they are set here rather than on the element, and they survive the render
-    // that described the element the way every other retained value does.
+    // `NumberInput` uses `InputState` for both text and numeric settings. Keep
+    // the settings on the state so they survive a rebuild.
     let step_runtime = runtime.clone();
     globals.set(
         "__input_set_step",
@@ -249,10 +235,9 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // Multi-line text. `TextareaState` is a different Rust type from
-    // `InputState` — the same engine specialized on another mode — so it needs
-    // its own creation and its own resolver. Everything the two states share
-    // goes through the generic helpers below rather than being written twice.
+    // `TextareaState` specializes the same engine as `InputState` for
+    // multiline text. The two Rust types need separate constructors and
+    // resolvers but share the generic helpers below.
     let create_textarea = runtime.clone();
     globals.set(
         "__textarea_state_new",
@@ -368,8 +353,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         Func::from(
             move |ctx: Ctx<'_>, handle: EntityHandle, wrap: bool| -> JsResult<()> {
                 let state = live_textarea(&ctx, &wrap_runtime, handle)?;
-                // Needs the window as well as the app: turning wrapping on
-                // re-measures against the width the last layout produced.
+                // Enabling wrapping needs the window to measure text at the
+                // last layout width.
                 scope::with_current(|window, cx| {
                     state.update(cx, |state, cx| state.set_soft_wrap(wrap, window, cx));
                 })
@@ -405,9 +390,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // Sliders. A slider's value is retained for the same reason an input's
-    // text is, and for one more: a drag writes it from a GPUI listener with no
-    // script in the loop, so there is nowhere else it could live.
+    // A GPUI drag listener updates the slider without running script, so the
+    // state holds the current value between renders.
     let create_slider = runtime.clone();
     globals.set(
         "__slider_state_new",
@@ -438,10 +422,9 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
                             "SliderState.new value must be a number, or a pair [start, end]",
                         )
                     })?;
-                // `SliderState` asserts on these rather than reporting them,
-                // and an assertion here takes the whole application with it.
-                // The prelude checks the same three at the call site; this is
-                // the backstop that keeps a host bug from aborting.
+                // Check the prelude's constraints again. Base asserts that
+                // logarithmic bounds are valid and divides by the step when
+                // rounding a value.
                 let min = native_slider_number(&ctx, min, "SliderState.new min")?;
                 let max = native_slider_number(&ctx, max, "SliderState.new max")?;
                 let step = native_slider_number(&ctx, step, "SliderState.new step")?;
@@ -512,9 +495,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
                         "set_value(value) expects a number, or a pair [start, end]",
                     )
                 })?;
-                // Needs the window as well as the app, because base's own
-                // setter does: it takes one so a control that has to re-measure
-                // on a new value can.
+                // Pass the window to Base's setter so a control can measure
+                // the new value.
                 scope::with_current(|window, cx| {
                     state.update(cx, |state, cx| state.set_value(value, window, cx));
                 })
@@ -523,8 +505,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // One call for all three, because they are read together — a label saying
-    // "40 of 100, in steps of 5" is three questions with one answer.
+    // Return the minimum, maximum, and step together for labels that need all
+    // three.
     let bounds_slider = runtime.clone();
     globals.set(
         "__slider_bounds",
@@ -544,26 +526,15 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // ── CalendarState ────────────────────────────────────────────────────
+    // Expose `CalendarState` rather than Base's `Calendar` element. Calling a
+    // script renderer for each day during layout would require up to 42 calls
+    // into the VM per month. Instead the script calls `month_days()` during
+    // `render` and builds its own day buttons.
     //
-    // The state is bound; base's `Calendar` element is not, and that is a
-    // decision rather than an omission. `Calendar` walks the month grid calling
-    // an item renderer once per cell — up to forty-two calls into the VM per
-    // frame, from inside GPUI's layout pass, for a control that is not
-    // scrolling. Those cells are also the part with no behavior in them: base's
-    // default renderer draws an unstyled box.
-    //
-    // What a script cannot work out for itself is the grid: which dates fall in
-    // which week, where the neighbouring months' days go, and how many weeks
-    // this month needs. `month_days()` answers exactly that and is public on
-    // the state, so the script asks for the grid during `render` and draws a
-    // button per day — what it would have done inside the renderer anyway,
-    // minus forty-two boundary crossings.
-    //
-    // Dates cross as `"YYYY-MM-DD"`: `NaiveDate`'s own `Display`, sortable as
-    // text, and readable by `new Date(s)` — so weekday names and localized
-    // month labels are the script's, without this boundary inventing a date
-    // type.
+    // Base groups days by week and includes dates from adjacent months to fill
+    // the grid. `NaiveDate` formats dates as `YYYY-MM-DD`, so the script can
+    // sort them as text or use `new Date(s)` to format weekday and month
+    // names.
     let create_calendar = runtime.clone();
     globals.set(
         "__calendar_state_new",
@@ -610,10 +581,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // The month the grid is for, and today. Three readers rather than one
-    // answering all three: the prelude spells each as its own method, so a
-    // combined call would have every one of them pay for the other two and for
-    // the vector carrying them. `CalendarState` has three methods too.
+    // Expose `year()`, `month()`, and `today()` separately so a single query
+    // doesn't read all three values or allocate a vector.
     let calendar_year = runtime.clone();
     globals.set(
         "__calendar_year",
@@ -673,9 +642,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // Moving the month is a mutation, so it is refused during a render pass for
-    // the reason every other one is: a frame that moved the month it was
-    // drawing would draw one month and describe another.
+    // Keep the displayed month fixed during rendering and layout so the state
+    // and grid agree.
     for (name, forward) in [
         ("__calendar_next_month", true),
         ("__calendar_prev_month", false),
@@ -754,10 +722,9 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         }),
     )?;
 
-    // Four constructors for one state, because base has four types and each
-    // carries a different part of the behavior: the root announces the value,
-    // the track takes the press, the indicator records the geometry every
-    // pointer position is measured against, and the thumb drags itself.
+    // Four slider parts share one state. The root announces the value, the
+    // track receives presses, the indicator records bounds for pointer
+    // positions, and the thumb handles drags.
     slider_constructor(&globals, "__slider_element", &runtime, Component::Slider)?;
     slider_constructor(
         &globals,
@@ -778,9 +745,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         Component::SliderThumb,
     )?;
 
-    // One-time codes. The digits are retained for the reason an input's text
-    // is, and the blink for one more: it runs on a timer, and a description
-    // only the script can rebuild has nowhere to put a timer's output.
+    // Retain the code and caret state across renders. A timer can update the
+    // blinking caret without rebuilding the description.
     let create_otp = runtime.clone();
     globals.set(
         "__otp_state_new",
@@ -792,9 +758,7 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
                   -> JsResult<EntityHandle> {
                 refuse_creation_in_render(&ctx, "OtpState.new(...)")?;
 
-                // The prelude refuses the same range at the call site; this is
-                // the backstop that keeps a host bug from laying out a hundred
-                // thousand cells.
+                // Recheck the prelude's length limit before allocating cells.
                 if !(length.is_finite() && length.fract() == 0.0 && (1.0..=64.0).contains(&length))
                 {
                     return Err(Exception::throw_type(
@@ -846,10 +810,9 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         Func::from(
             move |ctx: Ctx<'_>, handle: EntityHandle, value: String| -> JsResult<()> {
                 let state = live_otp(&ctx, &write_otp, handle)?;
-                // Deliberately unvalidated, as base is: only keystrokes are
-                // digits-only, and base's legacy contract lets a caller display
-                // an arbitrary value. Anything past the length is stored and
-                // never drawn.
+                // Only keyboard input is restricted to digits. Base stores the
+                // entire string given to `set_value`, but the control draws
+                // only as many characters as it has cells.
                 scope::with_current(|window, cx| {
                     state.update(cx, |state, cx| state.set_value(value, window, cx));
                     refresh_current_view(cx);
@@ -949,9 +912,7 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         ),
     )?;
 
-    // Focus handles. A focus handle is not an input, but it is retained state
-    // held by handle for the same reason, so it lives in the same store and
-    // reaches the script the same way.
+    // Keep focus handles in the same store as other retained state.
     let create_focus = runtime.clone();
     globals.set(
         "__focus_handle_new",
@@ -1001,8 +962,7 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         Func::from(
             move |ctx: Ctx<'_>, handle: EntityHandle| -> JsResult<bool> {
                 let focus = live_focus(&ctx, &read_focus, handle)?;
-                // Through the window rather than the handle alone: focus is a
-                // fact about one window, and `is_focused` needs it to answer.
+                // `is_focused` checks focus in a particular window.
                 scope::with_current(|window, _| focus.is_focused(window))
                     .ok_or_else(|| needs_call(&ctx, "is_focused()"))
             },
@@ -1019,11 +979,9 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
         }),
     )?;
 
-    // A virtualized list's scroll position, held for the same reason a focus
-    // handle is: what the script holds is *where a request is left*.
-    // `scroll_to_item` records an index the list consumes during its next
-    // prepaint, so a handle rebuilt each frame would drop every request made
-    // between two frames — which is every request a script can make.
+    // Retain the list's scroll handle across frames. It holds `scroll_to_item`
+    // requests until the next prepaint, so replacing it each frame would lose
+    // requests made between frames.
     let create_virtual_scroll = runtime.clone();
     globals.set(
         "__virtual_scroll_new",
@@ -1053,10 +1011,8 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
                         ));
                     }
                 };
-                // Recorded, not performed: the list is the only thing that
-                // knows where item `index` is, and it finds out during its next
-                // prepaint. Nothing here needs a live host call for that
-                // reason — the request outlives this one.
+                // The list locates the item during prepaint. Recording the
+                // request doesn't require an active host call.
                 scroll.scroll_to_item(index, strategy);
                 Ok(())
             },
@@ -1150,11 +1106,8 @@ fn live_textarea(
         .ok_or_else(|| Exception::throw_type(ctx, "this textarea state has been released"))
 }
 
-/// Reads the text out of either state.
-///
-/// Generic over the mode marker because `value()` lives on the shared engine:
-/// the single-line and multi-line states answer it the same way, and only the
-/// resolver that produced the entity differs.
+/// Reads the text for either input mode. Single-line and multiline inputs have
+/// different entity resolvers but share the same `value()` implementation.
 fn read_value<M: InputModeKind>(
     ctx: &Ctx<'_>,
     state: &gpui::Entity<InputBaseState<M>>,
@@ -1174,11 +1127,9 @@ fn write_value<M: InputModeKind>(
     .ok_or_else(|| needs_call(ctx, "set_value()"))
 }
 
-/// Subscribes a script handler to one named event on either text state.
-///
-/// The store resolves the handle to whichever entity it names, so the whole of
-/// this — the event-name check, the captured grant, the released-state report —
-/// is shared; `what` only names the state in the error a script sees.
+/// Subscribes to an event on either text state. The store resolves the handle.
+/// Both modes share event validation, grant capture, and released-state
+/// checks. `what` identifies the state in error messages.
 fn subscribe(
     ctx: &Ctx<'_>,
     runtime: &Weak<ShellRuntime>,
@@ -1200,10 +1151,8 @@ fn subscribe(
     let saved = handler.0;
     let dispatch = runtime.clone();
     let store = alive(ctx, runtime)?;
-    // Captured here, not read when the event arrives: this subscription
-    // outlives the call that made it, and an input on a plugin's form must
-    // dispatch under that plugin's grant rather than under whatever the default
-    // policy happens to be.
+    // Capture the policy at subscription time so a later input event runs
+    // under the plugin's own grant.
     let owner = InputCallbackOwner {
         policy: scope::policy(),
         application: scope::current_application_generation(),
@@ -1247,11 +1196,9 @@ fn live_slider(
         .ok_or_else(|| Exception::throw_type(ctx, "this slider state has been released"))
 }
 
-/// One number is one thumb; two are the ends of a range.
-///
-/// The pair crosses as an array in both directions because a bare number
-/// cannot say which of the two the script meant, and a range slider told to
-/// take a single value would silently become a single-value one.
+/// Converts one number to a single slider value or a pair to a range. A single
+/// number would change a range slider to a single-value slider, so pass both
+/// endpoints together in an array.
 fn slider_value(ctx: &Ctx<'_>, values: &[f64], api: &str) -> JsResult<Option<SliderValue>> {
     match values {
         [single] => Ok(Some(SliderValue::Single(native_slider_number(
@@ -1276,12 +1223,9 @@ fn native_slider_number(ctx: &Ctx<'_>, value: f64, name: &str) -> JsResult<f32> 
     Ok(narrowed)
 }
 
-/// Subscribes a script handler to one named event on a slider state.
-///
-/// The shape is [`subscribe`]'s, and so are its reasons — the captured grant,
-/// the released-state report, the subscription owned by the store rather than
-/// by the script. What differs is the payload: a slider event carries a value,
-/// which is what the handler is called with.
+/// Subscribes to a slider event. As in [`subscribe`], the store owns the
+/// subscription, captures the grant, and checks for released state. The
+/// handler receives the slider value directly.
 fn subscribe_slider(
     ctx: &Ctx<'_>,
     runtime: &Weak<ShellRuntime>,
@@ -1334,12 +1278,9 @@ fn subscribe_slider(
     Ok(true)
 }
 
-/// A constructor taking a live slider handle rather than an id.
-///
-/// The four parts differ only in which component they push, and all four have
-/// to refuse a released handle: an element built from one would be a slider
-/// with no state behind it, which materializes to nothing and says why only in
-/// the log.
+/// Builds one of four slider parts from a live state handle. Reject released
+/// handles here because a part with no backing state would render nothing and
+/// only log an error.
 fn slider_constructor(
     globals: &Object<'_>,
     name: &str,
@@ -1375,9 +1316,9 @@ fn live_otp(
         .ok_or_else(|| Exception::throw_type(ctx, "this OTP state has been released"))
 }
 
-/// Refreshes script-derived presentation after a controlled retained-state
-/// mutation. During render/layout mutation is outside the notify contract, and
-/// trying to re-enter the view being rendered would panic.
+/// Refreshes the current view after a controlled change to retained state.
+/// Skip render and layout because notifications are disallowed and reentering
+/// the view would panic.
 fn refresh_current_view(cx: &mut gpui::App) {
     if !scope::current_phase().is_some_and(ScopePhase::allows_notify) {
         return;
@@ -1387,11 +1328,8 @@ fn refresh_current_view(cx: &mut gpui::App) {
     }
 }
 
-/// Subscribes a script handler to one named event on a one-time-code state.
-///
-/// The shape is [`subscribe`]'s, and so are its reasons. What differs is the
-/// set of names: an `OtpState` has no `submit` to offer, so asking for one is
-/// reported rather than accepted and then never delivered.
+/// Subscribes to an `OtpState` event as in [`subscribe`]. Reject `submit`
+/// because `OtpState` never emits it.
 fn subscribe_otp(
     ctx: &Ctx<'_>,
     runtime: &Weak<ShellRuntime>,
@@ -1444,11 +1382,8 @@ fn subscribe_otp(
     Ok(true)
 }
 
-/// Refuses to create retained state during a render pass.
-///
-/// State created there would be new on every frame, so what the script thought
-/// it was keeping — the text typed into it, the focus on it — would be dropped
-/// by the next repaint.
+/// Rejects retained state creation during render or layout. A fresh state on
+/// every render would lose typed text and focus.
 fn refuse_creation_in_render(ctx: &Ctx<'_>, constructor: &str) -> JsResult<()> {
     if matches!(
         scope::current_phase(),
@@ -1465,11 +1400,8 @@ fn refuse_creation_in_render(ctx: &Ctx<'_>, constructor: &str) -> JsResult<()> {
     Ok(())
 }
 
-/// What a store that has reached [`MAX_LIVE_ENTITIES`] reads as in script.
-///
-/// Every retained thing is created through one fallible `EntityStore`
-/// constructor, so this is the one translation of that refusal and the reason
-/// no constructor carries a capacity check of its own.
+/// Reports the `EntityStore` error when a constructor reaches
+/// [`MAX_LIVE_ENTITIES`]. The store enforces the limit for all constructors.
 ///
 /// [`MAX_LIVE_ENTITIES`]: crate::entities::MAX_LIVE_ENTITIES
 pub(super) fn entity_limit_reached(ctx: &Ctx<'_>) -> rquickjs::Error {
@@ -1516,12 +1448,8 @@ fn live_focus(
         .ok_or_else(|| Exception::throw_type(ctx, "this focus handle has been released"))
 }
 
-/// The runtime this handle's store belongs to, or a clear failure.
-///
-/// A `Weak` that no longer upgrades means the VM is being torn down while a
-/// script call is still on the stack, which is a host bug rather than anything
-/// the author wrote.
-/// The calendar state behind a handle, or a thrown error naming what went wrong.
+/// Resolves the calendar state for a handle. Throw if the runtime has shut
+/// down or the state has been released.
 fn calendar_state(
     ctx: &Ctx<'_>,
     runtime: &Weak<ShellRuntime>,
@@ -1538,17 +1466,12 @@ fn calendar_state(
         })
 }
 
-/// A `Date` on the wire: one slot for a single day, two for a range.
+/// Encodes a single date in one slot and a range in two. A single day and a
+/// range awaiting its end can display the same date. The slot count preserves
+/// the distinction for `is_single`, `is_complete`, and `is_in_range`.
 ///
-/// The slot *count* is what carries the variant, and it has to. A single day
-/// and a range whose end is not chosen yet hold the same one date, and both
-/// render as the same string — but base branches on the difference in
-/// `is_single`, `is_complete` and `is_in_range`, so a wire that dropped it
-/// would quietly turn every `set_value("2026-08-15")` into a half-open range.
-///
-/// The prelude narrows this to `null`, a string or a pair before a script sees
-/// it, and widens it back the same way. Shared with the event dispatch so the
-/// two directions cannot drift.
+/// The prelude converts between slots and `null`, a string, or a pair. Reads
+/// and calendar events use the same conversion.
 pub(super) fn date_to_parts(date: gpui_base::Date) -> Vec<Option<String>> {
     match date {
         gpui_base::Date::Single(day) => vec![day.map(|day| day.to_string())],
@@ -1559,7 +1482,7 @@ pub(super) fn date_to_parts(date: gpui_base::Date) -> Vec<Option<String>> {
     }
 }
 
-/// The same slots, read back. Two of them means a range was meant.
+/// Decodes a single slot as a day and two slots as a range.
 fn date_from_parts(ctx: &Ctx<'_>, parts: &[Option<String>]) -> JsResult<gpui_base::Date> {
     let day = |slot: Option<&String>| -> JsResult<Option<chrono::NaiveDate>> {
         let Some(text) = slot else {

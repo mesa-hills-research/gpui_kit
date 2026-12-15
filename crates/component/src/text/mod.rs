@@ -113,16 +113,15 @@ pub(crate) type SharedCodeBlockHighlighter =
 /// The [`component_code_block_highlighter`] for `highlight_theme`, built once
 /// and handed out again for the same theme.
 ///
-/// A code block reuses its highlights only while the highlighter is the same
-/// `Arc`, and a text view with a custom theme is laid out every frame, so a
-/// fresh highlighter per frame reparsed every code block with tree-sitter on
-/// every frame. Each entry keeps its theme alive, so only the most recent few
-/// themes are kept.
+/// A code block reuses highlights only with the same highlighter `Arc`. A text
+/// view with a custom theme runs layout every frame. Creating a new highlighter
+/// each time would make tree-sitter reparse every code block. Keep only the
+/// most recent few entries because each keeps its theme alive.
 ///
-/// Entries are also keyed on the [`LanguageRegistry`] generation: registering
-/// a language drops them, so the next frame gets a new highlighter and code
-/// blocks painted before the language existed are highlighted again. The
-/// same goes for a language that finishes compiling in the background.
+/// Include the [`LanguageRegistry`] generation in the cache key. Registering a
+/// language invalidates the entries so the next frame gets a new highlighter,
+/// even for blocks drawn before that language was available. Finishing a
+/// background compilation also invalidates the entries.
 #[cfg(feature = "tree-sitter")]
 pub(crate) fn shared_code_block_highlighter(
     highlight_theme: &std::sync::Arc<crate::highlighter::HighlightTheme>,
@@ -240,7 +239,7 @@ mod tests {
             );
 
             // The first call caches a plain-text highlighter for the unknown
-            // language; the cache must not outlive the registration.
+            // language. Registering the language must invalidate that entry.
             let block = CodeBlock::from_code(code.clone(), Some(lang.clone()));
             assert_eq!(color_at(&highlighter(&block), number.clone()), None);
 

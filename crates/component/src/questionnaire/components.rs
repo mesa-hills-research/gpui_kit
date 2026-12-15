@@ -26,13 +26,12 @@ type ChoiceRenderer =
 
 /// Where a questionnaire's scale lives between the root and its parts.
 ///
-/// GPUI has no style cascade, and `with_rem_size` resolves during layout, which
-/// a `RenderOnce` part cannot reach. So the root records the scale it was given
-/// under its state's id, and every part of that questionnaire reads it back. A
-/// part still accepts its own `with_size`, which wins.
+/// GPUI doesn't cascade styles. It resolves `with_rem_size` during layout, too
+/// late for a `RenderOnce` part. The root stores its scale under the state's ID
+/// so each part can read it. A part's own `with_size` takes precedence.
 ///
-/// A root renders before its children, so the entry is in place by the time a
-/// part looks for it; a part rendered outside a root falls back to `Medium`.
+/// The root renders before its children, so the scale is available when they
+/// need it. Parts outside a root default to `Medium`.
 #[derive(Default)]
 struct QuestionnaireSizes(std::collections::HashMap<gpui::EntityId, Size>);
 
@@ -60,9 +59,9 @@ fn resolve_size(own: Option<Size>, state: &Entity<QuestionnaireState>, cx: &App)
     })
 }
 
-/// The questionnaire skin's geometry, following the ReUI `base-nova`
-/// questionnaire at `Medium`. Every number comes from the semantic spacing and
-/// radius tokens; the size picks which of them apply.
+/// Questionnaire geometry at `Medium` follows the ReUI `base-nova`
+/// questionnaire. Each size selects a set of semantic spacing and radius
+/// tokens.
 #[derive(Clone, Copy)]
 struct QuestionnaireMetrics {
     root_gap: gpui::Pixels,
@@ -264,11 +263,10 @@ fn item_description(
     definition.description().cloned()
 }
 
-/// A part addresses its question by name. A name the schema does not define
-/// renders nothing, which is silent enough to hide a typo, so a debug build
-/// names what went missing. It is a warning rather than an assertion because
-/// one view may legitimately render the parts of several questionnaires and
-/// hand each a state that defines only some of them.
+/// Each part looks up its question by name. An unknown name renders nothing, so
+/// debug builds report the missing name to help catch typos. Warn rather than
+/// assert because a view can render parts from several questionnaires. Each
+/// state may define only some of them.
 #[cfg(debug_assertions)]
 #[track_caller]
 fn report_unknown_item(item: &SharedString) {
@@ -1137,8 +1135,8 @@ impl RenderOnce for QuestionnaireInput {
             .aria_label(input_definition.accessibility_label().clone())
             .disabled(item_state.is_disabled() || input_definition.is_disabled())
             .with_size(size)
-            // The freeform answer is one of the answers, so its text starts on
-            // the same edge a choice's indicator does — the card padding.
+            // Align the freeform answer with the other choices. Start the text
+            // at the card padding like a choice indicator.
             .pl(metrics.choice_padding_x)
             .rounded(metrics.choice_radius)
             .when(item_state.is_invalid(), |this| {
@@ -1194,7 +1192,8 @@ fn questionnaire_error_root(id: ElementId) -> gpui::Stateful<gpui::Div> {
     div().id(id).role(Role::Alert)
 }
 
-/// Base reports why an item failed; the skin owns the sentence a person reads.
+/// `gpui_base` reports why the item failed. The skin turns the reason into a
+/// message.
 fn error_text(error: &QuestionnaireValidationError) -> SharedString {
     match error {
         QuestionnaireValidationError::Required => t!("Questionnaire.error.required").into(),
@@ -1745,17 +1744,17 @@ mod tests {
 
     #[gpui::test]
     fn parts_take_their_scale_from_the_root_and_a_part_may_override_it(cx: &mut TestAppContext) {
-        // A part left alone must land exactly where the same part told to use
-        // the root's size lands: the root publishes the scale for all of them.
+        // A part with no size override should match one explicitly set to the
+        // root's size because all parts inherit the root's scale.
         let inherited = scale_harness(cx, Size::Small, None);
         let explicit = scale_harness(cx, Size::Small, Some(Size::Small));
         assert_eq!(inherited.size, explicit.size);
 
-        // A different root scale has to move the part, or nothing was inherited.
+        // A larger root scale should make the part taller.
         let large_root = scale_harness(cx, Size::Large, None);
         assert!(large_root.size.height > inherited.size.height);
 
-        // A part that names its own size keeps it whatever the root says.
+        // An explicit size takes precedence over the root's scale.
         let overridden = scale_harness(cx, Size::Large, Some(Size::Small));
         assert_eq!(overridden.size, inherited.size);
     }
@@ -1979,9 +1978,9 @@ mod tests {
         });
     }
 
-    /// A single-answer item, a multiple-answer item, then a last single-answer
-    /// item with a freeform input; each choice sits in a wrapper the test can
-    /// click by its debug selector.
+    /// A single-answer item, a multiple-answer item, and a final single-answer
+    /// item with a freeform input. Each choice has a wrapper the test can click
+    /// by its debug selector.
     struct ChooseHarness {
         state: Entity<QuestionnaireState>,
         submits: usize,

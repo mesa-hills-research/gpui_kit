@@ -1,4 +1,4 @@
-//! Actions, key bindings and the menus.
+//! Actions, key bindings, and the menus.
 //!
 //! macOS shows the menus in the system menu bar. Windows and Linux show them
 //! in the title bar, through GPUI Kit's `AppMenuBar`.

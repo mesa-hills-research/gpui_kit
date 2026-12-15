@@ -1,10 +1,12 @@
-//! GPUI Shell compatibility facade for LLRT dependencies naming `rquickjs`.
+//! A compatibility layer for LLRT dependencies that use `rquickjs`.
 //!
-//! The workspace root patches crates.io `rquickjs` to this local package.
-//! Its `upstream` dependency must use exactly the same source and revision as
-//! the shell's `quickjs-jit` and `quickjs-jit-runtime` dependencies so LLRT and
-//! the shell share Rust types and a single VM. All APIs are re-exported without
-//! runtime conversion; this application-owned facade is not published.
+//! The workspace patches the crates.io package `rquickjs` to use this local
+//! crate. The `upstream` dependency must match the source and revision of the
+//! shell's `quickjs-jit` and `quickjs-jit-runtime` dependencies so LLRT and
+//! the shell share Rust types and one VM.
+//!
+//! This application-specific crate re-exports every API without runtime
+//! conversion. It is not published.
 
 #![no_std]
 

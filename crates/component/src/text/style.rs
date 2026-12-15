@@ -17,10 +17,11 @@ pub struct TextViewStyle {
     pub heading_base_font_size: Pixels,
     /// Function to calculate heading font size based on heading level (1-6).
     ///
-    /// The first parameter is the heading level (1-6), the second parameter is
-    /// the base font size.
+    /// The first argument is the heading level (1–6). The second is the base
+    /// font size.
     pub heading_font_size: Option<Arc<dyn Fn(u8, Pixels) -> Pixels + Send + Sync + 'static>>,
-    /// Highlight theme for code blocks. Default: [`HighlightTheme::default_light()`]
+    /// Highlight theme for code blocks. Defaults to
+    /// [`HighlightTheme::default_light()`].
     pub highlight_theme: Arc<HighlightTheme>,
     /// The style refinement for code blocks.
     ///
@@ -31,10 +32,11 @@ pub struct TextViewStyle {
     /// Style refinement applied to the table container (the bordered wrapper
     /// in wrap mode, the scroll viewport in horizontal-scroll mode).
     ///
-    /// Set `overflow_x: scroll` here for adaptive table layout: columns fit
-    /// their content when space allows, shrink (wrapping cell text) down to a
-    /// per-column floor when the frame is narrower, and below that the table
-    /// scrolls horizontally instead of squeezing further, e.g.
+    /// Set `overflow_x: scroll` for an adaptive table layout. Columns fit their content when space
+    /// allows. As the frame narrows, columns shrink to their minimum widths and cell text wraps.
+    /// Below that width, the table scrolls horizontally.
+    ///
+    /// For example,
     /// `TextViewStyle::default().table({ let mut s = StyleRefinement::default(); s.overflow.x = Some(Overflow::Scroll); s })`.
     pub table: StyleRefinement,
     /// Style refinement applied to the header row (the first row) of a table,
@@ -42,14 +44,14 @@ pub struct TextViewStyle {
     pub table_head: StyleRefinement,
     /// Style refinement applied to each table cell.
     ///
-    /// With the scroll layout, set `white_space: nowrap` here to keep cells
-    /// on a single line — columns then never shrink and the table scrolls as
-    /// soon as the content is wider than the frame.
+    /// In the scroll layout, set `white_space: nowrap` to keep cells on one
+    /// line. Columns keep their width and the table scrolls as soon as the
+    /// content exceeds the frame width.
     pub table_cell: StyleRefinement,
     /// The highlight style for inline code.
     ///
-    /// Default is [`HighlightStyle::default()`], the `background_color` will
-    /// fallback to `cx.theme().accent`, if it is `None`.
+    /// Defaults to [`HighlightStyle::default()`]. If `background_color` is
+    /// `None`, it falls back to `cx.theme().accent`.
     pub inline_code: HighlightStyle,
     /// Whether content-specific rendering should use dark-mode assets.
     pub is_dark: bool,
@@ -124,9 +126,9 @@ impl TextViewStyle {
     }
     /// Set extra style for the table container.
     ///
-    /// Set `overflow_x: scroll` on the refinement for adaptive layout: cells
-    /// wrap as the frame narrows, and once columns reach their minimum width
-    /// the table scrolls horizontally instead of shrinking further.
+    /// Set `overflow_x: scroll` on the refinement to let cells wrap as the
+    /// frame narrows. Once the columns reach their minimum widths, the table
+    /// scrolls horizontally instead of shrinking further.
     pub fn table(mut self, style: StyleRefinement) -> Self {
         self.table = style;
         self

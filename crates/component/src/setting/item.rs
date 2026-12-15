@@ -90,8 +90,8 @@ impl SettingItem {
             SettingItem::Element { reset_handler, .. } => {
                 *reset_handler = Some((Rc::new(is_dirty), Rc::new(reset)));
             }
-            // `on_reset` is meaningless for a value-bearing item: use the
-            // field's own `default_value` / `SettingField::on_reset` instead.
+            // For items with a value, use the field's `default_value` or
+            // `SettingField::on_reset` instead of the item's `on_reset`.
             SettingItem::Item { .. } => {
                 debug_assert!(
                     false,

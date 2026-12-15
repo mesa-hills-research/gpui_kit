@@ -1,5 +1,4 @@
-//! The state of a font picker: the catalog, the chosen font and the controls
-//! that change it.
+//! The font catalog, current selection, and controls for changing the font.
 
 #[cfg(test)]
 #[path = "state_tests.rs"]
@@ -32,12 +31,12 @@ pub enum FontPickerEvent {
     Change(FontSettings),
 }
 
-/// A font picker's state: the families on offer, the chosen font and the
-/// controls that change it. Render it with [`FontPicker`](super::FontPicker).
+/// The available families, selected font, and controls for changing the
+/// selection. Use [`FontPicker`](super::FontPicker) to render the picker.
 ///
-/// It lists the system's fonts, loaded in the background when the state is
-/// created, unless [`Self::catalog`] gives it a catalog to show instead. Each
-/// change the user makes emits [`FontPickerEvent::Change`].
+/// By default the picker loads system fonts in the background when you create
+/// the state. Use [`Self::catalog`] to supply a different catalog. Each change
+/// the user makes emits [`FontPickerEvent::Change`].
 ///
 /// ```ignore
 /// let picker = cx.new(|cx| {
@@ -141,8 +140,8 @@ impl FontPickerState {
                 if !matches!(event, InputEvent::Change) {
                     return;
                 }
-                // A size being typed, such as the 1 of 14, waits until it is
-                // in range: the input clamps it when it loses focus.
+                // Wait for a size in range. The `1` in `14` may be only the
+                // first digit. The input clamps the value when it loses focus.
                 let (min, max) = settings::FONT_SIZE_RANGE;
                 if let Ok(value) = size.read(cx).value().trim().parse::<f32>()
                     && (min..=max).contains(&value)
@@ -211,17 +210,17 @@ impl FontPickerState {
         self
     }
 
-    /// Fonts the application registered with the text system itself, such
-    /// as ones it bundles. The picker reads their weights and features from
-    /// this data, since the installed font files don't have them.
+    /// Includes fonts registered directly by the application (for example,
+    /// bundled fonts). The picker reads weights and features from this data
+    /// because the installed font files lack them.
     pub fn app_fonts(mut self, fonts: Vec<Cow<'static, [u8]>>) -> Self {
         self.pending
             .extend(fonts.into_iter().map(|font| (font, false)));
         self
     }
 
-    /// Fonts the user added earlier, which the application registered with
-    /// the text system again at start-up. They are listed as added.
+    /// Includes fonts the user previously added and the application registered
+    /// again at startup. The picker marks them as user additions.
     pub fn added_fonts(mut self, fonts: Vec<Cow<'static, [u8]>>) -> Self {
         self.pending
             .extend(fonts.into_iter().map(|font| (font, true)));
@@ -399,7 +398,7 @@ impl FontPickerState {
 
     /// Replace the offered catalog without registering fonts with the text system.
     ///
-    /// Keeps the chosen settings, search, focus, open dropdown and scroll position.
+    /// Keeps the chosen settings, search, focus, open dropdown, and scroll position.
     /// Cancels the initial system load so it cannot overwrite this catalog.
     /// Pending application and added fonts are included. Emits no change event,
     /// except for an explicit family choice queued while loading.
@@ -521,8 +520,8 @@ impl FontPickerState {
         });
     }
 
-    /// The chosen family's name as the catalog spells it, which the
-    /// settings may not match in case.
+    /// Use the catalog's capitalization for the selected family even if the
+    /// settings use a different case.
     fn chosen_family_name(&self) -> SharedString {
         self.family()
             .map(|family| family.name().clone())
@@ -576,8 +575,8 @@ fn format_number(value: f32) -> String {
     }
 }
 
-/// A weight in the weight menu: "Regular", "Bold", or the number for a
-/// weight between the named ones.
+/// A weight menu item shows a name like "Regular" or "Bold" or a number for an
+/// intermediate weight.
 #[derive(Clone, Debug)]
 pub(super) struct WeightItem {
     weight: u16,
@@ -606,7 +605,7 @@ impl SelectItem for WeightItem {
     }
 }
 
-/// The common name of a weight, such as "Semibold" for 600.
+/// Return the common name for a weight, for example "Semibold" for 600.
 pub(super) fn weight_name(weight: u16) -> SharedString {
     match weight {
         100 => t!("FontPicker.weight.thin").into(),
@@ -657,8 +656,7 @@ impl SearchableListItem for FamilyItem {
     }
 }
 
-/// The family list: the catalog's families that match the search and the
-/// monospace filter.
+/// List the catalog families that match the search and the monospace filter.
 #[derive(Default)]
 pub(super) struct FamilyList {
     catalog: Option<FontCatalog>,

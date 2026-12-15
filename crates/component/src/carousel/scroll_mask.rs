@@ -447,7 +447,8 @@ mod tests {
         let state = cx.update(|cx| cx.new(|_| CarouselState::new(2).with_axis(Axis::Vertical)));
         let (outer_handle, cx) = nested_vertical_carousel(cx, &state);
 
-        // One notch steps once; the rest of its burst stays here.
+        // Advance one step per notch and keep the rest of the wheel burst
+        // inside the carousel.
         wheel_line(cx, -1.);
         wheel_line(cx, -1.);
         assert_eq!(
@@ -473,7 +474,8 @@ mod tests {
         let state = cx.update(|cx| cx.new(|_| CarouselState::new(2).with_axis(Axis::Vertical)));
         let (outer_handle, cx) = nested_vertical_carousel(cx, &state);
 
-        // The swipe overshoots the last item; the leftover stays here.
+        // Keep the excess motion in the carousel when a swipe overshoots the
+        // last item.
         swipe(cx, -50., TouchPhase::Started);
         swipe(cx, -50., TouchPhase::Moved);
         swipe(cx, -50., TouchPhase::Moved);

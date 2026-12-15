@@ -14,8 +14,8 @@ type ChangeHandler = Rc<dyn Fn(bool, &ClickEvent, &mut Window, &mut App)>;
 
 /// An unstyled radio control that owns activation, focus, and accessibility behavior.
 ///
-/// The application owns its indicator, label, layout, colors, and state styling.
-/// Selection is controlled through [`Radio::checked`]; activating an unchecked
+/// The application supplies the indicator, label, layout, colors, and state
+/// styling. Set the selection with [`Radio::checked`]. Activating an unchecked
 /// radio requests `true` through [`Radio::on_change`].
 #[derive(IntoElement)]
 pub struct Radio {
@@ -206,9 +206,8 @@ impl RenderOnce for Radio {
             } else {
                 Toggled::False
             })
-            // A radio is both "toggled" and "selected"; different assistive
-            // technology reads one or the other, so state both rather than
-            // making callers choose.
+            // Report both "toggled" and "selected" for a radio. Some assistive
+            // technology reads only one of them.
             .aria_selected(checked)
             .when_some(self.accessibility_label, |this, label| {
                 this.aria_label(label)

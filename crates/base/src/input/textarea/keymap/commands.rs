@@ -58,8 +58,8 @@ actions!(
     ]
 );
 
-/// One edit of a batch, and where its cursor ends: a range relative to the
-/// start of the replacement.
+/// One edit in a batch. The final cursor range is relative to the start of the
+/// replacement.
 pub(super) struct Edit {
     pub(super) range: Range<usize>,
     pub(super) text: String,
@@ -70,7 +70,8 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// The characters' class for moving by word: 0 space, 1 word, 2 other.
+/// For word movement, 0 denotes a space, 1 a word character, and 2 any other
+/// character.
 fn class(c: char) -> u8 {
     if c.is_whitespace() {
         0
@@ -139,8 +140,8 @@ impl TextareaState {
         offset
     }
 
-    /// The rows a selection touches: a selection that ends at the start of a
-    /// line leaves that line out.
+    /// Rows touched by a selection. If the selection ends at a line's start,
+    /// exclude that line.
     fn selected_rows(&self, selection: &CursorSelection) -> Range<usize> {
         let start = self.text.offset_to_point(selection.start).row;
         let end = self.text.offset_to_point(selection.end);
@@ -302,8 +303,8 @@ impl TextareaState {
                 let range = if rows.end <= last {
                     self.text.line_start_offset(rows.start)..self.text.line_start_offset(rows.end)
                 } else if rows.start > 0 {
-                    // The last line has no line break of its own: take the one
-                    // before it.
+                    // The last line has no line break, so take the preceding
+                    // one.
                     self.text.line_end_offset(rows.start - 1)..self.text.len()
                 } else {
                     0..self.text.len()
@@ -509,8 +510,9 @@ impl TextareaState {
     }
 }
 
-/// Each word's first letter upper-case and the rest lower-case. An
-/// apostrophe inside a word keeps it one word: "don't" becomes "Don't".
+/// Convert the first letter of each word to uppercase and the rest to
+/// lowercase. An internal apostrophe keeps the word together, so "don't"
+/// becomes "Don't".
 pub(super) fn title_case(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut in_word = false;

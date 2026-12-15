@@ -1,11 +1,7 @@
-//! The QuickJS side of [`crate::host_modules`]: a resolver, a loader, and two
-//! conversions.
-//!
-//! Everything interesting about HostModule registrations is engine independent and lives
-//! above this file. What is left here is the module-loader wiring and exactly
-//! the two conversions the seam forbids the registry from knowing about
-//! (§6.5 rule 1): a script value becomes a [`HostValue`], and a [`HostValue`]
-//! becomes a script value.
+//! QuickJS loader for [`crate::host_modules`]. The registry is independent of
+//! the engine. This module resolves imports, converts script arguments to
+//! [`HostValue`], and converts [`HostValue`] results back to JavaScript (§6.5,
+//! rule 1). For example, a script can import a registered function:
 //!
 //! ```js
 //! import { steps } from "release";
@@ -13,46 +9,43 @@
 //! steps();
 //! ```
 //!
-//! # How a registered module becomes an importable one
+//! # Resolving imports
 //!
-//! [`HostModuleLoader`] sits in the resolver chain after the built-ins and
-//! before the application's own files, so a host can neither shadow `gpui-kit` nor
-//! be shadowed by a file the script happens to have. Resolving produces a
-//! generated source module — one `export const` per registered function:
+//! [`HostModuleLoader`] runs after the built-ins but before application files.
+//! A host therefore cannot shadow `gpui-kit`, and an application file cannot
+//! shadow a host module. The loader generates one `export const` per
+//! registered function:
 //!
 //! ```js
 //! export const steps = __host_function("release", "steps");
 //! ```
 //!
-//! An asynchronous function gets an arrow instead, because `Promise<'js>`
-//! borrows the context lifetime and so has to be produced by a free function
-//! rather than a bound closure:
+//! An asynchronous export calls a Rust function through an arrow function. The
+//! returned `Promise` borrows the context, so the Rust function must name that
+//! lifetime explicitly:
 //!
 //! ```js
 //! export const fetch_notes = (...args) => __host_async_call("release", "fetch_notes", ...args);
 //! ```
 //!
-//! Two consequences follow from that shape, and both are the point:
+//! An unknown export like `import { setps }` raises a `SyntaxError` naming the
+//! module at link time, before the application runs. Generated declarations
+//! can catch it earlier.
 //!
-//! - **A wrong export name fails at link time.** `import { setps }` is a
-//!   `SyntaxError` naming the module, raised before any of the application
-//!   runs. The generated declarations catch it earlier still.
-//! - **The binding is a stub, not the closure.** Each export forwards through
-//!   [`host_modules::dispatch`] on every call, so the registry stays the
-//!   authority: revoking a module refuses the next call through an already
-//!   imported name, and a plugin's frame decides whose module answers.
+//! A binding forwards each call to the registry through
+//! [`host_modules::dispatch`] or its asynchronous counterpart. The plugin's
+//! current frame selects the module. Revoking the module blocks the next call
+//! even if the script already imported the name.
 //!
-//! The resolved name carries the registry's generation, because QuickJS caches
-//! a linked module by name for the lifetime of the runtime. Without the tag,
-//! two plugins importing `workspace` would share whichever was linked first —
-//! one plugin's grant serving another's script.
+//! QuickJS caches linked modules by name until the runtime shuts down. Include
+//! the registry generation in each resolved name so two plugins importing
+//! `workspace` cannot share the first plugin's binding.
 //!
-//! # Why conversion lives in `FromJs`/`IntoJs`
+//! # Converting values
 //!
-//! A closure passed to `Func::from` cannot unify the `Ctx<'js>` of its
-//! parameter with a `Value<'js>` in its return type — the two elided lifetimes
-//! are distinct to the compiler. Both directions are therefore expressed as
-//! conversions on `'static` wrapper types, where `'js` appears once.
+//! A closure passed to `Func::from` infers independent lifetimes for `Ctx` and
+//! a returned `Value`. Implement `FromJs` and `IntoJs` on `'static` wrappers
+//! so each conversion can use one JavaScript lifetime.
 
 use std::fmt::Write as _;
 
@@ -71,30 +64,22 @@ use crate::{
 
 use super::{ShellRuntime, scheduler};
 
-/// How deep an argument may nest.
-///
-/// A script can hand over a structure of any depth, and conversion is
-/// recursive; a limit turns "the host was passed a 100k-deep list" from a
-/// blown Rust stack into a message at the call site. Sixteen is far past any
-/// record a host function has business receiving.
+/// The nesting limit for arguments. Recursive conversion rejects deeper data
+/// at the call site rather than exhausting the Rust stack.
 const MAX_DEPTH: usize = 16;
 
-/// Maximum number of array slots converted across a JavaScript/Rust boundary.
-///
-/// Sparse arrays cost just as much as dense ones here because bridge semantics
-/// preserve every hole as `null`. Keeping one limit for host values and host
-/// JSON prevents either conversion path becoming an allocation bypass.
+/// The maximum array length for both host values and JSON conversion. Sparse
+/// arrays count every slot because the bridge converts holes to `null`.
 pub(super) const MAX_BRIDGE_ARRAY_ITEMS: usize = 10_000;
 
-/// Separates a module name from the registry generation it was resolved
-/// against. Distinct from the `?v=` an application's own files carry, so the
-/// two loaders never answer for each other's names.
+/// The separator between a module name and the registry generation.
+/// Application files use `?v=` so each loader recognizes its own names.
 const GENERATION_TAG: &str = "?m=";
 
 pub(super) fn bridge_array_len(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
-    // Do not use `Array::len`: rquickjs 0.12 asserts that QuickJS returned a
-    // signed integer, while valid JS arrays may have lengths above i32::MAX and
-    // QuickJS represents those as floating-point values.
+    // Read `length` directly. In rquickjs 0.12, `Array::len` asserts that the
+    // value is a signed integer. QuickJS represents valid lengths above
+    // `i32::MAX` as floats.
     let length: Value = array.as_object().get("length")?;
     let Some(length) = length.as_number() else {
         return Err(Exception::throw_type(ctx, "array length is not a number"));
@@ -116,22 +101,18 @@ pub(super) fn bridge_array_len(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usi
     Ok(length as usize)
 }
 
-/// Installs the global the generated modules call to build their bindings.
-///
-/// It is a global rather than an export of some module because generated source
-/// cannot import anything: the module it would import from is the one being
-/// declared. The name is in the `__` space the sandbox withholds from scripts.
+/// Installs the globals used by generated modules to bind synchronous and
+/// asynchronous exports. The module being declared cannot import its own
+/// binding functions.
 pub fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     let globals = ctx.globals();
     globals.set(
         "__host_function",
         Func::from(|module: String, function: String| Binding { module, function }),
     )?;
-    // A free function rather than a bound closure, and called through an arrow
-    // in the generated module rather than returned from one. `Promise<'js>`
-    // borrows the context lifetime, and a closure cannot be inferred as
-    // polymorphic over a lifetime appearing in both its parameter and its
-    // return type — the same constraint `scheduler::js_sleep` works around.
+    // The generated arrow calls a free function so its signature can tie the
+    // lifetime of `Promise<'js>` to the context. Rust can't infer that lifetime
+    // for a closure here.
     globals.set("__host_async_call", Func::from(host_async_call))
 }
 
@@ -143,9 +124,8 @@ fn host_async_call<'js>(
     arguments: Rest<Argument>,
 ) -> JsResult<Promise<'js>> {
     let arguments = HostArguments::new(arguments.0.into_iter().map(|it| it.0));
-    // Argument checking happens here, on the main thread and inside the calling
-    // script's scope, so a refusal is a thrown `TypeError` at the call site
-    // rather than a rejected promise the script has to await to hear about.
+    // Validate arguments on the main thread in the caller's scope. Invalid
+    // arguments throw at the call site instead of rejecting a promise later.
     let work = host_modules::dispatch_async(&module, &function, &arguments).map_err(|error| {
         Exception::throw_message(&ctx, &format!("`{module}.{function}`: {error}"))
     })?;
@@ -157,23 +137,18 @@ fn host_async_call<'js>(
     })
 }
 
-/// What an asynchronous host call is called in task diagnostics.
-///
-/// One name for all of them, because the scheduler's task label is `&'static
-/// str` and a module's function names are not. The failure a script sees is
-/// unaffected: a rejection carries `module.function` in its message.
+/// The shared task label for asynchronous host calls. The scheduler needs a
+/// static string and module function names are dynamic. Rejection messages
+/// still include `module.function`.
 const ASYNC_API: &str = "a HostModule's async function";
 
-/// Resolves and loads the modules a host registered.
+/// The resolver and loader for host modules. It reads the registry from the
+/// calling frame each time so plugins in the same runtime can see different
+/// modules.
 ///
-/// Stateless: the registry is read through the calling frame on every resolve,
-/// which is what lets two plugins in one runtime see two different module sets.
-///
-/// A miss is a plain [`JsError::new_resolving`], never a thrown exception. This
-/// resolver is not the last in the chain — the application's own files are —
-/// and a resolver that throws leaves the exception pending on the context, so
-/// the file resolver behind it never gets to answer. `import "./ui.js"` failing
-/// with "not a HostModule" is what that mistake looks like.
+/// On a miss, return [`JsError::new_resolving`] without throwing. A pending
+/// exception would prevent the next resolver from looking for an application
+/// file like `./ui.js`.
 #[derive(Clone, Copy, Default)]
 pub(super) struct HostModuleLoader;
 
@@ -194,9 +169,8 @@ impl Resolver for HostModuleLoader {
         name: &str,
         _attributes: Option<ImportAttributes<'js>>,
     ) -> JsResult<String> {
-        // Only a bare specifier: a relative or rooted path is the application's
-        // own file, and answering for one here would let a registered module
-        // stand in for a file the author is looking straight at.
+        // Handle only bare names. Relative and rooted paths belong to the
+        // application's file resolver.
         if name.starts_with('.') || name.starts_with('/') {
             return Err(JsError::new_resolving(base, name));
         }
@@ -224,9 +198,8 @@ impl Loader for HostModuleLoader {
         };
 
         let registry = host_modules::modules();
-        // Resolve and load are one import apart, so a mismatch means the host
-        // swapped its registry in between. Saying so beats declaring a module
-        // whose exports describe a set that is already gone.
+        // If the registry changed between resolution and loading, the cached
+        // name no longer identifies the current exports.
         if registry.generation() != generation {
             return Err(Exception::throw_message(
                 ctx,
@@ -243,10 +216,8 @@ impl Loader for HostModuleLoader {
 
         let mut source = String::new();
         for function in found.function_names() {
-            // `function_names` are the keys a host registered from Rust, and a
-            // JavaScript identifier is the one shape that can be exported by
-            // name. Refusing here rather than emitting broken source turns a
-            // host's typo into a sentence naming it.
+            // Check the host's names before generating a JavaScript export so
+            // the diagnostic identifies the invalid name.
             if !is_identifier(function) {
                 return Err(Exception::throw_message(
                     ctx,
@@ -296,11 +267,8 @@ fn is_identifier(name: &str) -> bool {
         && characters.all(|it| it.is_ascii_alphanumeric() || it == '_' || it == '$')
 }
 
-/// One export, on its way into the generated module.
-///
-/// It holds names rather than a closure for the same reason the registry does:
-/// the function behind a name is looked up per call, so revoking a module
-/// reaches a script that already imported it.
+/// An export in a generated module. Store names rather than the closure so
+/// each call checks the registry for revocation.
 struct Binding {
     module: String,
     function: String,
@@ -312,13 +280,9 @@ impl<'js> IntoJs<'js> for Binding {
         Func::from(
             move |ctx: Ctx<'_>, arguments: Rest<Argument>| -> JsResult<Bridged> {
                 let arguments = HostArguments::new(arguments.0.into_iter().map(|it| it.0));
-                // Timed so a script render can be told apart from the host work
-                // inside it: `quotes()` reading a board out of an entity is not
-                // the script describing itself, and charging it to JavaScript
-                // would be a lie in the flattering direction.
-                // Looked up and released before dispatching: a host function
-                // reaches for the ambient `App` itself, and holding it across
-                // the call would be two borrows of one thing.
+                // Measure host work separately from script rendering. Release
+                // the `App` borrow before dispatch because a host function may
+                // need the same `App`.
                 let runtime = scope::current_runtime()
                     .or_else(|| scope::with_current_app(|cx| ShellRuntime::global(cx)).flatten());
                 let dispatched = match &runtime {
@@ -371,7 +335,7 @@ pub(super) fn from_js<'js>(ctx: &Ctx<'js>, value: Value<'js>, depth: usize) -> J
     if let Some(text) = value.as_string() {
         return Ok(HostValue::Str(text.to_string()?));
     }
-    // Before the object case: an array is an object too.
+    // Check arrays first because they're also objects.
     if let Some(array) = value.as_array() {
         let length = bridge_array_len(ctx, &array)?;
         let mut values = Vec::new();
@@ -383,9 +347,8 @@ pub(super) fn from_js<'js>(ctx: &Ctx<'js>, value: Value<'js>, depth: usize) -> J
         }
         return Ok(HostValue::Array(values));
     }
-    // A function would be a handle, and a handle is the one thing that must not
-    // cross: the host could hold it past the call, and past the scope frame
-    // that made the surrounding context valid.
+    // Reject functions so the host can't keep a script handle beyond the scope
+    // that made its context valid.
     if value.as_function().is_some() {
         return Err(Exception::throw_type(
             ctx,
@@ -483,11 +446,10 @@ mod tests {
         assert!(!is_identifier("watch-all"));
     }
 
-    /// The list a host is refused at registration must be exactly the set of
-    /// names that resolve before this loader does. A module added to either
-    /// resolver and not to the list would be a name a host could register and
-    /// then never be able to import — which is the failure
-    /// [`host_modules::RESERVED_SPECIFIERS`] exists to prevent.
+    /// The engine resolves built-ins, the default component module, and
+    /// Standard Runtime modules before host modules. Include their names in
+    /// [`host_modules::RESERVED_SPECIFIERS`] so the host can't register a
+    /// module that scripts could never import.
     #[test]
     fn the_reserved_names_are_every_specifier_that_resolves_first() {
         let mut resolving_first: Vec<&str> = super::super::builtin_specifier_list();

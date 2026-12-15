@@ -1,10 +1,8 @@
-//! What a script view costs, split into the three costs that are not the same.
+//! Benchmarks for script views (§20.3 of `docs/gpui-shell.md`).
 //!
-//! The design doc (§20.3) asked one question — how long does it take script code
-//! to describe a realistic interface — and that number still decides whether the
-//! approach is viable. But it is no longer the frame cost, because a description
-//! is built once and replayed by every frame that follows it. So the measurement
-//! is split three ways:
+//! The script describes the view when the application invalidates it. GPUI
+//! can replay that snapshot for many frames. Measure the cost of building a
+//! snapshot separately from the cost of using it:
 //!
 //! ```text
 //! A  script ──▶ snapshot      cost of one application invalidation
@@ -12,9 +10,8 @@
 //! C  snapshot ──▶ N frames    proof that A is not paid per frame at all
 //! ```
 //!
-//! A and B are timings. C is an architectural assertion with a timing attached:
-//! if the script render count moves while a clean view repaints, the runtime has
-//! regressed to the coupling this design exists to remove.
+//! A and B time individual steps. C times full repaints and checks that the
+//! script render count stays constant while the view is clean.
 //!
 //! Run with output:
 //!
@@ -29,8 +26,8 @@ use gpui::{AppContext as _, Entity, IntoElement as _, TestAppContext, VisualTest
 #[cfg(not(debug_assertions))]
 use sha2::{Digest as _, Sha256};
 
-/// Rows and columns chosen to land near the doc's "typical panel" figure:
-/// 40 rows x 5 cells plus wrappers is ~250 nodes, each carrying 8-12 ops.
+/// The typical panel in §20.3 has 40 rows of five cells. Including wrappers
+/// and text, it has 443 nodes and averages about ten operations per node.
 const ROWS: usize = 40;
 const COLUMNS: usize = 5;
 const ITERATIONS: usize = 50;
@@ -40,13 +37,12 @@ const ACCEPTANCE_ITERATIONS: usize = 200;
 const JIT_WARMUP_RENDERS: usize = 64;
 #[cfg(not(debug_assertions))]
 const RELOAD_OBSERVATIONS: usize = 5;
-/// How many batches of [`ITERATIONS`] a timing takes before believing the
-/// fastest one.
+/// Number of batches of [`ITERATIONS`] to time. Report the fastest batch.
 const ROUNDS: usize = 7;
 
-/// Panel sizes the scaling test walks, from the typical panel above to one no
-/// single view should hold. The last two exist to show where the description
-/// stops fitting a frame — and that the frame still never enters the VM.
+/// Panel sizes for the scaling test. The two largest show when building the
+/// snapshot exceeds the frame budget. Repainting a clean view must still skip
+/// the VM at every size.
 const SIZES: [(usize, usize); 4] = [(40, 5), (100, 10), (200, 10), (400, 10)];
 
 const TEMPLATE: &str = r#"
@@ -212,7 +208,7 @@ fn source(rows: usize, columns: usize) -> String {
 fn describing_a_panel_stays_inside_the_frame_budget(cx: &mut TestAppContext) {
     let (runtime, mut context, object) = grid(cx, ROWS, COLUMNS);
 
-    // Warm up: the style table and the module both initialize lazily.
+    // Warm up the style table and module. Both initialize lazily.
     let nodes = context.update(|window, cx| {
         runtime
             .build_snapshot(&object, None, crate::policy::default(), window, cx)
@@ -220,10 +216,8 @@ fn describing_a_panel_stays_inside_the_frame_budget(cx: &mut TestAppContext) {
             .len()
     });
 
-    // Best of several batches rather than one average. Every source of noise
-    // available to a benchmark on a shared machine adds time; none removes it,
-    // so the fastest batch is the closest reading of what the work costs — and
-    // averaging one batch made changes worth a few per cent unreadable.
+    // Other work on a shared machine can lengthen a batch. Take the fastest
+    // of several batches so the noise doesn't hide changes of a few percent.
     let mut per_build = std::time::Duration::MAX;
     context.update(|window, cx| {
         for _ in 0..ROUNDS {
@@ -309,8 +303,8 @@ fn describing_a_panel_stays_inside_the_frame_budget(cx: &mut TestAppContext) {
         "aggregate JIT failures had no diagnostic category: {jit:?}"
     );
 
-    // A smoke bound, not the real gate: the doc's 1.5 ms budget is for a
-    // release build, and this assertion has to hold in debug too.
+    // The 1.5 ms target applies to release builds. Allow enough time here for
+    // debug builds too.
     assert!(
         per_build.as_millis() < 200,
         "describing {nodes} nodes took {per_build:?}, which is far outside any budget"
@@ -457,8 +451,8 @@ fn materializing_a_snapshot_stays_inside_the_frame_budget(cx: &mut TestAppContex
     });
     let nodes = snapshot.len();
 
-    // This is the number that belongs to the frame budget: no VM runs here, and
-    // it is what a repaint of an unchanged view actually costs.
+    // Time the work GPUI does to turn a cached snapshot into elements without
+    // running the script.
     let per_materialize = time_materializations(&mut context, &runtime, &snapshot, ITERATIONS);
 
     println!(
@@ -502,24 +496,22 @@ fn repainting_a_clean_view_never_enters_the_vm(cx: &mut TestAppContext) {
     );
 }
 
-/// What all three costs do as a panel grows.
+/// Measures how A, B, and C scale with panel size. All three timings grow
+/// roughly linearly with the node count. Repaints must still cause zero script
+/// renders at every size.
 ///
-/// A single size cannot answer the question the design actually asks, because
-/// two of these costs scale and one assertion does not. A, B and C all grow
-/// roughly linearly with the node count — but the script render count stays at
-/// zero at every size, which is the property the snapshot exists to buy. It is
-/// ignored by default because the largest size costs seconds in a debug build:
+/// The largest panel takes seconds in a debug build. Run this test explicitly
+/// in release mode:
 ///
 /// ```text
 /// cargo test --manifest-path shell/Cargo.toml -p gpui-shell --release tests::benchmark -- --ignored --nocapture
 /// ```
 ///
-/// Two runs out of thirteen have seen the largest size report one script render
-/// rather than zero, and it has not reproduced since — not under CPU load, not
-/// with per-frame instrumentation, which is itself a hint that it is a timing
-/// window. If it returns, the thing to instrument is `invalidate`: the deferred
-/// drain in `scheduler::drain_after_render` is the only path that reaches a view
-/// between frames, and the default-size test above has never failed.
+/// In two of thirteen runs the largest panel reported one script render.
+/// The default panel hasn't shown this failure. Neither CPU load nor
+/// per-frame instrumentation reproduced it. If it recurs, trace `invalidate`.
+/// The deferred work in `scheduler::drain_after_render` can reach the view
+/// between frames.
 #[gpui::test]
 #[ignore = "walks panel sizes up to 8403 nodes; run explicitly in release"]
 fn every_size_pays_the_script_only_when_it_changes(cx: &mut TestAppContext) {
@@ -586,15 +578,14 @@ fn time_materializations(
     snapshot: &RenderSnapshot,
     iterations: usize,
 ) -> std::time::Duration {
-    // Elements are arena-allocated and only live inside a draw, so the timing
-    // runs inside one — measuring materialization alone, with layout and paint
-    // outside the clock.
+    // Arena-allocated elements live only during a draw. Start and stop the
+    // clock inside the draw to exclude layout and paint.
     let mut elapsed = std::time::Duration::MAX;
     context.draw(
         gpui::Point::default(),
         gpui::size(gpui::px(800.), gpui::px(600.)),
         |window, cx| {
-            // Best of several batches, for the reason given in [A].
+            // Use the fastest batch as in [A].
             for _ in 0..ROUNDS {
                 let started = Instant::now();
                 for _ in 0..iterations {
@@ -618,7 +609,7 @@ fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
     );
 }
 
-/// The grid application, instantiated in a window.
+/// Instantiates the grid application in a window.
 fn grid(
     cx: &mut TestAppContext,
     rows: usize,
@@ -660,10 +651,9 @@ fn runtime_with_source(
     (runtime, context, object)
 }
 
-/// Emits one independent process sample for the Issue #3 acceptance runner.
-/// The runner launches this test in interleaved interpreter/automatic pairs;
-/// repeated timings inside this process are observations, not independent
-/// benchmark samples.
+/// Emits one sample for the JIT benchmark. The runner pairs processes in
+/// interpreter and automatic modes and interleaves the runs. Multiple timings
+/// in one process count as observations in the same sample.
 #[gpui::test]
 #[cfg(not(debug_assertions))]
 fn emit_one_jit_acceptance_sample(cx: &mut TestAppContext) {
@@ -814,28 +804,20 @@ impl gpui::Render for Empty {
     }
 }
 
-// --- What one recorded call costs, and where the cost sits ------------------
+// Benchmark [D] separates the JavaScript loop in [A] from the cost of calling
+// Rust. Each row adds one step to the generic call path. Subtract adjacent
+// timings to estimate the cost of the extra step.
 //
-// [A] prices a whole description. It does not say what to change to make one
-// cheaper, because a description is a loop in script around a call that crosses
-// into Rust, and those are two costs with two different remedies. [D] separates
-// them by walking one call through progressively more of the generic path, then
-// prints what the same call costs on the path the prelude actually binds.
-//
-// Each row is the whole path up to that point, so the difference between two
-// adjacent rows is the cost of exactly the piece that row adds. The last row is
-// not part of the walk: it is the shipped call, and the distance between it and
-// `recorded` is what the dedicated entry points removed.
+// The last row measures the dedicated entry point that the prelude uses
+// instead. Compare it with `recorded` to see how much time that saves.
 
-/// 20,000 recorded calls per round: a little over four times what the [A] panel
-/// describes, and long enough that a round is milliseconds rather than
-/// microseconds.
+/// At ten calls per element, a round makes 20,000 calls. That's just over four
+/// times the estimate for the panel in [A]. A round takes milliseconds.
 const BENCH_ELEMENTS: usize = 2_000;
 const BENCH_PER_ELEMENT: usize = 10;
 
-/// One prototype per stage, built over the same `function (...args)` shape the
-/// prelude uses for behaviours — so what is timed is the real builder method
-/// and not a hand-written approximation of it.
+/// One prototype per stage. The generic stages use `function (...args)` like
+/// the prelude's behavior methods.
 const BENCH_SETUP: &str = r#"
 globalThis.__bench = (() => {
   const nothing = () => {};
@@ -910,8 +892,8 @@ globalThis.__bench = (() => {
 fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
     cx.update(|cx| {
         crate::init(cx);
-        // What a script render does on its way in. These stages run outside
-        // every call scope, matching normal application render setup.
+        // A normal render syncs theme tokens before entering the call scope.
+        // These stages run outside a call scope too.
         crate::theme_tokens::sync(cx);
     });
     let runtime = ShellRuntime::new_isolated().expect("runtime");
@@ -974,11 +956,8 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
     }
     println!();
 
-    // Not a threshold on any of the numbers — those are hardware — but on the
-    // shape, which is the claim the table is making: the entry point the
-    // prelude binds is the reason a style call is worth what it is worth, and
-    // a change that undid it would leave the table saying so while every other
-    // test still passed.
+    // Absolute times vary by machine. Each dedicated style entry point must
+    // still beat the generic one.
     for (label, generic, shipped) in shipped {
         assert!(
             shipped < generic,
@@ -989,8 +968,7 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
 }
 
 fn time_stage(runtime: &std::rc::Rc<ShellRuntime>, call: &str) -> std::time::Duration {
-    // The first round pays for the arena's first growth and for QuickJS's
-    // inline caches, neither of which a steady-state description pays.
+    // Run once before timing to grow the arena and warm QuickJS's inline caches.
     runtime.eval_for_benchmark(call).expect("stage");
     runtime.reset_arena_for_benchmark();
 

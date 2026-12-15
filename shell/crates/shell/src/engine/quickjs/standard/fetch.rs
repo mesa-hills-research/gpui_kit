@@ -89,18 +89,10 @@ impl<'js> FromJs<'js> for FetchOptions {
     }
 }
 
-/// Any method the capability policy is willing to grant.
-///
-/// This is a token check rather than a list. What may be sent, to which host,
-/// on which path, is `Capabilities::may_request`'s decision and it already
-/// takes the method -- a second list here would be a second policy to keep in
-/// step with the first, and the way that goes wrong is a grant that cannot be
-/// exercised. So a method that is a method is parsed, and refusing it stays
-/// where refusing belongs.
-///
-/// What is refused here is a string that is not an HTTP method at all: an
-/// empty field, a space, a quote. `Method::from_bytes` is exactly that judge.
-/// Known methods are upper-cased on the way through, as `fetch` does.
+/// Uppercases and parses an HTTP method with `Method::from_bytes`. Reject
+/// invalid tokens, including empty strings and names containing spaces or
+/// quotes. `Capabilities::may_request` decides whether the method is allowed
+/// for a given host and path.
 fn parse_method(ctx: &Ctx<'_>, method: &str) -> Result<reqwest::Method> {
     reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes()).map_err(|_| {
         Exception::throw_type(
@@ -356,9 +348,8 @@ fn authorize_redirect(
     Ok(())
 }
 
-/// An origin includes the scheme and effective port as well as the host. A
-/// bearer credential may follow a same-origin redirect, never a cross-origin
-/// one, even when both hosts are individually capability-granted.
+/// Checks the scheme, host, and effective port. A bearer credential may follow
+/// a redirect only within the same origin, even when both hosts have grants.
 fn same_origin(left: &reqwest::Url, right: &reqwest::Url) -> bool {
     left.scheme() == right.scheme()
         && left.host_str().is_some_and(|host| {

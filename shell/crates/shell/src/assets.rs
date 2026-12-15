@@ -1,18 +1,10 @@
-//! Assets an application ships with itself.
+//! `svg("icons/check.svg")` loads an asset relative to the application root.
+//! Applications can bundle icons but cannot use `svg` to read images outside
+//! their directory. A missing asset reports the path the runtime tried.
 //!
-//! `svg(path)` names a file, and the file has to come from somewhere. It comes
-//! from the application directory and nowhere else — the same root that bounds
-//! module resolution — so an application carries its own icons and cannot read
-//! an image from outside the directory the user pointed the runtime at.
-//!
-//! Note the asymmetry, because it surprises people: `import "./counter.js"`
-//! resolves against the *importing file*, the way every JavaScript module
-//! system does, while `svg("icons/check.svg")` resolves against the
-//! *application root*, the way a web application's public directory does. A
-//! runtime cannot tell which module called `svg`, so per-file asset paths are
-//! not available to it. The rule is therefore stated in the README, and a
-//! missing asset says exactly where it was looked for rather than drawing
-//! nothing.
+//! By contrast, `import "./counter.js"` resolves relative to the importing
+//! file. The runtime does not know which module called `svg`, so it cannot
+//! resolve assets relative to that module.
 
 use std::{
     borrow::Cow,
@@ -44,24 +36,17 @@ impl AppAssets {
         &self.root
     }
 
-    /// Opens the application directory and answers the path within it.
-    ///
-    /// The same shape the `fs` capability uses, and for the same reason: a
-    /// handle that cannot be made to name something outside itself, rather than
-    /// a string that has to be judged and then trusted. An `icons` that is a
-    /// link somewhere else is lexically inside the root and reads from outside
-    /// it, and a link that appears between the judging and the reading is worse
-    /// still.
-    ///
-    /// The lexical pass stays as the cheap half: it turns `../..` into a refusal
-    /// here rather than an `errno` from below.
+    /// Opens the application directory and returns the path relative to it.
+    /// Reject paths like `../..` before opening the asset. A lexical check
+    /// alone cannot prevent a symlink from pointing outside the root or
+    /// changing between validation and the read. Use a directory handle that
+    /// confines access to the root, as `fs` does.
     fn resolve(&self, path: &str) -> Option<(Dir, PathBuf)> {
         let mut resolved = PathBuf::new();
         for component in std::path::Path::new(path).components() {
             match component {
-                // The path is being built relative to the root, so `..` can only
-                // mean "leave it". Refusing here rather than popping gives the
-                // reason; `Dir` would refuse it too, with an `errno`.
+                // Reject every parent component here so the error can identify
+                // the application directory as the boundary.
                 std::path::Component::ParentDir => return None,
                 std::path::Component::CurDir | std::path::Component::RootDir => {}
                 other => resolved.push(other),
@@ -101,10 +86,8 @@ impl AssetSource for AppAssets {
                 }
                 Ok(Some(Cow::Owned(bytes)))
             }
-            // A missing asset cannot be an error: GPUI asks for assets it may
-            // not need, and returning one would fail the frame. But an icon
-            // that silently does not appear is the hardest kind of mistake to
-            // find, so it is reported — once per path, because this runs on
+            // GPUI may request an optional asset, so a missing file shouldn't
+            // fail the frame. Report each missing path once rather than on
             // every paint.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 report_missing(path, &self.root.join(&resolved));
@@ -263,11 +246,9 @@ mod tests {
         assert!(check_asset_list_budget(0, MAX_ASSET_LIST_NAME_BYTES + 1).is_err());
     }
 
-    /// An asset path is a grant like any other: it names the application's own
-    /// directory, and a link inside it must not turn that into the filesystem.
-    ///
-    /// The refusal is at the read rather than at the resolution, because what
-    /// protects the directory is the handle, not the judgement.
+    /// An asset path may be inside the application directory but point outside
+    /// it through a symlink. The directory handle enforces the restriction
+    /// when the shell reads the asset.
     #[test]
     #[cfg(unix)]
     fn an_asset_behind_a_symlink_is_refused() {

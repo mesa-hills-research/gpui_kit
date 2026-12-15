@@ -40,7 +40,7 @@ impl Sizable for Clipboard {
     }
 }
 
-/// Styles the button, such as its icon's color with `text_color`.
+/// Style the button. For example, `text_color` sets the icon color.
 impl Styled for Clipboard {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -238,8 +238,8 @@ mod tests {
         }
     }
 
-    /// A click copies the value and fades the check mark in, which holds for
-    /// a second and then fades back to the copy icon.
+    /// Tests copying on click. The check mark fades in, stays for a second, and
+    /// fades back to the copy icon.
     #[gpui::test]
     fn a_copy_shows_the_check_mark_for_a_second(cx: &mut TestAppContext) {
         cx.update(crate::init);

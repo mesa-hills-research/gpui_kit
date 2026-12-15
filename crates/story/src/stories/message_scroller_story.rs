@@ -85,8 +85,8 @@ impl MessageScrollerStory {
             .collect()
     }
 
-    /// The scripted conversation for the main demo, mirroring shadcn's
-    /// message-scroller demo: an AI chat without avatars or author names.
+    /// Scripted chat for the main example. Like shadcn's message-scroller demo,
+    /// it omits avatars and author names.
     fn conversation_script() -> Vec<DemoMessage> {
         [
             (true, "I'm building a chat for our app and the scroll behavior is driving me nuts. Every time the AI streams a reply, the whole thread jumps around."),
@@ -342,8 +342,8 @@ impl MessageScrollerStory {
     }
 
     fn render_message_row(message: DemoMessage, unread: bool) -> AnyElement {
-        // Mirror shadcn's message-scroller demo: no avatars or author names,
-        // sent rows on a muted surface, received rows as ghost text.
+        // Match shadcn's message-scroller demo. Show sent rows on a muted
+        // surface and received rows as ghost text.
         let alignment = if message.sent {
             MessageAlignment::End
         } else {

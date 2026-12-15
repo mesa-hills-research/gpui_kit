@@ -10,9 +10,9 @@ use crate::text::TextViewState;
 
 /// Holds the deferred interaction context open for as long as it is alive.
 ///
-/// Handed out by [`GlobalState::register_deferred_popover`]; drop it to close
-/// the context again. The registry only ever weighs the token's liveness, so
-/// there is nothing inside to read.
+/// [`GlobalState::register_deferred_popover`] returns this token. Drop it to
+/// close the context. The registry only checks whether the token is alive, so
+/// it carries no data.
 pub struct DeferredPopover(#[allow(dead_code)] Rc<()>);
 
 /// Application-wide state shared by Base behaviors.
@@ -22,8 +22,8 @@ pub struct GlobalState {
     suppress_text_selection: bool,
     pub(crate) text_view_state_stack: Vec<Entity<TextViewState>>,
     selection_document_order: u64,
-    /// When a finger last went down. A tap reaches controls as a mouse press;
-    /// this is how they tell it from one.
+    /// Time of the last touch down. Controls use it to distinguish taps from
+    /// mouse presses because both arrive as mouse events.
     last_touch: Option<Instant>,
 }
 
@@ -42,15 +42,14 @@ impl GlobalState {
     }
 
     /// Records that a finger went down. Called from the touch drag GPUI
-    /// offers on every touch, before it becomes a tap, a long press or a pan.
+    /// offers on every touch, before it becomes a tap, a long press, or a pan.
     pub fn note_touch(cx: &mut App) {
         Self::init(cx);
         Self::global_mut(cx).last_touch = Some(Instant::now());
     }
 
-    /// Whether the press being handled came from a finger: a touch went
-    /// down recently enough that the mouse events of a tap are still
-    /// arriving. A double tap takes up to twice the tap interval.
+    /// Whether a recent touch could have generated the current mouse press as
+    /// part of a tap. A double tap can take up to twice the tap interval.
     pub fn is_touch_press(cx: &App) -> bool {
         cx.try_global::<Self>()
             .and_then(|state| state.last_touch)
@@ -127,17 +126,16 @@ impl GlobalState {
             .any(|popover| popover.strong_count() > 0)
     }
 
-    /// Registers an open deferred popup, which stays registered for as long as
-    /// the returned token is held.
+    /// Registers an open deferred popup for the lifetime of the returned token.
     ///
-    /// A token rather than an identifier, because popup state is routinely
-    /// dropped without ever being closed: state that stops being rendered — a
-    /// popover scrolled out of a virtual list, a panel closed while its menu is
-    /// open — is collected at the end of the frame, with no chance to
-    /// deregister. A registration that outlived its popup would leave the
-    /// application believing a popup is open forever, and everything that
-    /// steps aside for open popups (the native context menu of a text input,
-    /// say) would stay disabled for the rest of the session.
+    /// A popup can disappear without a close event. A popover might scroll out
+    /// of a virtual list or a panel might close while its menu is open. The
+    /// popup state is then collected at the end of the frame without a chance
+    /// to unregister.
+    ///
+    /// A token expires with the popup. An ID could stay registered for the rest
+    /// of the session and keep features that yield to open popups disabled,
+    /// such as a text input's native context menu.
     pub fn register_deferred_popover(cx: &mut App) -> DeferredPopover {
         let token = Rc::new(());
         let state = Self::global_mut(cx);

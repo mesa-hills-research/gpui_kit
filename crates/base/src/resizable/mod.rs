@@ -79,8 +79,8 @@ impl ResizableState {
         if ix + 1 < self.sizes.len() {
             self.resize_panel_at_handle(ix, size, window, cx);
         } else if ix > 0 {
-            // Last panel: drive its size by resizing the previous sibling so
-            // the freed space lands here.
+            // Resize the previous sibling to give the last panel the freed
+            // space.
             let delta = self.sizes[ix] - size;
             let prev = self.sizes[ix - 1];
             self.resize_panel_at_handle(ix - 1, prev + delta, window, cx);
@@ -127,23 +127,17 @@ impl ResizableState {
         cx.notify();
     }
 
-    /// Adopt slot sizes decided by an owner that keeps its own record of the
-    /// layout — the dock's pane tree does.
-    ///
-    /// Unlike [`Self::insert_panel`], nothing is redistributed: the caller has
-    /// already decided how the space divides, and re-normalizing here would
-    /// undo exactly that decision. Slots the caller left unconstrained keep
-    /// whatever they had.
+    /// Applies slot sizes from a caller that tracks its own layout, like the
+    /// dock's pane tree. Unlike [`Self::insert_panel`], this preserves the
+    /// caller's allocation without redistributing space. Unconstrained slots
+    /// keep their last measurements until the next layout pass.
     pub(crate) fn adopt_sizes(&mut self, sizes: &[Option<Pixels>], cx: &mut Context<Self>) {
         let mut changed = false;
         for (ix, size) in sizes.iter().enumerate() {
-            // The preference is mirrored exactly, `None` included. That is the
-            // load-bearing half: `insert_panel` resolves every existing
-            // panel's `None` into a concrete value as a side effect of
-            // redistributing, so after inserting one slot the caller's "these
-            // two are equally unconstrained" has quietly become "that one is
-            // pinned, this one is the only flexible slot" — and the flexible
-            // one then swallows whatever the pinned ones leave over.
+            // Copy `None` too. `insert_panel` assigns concrete sizes to
+            // previously unconstrained panels. Without restoring `None`, adding
+            // a second flexible slot would pin the first one and give all
+            // remaining space to the second.
             if let Some(panel) = self.panels.get_mut(ix) {
                 if panel.size != *size {
                     panel.size = *size;
@@ -151,9 +145,7 @@ impl ResizableState {
                 }
             }
 
-            // The measurement only moves when the tree names a size; an
-            // unconstrained slot keeps whatever it was last laid out at until
-            // the next pass recomputes it.
+            // Update the measurement only for an explicit size.
             let Some(size) = size else { continue };
             if let Some(slot) = self.sizes.get_mut(ix) {
                 if *slot != *size {
@@ -205,9 +197,9 @@ impl ResizableState {
         cx: &mut Context<Self>,
     ) {
         let size = bounds.size.along(self.axis);
-        // This check is only necessary to stop the very first panel from resizing on its own
-        // it needs to be passed when the panel is freshly created so we get the initial size,
-        // but its also fine when it sometimes passes later.
+        // Record the initial size without letting the first panel resize itself
+        // on later layouts. A panel that still measures `PANEL_MIN_SIZE` can
+        // safely pass the check again.
         if self.sizes[panel_ix].as_f32() == PANEL_MIN_SIZE.as_f32() {
             self.sizes[panel_ix] = size;
             self.panels[panel_ix].size = Some(size);
@@ -355,13 +347,10 @@ impl ResizableState {
             return;
         }
 
-        // A panel with no size preference is laid out by flex, and its entry
-        // in `sizes` is a placeholder until something measures it. Rescaling
-        // by a ratio computed from that placeholder drags the panels that
-        // *do* have a preference along with it: a 200px sidebar beside one
-        // flexible panel comes back 587px wide on the frame after the first,
-        // which reads as the layout jumping once for no reason. Flex already
-        // fits the container, so there is nothing here to adjust.
+        // Flex already fits unconstrained panels to the container. Until layout
+        // measures them, `sizes` holds placeholders. Scaling by a ratio based
+        // on a placeholder can make even a fixed sidebar jump from 200px to
+        // 587px on the second frame.
         if self.panels.iter().any(|panel| panel.size.is_none()) {
             return;
         }
@@ -480,9 +469,9 @@ mod tests {
         }
     }
 
-    /// A group whose state the caller owns (`with_state`, as the dock does)
-    /// has no `use_keyed_state` observer behind it, so the settling frame has
-    /// to be scheduled by the deferred notify rather than by that observer.
+    /// A caller that supplies its own state through `with_state`, like the
+    /// dock, has no `use_keyed_state` observer to schedule the settling frame.
+    /// The deferred notification has to schedule it.
     #[gpui::test]
     fn caller_owned_state_settles_on_the_same_frame(cx: &mut TestAppContext) {
         let state = cx.update(|cx| cx.new(|_| ResizableState::default()));
@@ -676,11 +665,9 @@ mod tests {
 
     /// A handle under something else does not answer the pointer.
     ///
-    /// The listeners used to test the pointer against the handle's bounds,
-    /// which read true through anything painted over it: a divider under a
-    /// sheet's backdrop lit up as the pointer crossed where it lay, and a
-    /// press there counted as a press on the handle. They ask the hitbox now,
-    /// and an occluding element in front of it answers for it.
+    /// Check that a sheet's backdrop blocks hover and presses on the divider
+    /// below it. A bounds check would accept both. The hitbox accounts for
+    /// anything painted over the handle.
     #[gpui::test]
     fn a_covered_handle_stays_idle(cx: &mut TestAppContext) {
         let seen: Rc<RefCell<Vec<ResizeHandleState>>> = Rc::new(RefCell::new(Vec::new()));

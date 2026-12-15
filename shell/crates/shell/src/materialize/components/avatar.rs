@@ -1,24 +1,10 @@
-//! `Avatar` — the one choice base makes, and none of the picture.
+//! `Avatar` displays its `image` slot or, if there is no image, its `fallback`
+//! slot. The script sets the shape, size, and background.
 //!
-//! Base's `Avatar` renders the element in its `image` slot, or the one in its
-//! `fallback` slot when there is no image, and draws nothing itself: no circle,
-//! no size, no background. All of that is the script's, written with the style
-//! surface onto the three elements here.
-//!
-//! # Why the image slot is not an ordinary slot
-//!
-//! Every other slot in the shell hands its component a finished `AnyElement`.
-//! `Avatar::image` does not take one — it takes an `AvatarImage`, which is
-//! built from an image source. So the slot is resolved rather than
-//! materialized: the described node is read back for its path and its styles,
-//! and an `AvatarImage` is built from them. The same reasoning as a
-//! `NumberInput`'s step buttons, for the same reason: the component needs a
-//! concrete type back, and a materialized element is not one.
-//!
-//! The `fallback` slot has no such constraint — `AvatarFallback` is a box with
-//! children — but it is resolved the same way rather than materialized, so
-//! that both halves of one component read the same and neither is a special
-//! case relative to the other.
+//! `Avatar::image` needs an `AvatarImage` rather than an `AnyElement`. We
+//! build it from the path and styles in the slot description. `AvatarFallback`
+//! can hold arbitrary children, but we resolve it the same way to keep the two
+//! builders consistent.
 
 use std::rc::Rc;
 
@@ -85,8 +71,7 @@ pub(in crate::materialize) fn avatar(
             Avatar::fallback,
         );
     element.style().refine(&refinement);
-    // Ordinary children are drawn beside whichever slot won, which is where a
-    // badge or a status dot goes.
+    // Place badges and other children beside the selected slot.
     let mut element = element.into_any_element();
     if !children.is_empty() {
         let mut wrapper = div();
@@ -97,12 +82,9 @@ pub(in crate::materialize) fn avatar(
     element
 }
 
-/// The image slot, rebuilt as the concrete type `Avatar::image` takes.
-///
-/// A slot filled with anything but `AvatarImage.new(path)` has no path to build
-/// from, so it is reported and dropped rather than silently rendered as a
-/// child: a slot element is detached from the tree, and a dropped one would
-/// simply vanish.
+/// Builds the `AvatarImage` required by `Avatar::image`. Warn and drop the
+/// slot if it contains anything other than `AvatarImage.new(path)`. A slot is
+/// detached from the tree and cannot appear as an ordinary child.
 fn avatar_image(
     arena: &SpecArena,
     slot: SpecId,
@@ -153,11 +135,8 @@ fn avatar_fallback(
     fallback
 }
 
-/// A bare `AvatarImage` or `AvatarFallback` reached outside an `Avatar`.
-///
-/// Neither is an element on its own — each exists to be resolved by the root —
-/// so one used as an ordinary child is a mistake worth naming rather than an
-/// empty box worth puzzling over.
+/// Warns when a script uses `AvatarImage` or `AvatarFallback` as an ordinary
+/// child. Only an `Avatar` can render these slots.
 pub(in crate::materialize) fn orphan(component: &str) -> AnyElement {
     tracing::warn!(
         "{component} belongs in an Avatar's slot: `Avatar.new().image(...)` or \

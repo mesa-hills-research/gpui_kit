@@ -1,13 +1,9 @@
-// Persistence.
+// Without a storage grant from the host, every `localStorage` call throws.
+// Catch those errors here so the app can keep the list in memory for this
+// session.
 //
-// `localStorage` is capability-gated: a host that did not grant storage makes
-// every call throw. That is not an error condition for this app — it just means
-// the list is in-memory for this run — so the failure is absorbed here rather
-// than checked at every call site.
-//
-// Values are strings, exactly as on the web, so the list goes through JSON in
-// both directions. That conversion and the cast it needs live here, which is
-// the point of having one storage module: every other file works in `Todo`.
+// As on the web, `localStorage` stores strings. Keep JSON encoding, decoding,
+// and the type cast here so the rest of the app can work with `Todo`.
 
 const KEY = "todolist.items";
 

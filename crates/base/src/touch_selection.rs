@@ -1,13 +1,13 @@
 //! Touch selection geometry shared by the input engine and window text
 //! selection.
 //!
-//! A touch selection is one made by a long press. It differs from a pointer
-//! selection in what the user needs afterwards: a grab handle at each end to
-//! adjust it, since a finger cannot hover an I-beam, and an edit menu next to
-//! it, since there is no right click. Base owns the gesture, the handle drag
-//! and the menu lifecycle; this module carries what a presentation layer needs
-//! to draw them. The handles and the menu themselves are drawn by the styled
-//! layer, which also decides how large a handle's touch target is.
+//! A long press selects text. A finger can't hover an I-beam or right-click, so
+//! the user needs a handle at each end to adjust the selection and an edit menu
+//! alongside it.
+//!
+//! Base handles the gesture, handle drags, and menu lifecycle. This module
+//! supplies the geometry the styled layer needs to draw the handles and menu
+//! and choose the size of each handle's touch target.
 
 use gpui::{Bounds, Hsla, Pixels, Point, Window, fill, point, px, size};
 
@@ -33,10 +33,10 @@ impl SelectionEdge {
 /// Where a touch selection's ends are laid out this frame, and what the
 /// gesture is doing to them.
 ///
-/// Each end is the caret line box at that end in window coordinates: zero
-/// width, one line tall, at the character boundary. An empty selection has
-/// both ends at the caret. Built only by Base; a presentation layer reads it
-/// to draw the handles and place the edit menu.
+/// Each end is a caret box at a character boundary in window coordinates. It
+/// has zero width and spans one line. For an empty selection both ends coincide
+/// at the caret. Only Base builds these boxes. The presentation layer uses them
+/// to draw handles and position the edit menu.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TouchSelectionSnapshot {
     start: Bounds<Pixels>,
@@ -98,8 +98,8 @@ impl TouchSelectionSnapshot {
         }
     }
 
-    /// Whether the given end is in view. A handle is drawn only for an end
-    /// that is; the menu anchors to the ends that are.
+    /// Whether this end is visible. Only visible ends get handles and serve as
+    /// anchors for the menu.
     pub const fn is_edge_visible(&self, edge: SelectionEdge) -> bool {
         match edge {
             SelectionEdge::Start => self.start_visible,
@@ -135,13 +135,12 @@ impl TouchSelectionSnapshot {
     }
 }
 
-/// The grab handle at one end of a touch selection: a bar down the caret
-/// line with a knob at its outer end, the start's above and the end's below.
+/// A handle at one end of a touch selection. A bar follows the caret line with
+/// a knob above it at the start and below it at the end.
 ///
-/// Base paints the handle where it belongs in the paint order — inside the
-/// text that owns the selection, so that whatever covers the text covers
-/// the handle — and only with the selection's own color. Its shape is the
-/// one every platform draws; a styled layer supplies the color.
+/// Base paints the handle with the selected text so anything covering the text
+/// covers the handle too. Its shape is the same on every platform. It uses only
+/// the selection color from the styled layer.
 pub struct TouchHandle;
 
 impl TouchHandle {
@@ -190,9 +189,9 @@ pub(crate) fn caret_line_box(position: Point<Pixels>, line_height: Pixels) -> Bo
     Bounds::new(position, size(px(0.), line_height))
 }
 
-/// Whether a caret line box shows inside `viewport`: its line overlaps the
-/// viewport vertically and its x lies within it. A zero-width box never
-/// intersects anything, so this is not `Bounds::intersects`.
+/// Returns whether the caret line overlaps `viewport` vertically and its x
+/// coordinate falls inside the viewport. `Bounds::intersects` would always
+/// return false for a zero-width box.
 pub(crate) fn caret_in_view(caret: Bounds<Pixels>, viewport: Bounds<Pixels>) -> bool {
     caret.bottom() > viewport.top()
         && caret.top() < viewport.bottom()
@@ -202,11 +201,9 @@ pub(crate) fn caret_in_view(caret: Bounds<Pixels>, viewport: Bounds<Pixels>) -> 
 
 /// Maps a finger to the text position a handle drag selects.
 ///
-/// The knob a finger holds sits above or below the line, so the finger itself
-/// is never over the text it moves. The offset from the finger to the caret
-/// box is captured when the drag begins and kept for the rest of it; the
-/// mapped point then picks lines exactly as a pointer does, crossing into the
-/// line above or below at its edge.
+/// The user drags a knob above or below the text. Keep the initial offset from
+/// the finger to the caret box throughout the drag. The mapped point then moves
+/// between lines at their edges just as a pointer does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct EdgeDrag {
     edge: SelectionEdge,
@@ -225,7 +222,7 @@ impl EdgeDrag {
         self.edge
     }
 
-    /// The finger dragged its end past the other one; it now holds that one.
+    /// Switches ends when the finger drags one end past the other.
     pub(crate) fn set_edge(&mut self, edge: SelectionEdge) {
         self.edge = edge;
     }

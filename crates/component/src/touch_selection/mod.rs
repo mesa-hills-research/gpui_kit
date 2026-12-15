@@ -1,10 +1,10 @@
-//! Touch selection: the grab handles and the edit menu a long press leaves
-//! behind, drawn over an [`crate::input::Input`] or over the window text
-//! selection that [`crate::text::TextView`] takes part in.
+//! A long press shows selection handles and an edit menu over an
+//! [`crate::input::Input`] or the window text selection shared by
+//! [`crate::text::TextView`].
 //!
-//! Base owns the gesture and the drag; see [`gpui_base::TouchSelectionSnapshot`].
-//! This module draws what Base laid out: a handle at each end of the
-//! selection, and a row of commands above it.
+//! `gpui_base` handles the gesture and drag and computes the layout (see
+//! [`gpui_base::TouchSelectionSnapshot`]). This module draws a handle at each
+//! end of the selection and a row of commands above it.
 
 mod edit_menu;
 mod handle;
@@ -19,12 +19,11 @@ pub(crate) use edit_menu::{EditMenu, EditMenuItem};
 pub(crate) use handle::{DragHandler, SelectionHandles, SnapshotSource, SurfaceHandler};
 pub(crate) use window_overlay::WindowTouchSelectionOverlay;
 
-/// Draws one touch selection: its handles and, when open, its edit menu.
+/// Draw the handles for one touch selection and its edit menu when open.
 ///
-/// The handles read the selection's geometry as they paint, so they follow
-/// text that scrolls in the same frame. The menu is placed from the snapshot
-/// read here; it steps aside while the text scrolls, so a frame's lag in its
-/// anchor never shows.
+/// The handles read the geometry at paint time so they follow scrolling text in
+/// the same frame. Position the menu from the snapshot read here. Hide it
+/// during scrolling so a one-frame lag in its anchor isn't visible.
 pub(crate) struct TouchSelectionOverlay {
     id: ElementId,
     source: SnapshotSource,
@@ -47,8 +46,8 @@ impl TouchSelectionOverlay {
         }
     }
 
-    /// Draws floating handles, dragged through `on_drag`. An owner whose
-    /// text paints its own handles in place leaves this unset.
+    /// Draw floating handles and report drags through `on_drag`. Leave this
+    /// unset if the text paints its own handles in place.
     pub(crate) fn handles(
         mut self,
         on_drag: impl Fn(SelectionEdge, TouchPhase, Point<Pixels>, &mut Window, &mut App) + 'static,
@@ -63,8 +62,8 @@ impl TouchSelectionOverlay {
         self
     }
 
-    /// Called with every surface's bounds as it paints, for an owner whose
-    /// press handling must leave those surfaces alone.
+    /// Report each surface's bounds as it paints so the owner can ignore
+    /// presses there.
     pub(crate) fn on_paint(
         mut self,
         on_paint: impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
@@ -73,8 +72,8 @@ impl TouchSelectionOverlay {
         self
     }
 
-    /// The elements to add to the owner: the handles, and the menu when it
-    /// is open. Each floats in window coordinates.
+    /// Return the handles and any open menu for the owner to add. Each floats
+    /// in window coordinates.
     pub(crate) fn into_elements(self, window: &Window, cx: &App) -> Vec<AnyElement> {
         let Some(snapshot) = (self.source)(window, cx) else {
             return Vec::new();
@@ -93,8 +92,8 @@ impl TouchSelectionOverlay {
             .bounds()
             .filter(|_| snapshot.is_menu_open() && !self.items.is_empty())
         {
-            // Leave the knobs uncovered: the menu anchors to the selection
-            // plus the room its handles take above and below.
+            // Include the handles above and below the selection in the anchor
+            // bounds so the menu won't cover them.
             if !snapshot.is_empty() {
                 anchor.origin.y -= TouchHandle::EXTENT;
                 anchor.size.height += TouchHandle::EXTENT * 2.;

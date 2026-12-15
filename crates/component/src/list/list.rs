@@ -566,9 +566,9 @@ where
                                         cx,
                                     );
 
-                                    // NOTE: Here the v_virtual_list would not able to have gap_y,
-                                    // because the section header, footer is always have rendered as a empty child item,
-                                    // even the delegate give a None result.
+                                    // Avoid `gap_y` on `v_virtual_list`. Section headers and
+                                    // footers still occupy empty child slots when the delegate
+                                    // returns `None`.
 
                                     visible_range
                                         .map(|ix| {

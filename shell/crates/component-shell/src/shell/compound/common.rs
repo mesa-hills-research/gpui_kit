@@ -6,8 +6,8 @@ pub(super) fn nonempty_id(id: &str, component: &str) -> Result<String, String> {
 }
 
 pub(super) fn nonnegative_usize(value: f64, label: &str) -> Result<usize, String> {
-    // On 64-bit targets `usize::MAX as f64` rounds to 2^64, hence the
-    // deliberately exclusive upper bound.
+    // On 64-bit targets `usize::MAX as f64` rounds up to 2^64, so the upper
+    // bound must be exclusive.
     if !value.is_finite() || value < 0.0 || value.fract() != 0.0 || value >= usize::MAX as f64 {
         return Err(format!(
             "{label} expects an exactly representable nonnegative integer"

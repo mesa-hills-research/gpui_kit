@@ -1,5 +1,5 @@
 // Windows reads the app's icon from icon resource 1 in the executable, for the
-// window, the taskbar and Explorer, and shows `FileDescription` as the app's
+// window, the taskbar, and Explorer, and shows `FileDescription` as the app's
 // name in Task Manager. Other platforms get their icon from packaging
 // (packaging/linux on Linux, an app bundle on macOS).
 fn main() {

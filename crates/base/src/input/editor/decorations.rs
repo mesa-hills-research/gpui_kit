@@ -151,9 +151,10 @@ impl TextDecorationCollection {
 
 /// An independently managed collection of geometric range decorations.
 ///
-/// Clones address the same collection. Dropping a handle does not clear it; use
-/// [`Self::clear`] to empty it or [`Self::dispose`] to release it permanently.
-/// Operations on a disposed collection or a dropped editor are harmless no-ops.
+/// Cloning a handle shares the collection. Dropping a handle leaves the
+/// collection intact. Call [`Self::clear`] to empty it or [`Self::dispose`] to
+/// release it permanently. Operations have no effect after the collection is
+/// disposed of or the editor is dropped.
 #[derive(Clone, Debug)]
 pub struct RangeDecorationCollection {
     state: WeakEntity<InputBaseState<EditorMode>>,
@@ -413,8 +414,8 @@ impl<T: TrackedDecoration> DecorationCollections<T> {
                 retained += usize::from(keep);
                 keep
             });
-            // Anchor transforms are monotone. Preserve start ordering and remap
-            // removed entries rather than sorting on every keystroke: O(n).
+            // Anchor transforms preserve order. Remapping removed entries keeps
+            // this step O(n) without sorting on every keystroke.
             entry.index.indices.retain_mut(|ix| {
                 *ix = remap[*ix];
                 *ix != usize::MAX
@@ -526,19 +527,23 @@ pub(super) fn normalize<T: TrackedDecoration>(text: &Rope, decorations: Vec<T>) 
 }
 
 impl InputBaseState<EditorMode> {
-    /// Create an independently owned collection of geometric range decorations.
+    /// Creates an independently owned collection of geometric range
+    /// decorations.
     ///
-    /// Ranges use UTF-8 byte offsets and the same tracking as text decorations:
-    /// insertion at either edge does not expand the range, insertion inside does,
-    /// replacement clips overlapping anchors, and deletion removes empty ranges.
-    /// Undo, redo, whole-document replacement and formatting apply these same edit
-    /// transforms; decorations themselves are not undo history, so deleted ranges
-    /// are not resurrected by undo. Folding changes projection, not stored ranges.
+    /// Ranges use UTF-8 byte offsets and track edits just like text
+    /// decorations. Inserting text inside a range extends it, but inserting at
+    /// either edge doesn't. Replacement clips overlapping anchors. Deletion
+    /// removes empty ranges.
     ///
-    /// Fills paint behind frames; within each style, later collections/items paint
-    /// over earlier ones. Neither affects text layout, hit testing or focus. The
-    /// default color is the editor foreground (12% opacity for fills).
-    /// Collections live until explicitly disposed or the editor is dropped.
+    /// The same rules apply to undo, redo, whole-document replacement, and
+    /// formatting. Undo doesn't restore deleted ranges because the undo history
+    /// excludes decorations. Folding changes only how ranges are displayed.
+    ///
+    /// Fills appear behind frames. Within each style, later collections and
+    /// items paint over earlier ones. Neither style affects text layout, hit
+    /// testing, or focus. The default colour is the editor foreground (12%
+    /// opacity for fills). A collection lasts until you dispose of it or drop
+    /// the editor.
     pub fn create_range_decorations_collection(
         &mut self,
         decorations: Vec<RangeDecoration>,
@@ -568,9 +573,9 @@ impl InputBaseState<EditorMode> {
     /// behavior. Decorations are not rendered while the input is masked.
     /// Collections live until their [`InputBaseState`] is dropped.
     ///
-    /// Collections are layered in insertion order; the first collection wins
-    /// when overlapping decorations set the same [`HighlightStyle`] property.
-    /// Callers should avoid conflicting overlaps within one collection.
+    /// Collections are layered in insertion order. If overlapping decorations
+    /// set the same [`HighlightStyle`] property, the first collection wins.
+    /// Avoid conflicting overlaps within one collection.
     pub fn create_decorations_collection(
         &mut self,
         decorations: Vec<TextDecoration>,

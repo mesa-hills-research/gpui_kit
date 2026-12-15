@@ -83,12 +83,13 @@ impl Progress {
 
     /// Fill the bar with these segments, side by side, instead of one value.
     ///
-    /// Each segment takes its value in percent of the bar, in order, from the
-    /// left. Together they replace [`Progress::value`] and
-    /// [`Progress::color`], and a hairline keeps neighbours apart. Show each
-    /// segment's label as text next to the bar — a
-    /// [`UsageBar`](super::UsageBar) does — since a reader can't tell what a
-    /// color means.
+    /// Segments replace [`Progress::value`] and [`Progress::color`]. Each value
+    /// is a percentage of the bar. Segments run from left to right in the order
+    /// given, with a hairline between them.
+    ///
+    /// Display each segment's label beside the bar so readers can identify it
+    /// without relying on color. [`UsageBar`](super::UsageBar) does this for
+    /// you.
     pub fn segments(mut self, segments: impl IntoIterator<Item = ProgressSegment>) -> Self {
         self.segments = segments.into_iter().collect();
         self
@@ -123,7 +124,8 @@ impl Progress {
         self
     }
 
-    /// The value the bar reports: the sum of its segments when it has any.
+    /// Return the bar's own value for a plain bar. For a segmented bar, return
+    /// the sum of its segments capped at 100%.
     fn total_value(&self) -> f32 {
         if self.segments.is_empty() {
             self.value
@@ -132,8 +134,9 @@ impl Progress {
         }
     }
 
-    /// The accessible value: the explicit text, else a description of the
-    /// segments, else none (the numeric percentage is read).
+    /// Return the explicit accessibility text or a description of the segments.
+    /// Without either, return `None` so the reader announces the numeric
+    /// percentage.
     fn spoken_value(&self) -> Option<SharedString> {
         self.accessibility_value
             .clone()
@@ -185,8 +188,8 @@ impl RenderOnce for Progress {
             Size::Large => (px(10.), px(5.)),
             Size::Size(s) => (s, s / 2.),
         };
-        // The bar reads as a pill of half its own height, and squares off with
-        // the rest of the UI when the theme has no radius.
+        // Use half the bar height for a pill shape unless the theme has square
+        // corners.
         let radius = if cx.theme().radius.is_zero() {
             px(0.)
         } else {
@@ -304,10 +307,10 @@ impl RenderOnce for Progress {
                 }
             })
             .when_some(tick.filter(|_| !loading), |this, (tick, color)| {
-                // A zero-width anchor at the value centres the mark on it: a
-                // core of the tick color edged with a pixel of the background
-                // on each side, so either the core or its edges stand out on
-                // the fill and on the track in every theme.
+                // A zero-width anchor centers the mark at the value. Edge the
+                // tick color with one pixel of background on each side. Either
+                // the core or its edges will contrast with both fill and track
+                // in every theme.
                 this.child(
                     h_flex()
                         .absolute()
@@ -360,10 +363,10 @@ mod tests {
         assert_eq!(Progress::new("plain").value(40.).spoken_value(), None);
     }
 
-    /// The tick's core (the foreground) or its edges (the background) stand
-    /// out at 3:1 on the bar's fill and on its track, in every variant of
-    /// every bundled theme, so a limit stays visible once the value passes
-    /// it.
+    /// Tests tick visibility before and after the fill passes the limit in
+    /// every variant of every bundled theme. Against both the fill and the
+    /// track, either the foreground core or the background edges must reach 3:1
+    /// contrast.
     #[test]
     fn the_tick_stands_out_on_fill_and_track_in_every_bundled_theme() {
         use crate::{Theme, ThemeSet, theme::contrast_ratio};

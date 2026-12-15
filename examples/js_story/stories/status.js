@@ -1,5 +1,5 @@
-// Script-side projection of the checked-in component inventory. Gallery code
-// cannot import repository JSON at runtime; verify-coverage.mjs rejects drift.
+// The gallery can't import the component inventory JSON at runtime.
+// `verify-coverage.mjs` checks this copy against the inventory.
 export const REGISTERED_SURFACES = [
   "Accordion",
   "Alert",

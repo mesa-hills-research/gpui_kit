@@ -18,40 +18,44 @@ pub fn hsl(h: f32, s: f32, l: f32) -> Hsla {
 }
 
 pub trait Colorize: Sized {
-    /// Returns a new color with the given opacity.
+    /// Returns a color with its opacity scaled by the given factor.
     ///
-    /// The opacity is a value between 0.0 and 1.0, where 0.0 is fully transparent and 1.0 is fully opaque.
+    /// The factor is clamped to `0.0..=1.0`. Zero makes the color fully transparent. One preserves
+    /// the original opacity.
     fn opacity(&self, opacity: f32) -> Self;
-    /// Returns a new color with each channel divided by the given divisor.
+    /// Returns a color with alpha set to `divisor`. The other channels are
+    /// unchanged.
     ///
-    /// The divisor in range of 0.0 .. 1.0
+    /// Use a value from 0.0 to 1.0.
     fn divide(&self, divisor: f32) -> Self;
-    /// Return inverted color
+    /// Returns the color with hue, saturation, and lightness inverted.
     fn invert(&self) -> Self;
-    /// Return inverted lightness
+    /// Returns the color with lightness inverted.
     fn invert_l(&self) -> Self;
-    /// Return a new color with the lightness increased by the given factor.
+    /// Increases lightness by the given factor.
     ///
-    /// factor range: 0.0 .. 1.0
+    /// The factor is clamped to `0.0..=1.0`.
     fn lighten(&self, amount: f32) -> Self;
-    /// Return a new color with the darkness increased by the given factor.
+    /// Decreases lightness by the given factor.
     ///
-    /// factor range: 0.0 .. 1.0
+    /// The factor is clamped to `0.0..=1.0`.
     fn darken(&self, amount: f32) -> Self;
-    /// Return a new color with the same lightness and alpha but different hue and saturation.
+    /// Returns a color with the hue and saturation of `base_color` and the original lightness and
+    /// alpha.
     fn apply(&self, base_color: Self) -> Self;
 
-    /// Mix two colors together, the `factor` is a value between 0.0 and 1.0 for first color.
+    /// Mixes two colors. The factor ranges from 0.0 to 1.0 and weights the first color for
+    /// saturation, lightness, and alpha. For hue it weights the second color.
     fn mix(&self, other: Self, factor: f32) -> Self;
-    /// Mix two colors together in Oklab color space, the `factor` is a value between 0.0 and 1.0 for first color.
+    /// Mixes two colors in Oklab. The factor ranges from 0.0 to 1.0 and weights the first color.
     ///
     /// This is similar to CSS `color-mix(in oklab, color1 factor%, color2)`.
     fn mix_oklab(&self, other: Self, factor: f32) -> Self;
-    /// Change the `Hue` of the color by the given in range: 0.0 .. 1.0
+    /// Sets the hue to the given value clamped to `0.0..=1.0`.
     fn hue(&self, hue: f32) -> Self;
-    /// Change the `Saturation` of the color by the given value in range: 0.0 .. 1.0
+    /// Sets the saturation to the given value clamped to `0.0..=1.0`.
     fn saturation(&self, saturation: f32) -> Self;
-    /// Change the `Lightness` of the color by the given value in range: 0.0 .. 1.0
+    /// Sets the lightness to the given value clamped to `0.0..=1.0`.
     fn lightness(&self, lightness: f32) -> Self;
 
     /// Convert the color to a hex string. For example, "#F8FAFC".
@@ -136,24 +140,23 @@ mod oklab {
     }
 }
 
-/// Builds a color from OkLCH, the cylindrical form of the perceptually uniform
-/// Oklab color space.
+/// Builds a color in OkLCH. This is the cylindrical form of the perceptually
+/// uniform Oklab color space.
 ///
-/// Unlike HSL, rotating `hue` while holding `lightness` and `chroma` keeps the
-/// perceived brightness and vividness of every hue equal, so a generated color
-/// ring reads as one family instead of a raw rainbow.
+/// Unlike HSL, OkLCH lets you vary `hue` at constant `lightness` and `chroma`
+/// to generate a color wheel with uniform perceived brightness and vividness.
 ///
-/// `lightness` is `0.0 .. 1.0`, `chroma` is an absolute Oklab distance
-/// (roughly `0.0 .. 0.37`), and `hue` is in degrees. A request outside the sRGB
-/// gamut is clipped per channel, which costs a little chroma but not the hue.
+/// `lightness` ranges from 0.0 to 1.0. `chroma` is an absolute distance in
+/// Oklab (roughly 0.0 to 0.37). Specify `hue` in degrees. Clipping individual
+/// channels to the sRGB gamut can reduce chroma and shift the hue.
 pub fn oklch(lightness: f32, chroma: f32, hue: f32) -> Hsla {
     let hue = hue.to_radians();
     let rgb = oklab::oklab_to_rgb(lightness, chroma * hue.cos(), chroma * hue.sin());
     rgb.into()
 }
 
-/// The OkLCH lightness, chroma and hue (in degrees) of `color`, the inverse of
-/// [`oklch`].
+/// Converts `color` back to OkLCH. Returns lightness, chroma, and hue in the
+/// order [`oklch`] takes them. Hue is in degrees.
 pub(crate) fn to_oklch(color: Hsla) -> (f32, f32, f32) {
     let (lightness, a, b) = oklab::rgb_to_oklab(color.to_rgb());
     (lightness, a.hypot(b), b.atan2(a).to_degrees())
@@ -530,8 +533,8 @@ impl ColorName {
 
     /// Returns the color for the given scale.
     ///
-    /// The `scale` is any of `[50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]`
-    /// falls back to 500 if out of range.
+    /// Use a `scale` of 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, or 950.
+    /// Other values fall back to 500.
     pub fn scale(&self, scale: usize) -> Hsla {
         if self == &ColorName::White {
             return DEFAULT_COLORS.white.hsla;
@@ -679,10 +682,10 @@ macro_rules! color_methods {
         paste::paste! {
             /// Get color by scale number.
             ///
-            /// The possible scale numbers are:
-            /// 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950
+            /// Valid scales are 50, 100, 200, 300, 400, 500, 600, 700, 800, 900,
+            /// and 950.
             ///
-            /// If the scale number is not found, it will return black color.
+            /// Returns black if the scale is missing.
             #[inline]
             pub fn [<$color>](scale: usize) -> Hsla {
                 if let Some(color) = DEFAULT_COLORS.$color.get(&scale) {
@@ -833,9 +836,9 @@ pub fn try_parse_background(background: &str) -> Result<Background> {
 
 /// Parse a background, clamping every color stop's alpha to at most `max`.
 ///
-/// Unlike [`Background::opacity`], which scales all stops by a single factor,
-/// this caps each gradient stop independently, so a bright `to` stop (or a
-/// transparent `from` stop) can never push the rendered highlight past `max`.
+/// Cap each gradient stop independently so a bright `to` stop or a transparent
+/// `from` stop can't push the highlight past `max`. [`Background::opacity`]
+/// instead scales all stops by one factor.
 pub(crate) fn try_parse_background_clamped(background: &str, max: f32) -> Result<Background> {
     if let Ok(color) = try_parse_color(background) {
         return Ok(color.alpha(color.a.min(max)).into());

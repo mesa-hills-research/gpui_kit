@@ -22,7 +22,7 @@ pub struct Diagnostic {
     pub range: Range<Position>,
 
     /// The diagnostic's severity. Can be omitted. If omitted it is up to the
-    /// client to interpret diagnostics as error, warning, info or hint.
+    /// client to interpret diagnostics as error, warning, info, or hint.
     pub severity: DiagnosticSeverity,
 
     /// The diagnostic's code. Can be omitted.

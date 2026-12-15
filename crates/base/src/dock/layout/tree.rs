@@ -33,15 +33,13 @@ fn next_node_id() -> NodeId {
 
 /// One region's layout, as pure data.
 ///
-/// A `DockArea` owns one of these per region — the center plus each dock it
-/// has. Containers are addressed by [`NodeId`] and panels by [`PanelId`];
-/// no entity handle lives in here, so a tree can be built, edited, compared
-/// and serialized with no `App` in sight.
+/// A `DockArea` has a tree for its center and each dock. The tree identifies
+/// containers by [`NodeId`] and panels by [`PanelId`]. It stores no entity
+/// handles, so you can build, edit, compare, and serialize it without an `App`.
 ///
-/// Every edit method normalizes before returning and reports what it did as
-/// an [`EditResult`](super::EditResult), so there is no window in which a
-/// caller can observe a tree with an empty container, a one-child split, or an
-/// out-of-range active index.
+/// Each edit normalizes the tree before returning an
+/// [`EditResult`](super::EditResult). Callers never see an empty container, a
+/// one-child split, or an out-of-range active index.
 #[derive(Clone, PartialEq, Debug)]
 pub struct PaneTree {
     root: PaneNode,

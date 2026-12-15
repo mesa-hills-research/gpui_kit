@@ -1,8 +1,7 @@
 //! Shared popup positioning.
 //!
-//! Every anchored surface in Base resolves its position here so that flipping,
-//! alignment, and viewport clamping cannot drift apart between popups,
-//! tooltips, and menus.
+//! All anchored surfaces in Base use this positioner. Popups, tooltips, and
+//! menus follow the same rules for flipping, alignment, and viewport clamping.
 
 use gpui::{
     Anchor, AnyElement, App, Bounds, Decorations, Display, Edges, Element, GlobalElementId,
@@ -165,10 +164,10 @@ impl Positioner {
 
     /// Blocks the mouse over the positioned popup.
     ///
-    /// Off by default, because a tooltip that swallowed the pointer would
-    /// un-hover the very trigger keeping it open. An interactive surface — a
-    /// popover, a menu, a dropdown — wants it on: what the surface covers is
-    /// the surface's, not the panel underneath.
+    /// Off by default. If a tooltip intercepted pointer events, its trigger
+    /// would lose the hover that keeps it open. Enable this for interactive
+    /// surfaces such as popovers, menus, and dropdowns so the panel underneath
+    /// doesn't receive their pointer events.
     pub fn occlude(mut self) -> Self {
         self.occlude = true;
         self
@@ -181,16 +180,13 @@ impl Positioner {
     }
 }
 
-/// The part of the window's viewport that is frame rather than content, per
-/// side.
+/// Returns the frame inset on each side of the viewport.
 ///
-/// A window drawn with client-side decorations pads its content by the client
-/// inset to make room for a shadow, except along an edge that is tiled against
-/// the screen, where the frame draws no shadow and the content runs to the
-/// viewport edge. `Window::client_inset` is the one value on every side (the
-/// platform needs it stable across tiling changes to size the window), so the
-/// tiling is what says where it actually applies. A server-decorated window
-/// has no frame of its own.
+/// A client-decorated window reserves space for a shadow except on tiled edges,
+/// where content reaches the viewport edge. The platform needs
+/// `Window::client_inset` to stay constant as tiling changes so it can size the
+/// window. Use the tiling flags to decide which edges need the inset.
+/// Server-decorated windows draw no frame of their own.
 fn frame_insets(decorations: Decorations, client_inset: Pixels) -> Edges<Pixels> {
     match decorations {
         Decorations::Server => Edges::default(),
@@ -604,8 +600,8 @@ mod tests {
         ));
     }
 
-    /// A tiled edge draws no shadow, so a popup may run right up to the
-    /// margin there; an untiled edge keeps the whole client inset as well.
+    /// A popup can reach the margin on a tiled edge because there's no shadow.
+    /// Keep the full client inset on untiled edges.
     #[test]
     fn frame_insets_apply_the_client_inset_only_on_untiled_edges() {
         let inset = px(20.);
@@ -646,9 +642,8 @@ mod tests {
         );
     }
 
-    /// The bug this guards: a menu opened from a trigger near the right edge
-    /// of a tiled window was pushed inward by the client inset although no
-    /// shadow was drawn there, so it no longer lined up with its trigger.
+    /// The client inset must not push a menu away from its trigger near the
+    /// right edge of a tiled window. That edge has no shadow.
     #[test]
     fn clamping_keeps_only_the_margin_on_a_tiled_edge() {
         let popup = Size::new(px(120.), px(30.));

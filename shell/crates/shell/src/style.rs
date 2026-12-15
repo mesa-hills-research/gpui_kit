@@ -1,44 +1,31 @@
-//! The styling engine behind the script's fluent chain.
+//! Applies a script's style calls to a [`StyleRefinement`]. A chain like
+//! `v_flex().size_full().bg("#ff0000").p(12)` uses two kinds of methods:
 //!
-//! The script writes exactly what Rust writes — `v_flex():size_full():bg("surface"):p(12)`
-//! — so this module has to answer one question for any method name a script
-//! calls: is it a style method, and if so how is it applied to a
-//! [`StyleRefinement`]?
+//! - GPUI's inspector exposes methods that take only `self`, such as
+//!   `size_full` and `items_center`.
+//!   `gpui_base::styled_ext_reflection_methods` and
+//!   `gpui::styled_reflection::methods` supply the names. The spec arena
+//!   stores a two-byte index for each call. Macro-generated font weights have
+//!   separate bindings in the same index.
+//! - [`apply_param`] handles methods such as `bg` and `p` by hand because
+//!   `FunctionReflection::invoke` takes only a receiver.
 //!
-//! There are two answers, and they exist for different reasons:
-//!
-//! * **No-argument methods** come from GPUI's inspector reflection
-//!   (`gpui_base::styled_ext_reflection_methods` and
-//!   `gpui::styled_reflection::methods`). `FunctionReflection::invoke` only
-//!   takes a receiver, so reflection covers precisely the `fn(self) -> Self`
-//!   style methods — hundreds of names (`flex_col`, `items_center`, `gap_2`,
-//!   `rounded_md`, `text_sm`, `size_full`, …) obtained with zero maintenance.
-//!   When upstream GPUI adds one, the script gets it for free. They are addressed by a
-//!   `u16` index so the spec arena can record a style call in two bytes instead
-//!   of a string.
-//! * **Methods that take arguments** cannot be reflected and are bound by hand
-//!   in [`apply_param`]. This is the only hand-maintained list in the module,
-//!   and it is deliberately small: about forty names.
-//!
-//! Both halves feed [`suggest`], because a mistyped style name must be visible
-//! at the call site rather than as a silently ignored no-op — see §13.2 of
-//! `docs/gpui-shell.md`.
+//! [`suggest`] checks both sets for misspellings (`docs/gpui-shell.md` §13.2).
 //!
 //! # Availability
 //!
-//! Reflection lives behind `#[cfg(any(feature = "inspector", debug_assertions))]`
-//! in both `gpui-base` and `gpui`. `shell/crates/shell` enables `gpui-base/inspector`
-//! (which forwards to `gpui/inspector`), so the table is populated in release
-//! builds too. [`tests::the_reflection_table_is_populated`] is the assertion
-//! that keeps it that way; run it with `--release` in CI.
+//! GPUI and Base expose reflection with the `inspector` feature or debug
+//! assertions. `shell/crates/shell` enables `gpui-base/inspector`, which
+//! enables `gpui/inspector` in turn. This keeps reflection available in
+//! release builds. [`tests::the_reflection_table_is_populated`] checks the
+//! table.
 //!
 //! # Storage
 //!
-//! `FunctionReflection<StyleRefinement>` is `Copy` and holds only a `&'static
-//! str`, a plain `fn` pointer and a `PhantomData`, so it is `Send + Sync` and a
-//! `static OnceLock` works — no thread-local fallback is needed. That matters
-//! because `nullary_name` is called from `SpecArena::debug_tree`, which runs in
-//! tests without a GPUI `App`.
+//! `FunctionReflection<StyleRefinement>` is `Copy`, `Send`, and `Sync`. It
+//! holds a static name, a function pointer, and `PhantomData`, so a single
+//! `OnceLock` can serve every thread. `SpecArena::debug_tree` can look up
+//! names without a GPUI `App`.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -52,39 +39,25 @@ use gpui_base::StyledExt as _;
 
 use crate::value::{Bridged, arg};
 
-/// Style methods that take arguments, in the order they are documented.
+/// Style methods that take arguments, in declaration order.
 ///
-/// Hand-maintained because reflection cannot reach them. The array is also the
-/// interning source: [`param_style_name`] hands back a `&'static str` from here
-/// so the spec arena can store a name without allocating.
+/// Reflection covers only methods that take no arguments, so each entry
+/// includes the documentation for the generated declarations.
+/// `crate::typings::argument_of` checks the implementation to determine the
+/// accepted length type. [`param_style_name`] returns a static name from this
+/// table so the spec arena can store it without allocating.
 ///
-/// Deliberately **not** bound, and why:
+/// The table includes `text_bg`, `min_size`, and `max_size`. It omits:
 ///
-/// * `shadow` — takes a `Vec<BoxShadow>`; the `shadow_*` presets are nullary and
-///   already reflected, and a real shadow API belongs with the animation and
-///   token work in §13.5 rather than as a positional argument list.
-/// * `cursor`, `text_align`, `text_overflow` — take GPUI enums. They need an
-///   enum-name mapping of their own; every variant already has a nullary form
-///   (`cursor_pointer`, `text_center`, …). `font_weight` is bound separately
-///   because GPUI deliberately represents it as a numeric value.
-/// * `scrollbar_width` — meaningful only together with overflow configuration
-///   that the shell does not expose yet.
-///
-/// `text_bg`, `min_size` and `max_size` are bound even though the design doc
-/// does not name them: they are the same one-line shape as their neighbours and
-/// leaving them out would be an arbitrary hole in the surface.
-/// Style methods that take an argument, with the sentence the declarations show.
-///
-/// The description is written here rather than reflected because these methods
-/// are bound by hand — reflection reaches no-argument methods only — so there is
-/// no upstream doc string to read. Keeping it beside the name is what makes a
-/// description that stops matching visible in the same diff as the change.
-///
-/// Which length type each one accepts is *not* written down: it is probed from
-/// the code that enforces it (`argument_of` in `crate::typings`), so the two can
-/// never disagree.
+/// - `shadow`, which takes a `Vec<BoxShadow>`. Scripts can use the reflected
+///   `shadow_*` presets.
+/// - `cursor`, `text_align`, and `text_overflow`, which take GPUI enums. Use
+///   methods such as `cursor_pointer` and `text_center` instead. `font_weight`
+///   takes a number and has its own binding.
+/// - `scrollbar_width`, which depends on overflow settings the shell doesn't
+///   expose.
 const PARAM_STYLES: &[(&str, &str)] = &[
-    // Size — `Length`, so `"auto"` is accepted.
+    // Size accepts `Length`, including `"auto"`.
     ("w", "Sets the width."),
     ("h", "Sets the height."),
     ("size", "Sets the width and the height together."),
@@ -94,7 +67,7 @@ const PARAM_STYLES: &[(&str, &str)] = &[
     ("max_w", "Sets the maximum width."),
     ("max_h", "Sets the maximum height."),
     ("max_size", "Sets the maximum width and height together."),
-    // Padding — `DefiniteLength`.
+    // Padding takes `DefiniteLength`.
     ("p", "Sets the padding on all four sides."),
     ("px", "Sets the padding on the left and right."),
     ("py", "Sets the padding on the top and bottom."),
@@ -102,7 +75,7 @@ const PARAM_STYLES: &[(&str, &str)] = &[
     ("pb", "Sets the padding on the bottom."),
     ("pl", "Sets the padding on the left."),
     ("pr", "Sets the padding on the right."),
-    // Margin — `Length`.
+    // Margins take `Length`.
     ("m", "Sets the margin on all four sides."),
     ("mx", "Sets the margin on the left and right."),
     ("my", "Sets the margin on the top and bottom."),
@@ -110,7 +83,7 @@ const PARAM_STYLES: &[(&str, &str)] = &[
     ("mb", "Sets the margin on the bottom."),
     ("ml", "Sets the margin on the left."),
     ("mr", "Sets the margin on the right."),
-    // Position — `Length`.
+    // Position offsets take `Length`.
     ("inset", "Sets all four offsets of a positioned element."),
     ("top", "Sets the top offset of a positioned element."),
     ("bottom", "Sets the bottom offset of a positioned element."),
@@ -162,7 +135,7 @@ const PARAM_STYLES: &[(&str, &str)] = &[
         "opacity",
         "Sets the opacity of the element and everything in it, from 0 to 1.",
     ),
-    // Border and radius — `AbsoluteLength`.
+    // Border widths and corner radii take `AbsoluteLength`.
     (
         "border",
         "Sets the border width on all four sides. Draws nothing without a colour.",
@@ -212,13 +185,9 @@ const PARAM_STYLES: &[(&str, &str)] = &[
     ),
 ];
 
-/// The reflected no-argument style methods, plus their name index.
-/// No-argument style methods that reflection does not reach.
-///
-/// `gpui-base` generates its font-weight helpers with a macro, and the
-/// reflection pass does not see macro-expanded trait methods, so the whole
-/// `font_*` family would otherwise be missing from the script surface. These
-/// are appended after the reflected table and addressed by the same `u16`.
+/// Base generates font-weight helpers with a macro, so reflection misses them.
+/// Append these bindings to the reflected methods and use the same `u16` index
+/// for both.
 type NullaryFn = fn(StyleRefinement) -> StyleRefinement;
 
 const EXTRA_NULLARY: &[(&str, NullaryFn)] = &[
@@ -250,9 +219,8 @@ fn table() -> &'static StyleTable {
         .flatten()
         .collect();
 
-        // Both traits are in scope on `StyleRefinement`, so a name can appear
-        // twice; the first wins, matching Rust's own inherent-before-extension
-        // resolution closely enough for a diagnostic table.
+        // Both traits can supply the same method name. Keep the first entry in
+        // the index.
         let mut by_name = HashMap::with_capacity(nullary.len() + EXTRA_NULLARY.len());
         for (index, method) in nullary.iter().enumerate() {
             by_name.entry(method.name).or_insert(index as u16);
@@ -267,30 +235,21 @@ fn table() -> &'static StyleTable {
     })
 }
 
-/// Builds the reflection table once, so the first script call does not pay for it.
-///
-/// Idempotent: every accessor in this module initializes on demand anyway, and
-/// `nullary_name` in particular is reached from `SpecArena::debug_tree` in tests
-/// that never call [`init`].
+/// Builds the reflection table before the first script call. Repeated calls to
+/// [`init`] are harmless. Accessors also initialize the table on demand.
 pub fn init() {
     let _ = table();
 }
 
-/// Index of a no-argument style method, if the name is one.
-///
-/// The dispatcher calls this first: reflection is the larger and cheaper half of
-/// the surface, and an index costs the spec arena two bytes per recorded call.
+/// The dispatcher looks up no-argument methods first. A match takes just two
+/// bytes in the spec arena.
 pub fn nullary_index(name: &str) -> Option<u16> {
     table().by_name.get(name).copied()
 }
 
-/// Every no-argument style name with the index that records it.
-///
-/// The prelude binds one prototype method per entry and closes over the index,
-/// so recording `items_center()` sends two integers across the boundary rather
-/// than a method name that would have to be resolved back to this table on
-/// arrival. Sorted, so the bound surface does not depend on the iteration order
-/// of a `HashMap`.
+/// Returns no-argument methods and their indices in name order. Each method on
+/// the script prototype captures its index so `items_center()` can pass two
+/// integers instead of sending a method name for another lookup.
 pub fn nullary_styles() -> Vec<(&'static str, u16)> {
     let mut named: Vec<_> = table()
         .by_name
@@ -313,10 +272,8 @@ pub fn param_style_at(index: usize) -> Option<&'static str> {
     PARAM_STYLES.get(index).map(|(name, _)| *name)
 }
 
-/// Name for an index previously returned by [`nullary_index`].
-///
-/// Never panics — spec debug dumps must stay printable even when handed a stale
-/// index from an earlier render pass.
+/// Returns the name for a [`nullary_index`] result. A stale index yields
+/// `<unknown style>` so debug dumps stay printable.
 pub fn nullary_name(index: u16) -> &'static str {
     let table = table();
     if let Some(method) = table.nullary.get(index as usize) {
@@ -328,14 +285,9 @@ pub fn nullary_name(index: u16) -> &'static str {
         .unwrap_or("<unknown style>")
 }
 
-/// GPUI's own documentation for a style method, when the reflection carries it.
-///
-/// The declarations in [`crate::typings`] emit this rather than a hand-written
-/// description, for the same reason the method list itself is reflected: a
-/// sentence transcribed from upstream is a sentence that can quietly stop being
-/// true. `EXTRA_NULLARY` and the parametric styles are named here rather than
-/// reflected, so they have none — which is honest, and better than inventing
-/// one.
+/// Returns documentation for the declarations in [`crate::typings`]. Methods
+/// with arguments and the extra font weights have local descriptions. Other
+/// methods use GPUI's reflection data when available.
 pub fn documentation(name: &str) -> Option<&'static str> {
     if let Some((_, description)) = PARAM_STYLES
         .iter()
@@ -355,8 +307,7 @@ pub fn documentation(name: &str) -> Option<&'static str> {
     table.nullary.get(index)?.documentation
 }
 
-/// The hand-bound font weights, which reflection does not reach and so has no
-/// documentation for either.
+/// Descriptions for the font weights missing from reflection.
 const EXTRA_NULLARY_DOCS: &[(&str, &str)] = &[
     ("font_thin", "Sets the font weight to thin (100)."),
     (
@@ -375,10 +326,8 @@ const EXTRA_NULLARY_DOCS: &[(&str, &str)] = &[
     ("font_black", "Sets the font weight to black (900)."),
 ];
 
-/// Applies a no-argument style method.
-///
-/// An out-of-range index is a no-op rather than a panic, for the same reason
-/// [`nullary_name`] is total.
+/// Applies a no-argument style. Like [`nullary_name`], this tolerates stale
+/// indices. An out-of-range index leaves the style unchanged.
 pub fn apply_nullary(index: u16, refinement: StyleRefinement) -> StyleRefinement {
     let table = table();
     if let Some(method) = table.nullary.get(index as usize) {
@@ -390,11 +339,8 @@ pub fn apply_nullary(index: u16, refinement: StyleRefinement) -> StyleRefinement
     }
 }
 
-/// Returns the interned name if `name` is a style method that takes arguments.
-///
-/// Returning `&'static str` is the point: the spec arena stores the name by
-/// reference, so recording `:bg("surface")` allocates nothing for the method
-/// name itself.
+/// Returns the static name for a method that takes arguments. The spec arena
+/// can store the name by reference without allocating.
 pub fn param_style_name(name: &str) -> Option<&'static str> {
     PARAM_STYLES
         .iter()
@@ -402,13 +348,9 @@ pub fn param_style_name(name: &str) -> Option<&'static str> {
         .map(|(name, _)| *name)
 }
 
-/// Applies a style method that takes arguments.
-///
-/// Coercion is never reimplemented here: numbers become pixels and strings
-/// become colors through [`Bridged`], so `:p(12)` and `:bg("#ff0000")` mean the
-/// same thing everywhere. The only conversion local to this module is the
-/// length grammar (`"auto"`, `"50%"`, `"12px"`, `"1rem"`), which exists because
-/// `Bridged` has no length concept beyond bare pixels.
+/// Applies a style method that takes arguments. [`Bridged`] handles numeric
+/// and color conversions. The length parser also accepts `"auto"`, `"50%"`,
+/// `"12px"`, and `"1rem"` where the method's signature allows them.
 pub fn apply_param(
     name: &str,
     args: &[Bridged],
@@ -432,7 +374,8 @@ pub fn apply_param(
             absolute_length(&arg(args, 0, name)?, name)?
         };
     }
-    /// Reads argument 0 as a color, via token name or `#rrggbb`.
+    /// Reads argument 0 as a hex color, including values from
+    /// `cx.theme().colors`.
     macro_rules! color {
         () => {
             arg(args, 0, name)?.as_color()?
@@ -491,10 +434,8 @@ pub fn apply_param(
         "text_size" => refinement.text_size(absolute!()),
         "font_family" => refinement.font_family(arg(args, 0, name)?.as_str()?.to_owned()),
         "font_weight" => refinement.font_weight(font_weight(number!(), name)?),
-        // Line height is the one length whose bare number is a multiplier, not
-        // pixels: `line_height(1.45)` means 1.45x the font size everywhere else
-        // in the industry, and 1.45px is never what anyone meant. A string
-        // (`"18px"`, `"120%"`) still goes through the ordinary grammar.
+        // `line_height(1.45)` means 1.45 times the font size, not 1.45 pixels.
+        // Strings such as `"18px"` and `"120%"` use the usual length syntax.
         "line_height" => refinement.line_height(line_height(&arg(args, 0, name)?, name)?),
         "opacity" => refinement.opacity(number!()),
 
@@ -523,13 +464,8 @@ pub fn apply_param(
     })
 }
 
-/// The closest known style method name, for "did you mean" errors.
-///
-/// A typo in a style name is otherwise invisible — it does not change the
-/// rendering, it just fails to. The threshold is tight on purpose: a wrong
-/// suggestion is worse than none, so a candidate is offered only within two
-/// edits, relaxed to a third of the name for longer identifiers where two edits
-/// is proportionally stricter.
+/// Suggests the nearest known style name within two edits or a third of the
+/// input's character count, whichever is greater.
 pub fn suggest(name: &str) -> Option<&'static str> {
     let budget = 2.max(name.chars().count() / 3);
     let mut best: Option<(usize, &'static str)> = None;
@@ -545,10 +481,8 @@ pub fn suggest(name: &str) -> Option<&'static str> {
     best.map(|(_, candidate)| candidate)
 }
 
-/// Every known style method name (nullary + parametric), for diagnostics.
-///
-/// Sorted so that a dumped list is stable across runs; reflection order is
-/// macro-expansion order and carries no meaning for a reader.
+/// Returns both sets of style names in sorted order so diagnostics stay
+/// consistent across runs.
 pub fn known_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = table()
         .nullary
@@ -569,12 +503,9 @@ fn unknown_message(name: &str) -> String {
     }
 }
 
-/// A length as written in a script, before it is narrowed to what a given method
-/// accepts.
-///
-/// The three GPUI length types form a hierarchy (`Length` ⊃ `DefiniteLength` ⊃
-/// `AbsoluteLength`), so parsing once and narrowing afterwards lets the error
-/// say *which* form was rejected rather than just "bad argument".
+/// Parse a length before checking which forms the method accepts. `Length`
+/// includes `DefiniteLength`, which includes `AbsoluteLength`. Keeping the
+/// original form lets an error name the one the method rejected.
 enum LengthLiteral {
     Absolute(AbsoluteLength),
     /// A percentage, stored as the fraction GPUI wants.
@@ -582,8 +513,8 @@ enum LengthLiteral {
     Auto,
 }
 
-/// A bare number is pixels — the same rule as [`Bridged::as_pixels`]. Strings
-/// carry an explicit unit so `"50%"` and `"1rem"` are unambiguous.
+/// A bare number means pixels, as in [`Bridged::as_pixels`]. Strings specify
+/// units, as in `"50%"` and `"1rem"`.
 fn parse_length(value: &Bridged, method: &str) -> ShellResult<LengthLiteral> {
     if let Bridged::Str(text) = value {
         let text = text.trim();
@@ -627,7 +558,7 @@ fn length(value: &Bridged, method: &str) -> ShellResult<Length> {
     })
 }
 
-/// A bare number is a multiplier; anything else follows the length grammar.
+/// A bare number is a multiplier. Other values must be definite lengths.
 fn line_height(value: &Bridged, method: &str) -> ShellResult<DefiniteLength> {
     match value {
         Bridged::Number(multiplier) => Ok(relative(*multiplier as f32)),
@@ -665,8 +596,8 @@ fn absolute_length(value: &Bridged, method: &str) -> ShellResult<AbsoluteLength>
     }
 }
 
-/// Levenshtein distance over `char`s, with a rolling row so the allocation is
-/// one `Vec` per comparison rather than a full matrix.
+/// Computes the Levenshtein distance in `char`s. Only the current and previous
+/// rows of the distance matrix need storage.
 fn edit_distance(left: &str, right: &str) -> usize {
     let right: Vec<char> = right.chars().collect();
     let mut previous: Vec<usize> = (0..=right.len()).collect();
@@ -691,9 +622,8 @@ mod tests {
 
     #[test]
     fn the_reflection_table_is_populated() {
-        // Guards the `gpui-base/inspector` feature: without it this table is
-        // empty in release builds and every no-argument style silently stops
-        // working. Run this test with `--release` in CI.
+        // Run this test with `--release` in CI. Without `gpui-base/inspector`,
+        // release builds lose the reflected methods that take no arguments.
         assert!(
             table().nullary.len() > 100,
             "expected hundreds of reflected style methods, got {}",

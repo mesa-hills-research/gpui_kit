@@ -9,8 +9,8 @@ fn main() {
 
     app.run(move |cx| {
         init(cx);
-        // Required for system notifications on Windows; macOS only shows them
-        // when running from a bundled .app.
+        // Windows requires an app identity for system notifications. macOS
+        // shows them only for bundled `.app` applications.
         cx.set_app_identity("com.longbridge.gpui-component.story", "GPUI Component");
         cx.activate(true);
 

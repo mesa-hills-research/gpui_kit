@@ -73,11 +73,11 @@ impl Editor {
         self
     }
 
-    /// Set the editor to read-only, default is `false`.
+    /// Sets the editor to read-only. Defaults to `false`.
     ///
-    /// Unlike [`Self::disabled`], a read-only editor keeps the normal appearance
-    /// and still can be focused, selected and copied, it only rejects the changes
-    /// made by the user.
+    /// Unlike [`Self::disabled`], read-only mode preserves the editor's
+    /// appearance. Users can focus the editor and select and copy text. Only
+    /// user edits are blocked.
     pub fn readonly(mut self, readonly: bool) -> Self {
         self.readonly = readonly;
         self
@@ -100,10 +100,9 @@ impl Editor {
 
     /// Replace the built-in context menu shown on right-click.
     ///
-    /// The closure receives an empty menu and returns the one to show, so it
-    /// decides entirely what appears — the default items are not added. It
-    /// shows only while the state's context menu is enabled, which is the
-    /// default.
+    /// The closure receives an empty menu and returns the menu to display. It
+    /// replaces all default items. The menu appears only if the state enables
+    /// context menus (the default).
     pub fn context_menu(
         mut self,
         f: impl Fn(NativeMenu, &mut Window, &mut App) -> NativeMenu + 'static,
@@ -114,10 +113,10 @@ impl Editor {
 
     /// Intercept paste payloads (images, files) before the default text insertion.
     ///
-    /// `true` consumes the paste so nothing is inserted, `false` falls through
-    /// to `clipboard.text()`. Copied files arrive as `ExternalPaths` through
-    /// the same hook. On web the clipboard reads `None`; image paste needs
-    /// async clipboard access and is out of scope.
+    /// Return `true` to consume the paste without inserting anything or `false`
+    /// to insert `clipboard.text()`. The same hook receives copied files as
+    /// `ExternalPaths`. On the web the clipboard returns `None`. Pasting images
+    /// there requires asynchronous clipboard access and is unsupported here.
     pub fn on_paste(
         mut self,
         handler: impl Fn(&gpui::ClipboardItem, &mut Window, &mut App) -> bool + 'static,
@@ -136,10 +135,9 @@ impl Styled for Editor {
 impl RenderOnce for Editor {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         Input::from_state(self.state.clone())
-            // Source code wants a monospace font at a code size, and rows that
-            // follow that size. These come first so that a text style set on
-            // this editor refines over them: `.text_sm()` and `.font_family()`
-            // keep working.
+            // Set the monospace font, code size, and matching row height first
+            // so editor styles like `.text_sm()` and `.font_family()` can
+            // override them.
             .font_family(cx.theme().mono_font_family.clone())
             .font_features(cx.theme().mono_font_features.clone())
             .text_size(cx.theme().mono_font_size)
@@ -187,7 +185,7 @@ mod tests {
         }
     }
 
-    /// The row height the editor laid out with, which follows its font size.
+    /// Returns the row height the editor uses for the given font size.
     fn line_height(cx: &mut TestAppContext, text_size: Option<Pixels>) -> Pixels {
         cx.update(crate::init);
         let mut state = None;

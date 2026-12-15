@@ -21,9 +21,8 @@ const WINDOW_MARGIN: Pixels = px(4.);
 const GRACE_PERIOD: Duration = Duration::from_millis(400);
 /// How long the pointer rests on a trigger before its tooltip shows.
 const SHOW_DELAY: Duration = Duration::from_millis(500);
-/// How long the pointer rests on a trigger before its tooltip replaces one
-/// already up, so a pointer sweeping across a row of buttons leaves the open
-/// tooltip as it is instead of flashing each button's.
+/// Delay before a hovered trigger replaces an open tooltip. This keeps the
+/// current tooltip visible while the pointer crosses a row of buttons.
 const SWITCH_DELAY: Duration = Duration::from_millis(100);
 
 type TooltipBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
@@ -31,8 +30,8 @@ type TooltipRenderer = Rc<dyn Fn(AnyView, TooltipTransition, &mut Window, &mut A
 
 /// An unstyled tooltip popup.
 ///
-/// This corresponds to Base UI's `Tooltip.Popup`: it owns the accessible
-/// tooltip role and accepts application-owned content and presentation.
+/// Like Base UI's `Tooltip.Popup`, this element provides the accessible tooltip
+/// role. The application supplies the content and styling.
 #[derive(IntoElement)]
 pub struct Tooltip {
     base: Stateful<Div>,
@@ -66,13 +65,15 @@ impl RenderOnce for Tooltip {
 
 /// The element a tooltip belongs to.
 ///
-/// Create one when building the trigger element and call [`Self::prepaint`]
-/// from the element's prepaint, every frame. A request made with
-/// [`TooltipRequest::for_trigger`] is then drawn only on frames that draw its
-/// trigger: the tooltip disappears on the first frame without the trigger, and
-/// one still waiting for its show delay never appears. Neither shows while the
-/// trigger is drawn inside the trigger of an open popup, as
-/// [`prepaint_popup_trigger`] describes.
+/// Create one when building the trigger and call [`Self::prepaint`] during the
+/// trigger's prepaint on every frame. A request from
+/// [`TooltipRequest::for_trigger`] can draw a tooltip only on frames that draw
+/// the trigger.
+///
+/// If the trigger disappears, the tooltip disappears on the same frame. A
+/// tooltip still waiting for its delay won't appear. Neither appears while the
+/// trigger is drawn inside the trigger of an open popup. See
+/// [`prepaint_popup_trigger`].
 #[derive(Clone, Default)]
 pub struct TooltipTrigger(Rc<RefCell<Option<Rc<TriggerState>>>>);
 
@@ -102,7 +103,7 @@ impl Drop for PopupTriggerScope {
     }
 }
 
-/// Runs `prepaint` for the trigger of a menu, popover or other popup.
+/// Runs `prepaint` for the trigger of a menu, popover, or other popup.
 ///
 /// While `open`, the tooltip triggers prepainted inside it show no tooltip,
 /// and one already up hides, so no tooltip covers the popup the trigger
@@ -124,11 +125,10 @@ impl TooltipTrigger {
         Self::default()
     }
 
-    /// Records the trigger's bounds for this frame. Call it from the trigger
-    /// element's prepaint, such as through [`crate::ElementExt::on_prepaint`],
-    /// inside the trigger element's own element ID: the state that lasts
-    /// between frames is kept under that ID, so two triggers prepainted under
-    /// one ID would share it.
+    /// Records the trigger's bounds for this frame. Call during the trigger's
+    /// prepaint, for example through [`crate::ElementExt::on_prepaint`]. Use
+    /// the trigger's own element ID. It identifies the state kept between
+    /// frames, so two triggers under one ID would share that state.
     pub fn prepaint(&self, bounds: Bounds<Pixels>, window: &mut Window) {
         // The trigger is rebuilt on every render, so what lasts between frames
         // lives in element state, under the trigger's own element ID.
@@ -150,8 +150,8 @@ impl TooltipTrigger {
 }
 
 impl TriggerState {
-    /// Whether the frame being painted has the trigger in it. Call it once per
-    /// frame, during paint: it consumes the mark the trigger's prepaint left.
+    /// Returns whether the trigger is in this frame. Call once during paint
+    /// because the check consumes the mark left by prepaint.
     fn in_frame(&self, window: &Window) -> bool {
         // A trigger in a reused view was not prepainted, but the pointer
         // still rests on its replayed hitbox.
@@ -480,12 +480,11 @@ impl Render for TooltipOverlay {
 /// after GPUI has hit-tested the new frame, so by then the trigger has either
 /// marked itself or is missing from the frame.
 ///
-/// Once the pointer has left the trigger, the grace timer or the next
-/// trigger's switch ends the tooltip. A trigger in a view GPUI reuses from the
-/// last frame is then found by nothing (it isn't prepainted, and the pointer
-/// is no longer on its hitbox), so a frame drawn for something else mustn't
-/// take it for gone, which would hide the tooltip at once and cost the next
-/// trigger its quick switch.
+/// After the pointer leaves, keep the tooltip until the grace timer expires or
+/// another trigger takes over. GPUI may reuse the trigger's view without
+/// prepainting it, and the pointer has left its hitbox. Treating the trigger as
+/// missing on an unrelated redraw would hide the tooltip immediately and delay
+/// the switch to the next one.
 struct TriggerGate {
     trigger: Option<Rc<TriggerState>>,
     /// The pointer left the trigger, for another trigger or for none.
@@ -566,8 +565,8 @@ impl Element for TriggerGate {
 
 /// An unstyled tooltip positioner with viewport-aware flipping and clamping.
 ///
-/// This is a tooltip-named view of [`crate::Positioner`]'s side placement. It
-/// adds no element of its own; the shared positioner is what gets rendered.
+/// Exposes the side placement of [`crate::Positioner`] for tooltips. This
+/// renders the shared positioner without an extra element.
 pub struct TooltipPositioner(Positioner);
 
 impl TooltipPositioner {

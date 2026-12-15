@@ -69,10 +69,9 @@ pub(super) enum InlineFlowItem {
 pub(crate) struct InlineFlowLayoutState {
     typography: InlineFlowTypography,
     frame_state: Rc<RefCell<InlineFlowFrameState>>,
-    /// The layout this element's last measurement returned, which is the
-    /// one to paint. Per element, not per state: two flows under the same
-    /// id (the same document shown twice) share the state's layouts but
-    /// paint their own.
+    /// Paint the layout from this element's last measurement. Two flows with
+    /// the same ID can share cached layouts when displaying the same document
+    /// twice, but each must paint its own result.
     current: Rc<RefCell<Option<Rc<InlineFlowLayout>>>>,
 }
 
@@ -80,19 +79,17 @@ pub(crate) struct InlineFlowLayoutState {
 /// the flow's id.
 #[derive(Default)]
 struct InlineFlowFrameState {
-    /// One state per text fragment, by text-fragment index. A fragment's `Inline`
-    /// retains its shaped text under its state (see `RetainedLayout`), so
-    /// the state has to be the same one next frame for the text to be
-    /// found; a fresh state per frame shaped every fragment again and left
-    /// an entry in the table that nobody would take.
+    /// Keep one state per text fragment index. `Inline` retains shaped text
+    /// under that state (see `RetainedLayout`). A new state each frame would
+    /// force each fragment to reshape and leave an unused table entry behind.
     fragment_states: Vec<Arc<Mutex<InlineState>>>,
     /// What `layouts` were laid out from. A frame whose items or typography
     /// differ starts over.
     key: Option<FlowLayoutKey>,
-    /// The layouts of `key`, one per wrap width the flow was measured at:
-    /// taffy probes a flow at more than one width in a frame (unconstrained,
-    /// then the column's). A frame that changes nothing finds every width
-    /// here and wraps and shapes nothing.
+    /// Cache a layout for `key` at each wrap width. Taffy can measure a flow
+    /// several times per frame, first unconstrained and then at column width.
+    /// An unchanged frame can reuse all those measurements without wrapping or
+    /// shaping.
     layouts: Vec<Rc<InlineFlowLayout>>,
     /// The layouts of the key before, with the byte of the flow's text from
     /// which the current key may lay out differently. Their lines before it
@@ -263,8 +260,8 @@ struct InlineFlowLayout {
     wrap_width: Option<Pixels>,
 }
 
-/// A line of a flow: the bytes of the flow's text it lays out, its first
-/// fragment, where it starts and how wide it is.
+/// A flow line records its text bytes, first fragment, starting position, and
+/// width.
 #[derive(Clone)]
 struct FlowLine {
     start: usize,
@@ -538,9 +535,9 @@ impl Element for InlineFlow {
         let text_style = &typography.text_style;
         let mut elements = Vec::with_capacity(layout.fragments.len());
 
-        // A reveal goes to the fragment it starts in. A line break lays out
-        // no fragment, so a reveal starting on one, or on an empty line, goes
-        // to the next fragment of its text, or to the last when none follows.
+        // Send a reveal to the fragment containing its start. Line breaks and
+        // empty lines have no fragment, so use the next fragment of the same
+        // text or the last one if none follows.
         let reveal_fragment = layout
             .fragments
             .iter()
@@ -675,9 +672,9 @@ impl Element for InlineFlow {
                             color,
                         )
                     });
-                    // The fragment's typography: the flow's style at the
-                    // fragment's size, on one line. Fragments are already
-                    // wrapped, so this leaf must not wrap independently.
+                    // Use the flow's style at the fragment's font size on a
+                    // single line. The flow already wrapped its fragments, so
+                    // the leaf mustn't wrap them again.
                     let mut fragment_style = text_style.clone();
                     fragment_style.font_size = font_size.into();
                     fragment_style.line_height = fragment_size.height.into();
@@ -708,9 +705,9 @@ impl Element for InlineFlow {
                     ))
                     .paint_origin(bounds.origin + origin + point(padding, Pixels::ZERO))
                     .into_any_element();
-                    // The `Inline` is its own layout root, with no box around
-                    // it: its text measures with the window's text style, so
-                    // the fragment's style is pushed for the layout.
+                    // `Inline` is its own layout root without an enclosing box.
+                    // It measures text using the window's current style, so
+                    // push the fragment style during layout.
                     window.with_rem_size(Some(typography.rem_size), |window| {
                         window.with_text_style(
                             Some(fragment_style.subtract(&Default::default())),
@@ -940,10 +937,10 @@ fn prepare_objects(
                     style.line_height_in_pixels(window.rem_size()),
                     window.rem_size(),
                 );
-                // Must be the id `InlineObject` paints under: GPUI asserts a
-                // stateful child (a plugin's HoverCard) sees the same id path
-                // in request_layout as in prepaint, and the element is laid
-                // out here but painted inside `InlineObject`.
+                // Use the same ID that `InlineObject` paints under. Layout
+                // happens here but paint happens inside `InlineObject`. GPUI
+                // checks that a stateful child such as a plugin's HoverCard has
+                // the same ID path during `request_layout` and prepaint.
                 Some(window.with_id(("inline-object", *id), |window| {
                     let element = window
                         .with_text_style(Some(style.subtract(&Default::default())), |window| {
@@ -984,9 +981,9 @@ thread_local! {
     pub(super) static FLOW_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Lays out a flow at `wrap_width`. With `reuse`, a layout of the flow's
-/// text before a change and how many of its lines lay out the same, those
-/// lines are taken from it and the rest is laid out from where they end.
+/// Lay out the flow at `wrap_width`. `reuse` supplies the previous layout and
+/// the number of leading lines that still fit the same way. Copy those lines
+/// and resume layout where they end.
 #[allow(clippy::too_many_arguments)]
 fn layout_measured_flow(
     items: &[MeasureItem],
@@ -1132,13 +1129,12 @@ fn layout_measured_flow(
                             Pixels::ZERO
                         };
                         let width = shaped_line.width() + padding;
-                        // Measure the run by its glyph box. The body strut already
-                        // carries the line's leading, so a run only has to fit its
-                        // glyphs: leading of its own would make a smaller or
-                        // differently proportioned run, such as inline code, push
-                        // its line taller than a plain one. Positioning grows the
-                        // box back to the line. The compact code background is
-                        // painted independently.
+                        // Measure only the glyph box. The body strut already
+                        // supplies the leading. Adding the run's own leading
+                        // could make inline code increase the line height even
+                        // if its glyphs are smaller. Positioning expands the
+                        // box to the line height. Paint the compact code
+                        // background separately.
                         let glyph_size = size(width, shaped_line.ascent + shaped_line.descent);
                         let baseline = shaped_line.ascent;
                         let code_background = is_code
@@ -1213,11 +1209,10 @@ fn layout_measured_flow(
 
         let mut x = Pixels::ZERO;
         for mut fragment in line_fragments {
-            // Give a text run's glyph box equal leading on both sides, as
-            // much as the line allows: its glyphs are painted centered in the
-            // box, so this keeps them on the line's baseline, and a body run
-            // gets exactly the line box. The leading is negative where the
-            // glyphs overflow the line, as a plain text line's do.
+            // Split the available leading equally above and below the glyph
+            // box. The glyphs paint at its center, so this keeps them on the
+            // baseline and gives a body run exactly the line box. When glyphs
+            // overflow, the leading is negative as in plain text.
             let leading = match fragment.kind {
                 LineFragmentKind::Text { .. } => (line_ascent - fragment.baseline)
                     .min(line_descent - (fragment.size.height - fragment.baseline))
@@ -1293,11 +1288,10 @@ fn layout_measured_flow(
     }
 }
 
-/// The rounded box behind a code span, relative to the fragment: centered on
-/// the capital-height body of the text, with the descender room shared
-/// between both sides instead of added only below. Takes the background
-/// color out of `highlights`, so the text does not paint it a second time
-/// at the full line height.
+/// Position the rounded code background relative to the fragment. Center it on
+/// the capital height by splitting descender space above and below the letters.
+/// Remove the background color from `highlights` so the text won't paint it
+/// again at full line height.
 fn code_background(
     shaped_line: &ShapedLine,
     runs: &[TextRun],
@@ -1462,8 +1456,8 @@ fn line_ranges(
     ranges
 }
 
-/// Where the first line of `fragments` (which start at byte `start`) wraps at
-/// `wrap_width`; `end` when it all fits.
+/// Find the first wrap in `fragments` at `wrap_width` starting at byte `start`.
+/// Return `end` if the whole line fits.
 fn next_wrap(
     wrapper: &mut gpui::LineWrapperHandle,
     fragments: &[WrapLineFragment],
@@ -1480,9 +1474,9 @@ fn next_wrap(
 /// The wrap fragments of a hard line from the start of each of its lines on,
 /// as the lines are wrapped one after another.
 ///
-/// A line is wrapped from the fragments that follow its start, and copying
-/// all of them for every line took time in proportion to the number of lines
-/// times the number of fragments, most of a long paragraph's layout.
+/// Wrapping each line requires the fragments after its start. Copying them for
+/// every line took time proportional to lines times fragments and dominated
+/// layout for long paragraphs.
 struct FragmentCursor<'f, 'a> {
     fragments: &'f [WrapLineFragment<'a>],
     /// The fragment the last line started in, and the bytes before it.
@@ -1544,8 +1538,8 @@ fn fragment_len(fragment: &WrapLineFragment<'_>) -> usize {
     }
 }
 
-/// One run of a hard line as the renderer lays it out: text shaped once in
-/// context, or an object / image of fixed width. Ranges are hard-line offsets.
+/// A hard-line run contains text shaped once in context or a fixed-width object
+/// or image. Ranges use offsets in the hard line.
 enum ShapedSpan {
     Text {
         range: Range<usize>,
@@ -1634,8 +1628,8 @@ fn shaped_spans(
     spans
 }
 
-/// Painted width of `range`: in-context glyph advances of the shaped spans it
-/// covers, plus the fixed spans that lie inside it.
+/// The painted width of `range` combines the glyph advances of the text shaped
+/// in context and the widths of fixed spans within the range.
 fn spans_width(spans: &[ShapedSpan], range: Range<usize>) -> Pixels {
     let first = spans.partition_point(|span| span.range().end <= range.start);
     spans[first..]
@@ -1670,11 +1664,11 @@ fn spans_width(spans: &[ShapedSpan], range: Range<usize>) -> Pixels {
         .sum()
 }
 
-/// Appends the wrap fragments for `range` of `text`. The line wrapper
-/// measures text fragments in the body font, so a span whose highlight sets
-/// another family is shaped with the same run the renderer uses and enters
-/// the wrapper as measured elements. Oversized spans retain word boundaries;
-/// oversized words can break at grapheme boundaries without splitting Unicode.
+/// Append wrap fragments for `range` in `text`. The wrapper measures text in
+/// the body font. For any other font family, shape the span with the renderer's
+/// own run and pass it to the wrapper as measured elements. Preserve word
+/// boundaries in oversized spans and break oversized words only at grapheme
+/// boundaries.
 fn push_text_wrap_fragments<'a>(
     fragments: &mut Vec<WrapLineFragment<'a>>,
     text: &'a str,
@@ -1860,10 +1854,10 @@ fn plain_line_height(text_style: &TextStyle, rem_size: Pixels, window: &Window) 
     )
 }
 
-/// Returns where GPUI text painting puts the baseline of `shaped_line` in a
-/// box `line_height` tall: centered, even when the glyphs overflow the box.
-/// `ShapedLine::descent` is positive; do not substitute the signed
-/// `FontMetrics::descent` exposed by `TextSystem::baseline_offset` here.
+/// Find the baseline GPUI uses to center `shaped_line` in a box of
+/// `line_height`, even if the glyphs overflow. Use the positive
+/// `ShapedLine::descent` rather than the signed `FontMetrics::descent` from
+/// `TextSystem::baseline_offset`.
 fn centered_baseline(shaped_line: &ShapedLine, line_height: Pixels) -> Pixels {
     (line_height - shaped_line.ascent - shaped_line.descent) / 2. + shaped_line.ascent
 }
@@ -1940,8 +1934,8 @@ mod tests {
             FLOW_LAYOUTS.with(|layouts| layouts.get())
         }
 
-        /// Scrolling redraws every visible paragraph each frame; a flow whose
-        /// text, style and width are unchanged has nothing to wrap or shape.
+        /// Scrolling redraws every visible paragraph each frame. If the flow's
+        /// text, style, and width stay the same, reuse wrapping and shaping.
         #[gpui::test]
         fn an_unchanged_flow_is_not_laid_out_again(cx: &mut TestAppContext) {
             cx.update(crate::init);
@@ -2244,8 +2238,8 @@ mod tests {
         ];
         let image_size = size(px(10.), px(10.));
         let image_sizes = vec![None, Some(image_size), None];
-        // Body text, the image and the mono span fill the wrap width exactly;
-        // the trailing "end" only fits if the span is under-measured.
+        // Body text, the image, and the mono span fill the wrap width. The
+        // trailing "end" fits only if the span measures too narrow.
         let wrap_width = WideMonoTextSystem::width_of("See  with  ", BODY, font_size)
             + image_size.width
             + WideMonoTextSystem::width_of("code_span_here", MONO, font_size);

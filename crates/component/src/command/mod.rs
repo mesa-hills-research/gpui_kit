@@ -1,8 +1,8 @@
-//! A command palette: a search field over a filtered list of commands, with
-//! groups, Action keybinding hints and keyboard navigation.
+//! A command palette with a search field above a filtered list of commands. It
+//! supports groups, keybinding hints for actions, and keyboard navigation.
 //!
-//! [`Command`] owns the entries and rendering policy; [`CommandState`] holds
-//! interaction state such as the query, focus, selection, and scrolling.
+//! [`Command`] defines the entries and how to render them. [`CommandState`]
+//! tracks the query, focus, selection, and scroll position.
 #[allow(clippy::module_inception)]
 mod command;
 mod item;

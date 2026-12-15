@@ -4,9 +4,9 @@ use super::{InputBaseState, InputMode};
 
 /// State for a single-line text input.
 ///
-/// This is the shared editing engine in its single-line kind. Multi-line
-/// layout, auto-grow, and code-editor configuration do not exist on this type —
-/// those methods live on [`super::TextareaState`] and [`super::EditorState`].
+/// The shared editing engine runs in single-line mode. Use
+/// [`super::TextareaState`] or [`super::EditorState`] for multi-line layout,
+/// auto-grow, or code-editor settings as appropriate.
 pub type InputState = InputBaseState<InputMode>;
 
 /// An unstyled single-line text input.
@@ -26,7 +26,8 @@ impl Input {
             presentation: Default::default(),
         }
     }
-    /// The element each atomic token renders as; the input keeps editing and history.
+    /// Sets the renderer for each atomic token. The input still handles editing
+    /// and history.
     pub fn token<R: IntoElement>(
         mut self,
         render: impl Fn(&super::InlineTokenContext, &mut Window, &mut App) -> R + 'static,
@@ -42,7 +43,7 @@ impl Input {
         self.presentation = self.presentation.on_token_click(listener);
         self
     }
-    /// Report pointer presence over a token; hover never selects or edits.
+    /// Reports pointer presence over a token without selecting or editing it.
     pub fn on_token_hover(
         mut self,
         listener: impl Fn(&super::InlineTokenHoverEvent, &mut Window, &mut App) + 'static,

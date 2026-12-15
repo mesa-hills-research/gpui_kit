@@ -6,10 +6,9 @@ use rust_i18n::t;
 
 use super::{EditMenuItem, TouchSelectionOverlay};
 
-/// Draws the handles and the edit menu of the window text selection — the one
-/// a [`crate::text::TextView`] takes part in. [`crate::Root`] mounts one per
-/// window, after the content, so the surfaces float above whatever was
-/// selected.
+/// Draw the handles and edit menu for the window selection shared by
+/// [`crate::text::TextView`]. [`crate::Root`] mounts one overlay per window
+/// after the content so the controls float above the selection.
 ///
 /// Read-only text offers Copy and Select All.
 pub(crate) struct WindowTouchSelectionOverlay {
@@ -46,8 +45,8 @@ impl Render for WindowTouchSelectionOverlay {
         if TextSelection::touch_selection(window, cx).is_none() {
             return div();
         }
-        // The handles are painted by the text that owns them, where they
-        // are covered by whatever covers the text; only the menu floats.
+        // Paint the handles with the text so anything covering the text covers
+        // the handles too. Only the menu floats.
         let overlay = TouchSelectionOverlay::new("window-touch-selection", |window, cx| {
             TextSelection::touch_selection(window, cx)
         })

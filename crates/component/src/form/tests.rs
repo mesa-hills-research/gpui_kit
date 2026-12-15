@@ -200,11 +200,11 @@ fn form_applies_styled_refinements(cx: &mut TestAppContext) {
     let styled_first = cx.debug_bounds("control-0").unwrap();
     let styled_second = cx.debug_bounds("control-1").unwrap();
 
-    // Padding applied: top and left shifted by 20px
+    // Padding shifts the top and left edges by 20px.
     assert_eq!(styled_first.left() - default_first.left(), px(20.));
     assert_eq!(styled_first.top() - default_first.top(), px(20.));
 
-    // Custom gap applied: spacing between controls increased by (30px - 8px default) = 22px
+    // A 30px gap adds 22px to the default 8px spacing.
     let default_gap = default_second.top() - default_first.bottom();
     let styled_gap = styled_second.top() - styled_first.bottom();
     assert_eq!(styled_gap - default_gap, px(22.));

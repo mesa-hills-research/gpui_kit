@@ -1,18 +1,20 @@
-//! Application-supplied highlights over the text a [`TextViewState`] renders,
-//! and scrolling one of its ranges into view.
+//! Applications can highlight ranges in the text rendered by a
+//! [`TextViewState`] and scroll a range into view.
 //!
-//! Ranges address the rendered text, the string plain copy produces: an
-//! application searches [`TextViewState::rendered_text`] and hands the ranges
-//! it found back. Each range is split into the text leaves it covers (a
-//! paragraph, a heading, a code block, a table cell), which paint it as a
-//! background behind their glyphs, so a highlight never changes layout. Text
-//! outside every leaf (the separators between blocks and cells, custom blocks,
-//! HTML blocks, inline objects) is left unpainted.
+//! Search [`TextViewState::rendered_text`] and pass the matching ranges back to
+//! the view. The offsets refer to the same text you get when copying as plain
+//! text.
 //!
-//! An application that keeps ranges of the Markdown source instead, such as
-//! those [`TextViewState::selected_source_range`] returns, converts them with
-//! [`RenderedText::range_for_source`], which reads the source position the
-//! parser recorded for each rendered character.
+//! The view splits each range across the text leaves it covers. Paragraphs,
+//! headings, code blocks, and table cells paint a background behind the affected
+//! glyphs without changing layout. Separators between blocks or cells, custom
+//! blocks, HTML blocks, and inline objects fall outside these leaves and receive
+//! no highlight.
+//!
+//! If you store ranges in the Markdown source (for example, from
+//! [`TextViewState::selected_source_range`]), convert them with
+//! [`RenderedText::range_for_source`]. It uses the source position the parser
+//! recorded for each rendered character.
 //!
 //! [`TextViewState`]: super::TextViewState
 //! [`TextViewState::rendered_text`]: super::TextViewState::rendered_text
@@ -36,22 +38,23 @@ use super::{
     stream_fade::{TextLeaf, TextLeafKey, text_leaves},
 };
 
-/// A snapshot of the text a [`TextViewState`](super::TextViewState) renders,
-/// as of one parse of its content.
+/// A snapshot of the text rendered by a [`TextViewState`](super::TextViewState)
+/// from one parse of its content.
 ///
-/// Offsets into it are UTF-8 byte offsets. It is the string plain copy
-/// produces: `hello **world**` renders as `hello world`, escapes are
-/// resolved, and heading markers and list markers are left out. Blocks end
-/// with a newline and table cells are joined with a space; those separators
-/// belong to no block, so no highlight paints them.
+/// Offsets count UTF-8 bytes in the text you get when copying as plain text.
+/// For example, `hello **world**` becomes `hello world`. Escapes are resolved
+/// and heading and list markers are omitted. A newline ends each block and a
+/// space separates table cells. These separators belong to no block and aren't
+/// highlighted.
 ///
-/// Two snapshots are equal when they come from the same view and the same
-/// parse. Comparing the current [`rendered_text`] with the one last searched
-/// tells an observer of the view whether its content changed, so setting
-/// highlights, which notifies the view too, does not start another search.
-/// The text itself is only built when it is first read, from the parsed
-/// document the snapshot holds on to, so drop a snapshot that is no longer
-/// needed rather than keeping it past many changes.
+/// Two snapshots are equal if they come from the same view and parse. A view
+/// observer can compare the current [`rendered_text`] with the last snapshot it
+/// searched. Setting highlights also notifies the view, so this check avoids
+/// repeating the search when only the highlights changed.
+///
+/// The snapshot builds the text on first access and retains the parsed
+/// document. Drop snapshots you no longer need rather than keeping them across
+/// many changes.
 ///
 /// [`rendered_text`]: super::TextViewState::rendered_text
 #[derive(Clone)]
@@ -102,47 +105,47 @@ impl RenderedText {
         self.index().text.is_empty()
     }
 
-    /// The source this text was rendered from, whose byte ranges
-    /// [`range_for_source`](Self::range_for_source) takes.
+    /// Returns the source used to render this text. Pass byte ranges in this
+    /// source to [`range_for_source`](Self::range_for_source).
     ///
-    /// It comes from the same parse as the text, so it trails the text last
-    /// given to the view until that text's parse lands. Before converting a
-    /// range, check that it indexes this source: while text is streamed in,
-    /// this source is a prefix of the text the application holds, and after
-    /// [`set_text`](super::TextViewState::set_text) it may be different text.
+    /// The source and rendered text come from the same parse. New input appears
+    /// here only when parsing finishes. Check that your range indexes this
+    /// source before converting it. During streaming this may be only a prefix
+    /// of the application's text. After
+    /// [`set_text`](super::TextViewState::set_text) it may be different text
+    /// altogether.
     pub fn source(&self) -> &str {
         &self.document.source
     }
 
-    /// The range of this text rendered from `source`, a UTF-8 byte range of
-    /// [`Self::source`].
+    /// Converts a UTF-8 byte range in [`Self::source`] to a range in the
+    /// rendered text.
     ///
-    /// This converts a range of the Markdown source, such as one
-    /// [`selected_source_range`] returned or one an application stored with
-    /// its own data, into the range a [`RangeHighlight`] takes. A character is
-    /// rendered from `source` when any of the source it was rendered from lies
-    /// in it: all of `&amp;` for `&`, the `\` and the `*` of `\*`, the whole
-    /// source of an inline object for its text. Source that renders nothing,
-    /// such as emphasis delimiters, heading and list markers, code fences,
-    /// table pipes and link destinations, adds nothing, so `**bold**` and
-    /// `bold` give the same range.
+    /// Use this to create a [`RangeHighlight`] from a Markdown range returned
+    /// by [`selected_source_range`] or stored by your application. A rendered
+    /// character is included if any part of its source overlaps `source`. For
+    /// example, any part of `&amp;` selects `&`, and either character of `\*`
+    /// selects `*`. An inline object's text maps to its entire source.
     ///
-    /// The result is the smallest range holding every character rendered from
-    /// `source`. When `source` spans blocks, it also holds the separators
-    /// between them, which a highlight leaves unpainted. Text the parser
-    /// recorded no source position for, such as the text of inline HTML, is
-    /// only included when it lies between characters that are.
+    /// Emphasis delimiters, heading and list markers, code fences, table pipes,
+    /// and link destinations add nothing to the rendered text. The ranges for
+    /// `**bold**` and `bold` are therefore the same.
     ///
-    /// Converting the source range a selection of this text reports gives the
-    /// selected range back, widened only to whole characters where several
-    /// share their source, like the text of an inline object. The separators
-    /// between blocks are rendered from no source, so one at either end of the
-    /// selection is left out: Select All gives back everything but the line
-    /// break after the last block.
+    /// The result is the smallest range containing all those characters. It
+    /// includes separators between blocks even though highlights don't paint
+    /// them. Text without a recorded source position (for example, inline HTML
+    /// text) is included only between characters with recorded positions.
     ///
-    /// Returns `None` when `source` is empty, reversed, out of bounds, or not on
-    /// a character boundary, or when nothing is rendered from it. HTML views
-    /// record no source positions, so they always return `None`.
+    /// Converting a selection's source range back to rendered text preserves
+    /// the selection except at shared source positions and block separators.
+    /// When several characters share the same source, as in an inline object,
+    /// the result expands to include them all. Separators have no source, so
+    /// the conversion drops them at either end. For Select All, the result
+    /// excludes only the final line break.
+    ///
+    /// Returns `None` if `source` is empty, reversed, out of bounds, or splits a
+    /// character. It also returns `None` if the range renders nothing. HTML
+    /// views always return `None` because they record no source positions.
     ///
     /// [`selected_source_range`]: super::TextViewState::selected_source_range
     pub fn range_for_source(&self, source: Range<usize>) -> Option<Range<usize>> {
@@ -230,8 +233,8 @@ pub enum RangeHighlightError {
     /// The view renders HTML, which records no source positions to address
     /// its text by.
     Unsupported,
-    /// The range at this index, the highlight's or the one revealed, is
-    /// reversed, out of bounds, or not on a character boundary.
+    /// The highlight or reveal range at this index is reversed, extends outside
+    /// the text, or has an endpoint inside a character.
     InvalidRange(usize),
 }
 
@@ -362,10 +365,10 @@ impl RenderedIndex {
         Some(pieces)
     }
 
-    /// Where `range` starts: the line of the first leaf text it covers, or,
-    /// when it covers none, as an empty range does, of the leaf text at its
-    /// start or last before it in its top-level block, or else that whole
-    /// block. `None` when it is not a range of the text, or there is none.
+    /// Find the line of the first text leaf covered by `range`. If the range
+    /// covers no text, use the leaf at its start or the preceding leaf in the
+    /// same top-level block. If neither exists, use the whole block. Return
+    /// `None` for an invalid range or missing text.
     fn locate(&self, range: &Range<usize>) -> Option<RevealTarget> {
         if let Some((key, leaf_range)) = self.resolve(range)?.into_iter().next() {
             return Some(RevealTarget::Line {
@@ -676,9 +679,9 @@ impl RangeHighlightFrame {
             .map_or(&[], |ix| self.leaves[ix].1.as_slice())
     }
 
-    /// The highlights that still describe `new`, the document `remap` maps
-    /// the old one to: each follows its leaf as far as the leaf's text is
-    /// unchanged, and is dropped with a leaf that is gone.
+    /// Use `remap` to carry highlights into `new`. Keep each highlight only as
+    /// far as its leaf's text stays unchanged. Drop highlights whose leaves
+    /// disappear.
     pub(super) fn remap(&self, remap: &LeafRemap) -> Option<Self> {
         let mut leaves = self
             .leaves
@@ -702,15 +705,15 @@ impl RangeHighlightFrame {
 /// Where the text leaves of one parsed document are found in the document
 /// parsed after it.
 ///
-/// A block that starts before the first change of the source is found at the
-/// same offset, and one after the last change at an offset moved by the
-/// change in length; a block that starts between them is gone. A leaf keeps
-/// its text up to where it first differs from before.
+/// A block starting before the first source change keeps its offset. A block
+/// starting after the last change shifts by the difference in length. Treat
+/// blocks starting between them as removed. In each leaf, keep the text up to
+/// the first difference.
 pub(super) struct LeafRemap<'a> {
     old_len: usize,
     new_len: usize,
-    /// With an append, where the block it parsed again starts: every leaf
-    /// before it is unchanged.
+    /// On append, this is the start of the reparsed block. Earlier leaves stay
+    /// unchanged.
     tail_start: Option<usize>,
     unchanged_prefix: usize,
     unchanged_suffix: usize,
@@ -747,9 +750,9 @@ impl<'a> LeafRemap<'a> {
                 // One source extends the other, as when text is appended.
                 (prefix, 0)
             } else {
-                // Where the two overlap, as when a deleted block starts like
-                // the block after it, the end wins: the blocks after a change
-                // keep following their text rather than their offset.
+                // Prefer the end when the two overlap, for example when a
+                // deleted block starts like its successor. Blocks after a
+                // change then follow their text rather than their old offsets.
                 let suffix = old
                     .source
                     .bytes()
@@ -810,9 +813,9 @@ impl<'a> LeafRemap<'a> {
         }
         let new_key = key.moved_to(self.moved(key.block_start())?);
         let old_leaf = Self::find(&self.old_leaves, key)?;
-        // A table's cells are only known by their place in it, so after a
-        // change inside the table a cell is the same one only when the source
-        // of its whole row ends before that change.
+        // Only a cell's position identifies it. After an edit inside a table,
+        // keep a cell's identity only if its entire source row ends before the
+        // change.
         if key.cell_ix().is_some()
             && key.block_start() < self.unchanged_prefix
             && self.tail_start.is_none()
@@ -1541,7 +1544,7 @@ mod tests {
 /// Where a range to reveal starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum RevealTarget {
-    /// A line of a text leaf: the leaf, and the offset in its text.
+    /// A line identified by its text leaf and byte offset within the leaf.
     Line { key: TextLeafKey, offset: usize },
     /// A whole top-level block, for text that belongs to no leaf.
     Block { ix: usize },
@@ -1575,8 +1578,8 @@ struct RevealReport {
 pub(super) struct PendingReveal {
     target: RevealTarget,
     requested_at: Instant,
-    /// What the target's `Inline` reported this frame; `None` when it was not
-    /// laid out.
+    /// This frame's report from the target's `Inline`, or `None` if it had no
+    /// layout.
     report: Arc<Mutex<Option<RevealReport>>>,
     attempts: usize,
 }
@@ -1630,8 +1633,8 @@ impl PendingReveal {
         self.report.lock().is_ok_and(|report| report.is_some())
     }
 
-    /// Starts a frame: forgets the previous report and hands the line to
-    /// rendering. A block has no line.
+    /// Start a frame by discarding the previous report and passing the line to
+    /// the renderer. A block has no line.
     pub(super) fn request(&self) -> Option<RevealRequest> {
         if let Ok(mut report) = self.report.lock() {
             *report = None;
@@ -1723,9 +1726,8 @@ impl RevealAt {
         })
     }
 
-    /// The reveal moved into the text between `start` and `end` and rebased
-    /// to `start`: one before it moves to its first character, one after it
-    /// to its end.
+    /// Express the reveal offset relative to `start` within `start..end`. Clamp
+    /// earlier positions to the first character and later ones to the end.
     pub(crate) fn clamp(&self, start: usize, end: usize) -> Self {
         Self {
             offset: self.offset.clamp(start, end) - start,

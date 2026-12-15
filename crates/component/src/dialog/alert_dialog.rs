@@ -12,15 +12,15 @@ use crate::{
     h_flex, v_flex,
 };
 
-/// AlertDialog is a modal dialog that interrupts the user with important content
-/// and expects a response.
+/// A modal dialog that interrupts the user to ask for a response to an
+/// important message.
 ///
-/// It is built on top of the Dialog component with opinionated defaults:
-/// - Footer buttons are center-aligned (vs right-aligned in Dialog)
-/// - Icon is optional (disabled by default, enable with `.show_icon(true)`)
-/// - Simplified API for common alert scenarios
-/// - Uses declarative DialogHeader, DialogTitle, DialogDescription, and DialogFooter components
-/// - Supports both imperative and declarative API styles
+/// `AlertDialog` builds on `Dialog` with defaults for common alerts:
+/// - The default footer aligns its buttons to the end, as in `Dialog`.
+/// - The dialog has no icon by default. Use `.icon(...)` to add one.
+/// - The imperative API simplifies common alerts.
+/// - The declarative API uses `DialogHeader`, `DialogTitle`, `DialogDescription`, and
+///   `DialogFooter`.
 ///
 /// # Examples
 ///
@@ -29,7 +29,6 @@ use crate::{
 /// ```ignore
 /// use gpui_kit::component::{AlertDialog, alert::AlertVariant};
 ///
-/// // Using WindowExt trait
 /// window.open_alert_dialog(cx, |alert, _, _| {
 ///     alert
 ///         .title("Unsaved Changes")
@@ -74,7 +73,8 @@ pub struct AlertDialog {
 impl AlertDialog {
     /// Create a new AlertDialog.
     ///
-    /// By default, the dialog is not overlay closable with a OK button.
+    /// By default, the dialog has an OK button. Clicking the overlay leaves the
+    /// dialog open.
     ///
     pub fn new(cx: &mut App) -> Self {
         Self {
@@ -89,33 +89,34 @@ impl AlertDialog {
         }
     }
 
-    /// Set to use confirm dialog, with OK and Cancel buttons.
+    /// Show OK and Cancel buttons for confirmation.
     ///
-    /// The default of [`AlertDialog`] has OK button.
+    /// By default, [`AlertDialog`] shows only OK.
     pub fn confirm(mut self) -> Self {
         self.base.button_props.show_cancel = Some(true);
         self
     }
 
-    /// Sets the trigger element for the alert dialog.
+    /// Render a trigger that opens the alert dialog when clicked.
     ///
-    /// When a trigger is set, the dialog will render as a trigger element that opens the dialog when clicked.
+    /// Use `.content()` with `.trigger()` to define the dialog content declaratively.
     ///
-    /// **Note**: When using `.trigger()`, you should also use `.content()` to define the dialog content
-    /// declaratively instead of using `.title()`, `.description()`, etc.
+    /// The trigger ignores a previously set `title`, `description`, or `icon`. It forwards
+    /// `button_props` to the dialog.
     ///
-    /// The `title`, `description`, `icon`, and `button_props` will be ignored when used together with `.trigger()`.
+    /// In debug builds, calling any of these four setters after `.trigger()` or `.content()`
+    /// panics.
     pub fn trigger(mut self, trigger: impl IntoElement) -> Self {
         self.trigger = Some(trigger.into_any_element());
         self
     }
 
-    /// Sets the content builder for declarative API.
+    /// Set the content builder for a declarative alert dialog.
     ///
-    /// When using this method, you define the dialog content using declarative components like
-    /// `DialogHeader`, `DialogTitle`, `DialogDescription`, and `DialogFooter`.
+    /// Build the header with `DialogHeader`, `DialogTitle`, and `DialogDescription`. Use
+    /// `DialogFooter` for the footer.
     ///
-    /// This method is typically used together with `.trigger()` for a fully declarative API.
+    /// This method usually goes with `.trigger()`.
     ///
     /// # Examples
     ///
@@ -137,11 +138,11 @@ impl AlertDialog {
         self
     }
 
-    /// Sets the footer builder for declarative API.
+    /// Set the footer for a declarative alert dialog.
     ///
-    /// This is used to define the footer content using declarative components like `DialogFooter`.
+    /// Use a component like `DialogFooter` to build the footer.
     ///
-    /// If not set, a default footer with OK and optional Cancel button will be used.
+    /// The default footer shows OK and optionally Cancel.
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.base = self.base.footer(footer);
         self
@@ -155,7 +156,7 @@ impl AlertDialog {
         );
     }
 
-    /// Sets the icon of the alert dialog, default is None.
+    /// Set the alert icon. Defaults to `None`.
     #[track_caller]
     pub fn icon(mut self, icon: impl IntoElement) -> Self {
         self.debug_assert_no_trigger();
@@ -179,14 +180,14 @@ impl AlertDialog {
         self
     }
 
-    /// Set the button props of the alert dialog.
+    /// Set button text, variants, and visibility together.
     ///
-    /// Use this to configure button text, variants, and visibility in one
-    /// value. It overrides only the fields `button_props` sets, so the Cancel
-    /// button [`Self::confirm`] asked for and callbacks set earlier survive,
-    /// whatever the call order. For a single property, prefer the direct
-    /// builders — [`Self::ok_text`], [`Self::ok_variant`],
-    /// [`Self::cancel_text`], [`Self::cancel_variant`].
+    /// Only fields set in `button_props` override existing values. Other
+    /// settings, including the Cancel button from [`Self::confirm`] and any
+    /// callbacks, stay in effect regardless of call order.
+    ///
+    /// For a single property, use [`Self::ok_text`] or [`Self::ok_variant`] for
+    /// OK and [`Self::cancel_text`] or [`Self::cancel_variant`] for Cancel.
     ///
     /// # Examples
     ///
@@ -229,13 +230,13 @@ impl AlertDialog {
         self
     }
 
-    /// Sets the width of the alert dialog, defaults to 420px.
+    /// Set the alert dialog width. Defaults to 448px.
     pub fn width(mut self, width: impl Into<Pixels>) -> Self {
         self.base = self.base.width(width);
         self
     }
 
-    /// Show cancel button. Default is false.
+    /// Set whether to show Cancel. Defaults to `false`.
     pub fn show_cancel(mut self, show_cancel: bool) -> Self {
         self.base.button_props.show_cancel = Some(show_cancel);
         self
@@ -247,13 +248,13 @@ impl AlertDialog {
         self
     }
 
-    /// Set the close button of the alert dialog, defaults to `false`.
+    /// Set whether to show the close button. Defaults to `false`.
     pub fn close_button(mut self, close_button: bool) -> Self {
         self.base = self.base.close_button(close_button);
         self
     }
 
-    /// Set whether to support keyboard esc to close the dialog, defaults to `true`.
+    /// Set whether Esc closes the dialog. Defaults to `true`.
     pub fn keyboard(mut self, keyboard: bool) -> Self {
         self.base = self.base.keyboard(keyboard);
         self
@@ -261,7 +262,7 @@ impl AlertDialog {
 
     /// Sets the callback for when the alert dialog is closed.
     ///
-    /// Called after [`Self::on_action`] or [`Self::on_cancel`] callback.
+    /// This callback runs after [`Self::on_ok`] or [`Self::on_cancel`].
     pub fn on_close(
         mut self,
         on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -272,7 +273,7 @@ impl AlertDialog {
 
     /// Sets the callback for when the OK/action button is clicked.
     ///
-    /// The callback should return `true` to close the dialog, if return `false` the dialog will not be closed.
+    /// Return `true` to close the dialog or `false` to keep it open.
     pub fn on_ok(
         mut self,
         on_ok: impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static,
@@ -283,7 +284,7 @@ impl AlertDialog {
 
     /// Sets the callback for when the alert dialog has been canceled.
     ///
-    /// The callback should return `true` to close the dialog, if return `false` the dialog will not be closed.
+    /// Return `true` to close the dialog or `false` to keep it open.
     pub fn on_cancel(
         mut self,
         on_cancel: impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static,

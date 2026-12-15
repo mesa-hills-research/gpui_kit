@@ -29,8 +29,8 @@ use super::{
 /// and the reentrancy it used to provoke — out of the group entirely.
 #[non_exhaustive]
 pub enum TabGroupEvent {
-    /// A panel was dropped on this group. `target` says where in the tree it
-    /// lands; the container applies it as a single `PaneTree::move_panel`.
+    /// A panel was dropped on this group. The container moves it to `target` in
+    /// one `PaneTree::move_panel` call.
     Drop {
         panel: PanelId,
         source: NodeId,
@@ -52,12 +52,11 @@ pub enum TabGroupEvent {
 
 /// Everything the container knows about a group's place in the dock.
 ///
-/// Pushed as one value rather than one setter per fact. These are read
-/// together, and a container that updates one while leaving another stale
-/// describes a dock that cannot exist — a group beside siblings that still
-/// reports itself alone. Choosing a constructor forces the container kind to be
-/// stated; anything a constructor does not grant stays off, so a container
-/// that forgets something gets a group that does less rather than more.
+/// A container updates the constraints together because a partial update can
+/// leave them inconsistent. For example, a group could still report that it's
+/// alone after gaining siblings. The constructor identifies the container kind
+/// and enables only the permissions it grants explicitly. An omitted permission
+/// therefore restricts the group rather than granting extra behavior.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TabGroupConstraints {
     alone: bool,
@@ -67,8 +66,8 @@ pub struct TabGroupConstraints {
 }
 
 impl TabGroupConstraints {
-    /// A group with nowhere to go: locked, alone, unclosable. What a group
-    /// starts as, before any container has placed it.
+    /// Creates a locked, isolated group that can't close or move. Groups start
+    /// this way until a container places them.
     pub fn sealed() -> Self {
         Self {
             alone: true,
@@ -135,9 +134,9 @@ impl TabGroupConstraints {
 
 /// A tab group's behavior, with no appearance of its own.
 ///
-/// It owns the panel list mirrored from the layout tree, the displayed index,
-/// the focus handle, drag and drop hit state, and the zoom flag. Everything
-/// visible is produced by the [`TabGroupRenderer`] the host installs.
+/// The group tracks the panel list from the layout tree, displayed index, focus
+/// handle, drag and drop hit state, and zoom flag. The host's
+/// [`TabGroupRenderer`] draws everything visible.
 ///
 /// The group holds no handle on its container. What the container knows — the
 /// facts in [`TabGroupConstraints`] — is pushed in, and what the group needs
@@ -159,9 +158,8 @@ pub struct TabGroup {
 }
 
 impl TabGroup {
-    /// Only a container builds groups: a group is the entity mirror of one
-    /// `Tabs` node, and it is created when that node first appears in the
-    /// tree. `DockArea` is the only caller outside tests.
+    /// The container creates one group entity when a `Tabs` node first appears
+    /// in the tree. Outside tests only `DockArea` creates groups.
     pub(crate) fn new(node: NodeId, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
             node,
@@ -215,11 +213,9 @@ impl TabGroup {
         self.constraints.is_collapsed()
     }
 
-    /// Whether closing this group's displayed panel is allowed at all.
-    ///
-    /// Mirrors the old `TabPanel::closable`: the container must permit it, the
-    /// group must have somewhere to go, and the displayed panel must itself be
-    /// closable.
+    /// Returns whether this group can close its displayed panel. The container
+    /// must allow closing, the group must be movable, and the displayed panel
+    /// must be closable.
     pub fn is_closable(&self, cx: &App) -> bool {
         self.constraints.is_closable()
             && self.draggable(cx)
@@ -323,9 +319,9 @@ impl TabGroup {
 ///
 /// `DockArea` is the only caller outside tests.
 impl TabGroup {
-    /// Mirror one `Tabs` node's membership and displayed index into this
-    /// group. `on_added_to` fires for arrivals; departures are silent here
-    /// because only the container can tell a move from a removal.
+    /// Sync this group's members and displayed index with one `Tabs` node. Call
+    /// `on_added_to` for arrivals. Only the container can distinguish moves
+    /// from removals, so it handles departures.
     pub(crate) fn sync_from_tree(
         &mut self,
         panels: Vec<Arc<dyn PanelView>>,
@@ -350,10 +346,9 @@ impl TabGroup {
     /// Replace everything the container knows about this group's place in the
     /// dock, in one call.
     ///
-    /// One value rather than a setter per fact, because these are read
-    /// together and a container that updates one while leaving another stale
-    /// describes a dock that cannot exist — a group beside siblings that still
-    /// reports itself alone.
+    /// Update the group's context as one value because callers read these facts
+    /// together. A partial update could leave a group with siblings reporting
+    /// that it's alone.
     pub(crate) fn set_constraints(
         &mut self,
         constraints: TabGroupConstraints,
@@ -374,20 +369,14 @@ impl TabGroup {
         cx.notify();
     }
 
-    /// Zoom this group in or out, in full: the flag flips, the displayed
-    /// panel is told, and the container is asked to install or clear the
-    /// zoomed view.
+    /// Change the group's zoom flag, notify the displayed panel, and ask the
+    /// container to show or clear the zoomed view. The group owns the flag. The
+    /// container uses this method too, keeping the flag in sync with the view
+    /// it displays.
     ///
-    /// Zoom is the group's own state rather than the container's, but the
-    /// container drives it too when it installs or clears a zoomed view — and
-    /// it goes through this same method, so a group cannot end up flagged
-    /// zoomed while the container shows something else.
-    ///
-    /// Zooming *in* is refused, leaving the flag alone, when there is no
-    /// displayed panel or that panel is not zoomable — the early return the
-    /// old `TabPanel::on_action_toggle_zoom` made on `zoomable(cx).is_none()`.
-    /// Zooming *out* is never refused: a group that became unzoomable while
-    /// zoomed still has to be able to give the dock back.
+    /// If there's no displayed panel or it can't zoom, a zoom-in request leaves
+    /// the flag alone. Zooming out always works, even when the panel has lost
+    /// the ability to zoom.
     pub(crate) fn set_zoomed(&mut self, zoomed: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.zoomed == zoomed {
             return;
@@ -404,9 +393,8 @@ impl TabGroup {
             TabGroupEvent::ZoomOut
         });
 
-        // Delivered outside this update so a `set_zoomed` handler may call
-        // back into the group. The old `TabPanel` sent this to itself, where
-        // `Panel::set_zoomed` defaulted to a no-op, so no panel ever heard it.
+        // Deliver outside the update so a `set_zoomed` handler can call back
+        // into the group.
         if let Some(panel) = panel {
             cx.spawn_in(window, async move |_, cx| {
                 _ = cx.update(|window, cx| panel.set_zoomed(zoomed, window, cx));
@@ -438,8 +426,8 @@ impl TabGroup {
             .cloned()
     }
 
-    /// A locked group cannot be rearranged. Zooming locks it too: a zoomed
-    /// group is the only thing on screen, so there is nowhere to drop.
+    /// A locked group can't be rearranged. Zoom also locks the group because
+    /// there's nowhere else to drop a panel.
     fn is_locked(&self) -> bool {
         self.constraints.is_locked() || self.zoomed
     }
@@ -488,9 +476,8 @@ impl TabGroup {
         .detach();
     }
 
-    /// The deliveries this frame owes, deactivations first. The displayed slot
-    /// is `active_ix` even when the panel there is invisible: rendering falls
-    /// back to another panel, but the active-state contract does not.
+    /// Deliver deactivations first. `active_ix` determines the active panel
+    /// even when that panel is hidden and the group draws a different one.
     fn reconcile_active(&mut self, cx: &App) -> Vec<(Arc<dyn PanelView>, bool)> {
         self.active.sync_finished();
 
@@ -619,10 +606,9 @@ impl TabGroup {
 
     /// Resolve where a dropped panel lands and report it as one move.
     ///
-    /// `ix` names a tab slot, which the tab bar supplies and the content area
-    /// does not; a slot always merges, so it overrides any split the hovering
-    /// drag had resolved. `activate` decides whether the arriving panel
-    /// becomes the displayed tab.
+    /// The tab bar supplies a slot `ix` and the content area supplies none.
+    /// Dropping on a slot always merges, overriding any split chosen during
+    /// hover. `activate` determines whether to display the incoming panel.
     fn on_drop(
         &mut self,
         drag: &DragPanel,
@@ -693,13 +679,10 @@ impl Render for TabGroup {
             .test_support()
             // Structure, applied around whatever the renderer returns.
             //
-            // A column, and not a `div`: gpui's default display is Block, and
-            // in block layout a child's `flex_grow` is ignored -- the content
-            // region below the tab bar resolves to zero height, because its
-            // only descendant is the panel view, positioned absolutely and
-            // contributing no content height. So a renderer that returned a
-            // plain frame got a group that drew its tabs and nothing else, at
-            // whatever width its tabs happened to be.
+            // Lay out the group as a flex column. A plain `div` defaults to
+            // block layout and ignores the child's `flex_grow`. The only panel
+            // view is absolutely positioned and contributes no height, so a
+            // block would show just the tabs at their own width.
             .flex()
             .flex_col()
             .size_full()
@@ -717,13 +700,11 @@ impl Render for TabGroup {
                     .flex()
                     .flex_col()
                     .when(!context.is_collapsed(), |this| this.flex_1())
-                    // A flex item's `min-height` is `auto`, so a column that
-                    // grows to fill the group is still floored by the height
-                    // its content wants. A panel holding a virtualized list
-                    // measured itself against every row rather than the region
-                    // it was given: the clip was right, so it looked correct,
-                    // and the list built rows nobody could see. Flooring it at
-                    // zero lets the region win.
+                    // A flex item defaults to `min-height: auto`, so its
+                    // content can make it taller than the group. A virtual list
+                    // would measure every row and build invisible rows even
+                    // though clipping looks correct. Use zero as the minimum to
+                    // keep the list within the available height.
                     .min_h(px(0.))
                     .overflow_hidden()
                     // Both drag kinds hang off `droppable` alone.
@@ -866,8 +847,8 @@ impl TabGroupContext {
             .map(|panel| DragPanel::new(panel.panel_id(cx), self.node))
     }
 
-    /// A panel dropped on the tab bar. `ix` names the slot it lands in, or
-    /// `None` to append; `activate` decides whether it becomes displayed.
+    /// Drops a panel on the tab bar at `ix`, or appends it if `ix` is `None`.
+    /// `activate` determines whether to display the dropped panel.
     pub fn drop_panel(
         &self,
         drag: DragPanel,
@@ -894,21 +875,18 @@ impl TabGroupContext {
 
 /// Appearance for a tab group. Base draws none of it.
 ///
-/// The two frame hooks return the element itself rather than wrapping one,
-/// because base attaches focus, keyboard grouping, and drop handling to the
-/// very elements the skin styles: a wrapper would put the hit area and the
-/// painted area on different elements.
+/// Both frame hooks return the styled elements themselves. Base attaches focus,
+/// keyboard grouping, and drop handling directly to those elements. A wrapper
+/// would separate the hit area from the painted element.
 #[allow(unused_variables)]
 pub trait TabGroupRenderer: 'static {
     /// The group's outer frame, which base tracks focus on.
     ///
-    /// Identified rather than plain, so a skin can add a role, a tooltip, or
-    /// scroll tracking; `Stateful<Div>` does everything base needs from it.
-    /// Appearance only. The group is laid out as a column that fills its slot
-    /// around whatever this returns, because a group that does not is a strip
-    /// of tabs with no content under it.
-    /// A renderer that needs the painted group bounds can attach `on_prepaint`
-    /// here and identify the group with [`TabGroupContext::node`].
+    /// Use the ID on this `Stateful<Div>` to add a role, a tooltip, or scroll
+    /// tracking. The hook controls appearance only. Base lays out a column
+    /// around the result to fill the group's slot and leave room for content
+    /// below the tabs. To get the painted bounds, attach `on_prepaint` here and
+    /// identify the group with [`TabGroupContext::node`].
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         div().id("tab-group")
     }
@@ -962,7 +940,7 @@ pub trait TabGroupRenderer: 'static {
     }
 }
 
-/// The renderer a group starts with: the displayed panel and nothing else.
+/// The default renderer draws only the displayed panel.
 pub(crate) struct BareTabGroup;
 
 impl TabGroupRenderer for BareTabGroup {
@@ -1099,8 +1077,8 @@ mod tests {
         assert_eq!(seen, (2, 0, false));
     }
 
-    /// A panel hidden while it holds the displayed slot is still the panel
-    /// told it is active; only what gets drawn falls back to a visible one.
+    /// A hidden panel in the active slot still receives the activation. Only
+    /// rendering falls back to a visible panel.
     #[gpui::test]
     fn a_hidden_displayed_panel_is_still_the_active_one(cx: &mut TestAppContext) {
         let log = log_of();
@@ -1188,8 +1166,8 @@ mod tests {
         assert_eq!(locked, (false, false));
     }
 
-    /// Zooming is a lock of its own: a zoomed group fills the dock, so there
-    /// is nothing beside it to drop against.
+    /// Zoom locks the group because it fills the dock and leaves nowhere else
+    /// to drop.
     #[gpui::test]
     fn a_zoomed_group_takes_no_drops(cx: &mut TestAppContext) {
         let log = log_of();
@@ -1374,8 +1352,8 @@ mod tests {
         );
     }
 
-    /// The indicator is hit state, not a latch: a drag cancelled while
-    /// hovering must not leave the placeholder painted.
+    /// Canceling a drag during hover must clear the placeholder. It reflects
+    /// only the current hit.
     #[gpui::test]
     fn the_indicator_is_withheld_when_no_drag_is_in_flight(cx: &mut TestAppContext) {
         let log = log_of();
@@ -1467,9 +1445,8 @@ mod tests {
         );
     }
 
-    /// A real drag over a locked group must resolve nothing: base installs no
-    /// drop handling on one, so the placement is never computed and the layout
-    /// tree is never asked to move anything.
+    /// Base installs no drop handling on a locked group. A real drag over the
+    /// group must neither compute a placement nor ask the tree to move a panel.
     #[gpui::test]
     fn a_drag_over_a_locked_group_resolves_nothing(cx: &mut TestAppContext) {
         let (group, _calls, cx) = build_skinned_group(&["a", "b"], cx);
@@ -1731,8 +1708,7 @@ mod tests {
         );
     }
 
-    /// The composition contract every later renderer copies: which hooks base
-    /// calls, and in what order.
+    /// Check which renderer hooks Base calls and in what order.
     #[gpui::test]
     fn the_renderer_composes_frame_then_tab_bar_then_content(cx: &mut TestAppContext) {
         let (_group, calls, cx) = build_skinned_group(&["a"], cx);
@@ -1760,9 +1736,8 @@ mod tests {
         );
     }
 
-    /// The drop listeners must sit on the content frame, not the outer frame:
-    /// a drag over the group resolves against the content frame's own bounds,
-    /// which the skin — not base — decides.
+    /// Attach the drop listeners to the content frame rather than the outer
+    /// frame. Drags resolve against the content bounds set by the skin.
     #[gpui::test]
     fn the_content_frame_is_what_a_drag_is_measured_against(cx: &mut TestAppContext) {
         let (group, calls, cx) = build_skinned_group(&["a", "b"], cx);

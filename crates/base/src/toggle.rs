@@ -171,9 +171,8 @@ impl RenderOnce for Toggle {
         self.base
             .test_support()
             .role(Role::Button)
-            // Match Button's neutral control geometry: a fixed-size toggle
-            // centers ordinary content, while callers still own its size,
-            // spacing and visual treatment.
+            // Center content in fixed-size toggles as Button does. Callers
+            // control size, spacing, and appearance.
             .flex()
             .items_center()
             .justify_center()

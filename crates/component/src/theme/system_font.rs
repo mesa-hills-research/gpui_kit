@@ -1,24 +1,22 @@
 //! Keeps the theme's UI family on the font GPUI actually draws it with.
 //!
-//! The default UI family is the virtual `.SystemUIFont`, which GPUI maps to a
-//! platform name and, when that name is not installed, resolves through its
-//! own fallback stack. The fallback works, but it is paid for on every text
-//! run of every frame: the failed lookup is cached as an error that is
-//! formatted and allocated again each time it is hit, once per entry of the
-//! stack that is missing too. On Linux the mapped name is one most desktops
-//! do not ship, so this is the common case there.
+//! GPUI maps the virtual default `.SystemUIFont` to a platform family name. If
+//! the family is missing, GPUI tries its fallback list. Most Linux desktops
+//! lack the mapped font.
 //!
-//! This probe asks GPUI once which family `.SystemUIFont` lands on and, when
-//! that is an installed family rather than the system font itself, names it
-//! on the theme directly, so every later lookup hits the cache and the text
-//! is drawn exactly as before. A family the application or a theme file
-//! chose explicitly is used as-is.
+//! Each missing family adds work to every text run in every frame. GPUI caches
+//! the failed lookup but allocates and formats the error again on each cache
+//! hit, including for missing fallbacks.
 //!
-//! GPUI panics when neither `.SystemUIFont` nor any family of its fallback
-//! stack is installed. On the web the text system starts with no fonts at
-//! all and only sees the ones the application adds, usually after `init`, so
-//! the probe does nothing while no font is installed: there would be nothing
-//! to name anyway.
+//! This probe asks GPUI once which family `.SystemUIFont` resolves to. If GPUI
+//! uses an installed fallback, the theme names it directly. Later lookups hit
+//! the cache without changing how text appears. Explicit choices from an
+//! application or theme file are used as given.
+//!
+//! GPUI panics if neither `.SystemUIFont` nor any fallback family is installed.
+//! On the web, the text system starts empty and sees only fonts the application
+//! adds, usually after `init`. The probe skips the lookup until there is a font
+//! to resolve.
 
 use std::sync::OnceLock;
 
@@ -34,8 +32,8 @@ const SYSTEM_UI_FONT: &str = ".SystemUIFont";
 /// change while it runs.
 static RESOLVED: OnceLock<SharedString> = OnceLock::new();
 
-/// The UI family of a theme that names none: the installed family
-/// `.SystemUIFont` resolves to once that is known, else `.SystemUIFont`.
+/// If the theme specifies no UI family, use the installed family that
+/// `.SystemUIFont` resolves to. Until it's known, use `.SystemUIFont`.
 pub(super) fn default_font_family() -> SharedString {
     RESOLVED
         .get()
@@ -65,8 +63,8 @@ pub(super) fn resolve_default_font(cx: &mut App) {
     cx.global_mut::<super::Theme>().font_family = family;
 }
 
-/// The family to name instead of `requested`: the one GPUI resolved it to,
-/// when that is a different, installed family.
+/// Replace `requested` with the family GPUI resolved only if it's different and
+/// installed.
 fn substitute(
     requested: &str,
     resolved: Option<&str>,

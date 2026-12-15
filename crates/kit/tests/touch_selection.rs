@@ -67,9 +67,9 @@ impl Render for Text {
     }
 }
 
-/// A screen that shows its text through a cached view, the way a dock shows
-/// its panels: a frame in which only the overlay changed replays the text
-/// from the cache instead of painting it.
+/// A screen with a cached text view like the panels in a dock. When only the
+/// overlay changes, GPUI replays the text from the cache instead of repainting
+/// it.
 struct CachedScreen {
     text: Entity<Text>,
 }
@@ -119,8 +119,8 @@ fn tall_screen(cx: &mut TestAppContext) -> WindowHandle<Root> {
     .0
 }
 
-/// A finger's double tap: the touch is offered as a drag first, as GPUI
-/// does, then arrives as a two-click press.
+/// Simulates a double tap. GPUI offers the touch as a drag before delivering a
+/// two-click press.
 fn double_tap(window: &mut Window, cx: &mut gpui::App, position: Point<Pixels>) {
     window.dispatch_event(
         TouchDragEvent {
@@ -214,9 +214,9 @@ fn cached_screen(cx: &mut TestAppContext) -> WindowHandle<Root> {
     .0
 }
 
-/// A frame as the app draws one: what is not dirty is replayed from the
-/// cache. `render_frame` refreshes the window first, which paints everything
-/// afresh and would hide what a cached view does.
+/// Draws one frame with cached content for unchanged views. `render_frame`
+/// would refresh the window and repaint everything, hiding the effect of
+/// caching.
 fn frame(window: &mut Window, cx: &mut gpui::App) {
     window.draw(cx).clear(cx);
 }
@@ -527,8 +527,8 @@ fn the_first_move_after_taking_a_handle_is_not_lost(cx: &mut TestAppContext) {
         let snapshot = input.read(cx).touch_selection().unwrap();
         let start = end_knob(&snapshot);
         let far_right = point(input_bounds.right() - px(8.), start.y);
-        // No frame between the three phases: the drag begins, moves and ends
-        // before the handles could re-render around it.
+        // The drag begins, moves, and ends before another frame can redraw the
+        // handles.
         for (phase, position) in [
             (TouchPhase::Started, start),
             (TouchPhase::Moved, far_right),

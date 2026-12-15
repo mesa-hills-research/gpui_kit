@@ -168,11 +168,11 @@ impl TabBar {
 
     /// Set the on_click callback of the TabBar, the first parameter is the index of the clicked tab.
     ///
-    /// When this is set, the children's on_click will be ignored.
+    /// This handler replaces the children's `on_click` handlers.
     ///
-    /// Enter or Space on the focused tab calls it too. Tab reaches the bar on
-    /// its selected tab, the arrow keys and Home and End move focus between
-    /// the enabled tabs, and moving focus leaves the selection alone.
+    /// Enter or Space calls the handler for the focused tab. Tab moves focus to
+    /// the selected tab. The arrow keys, Home, and End move focus among enabled
+    /// tabs without changing the selection.
     pub fn on_click<F>(mut self, on_click: F) -> Self
     where
         F: Fn(&usize, &mut Window, &mut App) + 'static,
@@ -183,10 +183,9 @@ impl TabBar {
 
     /// Render the sliding indicator element for animated tab switching.
     ///
-    /// Returns the indicator element together with the current animation
-    /// `epoch`, which increments on every tab switch. Tabs key their own
-    /// transitions (e.g. text color fade) on this epoch so they restart in sync
-    /// with the indicator slide.
+    /// Return the indicator and the current animation `epoch`. Each tab switch
+    /// increments the epoch. Tabs key their transitions to it so the text color
+    /// fade and other effects restart with the indicator slide.
     fn render_indicator(
         &self,
         bounds_rc: &Option<Rc<RefCell<TabIndicatorBounds>>>,
@@ -213,7 +212,8 @@ impl TabBar {
         let anim_params = window.use_keyed_state(anim_key, cx, |_, _| (px(0.), px(0.), 0u64));
         let initialized = window.use_keyed_state(init_key, cx, |_, _| false);
 
-        // First frame: trigger re-render to capture bounds via on_prepaint
+        // Render again after the first frame to capture bounds in
+        // `on_prepaint`.
         if !*initialized.read(cx) {
             initialized.update(cx, |v, _| *v = true);
         }
@@ -483,9 +483,9 @@ impl RenderOnce for TabBar {
 
             rendered_tabs.push(if let Some(ref rc) = bounds_rc {
                 let rc = rc.clone();
-                // `tabs-inner` is tracked by `ScrollHandle`, which indexes its
-                // direct children. Keep the indicator inside the first tab so
-                // only logical tabs occupy those indices.
+                // `ScrollHandle` indexes the direct children of `tabs-inner`.
+                // Put the indicator inside the first tab so only tabs occupy
+                // those indices.
                 div()
                     .flex_shrink_0()
                     .map(|mut this| {
@@ -554,8 +554,8 @@ impl RenderOnce for TabBar {
                     .child(
                         h_flex()
                             .id("tabs-inner")
-                            // Fill the bar so tabs can grow into the free space;
-                            // as a scroll container it still shrinks below its content.
+                            // Fill the bar so tabs can grow into free space. As a scroll container
+                            // it can still shrink below the content size.
                             .flex_1()
                             // Keep the scroll viewport inside the wrapper padding so
                             // explicit reveals leave space at both ends of the bar.

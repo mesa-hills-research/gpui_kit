@@ -61,8 +61,8 @@ const DICTATED: &[&str] = &["Meet", "me", "by", "the", "station", "at", "noon."]
 
 /// Completes the word before the caret from [`VOCABULARY`].
 ///
-/// An application ranks with its own model, a dictionary or what the user
-/// typed before; the textarea shows the answer in the order given.
+/// An application can rank suggestions using its own model, a dictionary, or
+/// typing history. The textarea preserves that order.
 struct VocabularyProvider;
 
 impl SuggestionProvider for VocabularyProvider {
@@ -123,8 +123,8 @@ pub struct TextareaStory {
     dictation: Entity<TextareaState>,
     heard: usize,
     attachments: Vec<ComposerAttachment>,
-    /// Counter for attachment ids; `Image::id` is a content hash, so pasting
-    /// the same image twice would collide.
+    /// Counter for attachment IDs. `Image::id` hashes the content, so pasting
+    /// the same image twice would give both attachments the same ID.
     next_attachment_id: u64,
     size: Size,
     _subscriptions: Vec<Subscription>,

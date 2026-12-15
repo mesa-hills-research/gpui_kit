@@ -39,10 +39,10 @@ impl Default for CommandOptions {
     }
 }
 
-/// A command palette: a search field over a filtered list of commands.
+/// A command palette with a search field above a filtered list of commands.
 ///
-/// Entries and rendering policy are configured on each `Command`; interaction
-/// state such as the query and highlighted item lives in [`CommandState`].
+/// Configure the entries and how to render them on each `Command`.
+/// [`CommandState`] tracks the query and the highlighted item.
 ///
 /// ```ignore
 /// let state = cx.new(|cx| CommandState::new(window, cx));
@@ -114,12 +114,13 @@ impl Command {
         self
     }
 
-    /// Keep the query field but toggle the local filtering, default: `true`.
+    /// Set whether the palette filters items locally. Defaults to `true`.
+    /// Changing this setting leaves the query field's visibility unchanged.
     ///
-    /// Turn it off when an external source already answers the query, such as
-    /// an async search: every supplied item stays visible, the query still
-    /// reports through [`Self::on_query`], and a query change hands the
-    /// highlight back to the first item instead of a local textual match.
+    /// Turn off local filtering if an external source already filters the
+    /// results, for example in an async search. All supplied items stay
+    /// visible. When the query changes, [`Self::on_query`] still runs and the
+    /// highlight returns to the first item instead of a local text match.
     pub fn filterable(mut self, filterable: bool) -> Self {
         self.filterable = filterable;
         self
@@ -191,16 +192,16 @@ impl Command {
         self
     }
 
-    /// Set the max height of the list, default: 18.75rem (300px).
+    /// Set the maximum list height. Defaults to 18.75rem (300px).
     pub fn max_h(mut self, height: impl Into<DefiniteLength>) -> Self {
         self.options.max_h = height.into();
         self
     }
 
-    /// Set whether to draw the surrounding border and rounding, default: `true`.
+    /// Set whether to draw a border and round the corners. Defaults to `true`.
     ///
-    /// Turn it off when the palette already sits inside a frame of its own,
-    /// such as a [`crate::Dialog`].
+    /// Turn this off if a [`crate::Dialog`] or another container already frames
+    /// the palette.
     pub fn bordered(mut self, bordered: bool) -> Self {
         self.options.bordered = bordered;
         self

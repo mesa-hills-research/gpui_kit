@@ -1,6 +1,6 @@
-//! Reading the text the way Vim does: lines without their line breaks,
-//! character classes for words, and a cursor that steps over characters and
-//! line ends like Vim's.
+//! Vim treats lines separately from their line breaks and uses character
+//! classes to identify words. The cursor steps over characters and line ends
+//! as Vim's cursor does.
 //!
 //! Offsets are byte offsets into the rope. A line's end is the offset of its
 //! line break, `\n` or `\r\n`, which is where Vim's cursor sits "on the end of
@@ -109,8 +109,8 @@ pub(super) fn indentation(text: &Rope, row: usize) -> String {
     text.slice(start..first_non_blank(text, row)).to_string()
 }
 
-/// The start of the row's last character, or the row's start when it is
-/// empty: where normal mode's caret stops.
+/// Normal mode stops at the start of the row's last character or at the row
+/// start if it's empty.
 pub(super) fn last_char(text: &Rope, row: usize) -> usize {
     let start = line_start(text, row);
     let end = line_end(text, row);
@@ -121,8 +121,8 @@ pub(super) fn last_char(text: &Rope, row: usize) -> usize {
     }
 }
 
-/// Where normal mode puts a caret at `offset`: on a character, never on a
-/// line's end unless the line is empty.
+/// Place the normal-mode caret at `offset` on a character. Only empty lines
+/// allow the caret at the line end.
 pub(super) fn normal_offset(text: &Rope, offset: usize) -> usize {
     let offset = clip(text, offset);
     let row = row(text, offset);
@@ -179,9 +179,9 @@ pub(super) fn rows_text(text: &Rope, rows: &Range<usize>) -> String {
     lines
 }
 
-/// Vim's character classes for moving by word: 0 for blanks, 1 for
-/// punctuation, 2 for word characters and further classes for scripts that
-/// form words of their own. Every non-blank is one class for WORDs.
+/// For word motions Vim assigns class 0 to blanks, 1 to punctuation, 2 to word
+/// characters, and additional classes to scripts that form their own words. For
+/// WORD motions, all nonblank characters share one class.
 pub(super) fn class(c: char, big: bool) -> u8 {
     if c.is_whitespace() {
         return 0;
@@ -205,8 +205,8 @@ pub(super) fn is_word_char(c: char) -> bool {
     class(c, false) >= 2
 }
 
-/// A cursor that moves like Vim's: over each character of a line, onto the
-/// line's end, then to the start of the next line.
+/// A Vim cursor steps through each character, onto the line end, and then to
+/// the start of the next line.
 #[derive(Clone)]
 pub(super) struct Cursor<'a> {
     text: &'a Rope,
@@ -226,7 +226,7 @@ pub(super) enum Step {
     LineEnd,
     /// Moved to another line.
     Line,
-    /// Could not move: the start or end of the text.
+    /// The cursor can't move past the start or end of the text.
     Edge,
 }
 
@@ -295,8 +295,8 @@ impl<'a> Cursor<'a> {
         Step::Edge
     }
 
-    /// Step back, as Vim's `dec()`: from a line's start onto the end of the
-    /// line before.
+    /// Step backward as Vim's `dec()` does. From a line start, move to the
+    /// previous line's end.
     pub(super) fn dec(&mut self) -> Step {
         if self.offset > self.start {
             self.offset = prev_offset(self.text, self.offset).max(self.start);

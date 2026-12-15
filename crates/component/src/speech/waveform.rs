@@ -16,12 +16,13 @@ const GAP_RATIO: f32 = 2.5;
 
 /// A live waveform of a [`SpeechState`]'s input levels.
 ///
-/// Each level is a bar that grows up and down from the midline, and silence is
-/// a dot. The newest level enters at the trailing edge and older ones scroll
-/// toward the leading edge at a steady pace while audio is captured, so the
-/// trail grows from the trailing edge until it fills the width. Before any
-/// audio, nothing is drawn. With reduced motion the bars still show each level
-/// but do not scroll between them.
+/// Each level appears as a bar extending above and below the midline. A dot
+/// represents silence. Nothing appears until audio arrives.
+///
+/// During capture, new levels enter at the trailing edge. Older levels scroll
+/// steadily toward the leading edge while the trail grows to fill the width.
+/// With reduced motion, each level still appears but the bars do not scroll
+/// between levels.
 ///
 /// The bars scroll as they paint, so the view the waveform is in draws once
 /// per level (every 80 ms) rather than at every frame. A cached view that holds
@@ -73,19 +74,18 @@ impl Styled for SpeechWaveform {
 impl RenderOnce for SpeechWaveform {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let height = self.height();
-        // Bars thicken with the waveform so a tall one does not read as hairlines,
-        // and stand apart so a run of silence reads as a row of dots.
+        // Thicken the bars as the waveform grows taller to avoid hairlines.
+        // Leave gaps so silence looks like a row of dots.
         let bar = (height * 0.125).round().clamp(px(2.), px(4.));
         let gap = (bar * GAP_RATIO).round();
         let state_id = self.state.entity_id();
         let state = self.state.read(cx);
         let capturing = state.status().is_capturing();
         let levels: Vec<f32> = state.levels().collect();
-        // The bars follow an even clock rather than the arrival of each level,
-        // which comes in uneven bursts. The newest bar slides in from just past
-        // the trailing edge, so the waveform scrolls without stepping or
-        // stalling. Without motion, and once no level has arrived for long
-        // enough that the playhead rests, the newest bar sits at the edge.
+        // Levels arrive in bursts. Move the bars at a steady pace instead so
+        // scrolling doesn't step or stall. The newest bar slides in from just
+        // beyond the trailing edge. Keep it at the edge when motion is off or
+        // the playhead has come to rest after a gap in arrivals.
         let now = cx.background_executor().now();
         let motion = state
             .session_id()
@@ -169,10 +169,10 @@ impl RenderOnce for SpeechWaveform {
     }
 }
 
-/// One run of the bars' motion, from a level's arrival until the bars rest.
-/// The window keeps a run's start under its element id, so the id names the
-/// state, its session and the level. Waveforms of different states, and the
-/// sessions of one state, never share a start.
+/// The bars animate from a level's arrival until they come to rest. The window
+/// stores the start time under an element ID that identifies the state,
+/// session, and level. Separate states and sessions must have independent start
+/// times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MotionRun {
     state: EntityId,
@@ -203,12 +203,14 @@ fn capsule(rect: Bounds<Pixels>) -> Option<Path<Pixels>> {
     path.build().ok()
 }
 
-/// The bars for `levels` (oldest first) in `bounds`, from the newest, which
-/// sits at the trailing edge, to older ones a step apart toward the leading
-/// edge. Each is centered on the midline and at least as tall as it is wide. A
-/// bar past the leading edge is left out unless moving the bars up to `lead`
-/// steps toward the trailing edge brings it into view. Only levels that exist
-/// are drawn, so a short history leaves the leading part empty.
+/// Draw bars for `levels` in `bounds`. The input starts with the oldest level.
+/// Draw the newest at the trailing edge and space earlier bars one step apart
+/// toward the leading edge. Center each bar on the midline and make it at least
+/// as tall as it is wide.
+///
+/// Skip bars past the leading edge unless moving them toward the trailing edge
+/// by up to `lead` steps would bring them into view. Draw only recorded levels
+/// so a short history leaves space at the leading edge.
 fn bar_rects(
     bounds: Bounds<Pixels>,
     levels: &[f32],
@@ -377,7 +379,7 @@ mod tests {
 
         /// A window whose cached pane shows the waveform of a state that is
         /// listening and has had one level. Returns the window, the state's audio
-        /// sink and the pane's draw count.
+        /// sink, and the pane's draw count.
         fn listening(
             cx: &mut TestAppContext,
         ) -> (WindowHandle<PaneWindow>, AudioSink, Rc<Cell<usize>>) {
@@ -443,8 +445,9 @@ mod tests {
             (renders.get() - before, asked)
         }
 
-        /// The waveform scrolls at every frame without drawing the view it is in,
-        /// which draws once per level, with motion or without.
+        /// Checks that a moving waveform scrolls every frame without redrawing
+        /// its parent view each time. With or without motion, the parent should
+        /// render at most once per level.
         #[gpui::test]
         fn a_listening_waveform_draws_its_view_once_per_level(cx: &mut TestAppContext) {
             let (window, audio, renders) = listening(cx);
@@ -466,8 +469,8 @@ mod tests {
         #[gpui::test]
         fn a_stalled_waveform_comes_to_rest_and_moves_again(cx: &mut TestAppContext) {
             let (window, audio, _) = listening(cx);
-            // Half a second with no audio after the first level, whose bar comes to
-            // rest 140 ms after it arrived.
+            // Wait half a second after the first level without sending more
+            // audio. The first bar comes to rest after 140 ms.
             let asked: Vec<bool> = (0..30).map(|_| next_frame(window, cx)).collect();
             assert!(asked[..5].iter().all(|asked| *asked), "{asked:?}");
             assert!(asked[15..].iter().all(|asked| !asked), "{asked:?}");

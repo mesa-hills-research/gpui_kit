@@ -174,8 +174,9 @@ impl SettingPage {
         if let Some(group_ix) = scroll_group_ix
             && let Some(visible_ix) = group_indices.iter().position(|&ix| ix == group_ix)
         {
-            // Scroll by index: after a page switch the list is rebuilt unmeasured,
-            // and `scroll_to_reveal_item` would resolve to the top.
+            // Scroll by index after switching pages. The rebuilt list hasn't
+            // been measured yet, so `scroll_to_reveal_item` would jump to the
+            // top.
             list_state.scroll_to(ListOffset {
                 item_ix: visible_ix,
                 offset_in_item: px(0.),

@@ -260,8 +260,8 @@ impl RenderOnce for Marker {
             )
             .refine_style(&self.style);
 
-        // `role` lives on the stateful element: accessibility nodes need the
-        // stable identity that only an element id provides.
+        // Set `role` on the stateful element. Accessibility nodes need an
+        // element ID for stable identity.
         match (self.id, role) {
             (Some(id), RoleOverride::Role(role)) => row.id(id).role(role).into_any_element(),
             (Some(id), _) => row.id(id).into_any_element(),
@@ -398,8 +398,8 @@ impl RenderOnce for MarkerContent {
 
         let content = div()
             .min_w_0()
-            // Between separator lines the label keeps its own width so the
-            // lines take the rest; elsewhere it may shrink and wrap.
+            // Between separators, the label keeps its width and the lines fill
+            // the remaining space. Elsewhere the label can shrink and wrap.
             .when(self.separator, |this| this.flex_none())
             .map(|this| match self.alignment {
                 MarkerAlignment::Start => this.text_left(),
@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn test_marker_resolved_alignment() {
-        // Unset: only the separator centers its label.
+        // By default, only the separator centers its label.
         assert_eq!(Marker::new().resolved_alignment(), MarkerAlignment::Start);
         assert_eq!(
             Marker::new()

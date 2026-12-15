@@ -37,7 +37,7 @@ impl InlineMetrics {
     }
 }
 
-/// Geometry can be cloned during wrapping; the frame's element is consumed once.
+/// Wrapping can clone the geometry but consumes the frame's element only once.
 #[derive(Clone)]
 pub(super) struct MeasuredInlineObject {
     pub metrics: InlineMetrics,
@@ -48,8 +48,8 @@ pub(super) struct MeasuredInlineObject {
 }
 
 impl MeasuredInlineObject {
-    /// Must run before entering a GPUI measured-layout callback: native element
-    /// layout itself uses the window's layout engine.
+    /// Measures the object. Call this before entering a GPUI measured-layout
+    /// callback because native element layout uses the window's layout engine.
     pub fn measure(
         text: &str,
         presentation: Option<InlineElement>,
@@ -105,8 +105,8 @@ impl MeasuredInlineObject {
     }
 
     pub fn fit_text(mut self, width: Option<Pixels>) -> Self {
-        // GPUI has no general subtree scale. Only our own plain-text fallback
-        // can be proportionally fitted; custom elements retain their real size.
+        // GPUI can't scale an arbitrary subtree. Only the plain-text fallback
+        // can scale to fit. Custom elements keep their actual sizes.
         if self.content.is_none() {
             let scale = width.map_or(1., |width| {
                 (width.max(Pixels::ZERO) / self.metrics.size.width).min(1.)

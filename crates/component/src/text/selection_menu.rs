@@ -1,4 +1,4 @@
-//! The right-click menu of selectable text.
+//! The context menu for selectable text.
 
 use std::rc::Rc;
 
@@ -8,37 +8,37 @@ use rust_i18n::t;
 
 use crate::{input::ContextMenuStyle, native_menu::NativeMenu};
 
-/// What the context menu of selectable text opened on, the window's
-/// selection and what the text under the pointer can do.
+/// The window's text selection and the actions supported by the text under the
+/// pointer.
 ///
-/// A right-click on a selectable [`super::TextView`] or
-/// [`gpui_base::SelectableText`] opens the menu, and so do Shift-F10 and the
-/// Menu key in a focused text view. The menu shows in the application's
-/// [`ContextMenuStyle`], set with [`ContextMenuStyle::set_app_default`].
+/// Right-click a selectable [`super::TextView`] or
+/// [`gpui_base::SelectableText`] to open the menu. In a focused text view,
+/// Shift+F10 and the Menu key also open it. Set the application's
+/// [`ContextMenuStyle`] with [`ContextMenuStyle::set_app_default`].
 pub struct TextSelectionMenuTarget {
     request: TextSelectionMenuRequest,
 }
 
 impl TextSelectionMenuTarget {
-    /// Where the menu opens, in window coordinates.
+    /// Returns the menu position in window coordinates.
     pub fn position(&self) -> Point<Pixels> {
         self.request.position()
     }
 
-    /// The selected text, as Copy and Cmd-C or Ctrl-C copy it, across every
-    /// row and view the selection spans and with a blank line between
-    /// paragraphs. It is empty when nothing is selected.
+    /// Returns the text that Copy, Cmd+C, or Ctrl+C would place on the
+    /// clipboard. It spans all selected rows and views and separates paragraphs
+    /// with a blank line. Returns an empty string if nothing is selected.
     pub fn selected_text(&self) -> &SharedString {
         self.request.selected_text()
     }
 
-    /// Whether any text is selected.
+    /// Returns whether any text is selected.
     pub fn has_selection(&self) -> bool {
         self.request.has_selection()
     }
 
-    /// Add Copy, disabled when nothing is selected, then Select All when the
-    /// text the menu opened on can select all of itself, as a text view can.
+    /// Adds Copy and disables it if nothing is selected. Then adds Select All
+    /// if the target supports it, as a text view does.
     pub fn standard_items(&self, menu: NativeMenu) -> NativeMenu {
         let menu = menu.menu_with_disabled(
             t!("Input.Copy"),
@@ -57,22 +57,20 @@ impl TextSelectionMenuTarget {
 type MenuBuilder =
     Rc<dyn Fn(NativeMenu, &TextSelectionMenuTarget, &mut Window, &mut App) -> NativeMenu>;
 
-/// The builder [`TextSelectionMenu::set_builder`] set.
+/// The builder registered with [`TextSelectionMenu::set_builder`].
 struct TextSelectionMenuBuilder(MenuBuilder);
 
 impl Global for TextSelectionMenuBuilder {}
 
-/// The context menu of selectable text, for the whole application.
+/// The application-wide context menu for selectable text.
 ///
-/// It shows Copy and Select All (see
-/// [`TextSelectionMenuTarget::standard_items`]) in the application's
-/// [`ContextMenuStyle`].
+/// By default the menu uses [`TextSelectionMenuTarget::standard_items`] for
+/// Copy and Select All. It follows the application's [`ContextMenuStyle`].
 pub struct TextSelectionMenu;
 
 impl TextSelectionMenu {
-    /// Build the menu with `builder`, which receives an empty menu and
-    /// returns the one to show, for example the standard items with the
-    /// application's own after them:
+    /// Sets the menu builder. It receives an empty menu and returns the menu to
+    /// display. For example, add a custom action after the standard items:
     ///
     /// ```ignore
     /// TextSelectionMenu::set_builder(
@@ -86,7 +84,8 @@ impl TextSelectionMenu {
     /// );
     /// ```
     ///
-    /// An empty menu shows nothing. Setting a builder again replaces it.
+    /// Returning an empty menu hides it. Calling `set_builder` again replaces
+    /// the previous builder.
     pub fn set_builder(
         builder: impl Fn(NativeMenu, &TextSelectionMenuTarget, &mut Window, &mut App) -> NativeMenu
         + 'static,
@@ -100,7 +99,7 @@ pub(crate) fn init(cx: &mut App) {
     TextSelection::on_context_menu(show, cx);
 }
 
-/// Show the menu `request` asks for.
+/// Shows the requested context menu.
 fn show(request: &TextSelectionMenuRequest, window: &mut Window, cx: &mut App) {
     let target = TextSelectionMenuTarget {
         request: request.clone(),

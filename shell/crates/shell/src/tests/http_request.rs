@@ -104,8 +104,8 @@ export default class Probe extends View {
 }
 "#;
 
-/// A regression here would silently turn OAuth token exchanges into GETs, or
-/// drop bearer credentials before they leave the capability-gated boundary.
+/// Checks that an OAuth token exchange keeps its POST body and bearer
+/// credentials when it passes through the capability check.
 #[gpui::test]
 fn fetch_posts_string_bodies_with_custom_headers(cx: &mut TestAppContext) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("HTTP listener");
@@ -144,10 +144,9 @@ fn fetch_posts_string_bodies_with_custom_headers(cx: &mut TestAppContext) {
     server.join().expect("HTTP server");
 }
 
-/// A method is not a short list. Which methods may reach which host is the
-/// capability policy's decision, and it already takes the method -- so `fetch`
-/// parses one rather than choosing from two, and a REST API that updates with
-/// `PUT` is reachable without a second policy to keep in step with the first.
+/// Checks that `fetch` accepts methods beyond GET and POST. It parses the method
+/// and leaves the decision to the capability policy for the target host. A REST
+/// client can use PUT without a second list of allowed methods in `fetch`.
 #[gpui::test]
 fn fetch_sends_any_http_method(cx: &mut TestAppContext) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("HTTP listener");
@@ -175,8 +174,7 @@ fn fetch_sends_any_http_method(cx: &mut TestAppContext) {
     server.join().expect("HTTP server");
 }
 
-/// What is refused is a string that is not a method at all, and it is refused
-/// before anything reaches the network.
+/// Checks that `fetch` rejects malformed methods before sending a request.
 #[gpui::test]
 fn fetch_refuses_a_method_that_is_not_one(cx: &mut TestAppContext) {
     let source = BAD_METHOD_PROBE.replace("__URL__", "http://127.0.0.1:9/groups");

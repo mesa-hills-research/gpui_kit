@@ -1,28 +1,25 @@
-//! What a script application is allowed to do.
+//! A script's permissions come from the host or a plugin manifest (§18.1).
 //!
-//! The default set is empty: a script gets no file, process, network, storage or
-//! clipboard access until the host grants it. Grants come from a plugin manifest
-//! (§18.1) or directly from the embedding application.
+//! `Capabilities::default()` grants no file, process, network, persistent
+//! storage, clipboard, or exit access. A plugin manifest has different
+//! defaults. For example, a plugin can use its own storage unless the manifest
+//! disables it.
 
 use std::path::{Path, PathBuf};
 
 use cap_std::{ambient_authority, fs::Dir};
 
-/// Whether a script may hand `url` to the system URL opener.
-///
-/// One rule for every route out: `Link.href`, `cx.open_url`, and a link in
-/// `TextView` content. The scheme check is the part that matters. Without it
-/// any of them becomes a way to hand an arbitrary URI to whatever handler the
-/// desktop has registered for its scheme, which is a considerably larger thing
-/// than opening a page.
+/// Allows `Link.href`, `cx.open_url`, and links in `TextView` content to open
+/// HTTP or HTTPS URLs with a host. Restrict the scheme so scripts can't invoke
+/// arbitrary URI handlers registered on the desktop.
 pub(crate) fn is_openable_url(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|parsed| {
         matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
     })
 }
 
-/// A capability grant. Every field is private so adding a capability later is
-/// not a breaking change for embedders.
+/// A capability grant. Private fields let the shell add capabilities without
+/// breaking host code.
 #[derive(Clone, Debug, Default)]
 pub struct Capabilities {
     read_roots: Vec<PathBuf>,
@@ -36,11 +33,12 @@ pub struct Capabilities {
     exit: bool,
 }
 
-/// A scheme-, effective-port-, method-, and path-scoped HTTP grant for one host.
+/// HTTP access to one host restricted by scheme, effective port, method, and
+/// path.
 ///
-/// This is deliberately separate from [`Capabilities::network_hosts`]: a
-/// plugin may read one REST resource without gaining TCP or WebSocket access to
-/// the same host, or permission to POST to another path on it.
+/// This grant is independent of [`Capabilities::network_hosts`]. A plugin can
+/// read one REST resource without gaining TCP or WebSocket access to the same
+/// host or permission to POST to another path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpRequestGrant {
     scheme: String,
@@ -179,7 +177,7 @@ impl Capabilities {
         self
     }
 
-    /// Whether script may ask its host to exit.
+    /// Sets whether the script can ask its host to exit.
     pub fn exit(mut self, allowed: bool) -> Self {
         self.exit = allowed;
         self
@@ -205,8 +203,8 @@ impl Capabilities {
         &self.execute
     }
 
-    /// Whether any filesystem write is permitted at all. `os.remove` and
-    /// friends need this before their path is even resolved.
+    /// Returns whether the script has any filesystem write access. Operations
+    /// like `os.remove` check this before resolving the path.
     pub fn has_write_access(&self) -> bool {
         !self.write_roots.is_empty()
     }
@@ -229,8 +227,8 @@ impl Capabilities {
             .any(|allowed| allowed.eq_ignore_ascii_case(host))
     }
 
-    /// Whether an HTTP request is permitted by either a legacy unrestricted
-    /// host grant or a scoped HTTP grant.
+    /// Returns whether a legacy unrestricted host grant or a scoped HTTP grant
+    /// permits this request.
     pub fn may_request(
         &self,
         scheme: &str,
@@ -246,23 +244,13 @@ impl Capabilities {
                 .any(|grant| grant.allows(scheme, host, port, method, path))
     }
 
-    /// Opens the granted directory a path belongs to, and the path within it.
+    /// Returns an open directory and a path relative to it for a permitted
+    /// file operation.
     ///
-    /// The caller gets a **capability**, not a string: a directory handle that
-    /// refuses to resolve outside itself, plus the path to use against it. Every
-    /// operation then goes through that handle, so no name is resolved twice and
-    /// there is no window between deciding a path is allowed and using it.
-    ///
-    /// That is the whole point, and the reason this replaced a resolver that
-    /// returned a `PathBuf`. The old one compared strings; the one before *that*
-    /// compared strings and then canonicalized, which caught a link that was
-    /// already there and not one swapped in afterwards. `std` cannot express the
-    /// difference — `cap-std` can, because a `Dir` carries the authority instead
-    /// of describing it.
-    ///
-    /// The same resolver serves the `fs` modules, the capability-gated `os.*`
-    /// functions and the asset source, so there is no second path policy to keep
-    /// in sync.
+    /// The `fs` modules perform the operation through the `cap-std` directory
+    /// handle. Checking a path and then opening it separately would let a
+    /// symlink change the destination between the two steps. `Dir` enforces
+    /// the directory boundary during the operation.
     pub(crate) fn open(&self, path: &Path, access: Access) -> Result<Grant, CapabilityError> {
         let roots = match access {
             Access::Read => &self.read_roots,
@@ -273,28 +261,24 @@ impl Capabilities {
         }
 
         for root in roots {
-            // Resolved the same way a path is, because a granted directory need
-            // not exist yet and a root reached through a link — `/var` on macOS
-            // — must agree with a path that was not.
+            // Resolve any existing prefix even if the granted directory is
+            // missing.
             let Some(resolved) = resolved_root(root) else {
                 continue;
             };
 
-            // An absolute path is allowed if it is already inside a root, so it
-            // becomes relative before `Dir` sees it; `Dir` refuses an absolute
-            // path outright, and rightly.
+            // `Dir` requires a relative path. Accept absolute paths only
+            // within a granted root.
             let relative = if path.is_absolute() {
-                // Resolved the same way the root was, or the two disagree about
-                // a directory neither of them left: on macOS a temporary path
-                // reaches `/private/var` through `/var`.
+                // Resolve both paths the same way. For example, `/var` on
+                // macOS links to `/private/var`.
                 let normalized = resolved_root(path).unwrap_or_else(|| normalize(path));
                 match normalized.strip_prefix(&resolved) {
                     Ok(relative) => relative.to_path_buf(),
                     Err(_) => continue,
                 }
             } else {
-                // Lexical first, so the ordinary `../..` is refused with a
-                // sentence about the grant rather than an `errno` from below.
+                // Check traversal here so the error names the grant.
                 let normalized = normalize(&resolved.join(path));
                 match normalized.strip_prefix(&resolved) {
                     Ok(relative) => relative.to_path_buf(),
@@ -302,11 +286,8 @@ impl Capabilities {
                 }
             };
 
-            // A granted directory need not exist yet — an application's data
-            // directory on first run is the ordinary case — and a write grant is
-            // the host saying that directory is the application's. Making it is
-            // honouring the grant, not exceeding it. A *read* grant on a missing
-            // directory has nothing to offer and stays a denial.
+            // A write grant allows creating a missing directory, such as the
+            // application's data directory on first use. A read grant doesn't.
             if access == Access::Write && !resolved.exists() {
                 let _ = std::fs::create_dir_all(&resolved);
             }
@@ -315,10 +296,8 @@ impl Capabilities {
                 continue;
             };
 
-            // `.` and the root itself normalize to nothing, which is a name no
-            // directory has. The root is a legitimate target — listing it is how
-            // a script finds out what it was given — so it gets the name that
-            // means it.
+            // Use `.` instead of an empty relative path for operations on the
+            // root itself, such as listing its contents.
             let relative = if relative.as_os_str().is_empty() {
                 PathBuf::from(".")
             } else {
@@ -390,32 +369,18 @@ impl std::error::Error for CapabilityError {}
 // The installed grant
 // ---------------------------------------------------------------------------
 
-/// Grants the application that is about to be loaded.
+/// Sets the grant on the default [`Policy`](crate::policy) for the next
+/// application. Calls without a more specific policy use that default.
 ///
-/// The grant lives on the default [`Policy`](crate::policy), which is what a
-/// call inherits when nothing narrower is in force. A plugin host that runs
-/// several applications in one runtime builds a policy for each instead of
-/// calling this, so that two plugins can hold two different grants at the same
-/// time.
-///
-/// This is deliberately not a knob on the engine. It used to be one, and an
-/// engine constructed any other way — in a test, in a second embedding — would
-/// then answer the security question differently from the one the host had
-/// configured. A grant is a decision about the *application*, not about the
-/// interpreter, and there is now nowhere for an engine to answer it
-/// differently.
-///
-/// The default is [`Capabilities::default`], which allows nothing.
+/// Grants belong to applications, not engines. A host running several plugins
+/// on one runtime builds a separate policy for each. [`Capabilities::default`]
+/// grants nothing.
 pub(crate) fn install(capabilities: Capabilities) {
     crate::policy::update_default(|policy| policy.with_capabilities(capabilities));
 }
 
-/// A granted directory, and the path to use against it.
-///
-/// Holding the directory open is what makes this a capability rather than a
-/// claim: the handle cannot be made to name something outside itself, so an
-/// operation on it cannot leave the grant however the filesystem changes
-/// underneath.
+/// A directory handle and a path relative to it. Operations use the open
+/// handle so paths stay within the grant even if the filesystem changes.
 #[derive(Debug)]
 pub(crate) struct Grant {
     dir: Dir,
@@ -424,9 +389,7 @@ pub(crate) struct Grant {
 
 impl Grant {
     /// The directory every operation goes through.
-    // Only the symlink tests read the handle apart from the path, and those
-    // are Unix-only — so on Windows this has no caller and `-D warnings` says
-    // so.
+    // Only the Unix symlink tests use the handle by itself.
     #[cfg(all(test, unix))]
     pub(crate) fn dir(&self) -> &Dir {
         &self.dir
@@ -438,26 +401,20 @@ impl Grant {
         &self.relative
     }
 
-    /// What to call the target in a message. Not a path anything opens — the
-    /// handle is — but the words a script needs to recognize what it asked for.
+    /// The relative path for diagnostics. File operations use the handle.
     pub fn describe(&self) -> String {
         self.relative.display().to_string()
     }
 
-    /// Splits into the two halves, for work that moves to another thread.
+    /// Returns the directory handle and relative path for use on another
+    /// thread.
     pub fn into_parts(self) -> (Dir, PathBuf) {
         (self.dir, self.relative)
     }
 }
 
-/// Resolves a root by asking the filesystem, not by trusting the string.
-///
-/// A granted directory need not exist yet, so this cannot simply canonicalize:
-/// it resolves as far as the filesystem goes and keeps the rest verbatim. The
-/// deepest existing ancestor is canonicalized, following every link on the way.
-/// Whatever lies below it does not exist, so none of those components can yet
-/// be a link. A dangling symlink at the boundary is refused rather than guessed
-/// at, because its destination cannot be proven.
+/// Canonicalizes the longest prefix the filesystem can resolve and appends the
+/// rest unchanged. A granted directory may not exist yet.
 fn resolved_root(root: &Path) -> Option<PathBuf> {
     let (resolved, tail) = deepest_resolvable(root)?;
     let mut out = resolved;
@@ -465,12 +422,9 @@ fn resolved_root(root: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Splits a path into its deepest ancestor that resolves, canonicalized, and
-/// the components below it in order.
-///
-/// `canonicalize` fails for a path that does not exist and for one that dangles,
-/// which is exactly the set that has to be walked past — and it follows every
-/// link on the part that does resolve, which is the point.
+/// Returns the canonical path to the deepest resolvable ancestor and the
+/// remaining components in order. If `canonicalize` fails, including on a
+/// dangling symlink, try the parent.
 fn deepest_resolvable(path: &Path) -> Option<(PathBuf, Vec<std::ffi::OsString>)> {
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     let mut current = path.to_path_buf();
@@ -490,8 +444,8 @@ fn deepest_resolvable(path: &Path) -> Option<(PathBuf, Vec<std::ffi::OsString>)>
     Some((resolved, tail))
 }
 
-/// Lexical normalization, which is the cheap half of the check. [`contain`] is
-/// the half that holds when a component is a symlink.
+/// Normalizes the path lexically. The open `Dir` enforces containment when a
+/// component is a symlink.
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -510,8 +464,8 @@ fn normalize(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    /// A real directory, because a grant is now an open handle rather than a
-    /// string: there is nothing to hold onto a path that does not exist.
+    /// A temporary root for grants. The shell needs a real directory to open a
+    /// handle.
     struct Root(PathBuf);
 
     impl Root {
@@ -573,8 +527,8 @@ mod tests {
         assert_eq!(grant.path(), Path::new("nested/items.json"));
     }
 
-    /// An application's data directory does not exist before its first run, and
-    /// a write grant is the host saying that directory is the application's.
+    /// On the first run, the shell may need to create the application's data
+    /// directory before it can write to it.
     #[test]
     fn a_write_grant_materializes_a_root_that_is_not_there_yet() {
         let root = Root::new("missing");
@@ -587,7 +541,7 @@ mod tests {
         assert_eq!(grant.path(), Path::new("settings.json"));
         assert!(inner.is_dir());
 
-        // A read grant has nothing to offer a directory that is not there.
+        // A read grant can't create the directory.
         let reading = Capabilities::new().read_roots([root.0.join("still-not-there")]);
         assert!(reading.open(Path::new("x"), Access::Read).is_err());
     }
@@ -609,18 +563,15 @@ mod tests {
     }
 }
 
-/// Unix-only, and the tests say why rather than the module: creating a symlink
-/// on Windows needs Developer Mode or an elevated process, which CI has neither
-/// of. A test that quietly does nothing when the link cannot be made would pass
-/// while testing nothing, which is worse than not running.
+/// Creating symlinks on Windows requires Developer Mode or elevated
+/// privileges. CI has neither, so run these tests only on Unix.
 #[cfg(all(test, unix))]
 mod symlink_tests {
     use super::*;
 
-    /// A grant is a promise about a *directory*, and a symlink is the oldest
-    /// way to make a path that is lexically inside one point somewhere else.
-    /// These use real files, because the whole question is what the filesystem
-    /// does rather than what the string looks like.
+    /// A test directory with files inside and outside the granted root. A path
+    /// can appear to stay under that root even when a symlink points
+    /// elsewhere.
     struct Sandbox {
         root: PathBuf,
     }
@@ -637,7 +588,7 @@ mod symlink_tests {
             }
         }
 
-        /// Somewhere outside the grant, standing in for `/etc`.
+        /// Creates a directory outside the grant.
         fn outside(&self) -> PathBuf {
             let outside = self.root.join("outside");
             std::fs::create_dir_all(&outside).expect("somewhere outside");
@@ -670,10 +621,8 @@ mod symlink_tests {
         sandbox.link("escape", &outside);
         let capabilities = sandbox.granted();
 
-        // The refusal is at the operation, not at the resolution: the grant
-        // hands back a directory that cannot be made to name anything outside
-        // itself, and that is what a read runs against. Testing the resolution
-        // would be testing the old design.
+        // The path passes validation. The directory handle must reject the
+        // read.
         let grant = capabilities
             .open(Path::new("escape/secret.txt"), Access::Read)
             .expect("lexically inside the root");
@@ -682,7 +631,6 @@ mod symlink_tests {
             "reading through a symlink left the granted root"
         );
 
-        // And an ordinary path still works, which is the point of the grant.
         let ours = capabilities
             .open(Path::new("ours.txt"), Access::Read)
             .expect("a path inside the root");
@@ -716,7 +664,6 @@ mod symlink_tests {
         assert!(made.dir().create_dir_all(made.path()).is_err());
         assert!(!outside.join("planted").exists());
 
-        // A new file directly in the root is still allowed.
         let ours = capabilities
             .open(Path::new("new.txt"), Access::Write)
             .expect("a path inside the root");
@@ -725,23 +672,20 @@ mod symlink_tests {
             .expect("our own file");
     }
 
-    /// The case that check-then-use could never cover: the link appears *after*
-    /// the path was judged. A handle cannot be talked out of its directory, so
-    /// the timing stops mattering.
+    /// Checks that the directory handle still enforces the grant when a
+    /// symlink appears after path validation.
     #[test]
     fn a_symlink_planted_after_the_check_is_still_refused() {
         let sandbox = Sandbox::new("toctou");
         let outside = sandbox.outside();
         let capabilities = sandbox.granted();
 
-        // Judged while `escape` is an ordinary missing name.
+        // The name `escape` doesn't exist yet.
         let grant = capabilities
             .open(Path::new("escape/secret.txt"), Access::Read)
             .expect("lexically inside the root");
 
-        // Now somebody else makes it a link. Under the old resolver this is the
-        // window: the check had already passed and the syscall would resolve the
-        // name a second time.
+        // Create the symlink between validation and the read.
         sandbox.link("escape", &outside);
 
         assert!(

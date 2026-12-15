@@ -133,11 +133,10 @@ impl RenderOnce for ToolbarGroup {
 /// The toolbar owns layout and keyboard behavior while the surrounding header,
 /// tab strip, or custom surface owns its background and border.
 ///
-/// The bar exposes `Toolbar` semantics to assistive technology and owns
-/// roving keyboard focus: when focus is on one of its controls, the arrow
-/// keys move focus along the bar, wrapping around at the ends. Hosted inputs
-/// keep their own arrow-key caret behavior; place them at the trailing end of
-/// the bar.
+/// Assistive technology identifies the bar as a `Toolbar`. It uses roving
+/// focus. When a control has focus, the arrow keys move focus along the bar and
+/// wrap at the ends. Place inputs at the trailing end of the bar. They keep
+/// their own arrow-key behavior for moving the caret.
 ///
 /// `child` accepts [`Sizable`] controls and automatically applies the toolbar's
 /// final size, regardless of builder order. Use `content` for separators,
@@ -145,8 +144,8 @@ impl RenderOnce for ToolbarGroup {
 /// matching Base UI's toolbar composition model. An icon-only button must
 /// carry a tooltip and an accessible name.
 ///
-/// The id keeps the toolbar's keyboard-focus state stable across frames;
-/// give each toolbar in a window a distinct id.
+/// Give each toolbar in a window a distinct ID to preserve keyboard focus
+/// across frames.
 ///
 /// ```
 /// # mod gpui_kit { pub extern crate gpui_component as component; }

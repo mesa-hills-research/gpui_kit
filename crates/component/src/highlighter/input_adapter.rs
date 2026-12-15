@@ -44,8 +44,9 @@ impl TreeSitterInputHighlighter {
         }
     }
 
-    /// Settle after the edits reached the tree: drop a pending background
-    /// parse when the synchronous one `completed`, or schedule one for `text`.
+    /// After applying the edits to the tree, drop any pending background parse
+    /// if the synchronous parse `completed`. Otherwise schedule a background
+    /// parse for `text`.
     fn finish_update(
         &mut self,
         completed: bool,

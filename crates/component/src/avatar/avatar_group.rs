@@ -5,7 +5,7 @@ use gpui::{
 
 use crate::{ActiveTheme, Sizable, Size, StyledExt as _, avatar::Avatar};
 
-/// A grouped avatars to display in a compact layout.
+/// A compact group of avatars.
 #[derive(IntoElement)]
 pub struct AvatarGroup {
     base: Div,
@@ -41,13 +41,15 @@ impl AvatarGroup {
         self
     }
 
-    /// Set the maximum number of avatars to display before showing a "more" avatar.
+    /// Set the maximum number of avatars to show before the optional "more"
+    /// avatar.
     pub fn limit(mut self, limit: usize) -> Self {
         self.limit = limit;
         self
     }
 
-    /// Set whether to show an ellipsis when the limit is reached, default: false
+    /// Show an ellipsis when the number of avatars exceeds the limit. Hidden by
+    /// default.
     pub fn ellipsis(mut self) -> Self {
         self.ellipsis = true;
         self

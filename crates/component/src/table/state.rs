@@ -58,9 +58,9 @@ impl SelectionMode {
 
 /// The current selection of a table, as one value.
 ///
-/// Mirrors [`TableEvent::SelectRow`], [`TableEvent::SelectColumn`] and
+/// Mirrors [`TableEvent::SelectRow`], [`TableEvent::SelectColumn`], and
 /// [`TableEvent::SelectCell`]. Match on it instead of combining
-/// [`TableState::selected_row`], [`TableState::selected_col`] and
+/// [`TableState::selected_row`], [`TableState::selected_col`], and
 /// [`TableState::selected_cell`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub enum TableSelection {
@@ -151,28 +151,28 @@ impl TableVisibleRange {
 ///
 /// # Selection Modes
 ///
-/// The table supports three selection modes:
-/// - **Row Selection**: Select entire rows (default mode)
-/// - **Column Selection**: Select entire columns
-/// - **Cell Selection**: Select individual cells
+/// Choose one of three selection modes:
+/// - Select entire rows by default.
+/// - Select entire columns.
+/// - Select individual cells.
 ///
 /// ## Cell Selection
 ///
-/// When `cell_selectable` is enabled, users can:
-/// - Click on cells to select them
-/// - Right-click on cells to mark them for context menus
-/// - Double-click on cells to trigger actions
-/// - Navigate between cells using keyboard (arrow keys, Home, End, PageUp, PageDown, Tab)
+/// Enable `cell_selectable` to use these controls:
+/// - Click a cell to select it.
+/// - Right-click a cell to mark it for a context menu.
+/// - Double-click a cell to trigger an action.
+/// - Move between cells with the arrow keys or Tab. Home, End, Page Up, and Page Down also work.
 ///
-/// When in cell selection mode, a row header column appears on the left side,
-/// allowing users to select entire rows by clicking on it.
+/// In cell selection mode, click the row header on the left to select an entire
+/// row.
 ///
 /// # Events
 ///
-/// The table emits the following events related to cell selection:
-/// - [`TableEvent::SelectCell`]: Emitted when a cell is selected
-/// - [`TableEvent::DoubleClickedCell`]: Emitted when a cell is double-clicked
-/// - [`TableEvent::RightClickedCell`]: Emitted when a cell is right-clicked
+/// Cell selection emits these events:
+/// - [`TableEvent::SelectCell`] when the user selects a cell.
+/// - [`TableEvent::DoubleClickedCell`] when the user double-clicks a cell.
+/// - [`TableEvent::RightClickedCell`] when the user right-clicks a cell.
 ///
 /// # Example
 ///
@@ -183,7 +183,6 @@ impl TableVisibleRange {
 ///         .row_selectable(true)
 /// });
 ///
-/// // Subscribe to cell events
 /// cx.subscribe(&table_state, |this, table, event, cx| {
 ///     match event {
 ///         TableEvent::SelectCell(row_ix, col_ix) => {
@@ -238,11 +237,10 @@ pub struct TableState<D: TableDelegate> {
     /// Whether the row header column is visible when `cell_selectable` is enabled,
     /// default is `true`.
     ///
-    /// Set to `false` to hide the narrow leftmost header column while keeping cell
-    /// selection — useful when you want to put your own content (e.g. a row index
-    /// column) on the left. When hidden, clicking the already-selected cell again
-    /// escalates the selection to the whole row so users can still pick rows; row
-    /// escalation requires `row_selectable` to be enabled.
+    /// Set to `false` to keep cell selection but hide the narrow row header.
+    /// This leaves the leftmost column free for content like a row index. When
+    /// `row_selectable` is enabled, clicking the selected cell again selects
+    /// the entire row.
     pub row_header: bool,
     /// Whether the table can sort.
     pub sortable: bool,
@@ -266,9 +264,8 @@ pub struct TableState<D: TableDelegate> {
     /// The column index that is being resized.
     resizing_col: Option<usize>,
 
-    /// The insertion gap index (`0..=cols_count`) while dragging a column
-    /// header: the dragged column will be inserted between the columns
-    /// `gap - 1` and `gap` on drop.
+    /// The insertion gap (`0..=cols_count`) while dragging a column header.
+    /// Dropping the column inserts it between columns `gap - 1` and `gap`.
     col_drag_gap: Option<usize>,
 
     /// The visible range of the rows and columns.
@@ -390,14 +387,12 @@ where
 
     /// Set whether the row header column is shown, default is `true`.
     ///
-    /// Only effective when `cell_selectable` is `true` — otherwise the row header
-    /// column is never rendered. Hide it when you want to use the leftmost column
-    /// for your own content (e.g. a row index column).
+    /// The table draws row headers only when `cell_selectable` is `true`. Hide
+    /// them to use the leftmost column for your own content (for example, a row
+    /// index).
     ///
-    /// When hidden, the first click on a cell selects the cell; clicking the
-    /// already-selected cell again escalates to selecting the whole row, so users
-    /// can still pick rows without the dedicated header column. The row escalation
-    /// requires `row_selectable` to be enabled.
+    /// With row headers hidden, the first click selects the cell. Clicking the
+    /// same cell again selects the entire row if `row_selectable` is enabled.
     pub fn row_header(mut self, row_header: bool) -> Self {
         self.row_header = row_header;
         self
@@ -421,11 +416,10 @@ where
 
         // Resolve the offset here instead of deferring it to the virtual list.
         //
-        // The header and the rows share `horizontal_scroll_handle`, but only
-        // the rows are a `VirtualList`, and a deferred `scroll_to_item` is
-        // applied during that list's prepaint — which runs *after* the header
-        // has already been rendered and prepainted with the old offset. The
-        // header would therefore stay one frame behind the rows.
+        // The header and rows share `horizontal_scroll_handle`, but only the
+        // rows use a `VirtualList`. That list applies a deferred
+        // `scroll_to_item` during prepaint. By then the header has rendered and
+        // prepainted at the old offset, leaving it a frame behind.
         match self.horizontal_offset_for_col(col_ix) {
             Some(offset_x) => {
                 let mut offset = self.horizontal_scroll_handle.offset();
@@ -445,11 +439,10 @@ where
     /// The horizontal scroll offset that brings the scrollable (non-fixed)
     /// column at `col_ix` fully into view.
     ///
-    /// This mirrors the nearest-edge behavior of [`VirtualListScrollHandle::scroll_to_item`]
-    /// with [`ScrollStrategy::Top`]: an already visible column keeps the current
-    /// offset, otherwise the column is aligned to the edge it overflows. Both
-    /// of those move the offset towards a column that exists, so the result
-    /// never runs past the content and needs no extra clamping.
+    /// Match the nearest-edge behavior of [`VirtualListScrollHandle::scroll_to_item`] with
+    /// [`ScrollStrategy::Top`]. Leave the offset alone for a visible column. Otherwise, align the
+    /// column to the edge it extends beyond. The offset only moves toward an existing column, so it
+    /// needs no extra clamping.
     ///
     /// Returns `None` when the viewport size is not known yet, or when `col_ix`
     /// is out of range.
@@ -475,8 +468,8 @@ where
 
     /// Returns the current selection as one value.
     ///
-    /// A selected cell reports as [`TableSelection::Cell`] only; use
-    /// `selected_cell().map(|(row_ix, _)| row_ix)` when the cell's row is wanted.
+    /// Selecting a cell returns only [`TableSelection::Cell`]. Use
+    /// `selected_cell().map(|(row_ix, _)| row_ix)` to get its row.
     pub fn selection(&self) -> TableSelection {
         if let Some(row_ix) = self.selected_row() {
             TableSelection::Row(row_ix)
@@ -491,8 +484,8 @@ where
 
     /// Returns the selected row index.
     ///
-    /// `Some` only when a row itself is selected; a selected cell does not
-    /// count, see [`TableState::selection`].
+    /// Returns `Some` only for a whole row, not a selected cell. See
+    /// [`TableState::selection`].
     pub fn selected_row(&self) -> Option<usize> {
         self.selected_row.filter(|_| self.selection_mode.is_row())
     }
@@ -530,8 +523,8 @@ where
 
     /// Set or clear the right-clicked row state.
     ///
-    /// Pass `None` to clear — useful when opening a header context menu
-    /// to prevent the row context menu from appearing simultaneously.
+    /// Pass `None` to clear the row. This prevents the row menu from opening
+    /// alongside a header context menu.
     pub fn set_right_clicked_row(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
         self.right_clicked_row = row;
         cx.notify();
@@ -539,8 +532,8 @@ where
 
     /// Returns the selected column index.
     ///
-    /// `Some` only when a column itself is selected; a selected cell does not
-    /// count, see [`TableState::selection`].
+    /// Returns `Some` only for a whole column, not a selected cell. See
+    /// [`TableState::selection`].
     pub fn selected_col(&self) -> Option<usize> {
         self.selected_col
             .filter(|_| self.selection_mode.is_column())
@@ -559,7 +552,7 @@ where
 
     /// Returns the selected cell as `(row_ix, col_ix)`.
     ///
-    /// `Some` only when a cell is selected; see [`TableState::selection`].
+    /// Returns `Some` only for a selected cell. See [`TableState::selection`].
     ///
     /// # Example
     ///
@@ -600,7 +593,8 @@ where
         cx.notify();
     }
 
-    /// Sets the selection as one value; [`TableSelection::None`] clears it.
+    /// Sets the selection with a single value. Pass [`TableSelection::None`] to
+    /// clear it.
     ///
     /// Scrolls and emits exactly as the matching `set_selected_*` or
     /// [`TableState::clear_selection`] call would.
@@ -851,11 +845,9 @@ where
 
         let is_double_click = e.click_count() == 2;
 
-        // When the row header column is hidden, a single click on the
-        // already-selected cell escalates the selection to the entire row —
-        // giving users a way to pick rows without the dedicated header column.
-        // Double-clicks are passed through to `DoubleClickedCell` and never
-        // trigger the escalation.
+        // With the row header hidden, a single click on the selected cell
+        // selects the entire row. Double-clicks go to `DoubleClickedCell`
+        // without selecting the row.
         let is_reselect = self.selected_cell() == Some((row_ix, col_ix));
         let should_escalate_to_row =
             !self.row_header && self.row_selectable && is_reselect && !is_double_click;
@@ -894,7 +886,6 @@ where
             return;
         }
 
-        // Cell selection mode: move up within the same column
         if self.selection_mode.is_cell() {
             if let Some((row_ix, col_ix)) = self.selected_cell {
                 let new_row = if row_ix > 0 {
@@ -906,13 +897,11 @@ where
                 };
                 self.set_selected_cell(new_row, col_ix, cx);
             } else {
-                // No cell selected, select first cell
                 self.set_selected_cell(0, 0, cx);
             }
             return;
         }
 
-        // Row selection mode
         if !self.row_selectable {
             return;
         }
@@ -939,7 +928,6 @@ where
             return;
         }
 
-        // Cell selection mode: move down within the same column
         if self.selection_mode.is_cell() {
             if let Some((row_ix, col_ix)) = self.selected_cell {
                 let new_row = if row_ix < rows_count.saturating_sub(1) {
@@ -951,13 +939,11 @@ where
                 };
                 self.set_selected_cell(new_row, col_ix, cx);
             } else {
-                // No cell selected, select first cell
                 self.set_selected_cell(0, 0, cx);
             }
             return;
         }
 
-        // Row selection mode
         if !self.row_selectable {
             return;
         }
@@ -982,18 +968,15 @@ where
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Cell selection mode: move to first cell in current row
         if self.selection_mode.is_cell() {
             if let Some((row_ix, _)) = self.selected_cell {
                 self.set_selected_cell(row_ix, 0, cx);
             } else {
-                // No cell selected, select first cell of first row
                 self.set_selected_cell(0, 0, cx);
             }
             return;
         }
 
-        // Column selection mode
         self.set_selected_col(0, cx);
     }
 
@@ -1005,18 +988,15 @@ where
     ) {
         let columns_count = self.delegate.columns_count(cx);
 
-        // Cell selection mode: move to last cell in current row
         if self.selection_mode.is_cell() {
             if let Some((row_ix, _)) = self.selected_cell {
                 self.set_selected_cell(row_ix, columns_count.saturating_sub(1), cx);
             } else {
-                // No cell selected, select last cell of first row
                 self.set_selected_cell(0, columns_count.saturating_sub(1), cx);
             }
             return;
         }
 
-        // Column selection mode
         self.set_selected_col(columns_count.saturating_sub(1), cx);
     }
 
@@ -1028,19 +1008,16 @@ where
     ) {
         let step = self.page_item_count();
 
-        // Cell selection mode: move up by page within the same column
         if self.selection_mode.is_cell() {
             if let Some((row_ix, col_ix)) = self.selected_cell {
                 let target = row_ix.saturating_sub(step);
                 self.set_selected_cell(target, col_ix, cx);
             } else {
-                // No cell selected, select first cell
                 self.set_selected_cell(0, 0, cx);
             }
             return;
         }
 
-        // Row selection mode
         if !self.row_selectable {
             return;
         }
@@ -1062,20 +1039,17 @@ where
 
         let step = self.page_item_count();
 
-        // Cell selection mode: move down by page within the same column
         if self.selection_mode.is_cell() {
             if let Some((row_ix, col_ix)) = self.selected_cell {
                 let max_row = rows_count.saturating_sub(1);
                 let target = (row_ix + step).min(max_row);
                 self.set_selected_cell(target, col_ix, cx);
             } else {
-                // No cell selected, select first cell
                 self.set_selected_cell(0, 0, cx);
             }
             return;
         }
 
-        // Row selection mode
         if !self.row_selectable {
             return;
         }
@@ -1093,7 +1067,6 @@ where
     ) {
         let columns_count = self.delegate.columns_count(cx);
 
-        // Cell selection mode: move left within the same row
         if self.selection_mode.is_cell() {
             if let Some((row_ix, col_ix)) = self.selected_cell {
                 let new_col = if col_ix > 0 {
@@ -1105,13 +1078,11 @@ where
                 };
                 self.set_selected_cell(row_ix, new_col, cx);
             } else {
-                // No cell selected, select first cell
                 self.set_selected_cell(0, 0, cx);
             }
             return;
         }
 
-        // Column selection mode
         let mut selected_col = self.selected_col.unwrap_or(0);
         if selected_col > 0 {
             selected_col = selected_col.saturating_sub(1);
@@ -1131,7 +1102,6 @@ where
     ) {
         let columns_count = self.delegate.columns_count(cx);
 
-        // Cell selection mode: move right within the same row
         if self.selection_mode.is_cell() {
             if let Some((row_ix, col_ix)) = self.selected_cell {
                 let new_col = if col_ix < columns_count.saturating_sub(1) {
@@ -1143,13 +1113,11 @@ where
                 };
                 self.set_selected_cell(row_ix, new_col, cx);
             } else {
-                // No cell selected, select first cell
                 self.set_selected_cell(0, 0, cx);
             }
             return;
         }
 
-        // Column selection mode
         let mut selected_col = self.selected_col.unwrap_or(0);
         if selected_col < columns_count.saturating_sub(1) {
             selected_col += 1;
@@ -1270,10 +1238,9 @@ where
     fn drag_gap_at(&self, x: Pixels, drag_col_ix: usize) -> Option<usize> {
         let fixed_count = self.fixed_left_cols_count();
 
-        // A column can only be reordered within its own region: rendering
-        // pins the first `fixed_count` columns, so a cross-region move would
-        // change which columns are pinned without updating their `fixed`
-        // flags.
+        // Only reorder columns within a region. Rendering pins the first
+        // `fixed_count` columns, so moving one across regions would change the
+        // pinned set without updating the `fixed` flags.
         let drag_in_fixed = drag_col_ix < fixed_count;
         let pointer_in_fixed = fixed_count > 0 && x < self.fixed_head_cols_bounds.right();
         if drag_in_fixed != pointer_in_fixed {
@@ -1391,8 +1358,8 @@ where
             })
     }
 
-    /// Show Column selection style, when the column is selected and the selection state is Column.
-    /// Note: When a cell is selected, column selection style is not shown.
+    /// Show the selected column style only for a column selection. Selecting an individual cell
+    /// must not highlight the column.
     fn render_col_wrap(
         &self,
         _row_ix: Option<usize>,
@@ -1417,12 +1384,12 @@ where
         }
     }
 
-    /// The other half of that band, for the boundary on the *left* of column
-    /// `ix` — the one owned by column `ix - 1`.
+    /// Draw the other half of the resize band on the left edge of column `ix`.
+    /// Column `ix - 1` owns this boundary.
     ///
-    /// It is positioned absolutely so that reaching back over the boundary
-    /// costs the header row no width, and it paints after this column's own
-    /// cell so that it, and not a column reorder, receives the drag.
+    /// Position the band absolutely so it takes no space in the header row.
+    /// Paint it after this column's cell so a drag starts a resize rather than
+    /// a reorder.
     fn render_leading_resize_handle(
         &self,
         ix: usize,
@@ -1491,12 +1458,10 @@ where
     /// The interactive band that drags the boundary on the right of column
     /// `ix`, carrying no styling that places or paints it.
     ///
-    /// Paint order decides which element is offered a drag first: later
-    /// siblings win, and a header cell starts a column reorder. So a single
-    /// band straddling the boundary would lose its outer half to the next
-    /// column's cell. Each boundary is covered by two bands instead, one in
-    /// the `th` on either side, each rendered after that `th`'s own cell and
-    /// so above everything it overlaps.
+    /// Later siblings get the first chance to handle a drag. A single band
+    /// across the boundary would lose its outer half to the next header cell
+    /// and start a column reorder instead. Draw one band in each adjacent `th`
+    /// after its own cell so both halves sit above the cells they overlap.
     fn resize_handle_band(
         &self,
         ix: usize,
@@ -1563,9 +1528,9 @@ where
             )
     }
 
-    /// The corner radius of the header's fill, which sits inside the table's
-    /// 1px border. GPUI clips to rectangles, so a square fill would show
-    /// outside the border's arc.
+    /// Inset the header fill's corner radius inside the 1px table border. GPUI
+    /// clips to rectangles, so square corners would extend past the border's
+    /// arc.
     fn header_corner_radius(&self, cx: &App) -> Pixels {
         if self.options.bordered {
             concentric_radius(cx.theme().radius, px(1.))
@@ -1735,8 +1700,8 @@ where
     ///
     /// Returns `(visible_range, left_spacer_width)` where:
     /// - `visible_range` is the column-index range that should be rendered.
-    /// - `left_spacer_width` is the total width of the off-screen left columns,
-    ///   used as a spacer div to keep visible columns at the correct position.
+    /// - `left_spacer_width` totals the widths of off-screen columns on the
+    ///   left. A spacer div of that width keeps visible columns in position.
     ///
     /// On the first frame `self.bounds` is zero, so a fallback that covers all
     /// columns is returned to avoid a blank header on initial paint.
@@ -1752,8 +1717,8 @@ where
 
         let fixed_width = self.fixed_head_cols_bounds.size.width;
         let available_width = (self.bounds.size.width - fixed_width).max(px(0.));
-        // The scroll handle offset is negative when scrolled right; negate it
-        // to obtain a positive distance from the left edge of the scroll area.
+        // Scrolling right makes the offset negative. Negate it to get the
+        // distance from the left edge.
         let scroll_x = (-self.horizontal_scroll_handle.offset().x).max(px(0.));
 
         // Walk left-to-right through non-fixed columns to find the first one
@@ -1800,9 +1765,10 @@ where
 
         // Header leaf-column virtualization.
         //
-        // `render_th` creates interactive elements with resize-handle listeners.
-        // Calling it for every column every frame is O(n) in column count; with
-        // 1000+ columns this alone drops FPS below 60 even in release mode.
+        // `render_th` builds interactive elements with resize listeners.
+        // Calling it for every column every frame takes linear time. At 1,000
+        // or more columns that alone drops the frame rate below 60 fps even in
+        // release mode.
         //
         // We restrict rendering to the columns currently visible inside the
         // overflow-scroll viewport, surrounding them with inert spacer divs:
@@ -1951,10 +1917,8 @@ where
                                 .border_color(cx.theme().border)
                                 .map(|this| {
                                     if is_leaf_row {
-                                        // Leaf row: apply the spacer virtualization pattern.
-                                        // Only columns in `visible_range` are rendered; the two
-                                        // spacer divs preserve the container's total content width
-                                        // so the scrollbar range stays correct.
+                                        // Render only leaf columns in `visible_range`. Two spacer
+                                        // divs preserve the full content width and scrollbar range.
                                         this.when(left_spacer > px(0.), |r| {
                                             r.child(div().w(left_spacer).h_full().flex_shrink_0())
                                         })
@@ -2520,9 +2484,9 @@ where
                                 render_rows_count,
                                 cx.processor(
                                     move |table, visible_range: Range<usize>, window, cx| {
-                                        // Use `col.width` (always up-to-date) rather than
-                                        // `col.bounds.size.width`, which is only set after
-                                        // prepaint and is therefore zero on the first frame.
+                                        // Use `col.width` for the current width.
+                                        // `col.bounds.size.width` stays zero on the first frame
+                                        // until prepaint.
                                         let col_sizes: Rc<Vec<gpui::Size<Pixels>>> = Rc::new(
                                             table
                                                 .col_groups
@@ -2600,10 +2564,9 @@ where
                         Axis::Horizontal,
                         &self.horizontal_scroll_handle,
                     ))
-                    // Keep vertical wheel scrolling from leaking into an
-                    // ancestor scroller. Skipped when the table is empty:
-                    // the `uniform_list` is not rendered then, so the
-                    // handle's offset and `max_offset` are stale.
+                    // Keep vertical scrolling inside the table. Skip empty
+                    // tables because they don't render `uniform_list`, leaving
+                    // the handle's offset and `max_offset` stale.
                     .when(rows_count > 0, |this| {
                         this.child(ScrollableMask::new(
                             Axis::Vertical,

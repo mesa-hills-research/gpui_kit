@@ -26,10 +26,10 @@ pub use semantic_tokens::*;
 ///
 /// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#window_showDocument
 ///
-/// Called before the built-in behavior. Return `true` if the host has shown
-/// the document (e.g. opened a docs window for a virtual/external URI);
-/// return `false` to fall through to the default handling (`external` URIs
-/// open in the browser, anything else jumps within the current document).
+/// The editor calls this hook first. Return `true` if the host showed the
+/// document, for example in a documentation window for a virtual or external
+/// URI. Return `false` for the default behavior. The editor opens `external`
+/// URIs in the browser and otherwise jumps within the current document.
 pub type ShowDocumentHandler =
     Rc<dyn Fn(&lsp_types::ShowDocumentParams, &mut Window, &mut App) -> bool>;
 

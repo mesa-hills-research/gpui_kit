@@ -25,8 +25,8 @@ fn click(label: &str) -> Box<dyn Action> {
     Box::new(MenuClick(label.to_string().into()))
 }
 
-/// Demo menu: normal items, a disabled item, a checked item (reflecting
-/// `word_wrap`, which the story toggles), and nested submenus.
+/// The menu includes ordinary items, a disabled item, a checkmark that follows
+/// `word_wrap`, and nested submenus.
 fn demo_menu(word_wrap: bool) -> NativeMenu {
     NativeMenu::new()
         .menu("Cut", click("Cut"))

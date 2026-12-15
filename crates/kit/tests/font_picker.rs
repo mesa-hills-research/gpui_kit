@@ -1,5 +1,6 @@
-//! The font picker's model: the families read from font files, the monospace filter, the weights
-//! and features a family offers, the settings an application saves, and the state's events.
+//! Tests how the font picker reads families from files, filters for monospace
+//! fonts, and lists available weights and features. Also covers saved settings
+//! and events.
 //!
 //! The fonts are the test fonts under `examples/fixtures/fonts`.
 
@@ -485,8 +486,8 @@ impl Render for FamilyAndSize {
     }
 }
 
-/// Each layout leaves out the rows switched off: no weight, no italic, no
-/// line height, no features, on a font that offers all of them.
+/// Checks that both layouts hide disabled rows for weight, italic, line height,
+/// and features even when the font supports them all.
 #[gpui_kit::test]
 async fn a_picker_offers_only_the_rows_its_setting_keeps(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);

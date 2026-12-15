@@ -1,7 +1,7 @@
-//! Scrolling a long Markdown `TextView`: one frame per iteration, the way a
-//! chat scrolls. Every frame re-renders and re-lays out the visible
-//! paragraphs, so this is where the per-paragraph text costs (shaping-cache
-//! lookups, line wrappers, measurement) show up.
+//! Scrolls a long Markdown `TextView` one frame per iteration to simulate
+//! scrolling through a chat. Each frame renders and lays out the visible
+//! paragraphs again. The measurement includes shaping cache lookups, line
+//! wrapping, and measurement of each paragraph.
 //!
 //! Run with `cargo bench -p mhr-gpui-kit-base --bench text_view_scroll`.
 
@@ -14,15 +14,15 @@ use gpui::{
 };
 use gpui_base::text::{TextView, TextViewState};
 
-/// A long assistant answer: headings, emphasis, links, lists, a code block,
-/// and plenty of prose paragraphs.
+/// Generates a long reply with headings, emphasis, links, lists, a code block,
+/// and several paragraphs of prose.
 fn markdown() -> String {
     markdown_with(false)
 }
 
-/// The same answer with inline code in every paragraph and list item, the
-/// way a coding assistant's answers name identifiers and paths: those
-/// paragraphs are laid out by `InlineFlow` instead of one `Inline`.
+/// Adds inline code to every paragraph and list item to simulate a reply with
+/// identifiers and paths. Layout uses `InlineFlow` instead of a single `Inline`
+/// for those paragraphs.
 fn markdown_with_inline_code() -> String {
     markdown_with(true)
 }
@@ -104,12 +104,12 @@ fn scroll_answer(markdown: String, cx: &mut BenchAppContext) {
             scroll: ScrollHandle::new(),
         })
     });
-    // The Markdown parse is a background task; scroll only once it is in.
+    // Wait for the background Markdown parser before scrolling.
     cx.run_until_idle();
 
-    // A steady swipe: 40px a frame, wrapping back to the top at the end, so
-    // every frame moves the visible paragraphs and reuses the shaped text of
-    // the ones still on screen.
+    // Scroll 40px per frame and wrap to the top at the end. Each frame moves
+    // the visible paragraphs and reuses the shaped text of those still on
+    // screen.
     let mut offset = px(0.);
     cx.bench_renderer(chat, move |chat, _, cx| {
         let max = chat.scroll.max_offset().y;

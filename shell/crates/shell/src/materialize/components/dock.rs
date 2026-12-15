@@ -1,51 +1,33 @@
-//! `dock_area` — the one element whose contents the description does not
-//! contain.
+//! `dock_area` mounts a retained `gpui_base::dock::DockArea`. A user can drag
+//! or resize a panel, close a tab, or collapse a dock between script renders.
+//! Rebuilding the layout from the last snapshot would undo those changes.
 //!
-//! Every other component here is the whole of what it draws. A dock area is
-//! not, and cannot be: the layout is what the *user* changed. A drag, a resize,
-//! a closed tab and a collapsed dock all happen without a script render, so a
-//! dock rebuilt from a description would put every one of them back the way the
-//! last render described it. The layout therefore lives in a retained entity —
-//! `gpui_base::dock::DockArea` — and this node mounts it.
+//! # Chrome handlers
 //!
-//! Three things do cross from the description into that entity, and this file
-//! is where all three happen.
+//! Base delegates the tab bars, dock frames, and drag bars to a renderer
+//! installed when the area is created. Callback ids are valid only for the
+//! snapshot that registered them. Each time the shell builds the area from a
+//! snapshot, it writes the current handlers to [`DockChromeSlots`]. The skin
+//! reads them when Base asks it to draw.
 //!
-//! # The chrome handlers, once per frame
+//! # Dock content
 //!
-//! Base draws no chrome at all, so every tab bar, dock frame and drag bar comes
-//! back through a renderer — and the renderer is installed when the area is
-//! *created*, while the handlers belong to whichever snapshot is currently
-//! published. [`DockChromeSlots`] is the join: this writes the current
-//! handlers as the description is replayed, and the skin reads them when base
-//! asks it to draw, which is later in the same frame.
+//! Base passes the dock content to the chrome renderer as an `AnyElement` and
+//! displays only what the renderer returns. A script cannot receive the
+//! element directly. Instead it calls `dock_content()` where the content
+//! belongs.
 //!
-//! Writing them every frame rather than only when they change is deliberate.
-//! A callback id is only meaningful while the snapshot that registered it
-//! lives, and materialization is the one place that always runs against the
-//! live snapshot.
+//! The engine puts the element in a slot in [`crate::dock`] for the duration
+//! of one chrome callback. The placeholder consumes the element. A second
+//! `dock_content()` in the same description produces a warning instead of
+//! drawing the content twice.
 //!
-//! # The dock's own content
+//! # Commands
 //!
-//! Base hands a dock's content to the chrome as a finished `AnyElement` and
-//! keeps whatever the chrome hands back, so a chrome that wants both has to
-//! place the content itself. An element cannot cross into script, so the script
-//! writes `dock_content()` where the content belongs and this file resolves it:
-//! the engine installs the real element in a slot for the length of one chrome
-//! callback, and the placeholder takes it.
-//!
-//! Taking, not cloning — an `AnyElement` is a value that is consumed when used.
-//! A description with two `dock_content()`s draws the content once and says so.
-//! The slot itself lives in [`crate::dock`], because the engine installs it and
-//! this file only reads it back.
-//!
-//! # The commands a chrome element carries
-//!
-//! A chrome handler may not register a callback — one created there would pile
-//! up for as long as the dock stood — so its elements say what they do with a
-//! [`DockCommand`], which names a container and what to ask it. [`with_commands`]
-//! is where those become GPUI listeners, resolved against the contexts the last
-//! drawn frame recorded.
+//! Chrome renderers cannot register callbacks. Repeated calls would accumulate
+//! handlers for the lifetime of the dock. Instead, each element can specify a
+//! [`DockCommand`] to identify the container and the action. [`with_commands`]
+//! installs GPUI listeners that use the contexts recorded in the last frame.
 
 use std::rc::Rc;
 
@@ -63,7 +45,7 @@ use crate::{
     materialize::{Behavior, Children, StateStyles, warn_ignored_key, warn_unhonoured_a11y},
 };
 
-/// The area itself: a retained entity, mounted as an ordinary child.
+/// Mounts the retained dock area as an ordinary child.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::materialize) fn dock_area(
     runtime: &Rc<ShellRuntime>,
@@ -77,8 +59,8 @@ pub(in crate::materialize) fn dock_area(
     _cx: &mut App,
 ) -> AnyElement {
     warn_ignored_key(&behavior, "dock_area");
-    // The area is a container base tracks its own focus and bounds on; the
-    // element here only positions it.
+    // Base tracks focus and bounds on the dock area. This wrapper only
+    // positions it.
     warn_unhonoured_a11y(&behavior, "dock_area", &[]);
     if !children.is_empty() {
         tracing::warn!(
@@ -93,8 +75,8 @@ pub(in crate::materialize) fn dock_area(
         );
     }
 
-    // The store borrow ends before anything else runs: mounting the area and
-    // drawing it both reach back into the runtime.
+    // Release the store borrow before mounting or drawing the area. Both
+    // operations call back into the runtime.
     let (area, contexts, slots) = {
         let entities = runtime.entities();
         (
@@ -108,8 +90,7 @@ pub(in crate::materialize) fn dock_area(
         return div().into_any_element();
     };
 
-    // The frame about to be drawn records its own contexts, so the ones the
-    // last frame left are dropped here — this runs before base walks the area.
+    // Clear old contexts before Base records the current ones during layout.
     if let Some(contexts) = contexts {
         contexts.clear();
     }
@@ -117,9 +98,8 @@ pub(in crate::materialize) fn dock_area(
         slots.set(hooks);
     }
 
-    // `size_full` before the script's own refinement, so it is a default rather
-    // than an override: an area with no size draws nothing at all, which is a
-    // failure with no visible cause on screen.
+    // Give the dock a visible size by default. Apply script styles last so
+    // they can override it.
     let mut frame = div().size_full();
     frame.style().refine(&refinement);
     frame.child(area).into_any_element()
@@ -152,13 +132,10 @@ pub(in crate::materialize) fn dock_content(
     frame.child(content).into_any_element()
 }
 
-/// Wires the dock commands a chrome element carries.
-///
-/// Only a `div`, `h_flex` or `v_flex` gets them, which is the same set that
-/// gets the generic pointer and keyboard handlers: a command needs
-/// `on_click`, `on_drag` and `on_drop`, and those are `StatefulInteractiveElement`
-/// methods that a `Button` or a `Checkbox` — which build their own interior —
-/// do not expose. A command on anything else is reported rather than dropped.
+/// Installs dock commands on `div`, `h_flex`, or `v_flex`. Commands use
+/// `on_click`, `on_drag`, and `on_drop` on a `StatefulInteractiveElement`.
+/// Controls like `Button` and `Checkbox` build their own inner elements and do
+/// not expose those methods.
 pub(in crate::materialize) fn with_commands(
     element: Stateful<Div>,
     behavior: &Behavior,
@@ -202,16 +179,12 @@ fn wire(
                 group.toggle_zoom(window, cx);
             }
         }),
-        // The payload is base's own, so a drop anywhere base listens — its
-        // content frame, another group's tab bar — already knows what to do
-        // with it. `drag_panel` answers `None` for a position that names no
-        // panel, which is a tab bar drawn from a stale frame.
+        // Use Base's drag payload so drops work on both the content frame and
+        // other tab bars. `drag_panel` returns `None` if the tab position is
+        // stale.
         DockCommand::DragTab { node, index } => {
-            // The payload is built here rather than when the drag starts,
-            // because `on_drag` takes the value: base wants a `DragPanel` and
-            // the group is the only thing that can name one. The group is the
-            // one this frame's chrome was drawn for, and the description this
-            // element belongs to is that same frame's.
+            // `on_drag` takes a value, so construct the `DragPanel` now using
+            // the same group that supplied this frame's chrome.
             let Some(drag) = contexts
                 .tab_group(node)
                 .and_then(|group| group.drag_panel(index, cx))

@@ -1,11 +1,10 @@
 //! A full-window viewer for browsing a set of images.
 //!
-//! Open one with [`WindowExt::open_image_viewer`](crate::WindowExt::open_image_viewer):
-//! it covers the window below the title bar, shows one image fitted to the
-//! window, and browses the others with the arrow keys or Page Up and Page
-//! Down. At actual size, the arrows pan an image larger than the window
-//! instead. Escape closes it and gives focus back to whatever had it before,
-//! usually the thumbnail that opened it.
+//! Use [`WindowExt::open_image_viewer`](crate::WindowExt::open_image_viewer) to cover the window
+//! below the title bar. The viewer fits one image to the window. Browse with the arrow keys or Page
+//! Up and Page Down. At actual size, the arrows pan an oversized image instead. Escape closes the
+//! viewer and restores focus to the previously focused element (usually the thumbnail that opened
+//! it).
 
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -70,8 +69,8 @@ pub struct ImageViewerItem {
 }
 
 impl ImageViewerItem {
-    /// An image from any source: a path, a URL, an `Arc<Image>`, or a source
-    /// from an image cache such as `LruImageCache::source`.
+    /// Creates an image from a path, URL, `Arc<Image>`, or cached source like
+    /// `LruImageCache::source`.
     pub fn new(source: impl Into<ImageSource>) -> Self {
         Self {
             source: source.into(),
@@ -81,7 +80,8 @@ impl ImageViewerItem {
         }
     }
 
-    /// A line shown with the image, such as its path and pixel size.
+    /// Adds a caption to the image. For example, show the path and pixel
+    /// dimensions.
     pub fn with_caption(mut self, caption: impl Into<SharedString>) -> Self {
         self.caption = Some(caption.into());
         self
@@ -94,8 +94,9 @@ impl ImageViewerItem {
         self
     }
 
-    /// The image's size in pixels. With it, actual size shows one image
-    /// pixel per screen pixel. Without it, one per logical pixel.
+    /// Sets the image dimensions in pixels. At actual size, one image pixel
+    /// then corresponds to one screen pixel. Without dimensions it corresponds
+    /// to one logical pixel.
     pub fn with_dimensions(mut self, width: u32, height: u32) -> Self {
         self.dimensions = Some(size(width, height));
         self
@@ -129,8 +130,7 @@ pub enum ImageViewerEvent {
     Select(usize),
 }
 
-/// The images an [`ImageViewer`] browses, which one it shows, and at what
-/// scale.
+/// The list of images, current selection, and zoom level for an [`ImageViewer`].
 pub struct ImageViewerState {
     items: Vec<ImageViewerItem>,
     selected_index: usize,
@@ -149,8 +149,8 @@ impl Focusable for ImageViewerState {
 }
 
 impl ImageViewerState {
-    /// A viewer of `items`, showing the one at `selected_index` (clamped),
-    /// fitted to the window.
+    /// Creates a viewer for `items`. It clamps `selected_index` to the
+    /// available range and fits the selected image to the window.
     pub fn new(
         items: impl IntoIterator<Item = ImageViewerItem>,
         selected_index: usize,
@@ -192,8 +192,8 @@ impl ImageViewerState {
         self.items.get(self.selected_index)
     }
 
-    /// Show the image at `ix`, fitted to the window. Out-of-range indices
-    /// are ignored.
+    /// Selects the image at `ix` and fits it to the window. Out-of-range
+    /// indices are ignored.
     pub fn set_selected_index(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix >= self.items.len() || ix == self.selected_index {
             return;
@@ -248,9 +248,9 @@ impl ImageViewerState {
         self.set_actual_size(!self.actual_size, cx);
     }
 
-    /// Whether the arrows of one axis pan the image: it is shown at actual
-    /// size and is wider (or, for `horizontal: false`, taller) than the
-    /// window.
+    /// Check whether the arrow keys pan along this axis. The image must be at
+    /// actual size and wider than the window, or taller for
+    /// `horizontal: false`.
     fn arrows_pan(&self, horizontal: bool) -> bool {
         let max = self.scroll_handle.max_offset();
         let overflow = if horizontal { max.x } else { max.y };
@@ -302,14 +302,14 @@ impl Render for ImageViewerState {
 }
 
 /// A box filling its parent with its children centred, for the viewer's
-/// loading, failure and empty states.
+/// loading, failure, and empty states.
 fn centered() -> gpui::Div {
     v_flex().size_full().items_center().justify_center()
 }
 
-/// `source`, noting why it failed to load when the reason is known: from an
-/// image cache's [`ImageSource::Custom`], such as an image refused for its
-/// size.
+/// Return `source` and record the reason for a load failure if the image cache
+/// provides it through [`ImageSource::Custom`]. For example, the cache may
+/// reject an oversized image.
 fn noting_failure(source: ImageSource) -> (ImageSource, Rc<RefCell<Option<SharedString>>>) {
     let failure = Rc::new(RefCell::new(None));
     let source = match source {
@@ -335,7 +335,7 @@ fn failure_reason(error: &ImageCacheError) -> SharedString {
     }
 }
 
-/// The size an image takes at actual size: one image pixel per screen pixel.
+/// Return the actual size at one screen pixel per image pixel.
 fn actual_size(dimensions: Size<u32>, scale_factor: f32) -> Size<gpui::Pixels> {
     let scale_factor = scale_factor.max(f32::EPSILON);
     size(
@@ -344,10 +344,10 @@ fn actual_size(dimensions: Size<u32>, scale_factor: f32) -> Size<gpui::Pixels> {
     )
 }
 
-/// The viewer's surface: the image, its counter and caption, and the
-/// controls. [`WindowExt::open_image_viewer`](crate::WindowExt::open_image_viewer)
-/// mounts one over the window. Mount it yourself only in an overlay of your
-/// own, and close that overlay in [`ImageViewer::on_close`].
+/// An image viewer with a counter, caption, and controls.
+/// [`WindowExt::open_image_viewer`](crate::WindowExt::open_image_viewer) mounts
+/// it over the window. Mount it yourself only for a custom overlay and close
+/// that overlay in [`ImageViewer::on_close`].
 #[derive(IntoElement)]
 pub struct ImageViewer {
     state: Entity<ImageViewerState>,
@@ -363,7 +363,7 @@ impl ImageViewer {
         }
     }
 
-    /// Called when the viewer asks to close: Escape or its close button.
+    /// Sets the callback for close requests from Escape or the close button.
     pub fn on_close(mut self, on_close: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_close = Some(Rc::new(on_close));
         self
@@ -428,7 +428,8 @@ impl RenderOnce for ImageViewer {
                         this.flex_none()
                             .when_some(size, |this, size| this.w(size.width).h(size.height))
                     } else {
-                        // Fitted: shrunk to the window, never enlarged.
+                        // Shrink to fit the window without enlarging small
+                        // images.
                         this.size_full().object_fit(ObjectFit::ScaleDown)
                     }
                 })
@@ -509,8 +510,7 @@ impl RenderOnce for ImageViewer {
                     close(window, cx);
                 }
             })
-            // The theme's overlay dims the background a step, so the viewer
-            // reads as a layer above the window it covers.
+            // Use the theme overlay to dim the window behind the viewer.
             .child(div().absolute().inset_0().bg(theme.overlay))
             .child(
                 v_flex()
@@ -662,9 +662,9 @@ impl RenderOnce for ImageViewer {
                                                 previous_key,
                                                 Some(CONTEXT),
                                             )
-                                            // Clicked twice quickly, it browses
-                                            // twice: the stage around it takes no
-                                            // double click.
+                                            // Two quick clicks should browse
+                                            // twice. Keep the stage from
+                                            // handling them as a double-click.
                                             .on_click(window.listener_for(
                                                 &entity,
                                                 |state, _, _, cx| {
@@ -702,8 +702,8 @@ impl RenderOnce for ImageViewer {
             )
             .focus_trap("image-viewer", &focus_handle);
 
-        // Only a fade: browsing swaps images in place, and reduced motion
-        // shows the viewer at once.
+        // Fade only on opening. Browsing swaps images in place. Reduced motion
+        // shows the viewer immediately.
         div()
             .absolute()
             .top(top)

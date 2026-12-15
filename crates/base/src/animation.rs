@@ -54,10 +54,10 @@ pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> impl Fn(f32) -> f32 {
 
     move |t: f32| {
         let t = t.clamp(0.0, 1.0);
-        // `t` is elapsed progress along x, not the curve parameter: solve
-        // `x(s) = t` before sampling y, otherwise the curve reads much slower
-        // than the same control points do in CSS. GPUI asserts easing deltas
-        // stay within [0, 1], so clamp away solver and rounding error.
+        // `t` measures elapsed progress along x. Solve `x(s) = t` before
+        // sampling y. Using `t` as the curve parameter would give a much slower
+        // transition than the same control points in CSS. GPUI requires easing
+        // deltas in [0, 1], so clamp solver and rounding errors.
         sample_y(solve_s(t)).clamp(0.0, 1.0)
     }
 }
@@ -311,9 +311,8 @@ mod tests {
 
     #[test]
     fn cubic_bezier_with_thirds_x_maps_time_identically() {
-        // x1 = 1/3, x2 = 2/3 collapse the x solve to the identity, making the
-        // output the plain y polynomial; Dialog relies on this to keep the
-        // trajectory it was tuned with before `cubic_bezier` solved for x.
+        // With x1 = 1/3 and x2 = 2/3, solving for x gives the input itself. The
+        // result is the original y polynomial, preserving Dialog's trajectory.
         let ease = cubic_bezier(1. / 3., 0.72, 2. / 3., 1.);
         for step in 0..=100 {
             let t = step as f32 / 100.;

@@ -31,8 +31,8 @@ impl InputToken {
         self
     }
 
-    /// Shows extra context on hover, such as a reference's full path.
-    /// Disabled tokens do not show tooltips. Readonly tokens do.
+    /// Shows more information on hover (for example, the full path of a
+    /// reference). Read-only tokens show tooltips but disabled tokens do not.
     pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
         self
@@ -56,8 +56,8 @@ impl RenderOnce for InputToken {
             .rounded(cx.theme().radius)
             .border_1()
             .map(|this| {
-                // The selection color is translucent as a fill; its opaque form
-                // is the matching border.
+                // Use the translucent selection color for the fill and its
+                // opaque form for the border.
                 if self.context.is_selected() {
                     this.bg(cx.theme().selection)
                         .border_color(cx.theme().selection.alpha(1.))

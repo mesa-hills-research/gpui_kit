@@ -1,15 +1,16 @@
-//! Which text in a textarea the user typed.
+//! Tracks which parts of a textarea the user typed.
 //!
-//! The persistent vocabulary learns only from what the user wrote. Every
-//! change to the text arrives through `did_change`, each edit with its
-//! origin. An inserted range is *untyped* unless the user typed it, took it
-//! from a suggestion with Tab, or chose it as a spelling correction: a paste,
-//! an undo or redo, and any text the program set are untyped, whatever their
-//! length. These ranges move with later edits, and a sentence that overlaps
-//! one is never learned.
+//! The persistent vocabulary learns only what the user wrote. `did_change`
+//! supplies the origin of each edit. Count inserted text as typed if the user
+//! entered it directly, accepted a suggestion with Tab, or chose a spelling
+//! correction.
 //!
-//! Insertions without a letter, such as Enter or an indent, can't add words
-//! and are left out.
+//! Pastes, undos, redos, and programmatic changes count as *untyped* regardless
+//! of length. Track these ranges through later edits. The vocabulary skips any
+//! sentence that overlaps one.
+//!
+//! Ignore insertions without letters, including Enter and indentation. They
+//! can't add words.
 
 use super::Edit;
 use gpui_base::input::EditOrigin;
@@ -17,15 +18,14 @@ use std::ops::Range;
 
 #[derive(Default)]
 pub(super) struct TypedText {
-    /// Byte ranges of untyped insertions in the current text, sorted and
-    /// apart.
+    /// Sorted, disjoint byte ranges of untyped insertions in the current text.
     untyped: Vec<Range<usize>>,
 }
 
 impl TypedText {
-    /// Follows `edits`, one after another. Unless `learning`, as while
-    /// suggestions are off, even what the user writes is untyped, so it is
-    /// never learned.
+    /// Apply `edits` in order. When `learning` is false, even text the user
+    /// types counts as untyped. This prevents learning while suggestions are
+    /// off.
     pub fn changed(&mut self, edits: &[Edit], learning: bool) {
         for edit in edits {
             let origin = if learning {
@@ -87,8 +87,8 @@ impl TypedText {
         self.untyped.insert(index, merged);
     }
 
-    /// Treats the text's first `len` bytes as not typed, in place of what
-    /// it knew: text whose history it missed.
+    /// Replace the missing edit history by marking the first `len` bytes of
+    /// text as untyped.
     pub fn untyped_all(&mut self, len: usize) {
         self.untyped.clear();
         if len > 0 {
@@ -153,9 +153,9 @@ mod tests {
         assert!(!typed.overlaps_untyped(24..30));
     }
 
-    /// Typing, a taken suggestion and a chosen correction are the user's
-    /// writing. A one-word paste over a selection looks like a correction
-    /// but isn't.
+    /// Checks that typing, accepting a suggestion, and choosing a correction
+    /// count as writing. Pasting a single word over a selection can look like a
+    /// correction but doesn't count.
     #[test]
     fn what_the_user_wrote_counts_as_typed() {
         let none = Vec::<(usize, usize)>::new();

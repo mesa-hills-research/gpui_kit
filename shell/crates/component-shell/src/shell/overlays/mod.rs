@@ -1,17 +1,12 @@
-//! Registrations for overlay components that can be expressed as elements.
+//! Bindings for popovers, hover cards, and dropdown menus.
 //!
-//! Popover and HoverCard consume repeatable slot factories because their
-//! native content builders run after the registered materialization request.
-//! DropdownMenu is intentionally narrower: closed label/callback item specs
-//! build the real native popup menu without exposing a delegate or menu IR.
+//! `Popover` and `HoverCard` build content after materialization, so their slot
+//! factories must support repeated calls. `DropdownMenu` builds a native popup
+//! from item labels and callbacks without exposing a delegate or menu tree.
 //!
-//! Dialog, AlertDialog, and Sheet remain absent. Their only public native APIs
-//! are command-style `WindowExt::open_*` mutations; invoking those while a
-//! component is materialized would repeat the effect on every render. They
-//! require a keyed event/window-effect seam, not merely scoped render
-//! authority. Tooltip also remains absent: its public `Tooltip` builds an
-//! `AnyView`, while the trait that attaches managed hover lifecycle to a
-//! trigger is crate-private, so an adapter cannot compose a real trigger.
+//! The window effects module opens dialogs, alert dialogs, and sheets on click.
+//! Opening them during materialization would repeat the effect on every render.
+//! The lifecycle module registers `Tooltip`.
 
 use gpui_shell::{ComponentRegistry, RegistryError};
 

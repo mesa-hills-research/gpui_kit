@@ -1,22 +1,20 @@
-//! Retained state that scripts hold by handle.
+//! Scripts use handles to retain state across frames.
 //!
-//! The object model has three classes (design doc §7): values are copied,
-//! element descriptions live for one script render, and **entities** live across
-//! frames and are owned by GPUI. A script never holds an entity directly — it
-//! holds a handle into a store, so a released entity produces a clear error
-//! instead of a dangling reference.
+//! The object model distinguishes three kinds of data (design doc §7). Values
+//! are copied. Element descriptions last for one script render. GPUI owns
+//! entities that persist across frames. A script holds a handle into a store
+//! instead of the entity itself, so using a released handle produces an error
+//! rather than a dangling reference.
 //!
 //! # One store per runtime
 //!
-//! The store is a field of the runtime, not a process- or thread-global. Two
-//! runtimes in one process — a host with two plugins, a test that builds two —
-//! must not be able to reach each other's state, and the way to guarantee that
-//! is for there to be no shared store to reach through.
+//! Each runtime owns its store. Two runtimes in one process must not share
+//! state even on the same thread, whether they belong to separate plugins or
+//! the same test.
 //!
-//! A handle carries the store it came from in its high bits, so the invariant is
-//! also *checked* rather than merely arranged: a handle from another runtime
-//! resolves to nothing and reports itself, instead of quietly resolving to
-//! whatever that index happens to hold here.
+//! The high bits of a handle identify its store. Looking up a handle in
+//! another runtime reports the mismatch and returns nothing even if the same
+//! index exists there.
 
 use std::{
     cell::{Cell, RefCell},
@@ -40,11 +38,11 @@ use crate::{
     view::ScriptView,
 };
 
-/// A script-visible reference to retained state.
+/// A script handle to retained state.
 ///
-/// The high [`STORE_SHIFT`] bits name the store, the low bits are a monotonic
-/// id that is never reused. The 53-bit layout stays exactly representable by a
-/// JavaScript number.
+/// The low 32 bits hold an increasing ID that the store never reuses. The
+/// upper 21 bits identify the store, shifted left by [`STORE_SHIFT`]. A
+/// JavaScript number can represent all 53 bits exactly.
 pub type EntityHandle = u64;
 
 const STORE_SHIFT: u32 = 32;
@@ -58,8 +56,8 @@ pub(crate) struct EntityLimitError;
 
 /// What a handle points at. One variant per entity type the script can create.
 enum Record {
-    /// A retained script view. Its entity owns the child snapshot lifecycle;
-    /// this record owns the script-visible handle.
+    /// A retained script view. Its entity manages the child snapshots. This
+    /// record owns the handle visible to scripts.
     View {
         view: Entity<ScriptView>,
         application: Option<Rc<ApplicationGeneration>>,
@@ -68,93 +66,82 @@ enum Record {
     Input {
         state: Entity<InputState>,
         application: Option<Rc<ApplicationGeneration>>,
-        /// Subscriptions are stored, not returned, because a dropped
-        /// `Subscription` stops delivering: a script that registers a handler
-        /// and moves on would otherwise silently receive nothing.
+        /// Subscriptions kept alive by the store. Dropping a `Subscription`
+        /// stops delivery, so returning it to a script that cannot retain it
+        /// would silently disable the handler.
         subscriptions: Vec<Subscription>,
     },
-    /// Multi-line text state.
+    /// Multiline text state.
     ///
-    /// A separate variant rather than a flag on [`Record::Input`] because
-    /// `TextareaState` is a different Rust type — the same editing engine
-    /// specialized on a different mode — and `Textarea::new` will not accept an
-    /// `InputState`. The two share their event type and almost all of their
-    /// methods, which is why everything below this point treats them together.
+    /// `TextareaState` uses a different mode of the same editing engine as
+    /// [`Record::Input`]. It needs a separate variant because `Textarea::new`
+    /// cannot take an `InputState`. Both types share their events and almost
+    /// all methods, so the store handles them together.
     Textarea {
         state: Entity<TextareaState>,
         application: Option<Rc<ApplicationGeneration>>,
         subscriptions: Vec<Subscription>,
     },
-    /// A calendar's month, view and selected date.
+    /// The current month, view, and selected date of a calendar.
     ///
-    /// Retained because the month a script is looking at outlives the frame
-    /// that drew it, and because the day grid is derived from it: `next_month`
-    /// moves the state and the next `month_days()` answers a different grid.
+    /// The month persists across frames and determines the day grid. After
+    /// `next_month` updates the state, `month_days()` returns the new grid.
     Calendar {
         state: Entity<CalendarState>,
         application: Option<Rc<ApplicationGeneration>>,
         subscriptions: Vec<Subscription>,
     },
-    /// A slider's value, bounds and scale.
+    /// A slider's value, bounds, and scale.
     ///
-    /// Retained because it is what a drag writes to: the pointer moves, GPUI's
-    /// listener updates this, and the next frame reads it back — all without
-    /// the description being rebuilt, which is what keeps a drag off the VM.
+    /// During a drag, GPUI's pointer listener updates the state directly. The
+    /// next frame reads it without entering the VM to rebuild the description.
     Slider {
         state: Entity<SliderState>,
         application: Option<Rc<ApplicationGeneration>>,
         subscriptions: Vec<Subscription>,
     },
-    /// A one-time code's digits, focus and blink.
+    /// The digits, focus, and cursor blink of a one-time code.
     ///
-    /// Retained for the reason an input's text is, and for one more: the blink
-    /// runs on a timer that notifies this entity twice a second. Neither the
-    /// digits nor the blink ever reach the script, so neither can live in a
-    /// description that only the script can rebuild.
+    /// The digits must survive repaints just like text input. A timer notifies
+    /// the entity twice per second to blink the cursor. Keeping both in the
+    /// entity lets the input update without waiting for the script to rebuild
+    /// its description.
     Otp {
         state: Entity<OtpState>,
         application: Option<Rc<ApplicationGeneration>>,
         subscriptions: HashMap<OtpEventName, OtpSubscription>,
     },
-    /// A focus handle the script created and hands to elements.
+    /// A focus handle created by the script for use by elements.
     ///
-    /// Retained for the same reason an input's state is: focus is a fact about
-    /// the window that outlives any one render, and an element rebuilt every
-    /// frame cannot own it. It is what lets a script say *which* control the
-    /// keyboard is on, and what a `Select` or a `DatePicker` will be
-    /// constructed from — their focus handle is a required argument, not a
-    /// builder call.
+    /// Keyboard focus belongs to the window and must outlive elements rebuilt
+    /// on each frame. The script uses this handle to identify the focused
+    /// control. `Select` and `DatePicker` require it at construction rather
+    /// than in a builder method.
     Focus {
         handle: FocusHandle,
         application: Option<Rc<ApplicationGeneration>>,
     },
-    /// A dockable layout: its trees, its docks, its panel entities, and the
-    /// skin drawing all of it.
+    /// A dock layout with its trees, docks, panel entities, and skin.
     ///
-    /// Retained for the reason nothing else here is quite: the layout is what
-    /// the *user* changed. A drag, a resize, a closed tab and a collapsed dock
-    /// all happen without a script render, and rebuilding the area from a
-    /// description would put every one of them back the way the script last
-    /// described it.
+    /// The user can drag or resize panels, close tabs, and collapse docks
+    /// without running the script. Rebuilding the layout from the last script
+    /// description would undo those changes.
     Dock {
         area: Entity<DockArea>,
-        /// Which script handler draws each piece of chrome for the frame being
-        /// drawn. Shared with the skin installed in `area`, which reads it.
+        /// The chrome handlers for this frame. The skin installed in `area`
+        /// reads the same slots.
         slots: Rc<DockChromeSlots>,
-        /// The contexts that skin was handed while it drew, so a command
-        /// arriving from a later event handler can find its own.
+        /// Contexts from the last time the skin drew the dock. Event handlers
+        /// use them to resolve commands.
         contexts: Rc<DockContexts>,
         application: Option<Rc<ApplicationGeneration>>,
         subscriptions: Vec<Subscription>,
     },
-    /// The scroll position of a virtualized list, and the item it has been
-    /// asked to scroll to.
+    /// The scroll position and pending scroll target of a virtualized list.
     ///
-    /// Retained for a reason the other variants do not share: a
-    /// `VirtualListScrollHandle` is *where a request is left*.
-    /// `scroll_to_item` records an index that the list consumes during its next
-    /// prepaint, so a handle rebuilt each frame would drop every request made
-    /// between two frames — which is every request a script can make.
+    /// `scroll_to_item` stores an index in the `VirtualListScrollHandle` until
+    /// the next prepaint. Recreating the handle each frame would lose all
+    /// requests made between frames, including every script request.
     VirtualScroll {
         handle: VirtualListScrollHandle,
         application: Option<Rc<ApplicationGeneration>>,
@@ -171,11 +158,11 @@ struct OtpSubscription {
     handler: Rc<RefCell<Box<OtpHandler>>>,
 }
 
-/// One retained record together with the exact view that created it.
+/// A retained record and the view that created it, if any.
 ///
-/// Application ownership answers unload. View ownership answers nested release:
-/// removing one child also removes handles created by that child without
-/// touching its siblings or application-owned records.
+/// Application ownership determines what to release on unload. Removing a
+/// nested view releases the handles it created without affecting siblings or
+/// records owned directly by the application.
 struct StoredRecord {
     record: Record,
     owner: Option<EntityId>,
@@ -187,22 +174,22 @@ thread_local! {
     static NEXT_STORE_ID: Cell<u32> = const { Cell::new(0) };
 }
 
-/// The retained state of one runtime.
+/// The retained state for one runtime.
 ///
-/// Created by the runtime and dropped with it, which is what releases every
-/// entity the scripts of that runtime created — a store that outlived its app
-/// would show up as a leaked handle at shutdown.
+/// Dropping the runtime drops the store and releases all entities created by
+/// its scripts. A store that outlived the application would cause GPUI to
+/// report a handle leak at shutdown.
 pub struct EntityStore {
     id: u32,
     next_id: u32,
     records: HashMap<u32, StoredRecord>,
 }
 
-/// The store-only half of releasing retained state.
+/// The records removed from the store during release.
 ///
-/// Records are removed while the store is mutably borrowed, then this plan is
-/// retired after that borrow has ended. In particular, `Entity::update` must
-/// never run while `EntityStore`'s `RefCell` is borrowed.
+/// Remove the records under a mutable borrow, then retire them once the borrow
+/// ends. Calling `Entity::update` while the `EntityStore` cell is borrowed
+/// would violate `RefCell` borrowing rules.
 pub(crate) struct EntityRelease {
     handles: HashSet<EntityHandle>,
     _records: Vec<StoredRecord>,
@@ -241,9 +228,9 @@ impl EntityRelease {
         // has been cleared. Script values therefore remain inside VM lifetime.
     }
 
-    /// Best-effort cleanup for `Drop` paths where GPUI provides no context.
-    /// Removing the store records and cancelling owned work is still exact;
-    /// any frame-retained entity becomes unreachable when its root frame drops.
+    /// Performs best-effort cleanup in `Drop` without a GPUI context. All
+    /// store records are still removed and owned work is canceled. Entities
+    /// retained by a frame become unreachable when its root frame drops.
     pub(crate) fn retire_without_context(self) {
         self.cancel_owned_work();
     }
@@ -269,10 +256,11 @@ impl EntityStore {
         }
     }
 
-    /// Creates a store with a process-unique JavaScript-safe namespace.
+    /// Creates a store with a unique namespace on the application's main
+    /// thread. Handles fit exactly in JavaScript numbers.
     ///
-    /// Exhaustion is reported instead of wrapping: reusing a namespace could
-    /// make a stale handle from an earlier runtime name a new runtime's entity.
+    /// Returns `None` on exhaustion. Wrapping could let a stale handle from an
+    /// earlier runtime refer to a new runtime's entity.
     pub fn try_new() -> Option<Self> {
         let id = NEXT_STORE_ID.with(|next| {
             let (id, following) = allocate_store_id(next.get())?;
@@ -300,7 +288,8 @@ impl EntityStore {
         })
     }
 
-    /// The nested script view behind a handle, if it is live and belongs here.
+    /// Returns the nested view if the handle is live and belongs to this
+    /// store.
     pub(crate) fn view(&self, handle: EntityHandle) -> Option<Entity<ScriptView>> {
         match self.record(handle) {
             Some(Record::View { view, .. }) => Some(view.clone()),
@@ -308,12 +297,12 @@ impl EntityStore {
         }
     }
 
-    /// Creates an input state and returns its handle.
+    /// Creates text input state and returns its handle.
     ///
-    /// The editor style is installed here rather than left to the caller because
-    /// `InputEditorStyle::default()` leaves its colors unset so Base can resolve
-    /// them from the active palette at paint time. `gpui-base` installs a
-    /// readable light palette by default, and embedders can replace it.
+    /// The store installs `InputEditorStyle::default()` to leave the colors
+    /// unset. Base resolves them from the active palette when painting. The
+    /// default light palette is readable without further setup and hosts can
+    /// replace it.
     pub fn create_input(
         &mut self,
         placeholder: Option<String>,
@@ -343,7 +332,7 @@ impl EntityStore {
         })
     }
 
-    /// The entity behind an input handle, if it is still live and belongs here.
+    /// Returns the input if the handle is live and belongs to this store.
     pub fn input(&self, handle: EntityHandle) -> Option<Entity<InputState>> {
         match self.record(handle) {
             Some(Record::Input { state, .. }) => Some(state.clone()),
@@ -351,15 +340,12 @@ impl EntityStore {
         }
     }
 
-    /// Creates a multi-line text state and returns its handle.
+    /// Creates multiline text state and returns its handle.
     ///
-    /// `rows` is offered at construction because the layout default is a single
-    /// row *even for a textarea* — being multi-line is carried by the mode
-    /// rather than by the layout — so a script that asked for a textarea and
-    /// said nothing else would get something the height of an input.
-    ///
-    /// The editor style is installed for the same reason as in
-    /// [`Self::create_input`]: the default one is entirely transparent.
+    /// The text mode permits multiple lines but the layout defaults to a
+    /// single row. Set `rows` at construction to make the textarea taller than
+    /// a regular input. As in [`Self::create_input`], the default editor style
+    /// leaves colors for Base to resolve at paint time.
     pub fn create_textarea(
         &mut self,
         placeholder: Option<String>,
@@ -393,8 +379,7 @@ impl EntityStore {
         })
     }
 
-    /// The entity behind a textarea handle, if it is still live and belongs
-    /// here.
+    /// Returns the textarea if the handle is live and belongs to this store.
     pub fn textarea(&self, handle: EntityHandle) -> Option<Entity<TextareaState>> {
         match self.record(handle) {
             Some(Record::Textarea { state, .. }) => Some(state.clone()),
@@ -402,22 +387,17 @@ impl EntityStore {
         }
     }
 
-    /// Creates a slider state and returns its handle.
+    /// Creates slider state and returns its handle.
     ///
-    /// Everything is set at construction because base's own builders take
-    /// `self` by value, and their order matters: `scale` asserts against the
-    /// bounds already set, and the defaults it would otherwise check —
-    /// `0..100` — are not bounds a logarithmic slider can have. The caller has
-    /// already refused anything these would assert on; reaching one of them
-    /// here would abort the host rather than report a script mistake.
+    /// Base's builders consume `self`, so apply all five settings before
+    /// reading the state. Set the bounds before `scale` because a logarithmic
+    /// scale rejects the default range of `0..100`. The caller validates the
+    /// settings first to prevent a script error from triggering an assertion
+    /// and aborting the host.
     ///
-    /// Unlike [`Self::create_input`] this needs no window: a `SliderState` is
-    /// a plain value until something draws it, and only `set_value` — which
-    /// the script reaches through a live host call — asks for one.
-    ///
-    /// Eight arguments because a slider is defined by five numbers and there is
-    /// no moment between `new` and the first read at which to set them: base's
-    /// builders take `self` by value.
+    /// Unlike [`Self::create_input`], this method needs no window. The caller
+    /// can use the window from a live host call to update the value with
+    /// `set_value`.
     #[allow(clippy::too_many_arguments)]
     pub fn create_slider(
         &mut self,
@@ -446,7 +426,7 @@ impl EntityStore {
         })
     }
 
-    /// The entity behind a slider handle, if it is still live and belongs here.
+    /// Returns the slider if the handle is live and belongs to this store.
     pub fn slider(&self, handle: EntityHandle) -> Option<Entity<SliderState>> {
         match self.record(handle) {
             Some(Record::Slider { state, .. }) => Some(state.clone()),
@@ -454,15 +434,14 @@ impl EntityStore {
         }
     }
 
-    /// Creates a one-time-code state and returns its handle.
+    /// Creates one-time code state and returns its handle.
     ///
-    /// `length` is a constructor argument rather than a builder because it is
-    /// one in base: the number of cells is what an `OtpState` *is*, and there
-    /// is no setter for it.
+    /// Base fixes the cell count at construction. `OtpState` has no length
+    /// setter, so `length` is required here.
     ///
-    /// Unlike [`Self::create_slider`] this needs a window: the state observes
-    /// window activation so that coming back to the application restarts the
-    /// blink on a code that still holds the keyboard.
+    /// Unlike [`Self::create_slider`], this constructor needs a window. On
+    /// window activation the cursor resumes blinking if the code still has
+    /// focus.
     pub fn create_otp(
         &mut self,
         length: usize,
@@ -488,10 +467,11 @@ impl EntityStore {
         })
     }
 
-    /// Creates a calendar state and returns its handle.
+    /// Creates calendar state and returns its handle.
     ///
-    /// Needs a window for the same reason [`Self::create_otp`] does: the state
-    /// builds a focus handle in its constructor.
+    /// Like [`Self::create_otp`], this method takes a window because the Base
+    /// constructor requires that argument. `CalendarState` creates a focus
+    /// handle through its GPUI context.
     pub fn create_calendar(
         &mut self,
         application: Option<Rc<ApplicationGeneration>>,
@@ -507,8 +487,7 @@ impl EntityStore {
         })
     }
 
-    /// The entity behind a calendar handle, if it is still live and belongs
-    /// here.
+    /// Returns the calendar if the handle is live and belongs to this store.
     pub fn calendar(&self, handle: EntityHandle) -> Option<Entity<CalendarState>> {
         match self.record(handle) {
             Some(Record::Calendar { state, .. }) => Some(state.clone()),
@@ -516,11 +495,10 @@ impl EntityStore {
         }
     }
 
-    /// Subscribes to a calendar's one event: a date was selected.
+    /// Subscribes to date selection.
     ///
-    /// A `Vec` of subscriptions rather than a map keyed by event name, as the
-    /// slider's is: `CalendarEvent` has one variant, so there is nothing to
-    /// key by and nothing a second registration could mean but "also this".
+    /// `CalendarEvent` has only one variant, so a `Vec` suffices without a map
+    /// keyed by event name. A second registration replaces the first handler.
     pub fn subscribe_calendar(
         &mut self,
         handle: EntityHandle,
@@ -538,9 +516,8 @@ impl EntityStore {
             });
         match self.record_mut(handle) {
             Some(Record::Calendar { subscriptions, .. }) => {
-                // Replaces rather than appends, matching every other `on(...)`
-                // in this API: registering twice means the second handler, not
-                // both of them.
+                // As with other `on(...)` calls, a second registration
+                // replaces the handler.
                 subscriptions.clear();
                 subscriptions.push(subscription);
                 true
@@ -551,12 +528,10 @@ impl EntityStore {
 
     /// Creates a dock area and returns its handle.
     ///
-    /// The skin is installed here rather than left to the caller because
-    /// [`DockArea::with_renderer`] is a constructor step and base offers no way
-    /// to replace a renderer afterwards. What *is* replaceable is the set of
-    /// script handlers the skin forwards to, which is what
-    /// [`DockChromeSlots`] carries — so one skin built once serves every
-    /// snapshot the script publishes.
+    /// Base requires [`DockArea::with_renderer`] at construction and cannot
+    /// replace the renderer later. The skin reads its script handlers from
+    /// [`DockChromeSlots`]. Replacing the handlers lets one skin serve every
+    /// snapshot.
     pub(crate) fn create_dock(
         &mut self,
         id: &str,
@@ -580,7 +555,7 @@ impl EntityStore {
         })
     }
 
-    /// The area behind a dock handle, if it is still live and belongs here.
+    /// Returns the dock area if the handle is live and belongs to this store.
     pub(crate) fn dock(&self, handle: EntityHandle) -> Option<Entity<DockArea>> {
         match self.record(handle) {
             Some(Record::Dock { area, .. }) => Some(area.clone()),
@@ -596,8 +571,8 @@ impl EntityStore {
         }
     }
 
-    /// The contexts the last drawn frame recorded, which is what a command from
-    /// a script event handler is resolved against.
+    /// Returns the contexts recorded in the last frame. Script event handlers
+    /// resolve dock commands against these contexts.
     pub(crate) fn dock_contexts(&self, handle: EntityHandle) -> Option<Rc<DockContexts>> {
         match self.record(handle) {
             Some(Record::Dock { contexts, .. }) => Some(contexts.clone()),
@@ -605,11 +580,8 @@ impl EntityStore {
         }
     }
 
-    /// Subscribes to a dock area's layout changes.
-    ///
-    /// One `Vec` and one handler, as the calendar's is: a second registration
-    /// means the second handler rather than both, which is what every other
-    /// `on(...)` in this API means.
+    /// Subscribes to dock layout changes. As for a calendar, a `Vec` holds one
+    /// subscription. Calling `on(...)` again replaces the handler.
     pub(crate) fn subscribe_dock(
         &mut self,
         handle: EntityHandle,
@@ -634,8 +606,8 @@ impl EntityStore {
         }
     }
 
-    /// The entity behind a one-time-code handle, if it is still live and
-    /// belongs here.
+    /// Returns the one-time code input if the handle is live and belongs to
+    /// this store.
     pub fn otp(&self, handle: EntityHandle) -> Option<Entity<OtpState>> {
         match self.record(handle) {
             Some(Record::Otp { state, .. }) => Some(state.clone()),
@@ -643,13 +615,12 @@ impl EntityStore {
         }
     }
 
-    /// Creates a focus handle and returns its handle.
+    /// Creates a GPUI focus handle and returns its script handle.
     ///
-    /// Only `&App` is needed — GPUI's own [`App::focus_handle`] takes no window
-    /// — but this is still refused during render for the same reason
-    /// [`Self::create_input`] is: a handle created inside `render` would be a
-    /// new one on every frame, so the focus a script thought it was tracking
-    /// would be dropped by the next repaint.
+    /// [`App::focus_handle`] needs only `&App` and no window. As with
+    /// [`Self::create_input`], scripts cannot call this during render.
+    /// Recreating the handle on every frame would lose focus on the next
+    /// repaint.
     pub fn create_focus(
         &mut self,
         application: Option<Rc<ApplicationGeneration>>,
@@ -661,7 +632,8 @@ impl EntityStore {
         })
     }
 
-    /// The focus handle behind a handle, if it is still live and belongs here.
+    /// Returns the focus handle if the handle is live and belongs to this
+    /// store.
     pub fn focus(&self, handle: EntityHandle) -> Option<FocusHandle> {
         match self.record(handle) {
             Some(Record::Focus { handle, .. }) => Some(handle.clone()),
@@ -669,12 +641,11 @@ impl EntityStore {
         }
     }
 
-    /// Creates a virtualized list's scroll position and returns its handle.
+    /// Creates a scroll handle for a virtualized list.
     ///
-    /// Refused during render for the same reason the rest are: a handle created
-    /// there would be a new one every frame, and the position the script
-    /// thought it was holding — along with any pending `scroll_to_item` — would
-    /// be dropped by the next repaint.
+    /// Scripts cannot create the handle during render. Replacing it on every
+    /// repaint would lose both the scroll position and any pending
+    /// `scroll_to_item` request.
     pub fn create_virtual_scroll(
         &mut self,
         application: Option<Rc<ApplicationGeneration>>,
@@ -685,8 +656,8 @@ impl EntityStore {
         })
     }
 
-    /// The scroll position behind a handle, if it is still live and belongs
-    /// here.
+    /// Returns the scroll position if the handle is live and belongs to this
+    /// store.
     pub fn virtual_scroll(&self, handle: EntityHandle) -> Option<VirtualListScrollHandle> {
         match self.record(handle) {
             Some(Record::VirtualScroll { handle, .. }) => Some(handle.clone()),
@@ -694,15 +665,13 @@ impl EntityStore {
         }
     }
 
-    /// Subscribes to one input event for as long as the handle lives.
+    /// Subscribes to an input event for the lifetime of the handle.
     ///
-    /// The subscription is owned by the store rather than by the script: a
-    /// script has no place to keep it, and a handler that stops firing because a
-    /// value was dropped is the kind of bug nobody finds.
+    /// Scripts cannot retain the subscription. The store keeps it alive so the
+    /// handler continues to receive events.
     ///
-    /// One method serves both text states: they emit the same [`InputEvent`],
-    /// so only the entity's type differs, and that difference is confined to
-    /// the two arms that hand it to [`subscribe_to_events`].
+    /// Both text states emit [`InputEvent`]. Only the type of the entity
+    /// passed to [`subscribe_to_events`] differs between the two match arms.
     pub fn subscribe_input(
         &mut self,
         handle: EntityHandle,
@@ -730,11 +699,11 @@ impl EntityStore {
         }
     }
 
-    /// Subscribes to one slider event for as long as the handle lives.
+    /// Subscribes to a slider event for the lifetime of the handle.
     ///
-    /// Kept apart from [`Self::subscribe_input`] rather than made generic over
-    /// both: a slider event carries a value, and a handler that had to accept
-    /// either payload would be a handler that names neither.
+    /// Slider events carry a value. A separate method keeps the handler
+    /// specific to that payload instead of requiring it to accept the events
+    /// handled by [`Self::subscribe_input`] as well.
     pub fn subscribe_slider(
         &mut self,
         handle: EntityHandle,
@@ -766,13 +735,13 @@ impl EntityStore {
         }
     }
 
-    /// Subscribes to one one-time-code event for as long as the handle lives.
+    /// Subscribes to an event on a one-time code input for the lifetime of its
+    /// handle.
     ///
-    /// Kept apart from [`Self::subscribe_input`] even though both carry an
-    /// [`InputEvent`]: that one is generic over the text engine's mode marker
-    /// and an `OtpState` is not built on it. What a script sees differs too —
-    /// there is no `submit`, and completion has its own event rather than
-    /// overloading `change`.
+    /// [`Self::subscribe_input`] handles [`InputEvent`] and is generic over
+    /// the text engine's mode. `OtpState` uses `OtpEvent` instead. Scripts get
+    /// a separate completion event in addition to `change` and no `submit`
+    /// event.
     pub fn subscribe_otp(
         &mut self,
         handle: EntityHandle,
@@ -834,11 +803,11 @@ impl EntityStore {
         self.records.remove(&id).is_some()
     }
 
-    /// Releases a retained view and everything created under its ownership.
+    /// Releases a retained view and everything it owns.
     ///
-    /// This is deliberately typed: retiring a view must synchronously clear
-    /// its snapshots and callback generations even if GPUI still holds the
-    /// entity for a rendered frame.
+    /// A separate method for views lets the store clear snapshots and callback
+    /// generations synchronously even if GPUI retains the entity for a
+    /// rendered frame.
     pub(crate) fn release_view(&mut self, handle: EntityHandle) -> Option<EntityRelease> {
         let Some(id) = self.entity_id(handle) else {
             return None;
@@ -848,9 +817,10 @@ impl EntityStore {
             return None;
         };
 
-        // A child can create retained state, and eventually other child views,
-        // during init, events and tasks. Discover the complete ownership tree
-        // before removing anything so no drop can re-enter a half-mutated map.
+        // A child view can create retained state and other views during
+        // initialization, event handling, and tasks. Find the entire tree
+        // before removing any records so a destructor can't re-enter the map
+        // midway through the change.
         let mut owners = HashSet::from([view.entity_id()]);
         let mut removed = HashSet::from([id]);
         loop {
@@ -875,17 +845,17 @@ impl EntityStore {
         Some(self.take_records(removed))
     }
 
-    /// Releases every handle. The runtime dropping the store does this anyway;
-    /// this is for a host that wants the entities gone before the VM is.
+    /// Releases all handles before the VM shuts down. Otherwise dropping the
+    /// store with the runtime releases them.
     pub fn clear(&mut self) {
         self.records.clear();
     }
 
-    /// Releases retained state created by one evaluated application.
+    /// Releases state created by one evaluated application.
     ///
-    /// Dropping an input record also drops its GPUI subscriptions, so unload
-    /// cannot leave a handler (and its persistent JavaScript function) behind
-    /// in the runtime-wide store.
+    /// Dropping input records also drops their GPUI subscriptions so the
+    /// runtime store retains neither the handlers nor their persistent
+    /// JavaScript functions after unload.
     pub(crate) fn release_application(
         &mut self,
         application: &Rc<ApplicationGeneration>,
@@ -971,9 +941,8 @@ impl EntityStore {
         }
     }
 
-    /// How many handles are live, for tests that assert the store does not grow
-    /// without bound. Nothing in the runtime asks: the capacity is enforced
-    /// inside [`Self::push`], which is the only way a record gets in.
+    /// Tests count live handles to detect unbounded growth. [`Self::push`]
+    /// enforces the capacity limit.
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.records.len()
@@ -984,10 +953,8 @@ impl EntityStore {
         self.len() == 0
     }
 
-    /// Every focus handle this store holds, in creation order.
-    ///
-    /// Ordered because a test asserting *which* control the keyboard landed on
-    /// has to be able to name the second one.
+    /// Return focus handles in creation order so tests can identify which
+    /// control has focus.
     #[cfg(test)]
     pub(crate) fn focus_handles(&self) -> Vec<FocusHandle> {
         let mut ids: Vec<u32> = self.records.keys().copied().collect();
@@ -1002,11 +969,8 @@ impl EntityStore {
             .collect()
     }
 
-    /// The first slider state this store holds.
-    ///
-    /// For the test that changes a value from Rust and asserts the frame that
-    /// follows never entered the VM — which is the whole claim of the slider
-    /// binding, and is not observable from the script side.
+    /// Lets tests change a slider from Rust and check that the next frame
+    /// doesn't reenter the VM.
     #[cfg(test)]
     pub(crate) fn first_slider(&self) -> Option<Entity<SliderState>> {
         self.records
@@ -1017,11 +981,8 @@ impl EntityStore {
             })
     }
 
-    /// The first one-time-code state this store holds.
-    ///
-    /// For the test that changes the code from Rust and asserts the frame that
-    /// follows never entered the VM — which is the whole claim of this
-    /// binding, and is not observable from the script side.
+    /// Lets tests change a one-time code from Rust and check that the next
+    /// frame doesn't reenter the VM.
     #[cfg(test)]
     pub(crate) fn first_otp(&self) -> Option<Entity<OtpState>> {
         self.records
@@ -1032,11 +993,8 @@ impl EntityStore {
             })
     }
 
-    /// For the test that asserts a single date is stored as `Date::Single`.
-    ///
-    /// Not observable from the script side: both `Single(Some(d))` and
-    /// `Range(Some(d), None)` read back as the same string, which is exactly
-    /// how storing the wrong one went unnoticed.
+    /// Lets tests inspect the stored `Date` variant. A single date uses
+    /// `Date::Single`, not a range with no end.
     #[cfg(test)]
     pub(crate) fn first_calendar(&self) -> Option<Entity<CalendarState>> {
         self.records
@@ -1057,11 +1015,11 @@ impl EntityStore {
             })
     }
 
-    /// Splits a handle into its entity id, refusing one that names another store.
+    /// Extracts the entity ID if the handle belongs to this store.
     ///
-    /// A cross-store handle is a host bug rather than a script mistake — a
-    /// script can only ever have been given handles from its own runtime — so
-    /// this logs rather than throwing, and resolves to nothing.
+    /// Scripts receive handles only from their own runtime. A mismatch
+    /// indicates a host bug, so the store logs it and returns `None` instead
+    /// of throwing a script exception.
     fn entity_id(&self, handle: EntityHandle) -> Option<u32> {
         let store = (handle >> STORE_SHIFT) as u32;
         if store != self.id {
@@ -1109,11 +1067,10 @@ impl EntityStore {
     }
 }
 
-/// Delivers one named event from any of the text states to `handler`.
+/// Delivers one named text event to `handler`.
 ///
-/// Generic over the mode marker rather than written once per state: the filter
-/// and the subscription are identical, and duplicating them would let the two
-/// drift into answering `change` differently.
+/// Using the mode marker as a type parameter lets both text states share the
+/// same filter and subscription logic so they agree on events like `change`.
 fn subscribe_to_events<M: InputModeKind>(
     state: &Entity<InputBaseState<M>>,
     event: InputEventName,
@@ -1166,12 +1123,11 @@ impl InputEventName {
     }
 }
 
-/// The slider events a script can subscribe to.
+/// The two slider events available to scripts.
 ///
-/// Two, and the difference between them is what a script does with the value:
-/// `change` arrives on every pixel of a drag and is what a live readout wants;
-/// `release` arrives once and is what a commit — a request, a write, an undo
-/// entry — wants.
+/// `change` fires for every pixel of a drag. Use it for live readouts.
+/// `release` fires once. Use it to send a request, write the value, or add an
+/// undo entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SliderEventName {
     Change,
@@ -1189,7 +1145,7 @@ impl SliderEventName {
 
     pub const NAMES: &'static [&'static str] = &["change", "release"];
 
-    /// The value this event carries, when it is the one subscribed to.
+    /// Returns the slider value if the event matches the subscription.
     fn value(self, event: &SliderEvent) -> Option<SliderValue> {
         match (self, event) {
             (Self::Change, SliderEvent::Change(value))
@@ -1199,12 +1155,11 @@ impl SliderEventName {
     }
 }
 
-/// The one-time-code events a script can subscribe to.
+/// The four events available to scripts for a one-time code input.
 ///
-/// Four, not the text input's four. `OtpState` never emits
-/// `InputEvent::PressEnter`, so a `submit` here would be a name that could
-/// never fire. Completion is separate from ordinary editing so validation can
-/// observe `change` without starting verification early.
+/// Unlike a text input, `OtpState` never emits `InputEvent::PressEnter`, so
+/// `submit` would never fire. A separate completion event lets scripts
+/// validate each `change` without starting verification early.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum OtpEventName {
     Change,
@@ -1237,19 +1192,12 @@ impl OtpEventName {
     }
 }
 
-/// The editor style a script's input is given: none of it.
+/// Returns the default editor style without overriding any colors.
 ///
-/// Base resolves every colour a text input paints with from the active palette
-/// on each render, so the answer to "what colour is the caret" is now asked at
-/// the moment it is painted rather than at the moment the state was built.
-///
-/// This used to project the palette here, with light literals behind each
-/// token in case none was installed yet — and a script that builds its inputs
-/// in `init` builds them before it has installed anything, so the literals won
-/// every time and then never changed. The input kept light-mode ink for the
-/// life of the application: right by accident under a light palette, a black
-/// caret and an invisible placeholder under a dark one. Projecting nothing is
-/// what lets base answer, and base answers every frame.
+/// Base resolves colors from the active palette on every render. An input
+/// created in `init` can outlive the palette used to create it. Copying the
+/// default light colors there could leave a black caret and an invisible
+/// placeholder in dark mode.
 fn editor_style() -> InputEditorStyle {
     InputEditorStyle::default()
 }
@@ -1262,8 +1210,8 @@ mod tests {
     ) {
         use gpui::hsla;
 
-        // Built with nothing installed, which is what a script that creates its
-        // inputs in `init` does: the palette arrives on a task afterwards.
+        // Create the input style before a task installs the palette, as a
+        // script can do in `init`.
         let style = super::editor_style();
         assert_eq!(
             style.foreground.a, 0.,
@@ -1276,7 +1224,8 @@ mod tests {
             dark.colors.muted_foreground = hsla(0., 0., 0.64, 1.0);
             let resolved = style.resolved(&dark);
 
-            // The two the caret and the placeholder are drawn from.
+            // The caret uses the foreground color and the placeholder uses the
+            // muted foreground.
             assert_eq!(resolved.caret, dark.colors.foreground);
             assert_eq!(resolved.muted_foreground, dark.colors.muted_foreground);
 
@@ -1297,8 +1246,8 @@ mod tests {
     #[test]
     fn a_released_handle_stops_resolving() {
         let mut store = EntityStore::try_new().expect("store id");
-        // A handle that was never issued resolves to nothing rather than
-        // panicking, which is what keeps a stale script reference reportable.
+        // Returning `None` lets the shell report a stale handle without
+        // panicking.
         let unissued = u64::from(store.id) << STORE_SHIFT;
         assert!(store.input(unissued).is_none());
         assert!(!store.release(unissued));
@@ -1337,8 +1286,8 @@ mod tests {
         let second = EntityStore::try_new().expect("second store id");
         assert_ne!(first.id, second.id, "stores must not share an id");
 
-        // Slot 0 of the other store. Without the store bits this would be a
-        // valid index here, which is exactly the confusion the bits prevent.
+        // Slot zero can occur in both stores. Only the high bits identify the
+        // store.
         let foreign = u64::from(second.id) << STORE_SHIFT;
         assert!(first.entity_id(foreign).is_none());
     }
@@ -1369,8 +1318,8 @@ mod tests {
         assert!(store.input(third).is_some());
     }
 
-    /// A focus handle is retained state like any other: released by handle,
-    /// released with its application, and never confused with an input.
+    /// The store can release a focus handle individually or with the rest of
+    /// an application's state.
     #[gpui::test]
     fn a_focus_handle_is_retained_and_released_like_any_other_entity(cx: &mut TestAppContext) {
         let mut store = EntityStore::try_new().expect("store id");
@@ -1384,8 +1333,7 @@ mod tests {
             .update(|window, cx| store.create_input(None, None, None, window, cx))
             .expect("room");
 
-        // The two kinds do not answer for each other, which is what stops a
-        // script from rendering an input where it asked for a focus target.
+        // A focus handle and an input aren't interchangeable.
         assert!(store.focus(focus).is_some());
         assert!(store.input(focus).is_none());
         assert!(store.focus(input).is_none());
@@ -1395,10 +1343,8 @@ mod tests {
         assert!(store.input(input).is_some());
     }
 
-    /// Single-line and multi-line state are two Rust types, and `Textarea::new`
-    /// will not take an `InputState`. A handle that resolved as either would
-    /// therefore be a crash waiting to be materialized, so the store keeps them
-    /// apart even though everything else about them is shared.
+    /// `Textarea::new` requires `TextareaState`, so the store must distinguish
+    /// textarea handles from handles for `InputState`.
     #[gpui::test]
     fn a_textarea_handle_is_never_mistaken_for_an_input(cx: &mut TestAppContext) {
         let mut store = EntityStore::try_new().expect("store id");
@@ -1416,8 +1362,7 @@ mod tests {
         assert!(store.input(textarea).is_none());
         assert!(store.textarea(textarea).is_some());
 
-        // Subscribing reaches both through the one method, which is the part
-        // that would silently stop working if a variant were forgotten there.
+        // `subscribe_input` handles both types.
         assert!(context.update(|window, cx| store.subscribe_input(
             textarea,
             InputEventName::Change,

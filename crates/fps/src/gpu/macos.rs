@@ -42,8 +42,8 @@ pub(super) struct Probe {
 
 impl Probe {
     pub(super) fn new() -> Option<Self> {
-        // Doubles as the support check: no accelerator, no readings, and the
-        // HUD leaves the row out rather than showing a flat zero.
+        // Check for support now. Without an accelerator the HUD omits the row
+        // rather than reporting zero.
         let accelerators = accelerators();
         if accelerators.is_empty() {
             return None;
@@ -109,9 +109,9 @@ fn accumulated_nanoseconds(creator: &str) -> Option<u64> {
     total
 }
 
-/// What one client has accumulated, or `None` if it belongs to another process
-/// or reports no usage at all — the latter being how an Intel Mac, which does
-/// not publish `AppUsage`, ends up with no GPU row.
+/// Returns the GPU time this client has accumulated, or `None` if the client
+/// belongs to another process or reports no usage. Intel Macs omit `AppUsage`,
+/// so the HUD has no GPU row there.
 fn client_nanoseconds(client: io_registry_entry_t, creator: &str) -> Option<u64> {
     let properties = properties(client)?;
 
@@ -194,7 +194,7 @@ fn properties(entry: io_registry_entry_t) -> Option<CFRetained<CFDictionary>> {
     // SAFETY: on success the call returns a snapshot owned by this task, which
     // the `CFRetained` releases when it is dropped.
     let properties = unsafe { CFRetained::from_raw(NonNull::new(properties)?) };
-    // SAFETY: a mutable dictionary is a dictionary; nothing here mutates it.
+    // SAFETY: We use the mutable dictionary as a read-only dictionary.
     Some(unsafe { CFRetained::cast_unchecked::<CFDictionary>(properties) })
 }
 

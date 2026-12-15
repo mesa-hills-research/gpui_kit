@@ -7,8 +7,7 @@ use gpui::TestAppContext;
 use super::*;
 use crate::input::{VimCommand, VimQuit, VimWrite};
 
-/// What reached the application: `w`, `q` or the command of a
-/// [`VimCommand`].
+/// The application receives `w`, `q`, or the command from a [`VimCommand`].
 fn listen(test: &mut KeymapTest) -> Rc<RefCell<Vec<String>>> {
     let heard: Rc<RefCell<Vec<String>>> = Rc::default();
     test.cx.update(|_, cx| {

@@ -20,8 +20,8 @@ use std::hint::black_box;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// Runs `work` once to warm up, then `runs` times, and prints the median and
-/// the fastest run, divided by `per` for work that does `per` things.
+/// Run `work` once to warm up, then time `runs` repetitions. Print the median
+/// and fastest times per item. Each run processes `per` items.
 fn time<T>(name: &str, runs: usize, per: u32, mut work: impl FnMut() -> T) -> Duration {
     black_box(work());
     let mut samples: Vec<Duration> = (0..runs)
@@ -114,7 +114,7 @@ impl Prose {
                     sentence.push(' ');
                 }
                 if self.next() % 200 == 0 && word.len() > 3 {
-                    // A typo: two letters swapped.
+                    // Swap two letters to simulate a typo.
                     let mut letters: Vec<char> = word.chars().collect();
                     letters.swap(1, 2);
                     sentence.extend(letters);
@@ -127,8 +127,8 @@ impl Prose {
         sentence
     }
 
-    /// Paragraphs of a few sentences each, one per line with blank lines
-    /// between, up to about `bytes`.
+    /// Generate about `bytes` of text in paragraphs of a few sentences. Put
+    /// each paragraph on one line with a blank line between paragraphs.
     fn document(&mut self, bytes: usize) -> String {
         let mut document = String::with_capacity(bytes + 1024);
         let mut paragraphs = 0;

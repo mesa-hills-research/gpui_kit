@@ -12,8 +12,8 @@ const shell = process.env.GPUI_COMPONENT_SHELL_BIN
   : ['cargo', 'run', '--locked', '--manifest-path', 'shell/Cargo.toml', '-p', 'gpui-component-shell', '--bin', 'gpui-component-shell', '--'];
 const compiler = [
   process.execPath, join(directory, 'node_modules/typescript/bin/tsc'),
-  // Match the generated editor config: ambient runtime library checking is
-  // separate from checking consumers of the fluent API.
+  // Check consumers of the fluent API separately from the runtime's
+  // ambient declarations.
   '--skipLibCheck', '--target', 'ES2020', '--lib', 'ES2020',
   '--module', 'ESNext', '--moduleResolution', 'bundler',
   join(temporary, 'gpui-kit.d.ts'),
@@ -30,11 +30,11 @@ try {
   copyFileSync(join(directory, 'fluent.ts'), join(temporary, 'fluent.ts'));
   copyFileSync(join(directory, 'rejected.ts'), join(temporary, 'rejected.ts'));
   copyFileSync(join(workspace, 'examples/js_story/stories/registered.js'), join(temporary, 'registered.js'));
-  // Execute exactly the positive TypeScript fixture that passed type checking.
+  // Run the JavaScript emitted from the same fixture that passed type checking.
   run([...compiler, '--strict', '--outDir', join(temporary, 'emitted'), join(temporary, 'fluent.ts')], 120000);
   copyFileSync(join(temporary, 'emitted/fluent.js'), join(temporary, 'main.js'));
   run([...compiler, '--strict', '--noEmit', join(temporary, 'rejected.ts')], 120000);
-  // Shipped JavaScript uses the editor's default (non-strict) checkJs settings.
+  // Check the shipped JavaScript without the TypeScript fixtures' --strict flag.
   run([...compiler, '--noEmit', '--allowJs', '--checkJs', join(temporary, 'registered.js')], 120000);
   run([...shell, 'check', temporary], 30000);
 

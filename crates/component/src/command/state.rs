@@ -28,8 +28,8 @@ use crate::{
 
 pub(crate) const CONTEXT: &str = "Command";
 
-/// The row a separator occupies: a one-pixel rule with a little air on
-/// either side. Fixed, so that only the item and heading rows need measuring.
+/// A separator row contains a one-pixel rule with space on each side. Its fixed
+/// height means only items and headings need measuring.
 const SEPARATOR_ROW_HEIGHT: f32 = 9.;
 
 pub(crate) type OnQuery = dyn Fn(&str, &mut Window, &mut App);
@@ -72,8 +72,8 @@ pub(crate) fn init(cx: &mut App) {
 
 /// One rendered line of the list.
 ///
-/// Groups are flattened into headings and items so the list is a single
-/// sequence of rows, which is what the virtual list scrolls over.
+/// Flatten groups into a single sequence of headings and items for the virtual
+/// list to scroll.
 #[derive(Clone, PartialEq)]
 enum CommandRow {
     Heading(SharedString),
@@ -113,8 +113,8 @@ struct MatchedItem {
     disabled: bool,
 }
 
-/// The interaction state of a [`crate::command::Command`] palette: its query,
-/// focus, scrolling, and highlighted command.
+/// The query, focus, scroll position, and highlighted command in a
+/// [`crate::command::Command`] palette.
 pub struct CommandState {
     focus_handle: FocusHandle,
     query_input: Entity<InputState>,
@@ -133,9 +133,9 @@ pub struct CommandState {
     preserve_no_selection: bool,
     loading: bool,
     pending_scroll: Option<usize>,
-    /// The placeholder last written to the query input, so that `render` only
-    /// writes when it changed — `set_placeholder` notifies, and an
-    /// unconditional notify from `render` would redraw every frame.
+    /// The last placeholder set on the query input. `set_placeholder` sends a
+    /// notification, so calling it on every `render` would cause a redraw on
+    /// every frame. Update it only when the placeholder changes.
     applied_placeholder: SharedString,
     applied_query: SharedString,
     pub(crate) options: CommandOptions,
@@ -182,9 +182,9 @@ impl CommandState {
 
     pub(crate) fn install_model(&mut self, model: CommandModel, cx: &mut Context<Self>) {
         let selected_index_path = self.selected_index();
-        // The model reinstalls on every host re-render, usually unchanged.
-        // Keep the rows and their measured sizes then: measuring lays out
-        // every row, not only the visible ones.
+        // The host reinstalls the model on every render. Reuse the rows and
+        // their sizes if it hasn't changed. Measuring requires laying out every
+        // row, including those off screen.
         let same_layout = self.model.searchable == model.searchable
             && self.model.filterable == model.filterable
             && self.model.entries.len() == model.entries.len()
@@ -210,9 +210,9 @@ impl CommandState {
         });
 
         if let Some(matched_ix) = preserved_selection {
-            // Preserving the selection is not a navigation: the model
-            // reinstalls on every host re-render, so scrolling here would
-            // move the list one frame after a hover selection.
+            // Preserving a selection isn't navigation. The host reinstalls the
+            // model on every render, so scrolling here would move the list a
+            // frame after a hover selection.
             self.selected_index = Some(matched_ix);
             self.preserve_no_selection = false;
         } else if self.preserve_no_selection {
@@ -251,9 +251,9 @@ impl CommandState {
     /// The highlighted item's path in the model installed by the latest
     /// [`crate::command::Command`] render, before local filtering.
     ///
-    /// Ungrouped items occupy section 0 and use their input position as the
-    /// row. Explicit groups use their group and item positions; when a model
-    /// mixes both forms, the implicit ungrouped section comes first.
+    /// Ungrouped items use section 0 and their input position as the row.
+    /// Explicit groups use the group and item positions. When a model contains
+    /// both, the implicit section for ungrouped items comes first.
     pub fn selected_index(&self) -> Option<IndexPath> {
         self.selected_index
             .and_then(|selected_index| self.matched.get(selected_index))
@@ -363,8 +363,8 @@ impl CommandState {
             .any(|entry| matches!(entry, CommandEntry::Item(_)));
         let mut ungrouped_item_ix = 0;
         let mut group_ix = 0;
-        // A separator is only drawn once something follows it, which drops the
-        // leading, trailing and doubled separators a filtered list leaves behind.
+        // Wait for a following item before drawing a separator. This removes
+        // leading, trailing, and duplicate separators after filtering.
         let mut pending_separator = false;
 
         for (entry_ix, entry) in self.model.entries.iter().enumerate() {
@@ -510,8 +510,8 @@ impl CommandState {
         self.measure_on_next_frame(window, cx);
     }
 
-    /// Measure the rows again on the next frame. Called while the list is
-    /// drawn, where a plain notify schedules no new frame.
+    /// Measure the rows again next frame. During drawing, a plain notification
+    /// won't schedule another frame.
     fn measure_on_next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.needs_measure = true;
         let entity_id = cx.entity_id();
@@ -598,16 +598,16 @@ impl CommandState {
         }
     }
 
-    /// Escape clears a non-empty query first, and only then leaves the palette
-    /// — the dialog that hosts it closes on the second press.
+    /// Esc clears a nonempty query. Pressing it again leaves the palette and
+    /// closes the host dialog.
     fn on_action_cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.model.searchable && !self.query(cx).is_empty() {
             self.set_query("", window, cx);
             return;
         }
 
-        // Cancel is the one synchronous callback: propagation must continue in
-        // this dispatch so a hosting Dialog observes it once and owns the pop.
+        // Only Cancel runs synchronously. It must propagate in this dispatch so
+        // the host dialog sees it once and handles dismissal.
         if let Some(on_cancel) = self.model.on_cancel.clone() {
             on_cancel(window, cx);
         }
@@ -702,10 +702,9 @@ impl CommandState {
         });
     }
 
-    /// Row corner radius, following the frame: the list's `p_1` (plus the
-    /// border when bordered) sits between a row and the frame's corner. A
-    /// borderless command without its own radius keeps the theme radius, since
-    /// its frame belongs to the host.
+    /// Match the row corners to the frame. Account for the list's `p_1` and any
+    /// border between the row and the frame. A borderless command without an
+    /// explicit radius keeps the theme radius because the host draws the frame.
     fn item_radius(&self, window: &Window, cx: &App) -> Pixels {
         let theme = cx.theme();
         let rem_size = window.rem_size();
@@ -966,10 +965,9 @@ impl Render for CommandState {
                     .role(Role::ListBox)
                     .relative()
                     .flex_1()
-                    // The rows carry their inset on the virtual list itself so
-                    // that a mid-scroll clip edge sits flush against the
-                    // surrounding dividers; only the empty slot needs the
-                    // container padding.
+                    // The virtual list carries the row inset so clipping stays
+                    // flush with the dividers while scrolling. Only the empty
+                    // slot needs container padding.
                     .when(rows_count == 0, |this| this.p_1())
                     .on_prepaint({
                         let measure_state = command_state.clone();
@@ -1007,8 +1005,8 @@ impl Render for CommandState {
                     })
                     .max_h(self.options.max_h)
                     .overflow_hidden()
-                    // While a search is in flight the list is empty because the
-                    // answer has not arrived, which is not the same as no match.
+                    // An empty list during a search means the results haven't
+                    // arrived yet. Wait before showing a no-match message.
                     .when(rows_count == 0 && !self.loading, |this| {
                         this.child(self.render_empty(window, cx))
                     })
@@ -1024,10 +1022,9 @@ impl Render for CommandState {
                                         .collect::<Vec<_>>()
                                 },
                             )
-                            // Padding on the virtual list acts like CSS
-                            // scroll-padding: the scroll ends keep their inset
-                            // while scrolled-under rows paint and clip at the
-                            // list edge.
+                            // Like CSS scroll padding, list padding keeps the
+                            // end insets but lets rows paint and clip at the
+                            // list edge during scrolling.
                             .p_1()
                             .with_sizing_behavior(ListSizingBehavior::Infer)
                             .track_scroll(&self.scroll_handle),
@@ -1591,7 +1588,8 @@ mod tests {
             let state = cx.new(|cx| command_state(window, cx, suggestion_entries()));
 
             state.update(cx, |state, cx| {
-                // A host re-render rebuilds an equal model: nothing to lay out again.
+                // A host render that rebuilds an equivalent model shouldn't
+                // trigger another layout.
                 state.needs_measure = false;
                 state.install_model(
                     CommandModel {
@@ -1615,8 +1613,8 @@ mod tests {
                 assert!(state.needs_measure);
                 assert_eq!(state.matched_count(), 1);
 
-                // Even when the host clones entries it built once, which
-                // keeps the same closure.
+                // Remeasure even if the host clones existing entries and reuses
+                // the same closure.
                 state.needs_measure = false;
                 let entries = state.model.entries.clone();
                 state.install_model(
@@ -1696,9 +1694,9 @@ mod tests {
             state.update(cx, |state, cx| {
                 state.set_selected_index(Some(IndexPath::new(1).section(1)), window, cx);
 
-                // "Bil" would locally match only "Billing"; an unfiltered
-                // palette keeps every row and hands the highlight back to the
-                // first item instead of the textual match.
+                // Local filtering would match only "Billing" for "Bil". An
+                // unfiltered palette keeps all rows and highlights the first
+                // item rather than the text match.
                 state.set_query("Bil", window, cx);
 
                 assert_eq!(state.matched_count(), 5);
@@ -2025,8 +2023,8 @@ mod tests {
                 state.update_matches(cx);
 
                 assert_eq!(state.matched_count(), 2);
-                // Reaching the disabled row is only possible with the mouse or
-                // an explicit index; confirming it must be a no-op.
+                // Only the mouse or an explicit index can reach a disabled row.
+                // Confirming it should do nothing.
                 state.confirm(1, window, cx);
                 assert_eq!(state.selected_index, Some(0));
             });

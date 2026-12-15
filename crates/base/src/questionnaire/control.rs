@@ -8,15 +8,15 @@ use crate::{Checkbox, CheckboxState, Radio};
 
 /// The answer control for one choice, wired to the questionnaire's behavior.
 ///
-/// A multiple-answer item hands back a `Checkbox` and a single-answer item a
-/// `Radio`, each already carrying its checked state, disabled state,
-/// accessibility name, position in set, focus handle, confirm key and change
-/// handler. Activation goes through [`QuestionnaireState::choose`], so a
-/// `Radio` confirms its item once chosen. The skin decides what the control
-/// looks like and what it contains.
-// The value is handed straight to the caller's `match` and dropped into an
-// element; boxing either variant would buy an allocation on every choice to
-// even out a difference that never outlives one render.
+/// A multiple-answer item returns a `Checkbox` and a single-answer item returns
+/// a `Radio`. Both come with the checked and disabled states, accessibility
+/// name, position in the set, and focus handle. The confirm key and change
+/// handler are already set. Activation calls [`QuestionnaireState::choose`], so
+/// choosing a `Radio` confirms its item. The skin supplies the contents and
+/// styling.
+// The caller immediately matches on the value and embeds it in an element.
+// Boxing either variant to even out their sizes would add an allocation per
+// choice for a value that lasts only one render.
 #[allow(clippy::large_enum_variant)]
 pub enum QuestionnaireChoiceControl {
     Checkbox(Checkbox),
@@ -45,8 +45,8 @@ impl QuestionnaireChoiceControl {
         let selected = choice.is_selected();
         let disabled = choice.is_disabled();
 
-        // Enter confirms an answer that is already selected; an unselected
-        // control keeps Enter for activation.
+        // Enter confirms a selected answer. Unselected controls use Enter for
+        // activation.
         let confirm_state = state.clone();
         let confirm =
             move |event: &gpui::KeyDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {

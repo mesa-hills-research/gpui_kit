@@ -192,7 +192,7 @@ fn hover_icon_button(app: &mut ScreenshotApp, window: AnyWindowHandle, x: f32) {
     app.run_until_parked();
 }
 
-/// The tooltip handing over from Edit to Branch 12, 56 and 80 ms into the switch. The box moves
+/// The tooltip handing over from Edit to Branch 12, 56, and 80 ms into the switch. The box moves
 /// and widens on whole pixels and uncovers Branch, which shows whole where it stays from the
 /// switch's second frame.
 #[test]
@@ -302,8 +302,9 @@ fn markdown_code_block() {
     }
 }
 
-/// Markdown lists. The numbers from 8 to 11 end in one place and their text starts in one place,
-/// and so do an item's second paragraph, a nested list and the text of a task beside a plain item.
+/// Markdown lists with right-aligned numbers from 8 to 11 and a common starting column for item
+/// text. A second paragraph and a nested list align with their item's text. A task's text lines up
+/// with an adjacent plain item.
 struct MarkdownLists;
 
 impl Render for MarkdownLists {
@@ -726,8 +727,8 @@ impl Render for Menu {
     }
 }
 
-/// A popup menu with a label, icons, a checked item, a separator and a disabled item, the
-/// keyboard cursor moved onto `Copy`.
+/// Shows a popup menu with a label, icons, a checked item, a separator, and a disabled item. The
+/// keyboard cursor is on `Copy`.
 fn menu(mode: ThemeMode) -> Screenshot {
     let mut app = app(mode);
     let window = open(&mut app, (260., 236.), SCALE, |window, cx| {
@@ -763,8 +764,8 @@ fn menu(mode: ThemeMode) -> Screenshot {
 
 gpui_kit::actions!(screenshots, [Undo, Redo, Save, SaveAll, Settings]);
 
-/// A menu of actions with their shortcuts, each drawn as a key cap: a single key, several
-/// modifiers, and a sequence of two keystrokes, the keyboard cursor on the second item.
+/// Shows menu shortcuts as keycaps for a single key, a combination with several modifiers, and two
+/// successive keystrokes. The keyboard cursor is on the second item.
 fn shortcut_menu(mode: ThemeMode) -> Screenshot {
     let mut app = app(mode);
     app.update(|cx| {
@@ -847,8 +848,8 @@ impl Render for Note {
     }
 }
 
-/// A textarea completing the word typed into it: the suggestion menu open under the word, with
-/// what was typed highlighted in each row and the keyboard cursor moved to the second row.
+/// Shows a textarea with a completion menu below the word being typed. Each row highlights the
+/// typed text. The keyboard cursor is on the second row.
 fn suggestion_menu(mode: ThemeMode) -> Screenshot {
     let mut app = app(mode);
     // Room for the whole menu under the first line. In a shorter window the menu moves up to
@@ -923,8 +924,8 @@ const DOCUMENT: &str = "The quick brown fox jumps over teh lazy dog.\n\
     two rows.\n\
     Words it doesn't know, like recieve, get a wavy underline.";
 
-/// A text editor in `mode`: its gutter with line numbers, the caret's line highlighted, a
-/// wrapped line, and two misspellings underlined.
+/// Opens a text editor in theme `mode` with line numbers, a highlighted caret line, a wrapped line,
+/// and two underlined misspellings.
 fn text_editor_window(
     mode: ThemeMode,
     size: (f32, f32),
@@ -954,8 +955,8 @@ fn text_editor(mode: ThemeMode) -> Screenshot {
     app.capture(window).unwrap()
 }
 
-/// The text editor's context menu, right-clicked just inside the end of "recieve": the
-/// spelling suggestions, Add to Dictionary and Ignore above the standard items.
+/// Shows the context menu after a right-click just inside the end of "recieve". Spelling
+/// suggestions, Add to Dictionary, and Ignore appear above the standard items.
 fn text_editor_menu(mode: ThemeMode) -> Screenshot {
     // Wide enough for the menu to open beside the word rather than over it.
     let (mut app, window, document) = text_editor_window(mode, (500., 400.));
@@ -1021,8 +1022,8 @@ fn rgb(color: gpui_kit::Hsla) -> [u8; 3] {
     [color.r, color.g, color.b].map(|channel| (channel * 255.).round() as u8)
 }
 
-/// Every bundled theme, light and dark, draws a text editor and its line-number gutter on the
-/// theme's `editor.background`, as a code editor, and a plain textarea on the input background.
+/// Checks every bundled light and dark theme. A text editor and its line-number gutter use
+/// `editor.background` just like a code editor. A plain textarea uses the input background.
 #[test]
 fn text_editor_draws_on_each_themes_editor_background() {
     let mut app = app(ThemeMode::Light);
@@ -1133,7 +1134,7 @@ fn smooth_caret_window(
     (app, window, document)
 }
 
-/// The smooth caret 0, 25, 50 and 100 ms after a "W" is typed in the middle of a line. The
+/// The smooth caret 0, 25, 50, and 100 ms after a "W" is typed in the middle of a line. The
 /// caret uncovers the letter as it glides, the rest of the line moves with it, and after 100 ms
 /// the line is drawn as without the smooth caret.
 fn smooth_caret(mode: ThemeMode) -> Vec<(u64, Screenshot)> {
@@ -1186,7 +1187,7 @@ fn input_smooth_caret_window(
     (app, window)
 }
 
-/// A single-line input's smooth caret 0, 25, 50 and 100 ms after a "W" is typed in the middle,
+/// A single-line input's smooth caret 0, 25, 50, and 100 ms after a "W" is typed in the middle,
 /// as [`smooth_caret`] for a text editor.
 fn input_smooth_caret(mode: ThemeMode) -> Vec<(u64, Screenshot)> {
     let (mut app, window) = input_smooth_caret_window(app(mode), "Hello world", 5, true);
@@ -1218,9 +1219,9 @@ impl Render for Gutters {
     }
 }
 
-/// Line-number gutters as wide as the last line's number: a text editor with a few lines takes
-/// two digits, one scrolled to its end shows three, and a code editor holds its folding markers
-/// after the gutter's edge. A thin line marks each gutter's edge.
+/// Shows gutters sized for the last line number. A short text editor reserves two digits and a
+/// longer one shows three when scrolled to the end. A thin line marks each gutter's edge. In the
+/// code editor, fold markers follow that line.
 fn gutters(scale: f32) -> Screenshot {
     let mut app = app(ThemeMode::Light);
     let opened = Rc::new(std::cell::RefCell::new(None));
@@ -1272,8 +1273,8 @@ impl Render for FontPickerView {
     }
 }
 
-/// The font picker with JetBrains Mono chosen: the family list, its weight, its features with the
-/// slashed zero turned on, and the preview line.
+/// Shows the font picker with JetBrains Mono selected. The family list, weight, features, and
+/// preview are visible. Slashed zero is on.
 fn font_picker(mode: ThemeMode) -> Screenshot {
     let mut app = app(mode);
     let fonts: Vec<Cow<'static, [u8]>> = vec![
@@ -1311,9 +1312,9 @@ impl Render for CompactFontPickerView {
     }
 }
 
-/// The compact font picker with JetBrains Mono chosen and its slashed zero turned on: the
-/// family in a dropdown, the weight, size and line height in rows, the features behind a
-/// disclosure, open when `features` is set, and the preview line.
+/// Shows the compact picker with JetBrains Mono and slashed zero enabled. The family appears in a
+/// dropdown above rows for weight, size, and line height. The features disclosure opens when
+/// `features` is set. A preview shows the result.
 fn compact_font_picker(mode: ThemeMode, features: bool) -> Screenshot {
     let mut app = app(mode);
     let fonts: Vec<Cow<'static, [u8]>> = vec![
@@ -1644,7 +1645,7 @@ impl Render for Ink {
     }
 }
 
-/// How much ink a screenshot holds: the sum of how far each pixel is from white.
+/// Measures ink by summing each pixel's distance from white.
 fn ink(screenshot: &Screenshot) -> u64 {
     screenshot
         .image
@@ -1656,9 +1657,9 @@ fn ink(screenshot: &Screenshot) -> u64 {
         .sum()
 }
 
-/// The bundled fonts are variable fonts, and each weight draws with its own instance: every step
-/// from regular to bold puts more ink on the page. A static regular face would draw the same
-/// strokes at every weight, or one fake bold.
+/// Checks that each step from regular to bold uses a distinct instance of the bundled variable font
+/// and draws more ink. A static regular face would repeat the same strokes or provide just one
+/// synthetic bold.
 #[test]
 fn bundled_fonts_draw_each_weight() {
     use gpui_kit_assets::fonts::{JETBRAINS_MONO_FAMILY, WORK_SANS_FAMILY};
@@ -1676,7 +1677,7 @@ fn bundled_fonts_draw_each_weight() {
     }
 }
 
-/// An in-memory picture: a framed window mock-up in one hue, no text.
+/// Builds a single-color window mockup in memory with a frame and no text.
 fn picture(width: u32, height: u32, hue: u32) -> std::sync::Arc<gpui_kit::Image> {
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
@@ -1724,8 +1725,8 @@ fn image_viewer(mode: ThemeMode) -> Screenshot {
     app.capture(window).unwrap()
 }
 
-/// The image viewer over a window: the counter, the caption, the image fitted below the title
-/// bar, the previous and next buttons.
+/// Shows the image viewer over a window. The image fits below the title bar. The counter, caption,
+/// and navigation buttons are visible.
 #[test]
 fn image_viewer_light() {
     goldens().assert("image-viewer", &image_viewer(ThemeMode::Light));
@@ -1758,9 +1759,9 @@ fn diff_view(mode: ThemeMode) -> Screenshot {
     app.capture(window).unwrap()
 }
 
-/// A computed diff: the file row with its counts, hunk headers, the fold between the hunks,
-/// numbered added and removed lines, and Rust's syntax colors. They are found on a background
-/// thread, which the capture waits for, with the Rust grammar this crate's Linux tests enable.
+/// Shows a computed diff with file counts, hunk headers, a fold between hunks, and numbered
+/// additions and deletions. Wait for background syntax highlighting with the Rust grammar enabled
+/// in this crate's Linux tests.
 #[test]
 fn diff_view_light() {
     goldens().assert("diff-view", &diff_view(ThemeMode::Light));
@@ -1787,8 +1788,8 @@ fn diff_view_notes(mode: ThemeMode) -> Screenshot {
     app.capture(window).unwrap()
 }
 
-/// A parsed git diff's notes: a rename's two paths, a mode change, a binary file, a line break
-/// changed from CRLF to LF, and a final newline added.
+/// Shows the metadata from a parsed Git diff. It includes both paths of a rename, a mode change, a
+/// binary file, a change from CRLF to LF, and an added final newline.
 #[test]
 fn diff_view_notes_light() {
     goldens().assert("diff-view-notes", &diff_view_notes(ThemeMode::Light));
@@ -1844,7 +1845,7 @@ fn title_bar_is_one_flat_color() {
     }
 }
 
-/// A title bar with menus at the start, a button at the end and a document's title in the middle.
+/// A title bar with menus at the start, a button at the end, and a document's title in the middle.
 struct Titled;
 
 impl Render for Titled {
@@ -2029,9 +2030,8 @@ fn smooth_caret_settles_to_the_plain_drawing() {
     assert!(settled(true) == settled(false));
 }
 
-/// Typing at the end of a line, every frame of the glide draws nothing right of the caret: the
-/// letter is uncovered by the caret, never ahead of it. The caret is red here so it can be told
-/// apart from the text.
+/// Checks every frame while typing at the end of a line. The moving caret uncovers the letter as it
+/// goes. No text should appear to its right. A red caret distinguishes it from the text.
 #[test]
 fn smooth_caret_draws_nothing_right_of_the_caret() {
     let mut app = app(ThemeMode::Light);
@@ -2080,8 +2080,8 @@ fn smooth_caret_draws_nothing_right_of_the_caret() {
     );
 }
 
-/// Renders every scene on three threads at once: each thread must produce the same pixels,
-/// whatever the order the threads share the software device in.
+/// Renders every scene on three threads at once. All three must produce identical pixels regardless
+/// of the order in which they use the shared software device.
 #[test]
 fn every_thread_renders_the_same_pixels() {
     let scenes = || {

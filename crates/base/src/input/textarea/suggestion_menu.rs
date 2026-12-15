@@ -1,5 +1,5 @@
-//! The unstyled suggestion menu: the list a textarea's suggestions are offered
-//! in, under the word they complete.
+//! An unstyled list of suggestions for a textarea. The menu appears below the
+//! word being completed.
 
 use std::rc::Rc;
 
@@ -32,14 +32,15 @@ impl SuggestionItemContext {
         self.ix
     }
 
-    /// Whether it is the selected suggestion, which Enter and Tab accept.
+    /// Returns whether this suggestion is selected. Enter and Tab accept it by
+    /// default.
     pub fn is_selected(&self) -> bool {
         self.selected
     }
 
-    /// The text the suggestion replaces: what was typed of the word, for a
-    /// suggestion that completes it. Highlight it to show why the suggestion
-    /// matched.
+    /// Returns the text the suggestion replaces. For word completions this is
+    /// the part of the word already typed. Highlight it to show why the
+    /// suggestion matched.
     pub fn query(&self) -> &SharedString {
         &self.query
     }
@@ -50,17 +51,17 @@ impl SuggestionItemContext {
 pub type SuggestionItemRenderer =
     Rc<dyn Fn(&SuggestionItemContext, &mut Window, &mut App) -> AnyElement>;
 
-/// An unstyled menu of a textarea's suggestions, anchored under the word they
-/// complete.
+/// An unstyled suggestion menu below the word being completed in a textarea.
 ///
-/// It renders nothing while the menu is closed. The [`TextareaState`] owns
-/// what is offered, which suggestion is selected and what accepting does, and
-/// takes the keyboard while the menu is open; this element owns placement,
-/// scrolling and the pointer. Clicking a suggestion accepts it, and pressing
-/// the mouse anywhere else closes the menu.
+/// The menu renders nothing when closed. While it's open, [`TextareaState`]
+/// handles keyboard input, supplies the suggestions, and tracks the selection.
+/// It also determines what happens when a suggestion is accepted.
 ///
-/// Style the surface through [`Styled`] and give it a maximum height: the list
-/// scrolls inside it. Each suggestion renders through [`Self::item`].
+/// The menu handles placement, scrolling, and pointer input. Clicking a
+/// suggestion accepts it. Pressing the mouse anywhere else closes the menu.
+///
+/// Use [`Styled`] to style the menu and set a maximum height. The list scrolls
+/// within that height. Render each suggestion with [`Self::item`].
 ///
 /// ```ignore
 /// div()

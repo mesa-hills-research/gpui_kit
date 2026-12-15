@@ -1,87 +1,60 @@
-//! TypeScript declarations for the script API (design doc §14.4).
+//! TypeScript declarations for the script API (`docs/gpui-shell.md` §14.4).
 //!
-//! An application written against this runtime is JavaScript, so the only
-//! checking it gets before it runs is whatever an editor can infer. A `.d.ts`
-//! turns that into a real contract: completion for a surface no one memorizes,
-//! and `// @ts-check` catching a mistyped style name, a color token that does
-//! not exist, or `.p("auto")` — which the runtime rejects — at the call site.
-//! It is also the form in which the API can be handed to a model, which is an
-//! explicit audience here.
+//! Editors use `gpui-kit.d.ts` for JavaScript completion and type checking.
+//! With `// @ts-check`, a misspelled style name or `.p("auto")` produces an
+//! error at the call site.
 //!
-//! # One module per crate
+//! # Modules
 //!
-//! The declarations include `"gpui-kit"` for GPUI's own
-//! elements and what this runtime adds, `"gpui-base"` for gpui-base's layout
-//! helpers, components and theme, and `"gpui-fps"` for its performance overlay.
-//! `"gpui"` is a compatibility alias for `"gpui-kit"`.
+//! - `gpui-kit` declares native elements and runtime APIs. `gpui` re-exports
+//!   it for compatibility.
+//! - `gpui-base` provides layout helpers, components, and theme types.
+//! - `gpui-component` describes registered builders and state factories.
+//! - `gpui-shell` supplies shell types. `gpui-fps` supplies the performance
+//!   overlay.
 //!
-//! That is a contract about provenance rather than a filing convenience. An
-//! import line says which layer a script depends on, so a script that never
-//! reaches for a component says so, and the next layer to arrive —
-//! `gpui-component`, whose components are the reason the seam exists — needs a
-//! list and a `declare module`, not a renaming of everything already here.
-//! Apart from the explicit `"gpui"` alias, names are not re-exported for
-//! convenience, preserving the layer named by each import.
+//! The file also declares Standard Runtime modules. Imports identify the layer
+//! a script depends on. For example, `gpui-base` imports shared types from
+//! `gpui-kit`. The native builders refer to Base types with inline imports
+//! such as `import("gpui-base").InlineTokenContext`.
 //!
-//! The dependency runs upward only. `"gpui-base"` names what it borrows from
-//! `"gpui-kit"` in an import at the top of its block; `"gpui-kit"` refers down to a
-//! component type only where one shared element prototype forces it — three
-//! builder methods and `cx.theme()` — and does it with an inline
-//! `import("gpui-base").X` rather than a top-level import.
+//! # How the declarations follow the runtime
 //!
-//! # Why these declarations can be trusted
+//! - [`style::known_names`] lists the methods the script prototype supports.
+//!   GPUI reflection supplies names and documentation for most methods without
+//!   arguments. [`style`] describes the methods bound by hand.
+//! - [`argument_of`] probes [`style::apply_param`] to distinguish colors,
+//!   lengths, and numbers. It handles font family and weight separately.
+//! - The `ColorToken` union comes from Base's semantic color names. The
+//!   `Color` type describes strings starting with `#`. The runtime checks the
+//!   hex digits.
+//! - The phase union comes from [`ScopePhase`].
 //!
-//! They are *generated from the tables the runtime dispatches through*, not
-//! transcribed from documentation:
+//! # Runtime checks
 //!
-//! * The style methods come from [`style::known_names`] — the same list the
-//!   JS prelude loops over when it builds the element prototype. A method GPUI
-//!   adds upstream appears here without anyone writing it down, and a name that
-//!   type-checks is a name the dispatcher will accept.
-//! * Their documentation is GPUI's own, carried on the same reflection entries,
-//!   so hovering `.items_center()` shows the sentence upstream wrote rather than
-//!   one transcribed here. The seventy-odd methods bound by hand — reflection
-//!   reaches no-argument methods only — carry a description written beside the
-//!   name in [`style`], which is where a description that stops matching shows
-//!   up in the same diff as the change.
-//! * A parametric method's argument type is *probed*: [`argument_of`] asks
-//!   [`style::apply_param`] which literals it accepts, so the difference
-//!   between `Length`, `DefiniteLength`, `AbsoluteLength`, a color and a bare
-//!   number is decided by the code that enforces it rather than by a second
-//!   hand-written table that could disagree with the first.
-//! * The color union comes from gpui-base's semantic token field names, so a mistyped
-//!   token is a type error, and the phase union comes from [`ScopePhase`]
-//!   itself.
+//! The declarations describe calls, not permissions. The host or manifest
+//! controls access to files, persistent storage, the clipboard, and processes
+//! (§19.2).
 //!
-//! # What they deliberately do not cover
+//! An element belongs to one render pass, as does the `cx` passed to `render`.
+//! Using an element consumes it. Reusing it can type-check but throws at run
+//! time. Native elements share a prototype, so some calls, such as
+//! `.checked(true)` on a `div`, can type-check without affecting the element.
 //!
-//! * **Capabilities.** Every `fs`, storage, `clipboard` and `process` call
-//!   type-checks; whether it is *granted* is a manifest question answered at
-//!   run time (§19.2). Types cannot express a grant.
-//! * **Element lifetime.** An element is consumed when it is used and belongs
-//!   to one render pass; so does the `cx` handed to `render`. TypeScript has no
-//!   affine types, so reusing an element still type-checks and still throws.
-//! * **Which methods suit which component.** Every element shares one
-//!   prototype, so `.checked(true)` is declared on all of them and is simply
-//!   inert on a `div`. Narrowing that would mean inventing a type hierarchy the
-//!   runtime does not have.
-//! * **Retained entities** ([`crate::entities`]) and anything else no built-in
-//!   module exports today.
+//! Scripts see the exported interfaces for retained state, not the internal
+//! handles in [`crate::entities`].
 //!
-//! # What the host adds
+//! # Host modules
 //!
-//! Every module the host registered is emitted here too, one `declare module`
-//! per name, so `import { quotes } from "market"` is checked the same way
-//! `import { div } from "gpui-kit"` is. A module that described itself in
-//! TypeScript through [`crate::HostModule::declarations`] is emitted verbatim;
-//! one that did not gets `(...args: any[]) => any` signatures, which still
-//! check the module name and every export name.
+//! Each registered module gets a `declare module` block. Editors check `import
+//! { quotes } from "market"` the same way as `import { div } from "gpui-kit"`.
+//! The host can supply TypeScript signatures through
+//! [`crate::HostModule::declarations`]. Otherwise functions take `HostValue`
+//! arguments and return a `HostValue` or `Promise<HostValue>`. The editor
+//! still checks module and export names.
 //!
-//! That is why the declarations live in Rust beside the registration rather
-//! than in a `.d.ts` beside the script: two files describing one boundary
-//! drift, and this one is checked against the registry before it is written.
-//! `install_host_modules` in `shell/crates/story/src/shell_story.rs` is the
-//! worked example.
+//! See `install_host_modules` in `shell/crates/story/src/shell_story.rs` for
+//! an example.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -94,28 +67,18 @@ use crate::style;
 use crate::theme_tokens::color_token_names;
 use crate::value::Bridged;
 
-/// The declaration filename. Fixed because an editor finds the declarations by
-/// having them in the project, not by being told where.
+/// Editors discover this file alongside the application's scripts.
 pub const FILE_NAME: &str = "gpui-kit.d.ts";
 
-/// The editor configuration filename, in the spelling a JavaScript project uses.
+/// The default configuration file for JavaScript projects.
 pub const CONFIG_FILE_NAME: &str = "jsconfig.json";
 
-/// The configuration this one is written beside, and defers to.
+/// An existing TypeScript configuration takes precedence.
 const TYPESCRIPT_CONFIG_FILE_NAME: &str = "tsconfig.json";
 
-/// What an editor has to be told before `gpui-kit.d.ts` and the linked packages
-/// mean anything.
-///
-/// The settings match the ones the applications in this repository were
-/// written against — `examples/js_todolist/jsconfig.json` and its siblings —
-/// so a generated project and a hand-written one are checked the same way.
-/// The file explains each of them to whoever opens it, which is why it carries
-/// its own `"// why"`.
-///
-/// It is only ever written into a directory that has no configuration at all,
-/// so `checkJs` turns checking on for an application that had none rather than
-/// changing the terms under an application that already chose.
+/// Enables JavaScript type checking and tells editors how to find
+/// `gpui-kit.d.ts` and linked packages. The generated configuration explains
+/// the settings in `"// why"`.
 const EDITOR_CONFIG: &str = r#"{
   "// why": [
     "Written once by gpui-shell, then yours: an existing jsconfig.json or",
@@ -150,11 +113,8 @@ const EDITOR_CONFIG: &str = r#"{
 }
 "#;
 
-/// Writes the editor configuration beside an application, once.
-///
-/// Only when the directory has neither configuration file: the first launch
-/// scaffolds one, and everything after that leaves the author's own settings
-/// alone. Returns the path only when it actually wrote.
+/// Writes `jsconfig.json` only if neither it nor `tsconfig.json` exists.
+/// Returns the path only when it creates the file.
 fn write_editor_config(directory: &Path) -> std::io::Result<Option<PathBuf>> {
     let path = directory.join(CONFIG_FILE_NAME);
     if std::fs::symlink_metadata(&path).is_ok()
@@ -166,11 +126,8 @@ fn write_editor_config(directory: &Path) -> std::io::Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
-/// Emits the TypeScript declarations for the script API.
-///
-/// The output is deterministic — no timestamps, no reflection order — so
-/// regenerating it after a runtime upgrade produces a reviewable diff rather
-/// than a reshuffled file.
+/// Emits declarations without timestamps and sorts style names so diffs after
+/// an upgrade show API changes rather than reflection order.
 #[cfg(test)]
 pub fn declarations() -> String {
     declarations_with_components(&crate::FrozenComponentRegistry::default())
@@ -200,9 +157,8 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
     out.push_str("   * belongs to the render pass that built it; storing one and using it\n");
     out.push_str("   * again throws, which no type can prevent.\n");
     out.push_str("   */\n");
-    // Registered builders can override a native signature (for example size).
-    // A renderable union keeps those builders valid children without pretending
-    // that an adapter's semantic size accepts native lengths.
+    // The union lets native elements accept registered children even when a
+    // builder gives `size` a different meaning from a native length.
     out.push_str("  export type Element = NativeElement");
     for descriptor in components.descriptors() {
         let _ = write!(
@@ -260,12 +216,9 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
         out.push_str("  export type ");
         out.push_str(descriptor.name());
         out.push_str("Element = ");
-        // Two reasons a name leaves `Element`. A method the descriptor declares
-        // is re-declared below with the descriptor's own signature. And a common
-        // behavior the descriptor does *not* declare is refused at run time for
-        // a registered component — see the `registered_common_behavior` check in
-        // the engine — so leaving it inherited would have `gpui-kit.d.ts` promise a
-        // call that always throws.
+        // Remove methods the descriptor redefines before adding their new
+        // signatures. Also omit inherited behaviors the runtime rejects for
+        // this component. See `registered_common_behavior` in the engine.
         let declared = descriptor
             .methods()
             .iter()
@@ -353,9 +306,9 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
     out
 }
 
-/// The behaviors a registered component answers only when its descriptor
-/// declares them. Mirrors the engine's `registered_common_behavior` list; a
-/// test asserts the two agree.
+/// The engine and declarations expose these behaviors on a registered
+/// component only when its descriptor lists them. A test checks that they
+/// agree.
 pub(crate) const REGISTERED_COMMON_BEHAVIORS: [&str; 3] = ["disabled", "selected", "on_click"];
 
 fn push_arguments(out: &mut String, arguments: &[crate::ArgumentDescriptor]) {
@@ -419,21 +372,11 @@ fn push_jsdoc(
     out.push_str(" */\n");
 }
 
-/// The modules this host registered, as `declare module` blocks.
-///
-/// Generated from the registry rather than hand-written beside the script,
-/// which is the whole reason HostModule registrations became imports. A module that gave
-/// itself a TypeScript face through [`crate::HostModule::declarations`] is
-/// emitted verbatim — and [`crate::HostModule::validate`] has already checked
-/// that face against what was registered, so it cannot describe a function that
-/// is not there. One that did not is emitted with permissive signatures, which
-/// still check the module name and every export name.
-/// Re-indents a module's declarations to sit one level inside `declare module`.
-///
-/// A host writes them in a Rust raw string, so they arrive carrying whatever
-/// indentation that literal had. Stripping each line entirely would flatten a
-/// multi-line `interface` into something TypeScript still parses but nobody
-/// wants to read, so the common prefix goes and the shape inside it stays.
+/// Indents the module body supplied through
+/// [`crate::HostModule::declarations`] after [`crate::HostModule::validate`]
+/// checks its exports against the registry. Remove the raw string's common
+/// indentation but preserve the relative indentation of multiline
+/// declarations.
 fn reindented(declarations: &str) -> String {
     let common = declarations
         .lines()
@@ -465,15 +408,12 @@ fn host_modules() -> String {
         match module.declared() {
             Some(declarations) => out.push_str(&reindented(declarations)),
             None => {
-                // `HostValue`, not `any`. The boundary carries exactly what the
-                // Rust type of that name carries, so `any` would be wider than
-                // the runtime: a script passing a function or a Symbol would
-                // type-check and then be refused at the call.
+                // Use `HostValue` rather than `any` so the editor rejects
+                // functions and symbols the host can't accept.
                 out.push_str("  import { NativeElement, HostValue } from \"gpui-kit\";\n\n");
                 for function in module.function_names() {
-                    // Permissive about shape, but not wrong about the one thing
-                    // the caller has to get right: an asynchronous export is
-                    // awaited.
+                    // Keep asynchronous results distinct even without a custom
+                    // signature.
                     let returns = if module.is_async(function) {
                         "Promise<HostValue>"
                     } else {
@@ -497,18 +437,12 @@ fn host_modules() -> String {
     out
 }
 
-/// Refreshes the declarations in every directory of an application that imports
-/// one of the built-in modules.
+/// Writes declarations at the application root and beside scripts that appear
+/// to import a built-in module. This lets an editor check a subdirectory
+/// opened on its own.
 ///
-/// One file at the root is enough for an editor that has the whole application
-/// open, and not enough for anything else: a subdirectory opened on its own, a
-/// tool pointed at one file, a script vendored elsewhere. Since the file is
-/// generated and ignored rather than committed, a copy per directory costs
-/// nothing anybody has to look at.
-///
-/// The explicit tooling API reports write failures. Ordinary application loads
-/// log them at debug level and continue, because an unwritable declaration is a
-/// worse editing experience, not a reason to refuse to run the application.
+/// The tooling API reports write failures. When loading an application, the
+/// runtime logs them at debug level and continues.
 pub(crate) fn write_application_with_components(
     root: &Path,
     components: &crate::FrozenComponentRegistry,
@@ -523,9 +457,7 @@ pub(crate) fn write_application_with_components(
 
     let mut written = Vec::new();
     let mut first_error = None;
-    // The application root only: one project, one configuration, and a nested
-    // directory that happens to import `gpui-kit` is part of it rather than a
-    // second project.
+    // Subdirectories share the application's editor configuration.
     match write_editor_config(root) {
         Ok(Some(path)) => written.push(path),
         Ok(None) => {}
@@ -548,12 +480,9 @@ pub(crate) fn write_application_with_components(
     }
 }
 
-/// Directories holding at least one script that imports a built-in module.
-///
-/// Bounded the way the source watcher is bounded, and for the same reason: an
-/// application directory is whatever someone pointed the runtime at, and a
-/// symlink farm or a vendored tree must not turn a startup step into an
-/// unbounded walk.
+/// Finds directories with JavaScript files that mention a built-in module. As
+/// in the source watcher, limit the scan depth and file count so a large
+/// dependency tree can't delay startup indefinitely.
 fn directories_importing_builtins(root: &Path) -> Vec<PathBuf> {
     const MAX_DEPTH: usize = 8;
     const MAX_FILES: usize = 4_096;
@@ -617,8 +546,7 @@ fn directories_importing_builtins(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The specifiers one `gpui-kit.d.ts` declares. A script importing any of them
-/// wants the file beside it.
+/// The module names that trigger a local copy of the declarations.
 const BUILTIN_SPECIFIERS: [&str; 6] = [
     "gpui-kit",
     "gpui",
@@ -628,27 +556,17 @@ const BUILTIN_SPECIFIERS: [&str; 6] = [
     "gpui-fps",
 ];
 
-/// Whether a script imports one of the built-in modules.
-///
-/// Matching the quoted specifier rather than the bare word, so a file that only
-/// mentions gpui in a comment or a string does not collect a copy it has no use
-/// for.
+/// Looks for a quoted module name rather than a bare word. This is a
+/// heuristic. A quoted name in a comment can also match.
 fn imports_builtin(source: &str) -> bool {
     BUILTIN_SPECIFIERS.iter().any(|specifier| {
         source.contains(&format!("\"{specifier}\"")) || source.contains(&format!("'{specifier}'"))
     })
 }
 
-/// Rewrites the declarations beside an application when they are not current.
-///
-/// This is what a host should call in a development build. An application never
-/// has to remember to regenerate anything, and cannot end up editing against a
-/// runtime it is not running: the process that will execute the script is the
-/// one that describes it.
-///
-/// Nothing is written when the file already matches, so an editor watching the
-/// directory is not woken on every launch, and a read-only checkout is not an
-/// error worth reporting. Returns the path only when it actually wrote.
+/// Updates the declarations to match the running host. Skip identical files to
+/// avoid waking editors on each launch. Refuse to replace a symlink and return
+/// the path only after writing a file.
 pub(crate) fn refresh_with_components(
     directory: &Path,
     components: &crate::FrozenComponentRegistry,
@@ -670,22 +588,16 @@ pub(crate) fn refresh_with_components(
     Ok(Some(path))
 }
 
-/// Splits the style surface into the two halves that need different treatment:
-/// the no-argument methods, which are all alike, and the parametric ones, which
-/// each need an argument type.
-///
-/// Both come out of one sorted, deduplicated list, so the two halves cannot
-/// overlap and cannot together miss a name the runtime accepts.
+/// Partitions the sorted, deduplicated list of style names by whether the
+/// method takes an argument. Only the latter group needs argument types.
 fn style_methods() -> (Vec<&'static str>, Vec<&'static str>) {
     style::known_names()
         .into_iter()
         .partition(|name| style::param_style_name(name).is_none())
 }
 
-/// What a parametric style method accepts.
-///
-/// Named after the GPUI types they mirror, because the whole point of the
-/// distinction is that the Rust signature is what rejects `.p("auto")`.
+/// The argument types follow GPUI's signatures so the editor can reject calls
+/// such as `.p("auto")`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Argument {
     String,
@@ -694,9 +606,8 @@ enum Argument {
     AbsoluteLength,
     Color,
     Number,
-    /// Nothing the probe recognizes. Emitted as `never` rather than `any` so a
-    /// style method added to the runtime without a matching literal here fails
-    /// loudly at the first call site instead of silently accepting anything.
+    /// Emit `never` when the probe finds no match so the editor flags calls to
+    /// an unclassified method.
     Unrecognized,
 }
 
@@ -714,16 +625,16 @@ impl Argument {
     }
 }
 
-/// Asks the runtime what `name` accepts, by handing it one literal of each
-/// shape and seeing which are refused.
+/// Treat font family as a string and font weight as a number. For other
+/// methods, try literals in order until one succeeds:
 ///
-/// The order matters and follows the containment of the grammars: a color is
-/// the only argument that takes `#rrggbb`, `Length` the only one that takes
-/// `"auto"`, `DefiniteLength` the only remaining one that takes a percentage,
-/// and `AbsoluteLength` the only remaining one that takes any string at all.
-/// `line_height` classifies as a definite length, which is the right *type*;
-/// its bare number means a multiplier rather than pixels, and that is a
-/// documentation matter rather than a typing one.
+/// - A hex color identifies a color argument.
+/// - `"auto"` identifies `Length`.
+/// - Of the remaining types, only `DefiniteLength` accepts a percentage.
+/// - A pixel string distinguishes `AbsoluteLength` from a number.
+///
+/// `line_height` takes `DefiniteLength`. Its documentation explains that a
+/// bare number means a multiplier rather than pixels.
 fn argument_of(name: &str) -> Argument {
     if name == "font_family" {
         return Argument::String;
@@ -831,7 +742,7 @@ fn parametric_styles(names: &[&'static str]) -> String {
     out
 }
 
-/// The no-argument style methods, straight from the reflection table.
+/// Includes reflected methods and the extra font weights.
 fn nullary_styles(names: &[&'static str]) -> String {
     let mut out = String::new();
     let _ = writeln!(
@@ -848,25 +759,16 @@ fn nullary_styles(names: &[&'static str]) -> String {
     out
 }
 
-/// Renders a Rust doc comment as a JSDoc block at `indent` spaces.
-///
-/// The text comes from GPUI's reflection table rather than from anything
-/// written here, so it arrives as whatever upstream wrote: usually one sentence
-/// and a link to the Tailwind page the method is modelled on. A single line
-/// stays on one line, because six hundred four-line blocks would bury the
-/// surface they are describing.
-///
-/// Nothing is emitted for a method the table has no documentation for — the
-/// parametric styles and the handful named by hand — because inventing a
-/// sentence is how generated declarations start disagreeing with the runtime.
+/// Formats a style description as an indented JSDoc comment. Keep single-line
+/// descriptions on one line and skip methods without documentation.
 fn doc_comment(documentation: Option<&str>, indent: usize) -> String {
     let Some(text) = documentation else {
         return String::new();
     };
 
     let pad = " ".repeat(indent);
-    // A doc that closed the comment early would take the rest of the file with
-    // it. Upstream has none today; this costs one scan to keep it that way.
+    // Escape comment terminators so the documentation can't break the
+    // declaration file.
     let text = text.replace("*/", "*\u{200b}/");
     let mut lines = text.lines().filter(|line| !line.trim().is_empty());
 
@@ -1253,13 +1155,12 @@ const CONTEXT_AND_VIEW: &str = r#"  /**
 
 "#;
 
-/// The element methods that are not styles.
+/// Non-style element methods have individual signatures.
+/// [`tests::every_element_method_is_accounted_for`] compares the names with
+/// the methods installed on the prototype.
 ///
-/// Hand-written because each has a signature of its own; the names match the
-/// behavior list the engine installs on the prototype, and
-/// [`tests::every_element_method_is_accounted_for`] fails if the two drift.
-/// Explicit receiver generics survive `Omit` in registered builder types;
-/// polymorphic `this` alone would resolve to the original native interface.
+/// An explicit receiver type parameter survives `Omit` in registered builders.
+/// A polymorphic `this` alone would resolve to the original native interface.
 const ELEMENT_METHODS: &str = r#"    /**
      * Passes this element to `transform` and returns exactly what it returns.
      *
@@ -2334,9 +2235,7 @@ const WINDOW: &str = r#"
 
 "#;
 
-/// Everything `gpui-base` provides: its layout helpers, its components and its
-/// theme. Emitted into `declare module "gpui-base"`, so an import says which
-/// layer a script is reaching for.
+/// Inline token types shared by `gpui-base` and `gpui-component`.
 const INLINE_TOKEN_TYPES: &str = r#"
   /** Half-open JavaScript UTF-16 string offsets, as used by slice(). */
   export interface InputRange { start: number; end: number }
@@ -3562,10 +3461,7 @@ const BASE: &str = r#"  /** A row. */
 
 "#;
 
-/// What `gpui-base`'s declarations borrow from `"gpui-kit"`.
-///
-/// A component is built out of this runtime's vocabulary and returns an
-/// `Element`, so the dependency runs upward only.
+/// Shared `gpui-kit` types used by the `gpui-base` declarations.
 const BASE_IMPORTS: &str = r#"  import {
     Color,
     Context,
@@ -3576,8 +3472,7 @@ const BASE_IMPORTS: &str = r#"  import {
 
 "#;
 
-/// The `gpui-fps` performance overlay: the element form, and the HUD the
-/// window root draws on a script's behalf.
+/// The `gpui-fps` element and the HUD drawn by the window root.
 const FPS: &str = r#"  /**
    * The native `gpui-fps` performance HUD, shared once per window and pinned
    * to the top-right by default. Its parent must be `relative()`.
@@ -3796,10 +3691,9 @@ declare function fetch(url: string, options?: ShellFetchOptions): Promise<ShellF
 declare const process: typeof import("process").default;
 "#;
 
-/// `window` is a real global — see the runtime's `overlay` module.
-///
-/// Outside the `declare module` block, which is what makes it global: this file
-/// has no top-level import or export, so TypeScript reads it in script mode.
+/// Declare `window` outside the module blocks to match the global in
+/// `overlay`. Without top-level imports or exports, TypeScript treats this
+/// file as a script.
 const WINDOW_GLOBAL: &str = r#"
 /**
  * The window the script is drawing into. A global: nothing to import, and
@@ -3880,9 +3774,9 @@ mod tests {
         assert!(declarations.contains("Retained input state."));
     }
 
-    /// The element methods that are not style methods, so a test can subtract
-    /// them from the interface and compare what is left against the style
-    /// table. Mirrors the names bound in the engine's `apply` and prelude.
+    /// The `NativeElement` methods for operations other than styling. Exclude
+    /// these when comparing the interface with the runtime's style table. The
+    /// engine binds them in `apply` and the prelude.
     const NON_STYLE_METHODS: &[&str] = &[
         "map",
         "child",
@@ -3957,9 +3851,8 @@ mod tests {
         "cell_style",
         "cell_active_style",
         "caret_style",
-        // The dock commands. Not behaviours in the reflected sense either: no
-        // handler crosses, only the container an element names and what it asks
-        // of it. See `crate::dock::DockCommand`.
+        // Dock commands identify the target and operation without passing a
+        // script handler. See `crate::dock::DockCommand`.
         "select_tab",
         "close_panel",
         "toggle_zoom",
@@ -3987,11 +3880,9 @@ mod tests {
         "focus",
     ];
 
-    /// Every method name declared in the `Element` interface, in order.
-    /// A registered component answers `disabled`, `selected` and `on_click`
-    /// only when its descriptor declares them. The declarations have to say so,
-    /// or an editor green-lights a call that always throws — which is how
-    /// `Button.disabled(true)` reached a running application.
+    /// A registered component accepts `disabled`, `selected`, and `on_click`
+    /// only if its descriptor declares them. TypeScript should reject
+    /// unsupported calls before they reach the runtime.
     #[gpui::test]
     fn withheld_common_behaviors_are_declared_uncallable_rather_than_removed() {
         use crate::{
@@ -4038,8 +3929,8 @@ mod tests {
                 "`{behavior}` must be declared uncallable on a component that does not declare it"
             );
         }
-        // The common native surface is retained, with unsupported behaviors
-        // explicitly redeclared as uncallable.
+        // Keep the rest of `NativeElement` and replace only the unsupported
+        // signatures.
         assert!(
             declarations.contains(
                 "export type PlainElement = Omit<NativeElement, \"disabled\" | \"selected\" | \"on_click\" | \"role\" | \"transition\">"
@@ -4048,6 +3939,7 @@ mod tests {
         );
     }
 
+    /// Returns method names in `NativeElement` declaration order.
     fn element_methods(declarations: &str) -> Vec<String> {
         declarations
             .lines()
@@ -4072,8 +3964,8 @@ mod tests {
             declarations.contains("\n    items_center<Self extends Element>(this: Self): Self;\n")
         );
         assert!(declarations.contains("\n    flex_col<Self extends Element>(this: Self): Self;\n"));
-        // Reflection misses the macro-generated font weights; the runtime adds
-        // them back, and so must the declarations.
+        // Reflection misses the macro-generated font weights. The declarations
+        // must include the methods the runtime adds by hand.
         assert!(
             declarations.contains("\n    font_semibold<Self extends Element>(this: Self): Self;\n")
         );
@@ -4220,17 +4112,13 @@ mod tests {
         assert!(
             declarations.contains("declare module \"gpui\" {\n  export * from \"gpui-kit\";\n}")
         );
-        // The global declaration follows the module blocks, and has to stay
-        // outside it: a `declare module` body cannot introduce a global, and
-        // this file is only in script mode because it has no top-level import
-        // or export of its own.
+        // Keep globals outside `declare module` blocks. TypeScript treats this
+        // file as a script because it has no top-level imports or exports.
         assert!(declarations.contains("\ninterface Window extends GpuiShellWindow {}"));
         assert!(declarations.contains("\ndeclare var window: Window & typeof globalThis;"));
         assert!(declarations.ends_with(";\n"));
     }
 
-    /// The reason HostModule registrations became imports: the declarations can now be
-    /// generated from the registry instead of hand-written beside the script.
     #[test]
     fn a_registered_host_module_is_declared_from_the_registry() {
         crate::export_module(
@@ -4247,9 +4135,8 @@ mod tests {
                 ),
         )
         .expect("`market` is not reserved");
-        // No TypeScript face, so it gets permissive signatures — which still
-        // check the module name and the export name, and still say which
-        // exports have to be awaited.
+        // Without host declarations the generator still knows the module name,
+        // export names, and which calls return promises.
         crate::export_module(
             crate::HostModule::new("audit")
                 .function("observe", |_| Ok(crate::HostValue::Null))
@@ -4259,8 +4146,6 @@ mod tests {
         .expect("`audit` is not reserved");
 
         let declarations = base_declarations();
-        // The point of the whole change: these names come from the registry,
-        // not from a file someone maintains beside the script.
         assert!(
             declarations.contains("declare module \"market\" {"),
             "a registered module must be declared, or its import is untyped"
@@ -4269,8 +4154,7 @@ mod tests {
             declarations.contains("  export function quotes(): Quote[];"),
             "a declared face must be emitted verbatim, not summarised"
         );
-        // The indentation the host wrote inside a multi-line type survives; only
-        // the raw string's own leading margin is removed.
+        // Strip the common margin but keep indentation within a type.
         assert!(
             declarations.contains("  export interface Quote {\n    symbol: string;\n  }"),
             "a multi-line declaration was flattened:\n{}",
@@ -4280,8 +4164,7 @@ mod tests {
             declarations.contains("declare module \"audit\" {"),
             "a module without a face is still declared, or its name goes unchecked"
         );
-        // `HostValue` rather than `any`: the boundary is not wider than the
-        // Rust type of that name, and the declarations should not claim it is.
+        // `any` would admit arguments the Rust `HostValue` can't represent.
         assert!(
             declarations.contains("  import { NativeElement, HostValue } from \"gpui-kit\";"),
             "the permissive signatures below need this import to resolve"
@@ -4318,10 +4201,8 @@ mod tests {
             &declarations[start..start + end]
         };
 
-        // A component is declared where it is implemented. Reading a name out
-        // of the wrong module is the failure this guards: `Button` under
-        // `"gpui-kit"` would say the runtime draws it, and the whole point of the
-        // split is that `gpui-base` does.
+        // Declare each component in the module that provides it. For example,
+        // `Button` belongs to `gpui-base`, not `gpui-kit`.
         let gpui = module("gpui-kit");
         let base = module("gpui-base");
         for name in [
@@ -4341,19 +4222,14 @@ mod tests {
         }
         assert!(module("gpui-fps").contains("export function fps_monitor(): NativeElement;"));
 
-        // The dependency runs upward only: a layer names what it borrows from
-        // `"gpui-kit"`, and `"gpui-kit"` imports nothing back.
+        // `gpui-base` imports from `gpui-kit`, not the other way around.
         assert!(base.contains("} from \"gpui-kit\";"));
         assert!(!gpui.contains("} from \"gpui-base\";"));
     }
 
-    /// Every name a built-in module exports is declared, in that same module.
-    ///
-    /// The two lists are written in different places for different reasons —
-    /// one wires up the JS module, the other describes it — and a name added to
-    /// one and not the other is invisible until an application reaches for it:
-    /// either an import that resolves to nothing the editor knows about, or a
-    /// declaration promising a binding that is not there.
+    /// The runtime and the declaration generator list exports separately.
+    /// Compare both lists for each module so editors recognize every import
+    /// that works and reject missing bindings.
     #[cfg(feature = "quickjs")]
     #[test]
     fn the_declarations_name_exactly_what_the_runtime_exports() {
@@ -4376,9 +4252,8 @@ mod tests {
             let body = &declarations[start..end];
 
             for name in names {
-                // `View` is a class and the rest are functions, constants or
-                // interfaces, so match the name as a declared word rather than
-                // guessing which keyword introduces it.
+                // Look for a value declaration. Classes like `View` have a
+                // runtime binding, but interfaces don't.
                 assert!(
                     body.contains(&format!("export function {name}"))
                         || body.contains(&format!("export const {name}"))
@@ -4439,8 +4314,8 @@ mod tests {
                 "missing Standard Runtime module {name}"
             );
         }
-        // The alias, not the four letters: `node` is also an ordinary field
-        // name — a dock group carries the id of the layout node it mirrors.
+        // Check module aliases only. A dock group has a `node` field for the
+        // layout node ID.
         assert!(!declarations.contains("declare module \"node:"));
         assert!(!declarations.contains("from \"node:"));
         assert!(!declarations.contains("export const fs: FileSystem"));
@@ -4486,8 +4361,7 @@ mod tests {
                 "fake system member remained declared: {fake_system_member}"
             );
         }
-        // Outside every `declare module` block, which is what makes it global.
-        // `var` rather than `const` so it merges with the ambient `Window`.
+        // Use `var` so `window` can coexist with the ambient declaration.
         assert!(
             declarations.contains("declare var window:"),
             "`window` must stay a top-level declaration, or it is not a global"
@@ -4543,9 +4417,7 @@ mod tests {
         );
     }
 
-    /// The focus and accessibility surface is declared, and the role union is
-    /// generated from the table the runtime parses through rather than typed
-    /// out beside it.
+    /// The role union and runtime parser must recognize the same roles.
     #[test]
     fn focus_and_accessibility_are_declared_from_the_runtime_tables() {
         let declarations = base_declarations();
@@ -4556,8 +4428,8 @@ mod tests {
             "    track_focus<Self extends Element>(this: Self, handle: FocusHandle): Self;",
             "    tab_index<Self extends Element>(this: Self, index: number): Self;",
             "    tab_stop<Self extends Element>(this: Self, value: boolean): Self;",
-            // `App::focus_handle` in GPUI, so `cx` here — there is no
-            // `FocusHandle::new` to mirror.
+            // GPUI creates handles through `App::focus_handle`, so the script
+            // calls `cx.focus_handle()`.
             "    focus_handle(): FocusHandle;",
         ] {
             assert!(declarations.contains(expected), "missing: {expected}");
@@ -4746,8 +4618,8 @@ mod tests {
         );
     }
 
-    /// The anchor union is generated from the table the runtime parses through,
-    /// so a corner an editor accepts is one `anchor(...)` accepts.
+    /// The anchor union and the prelude's `anchor(...)` check use the same
+    /// name table.
     #[test]
     fn the_anchored_surfaces_are_declared_from_the_runtime_anchor_table() {
         let declarations = base_declarations();
@@ -4789,8 +4661,7 @@ mod tests {
 
     #[test]
     fn no_style_method_collides_with_an_element_method() {
-        // A collision would emit the same member twice and make the whole file
-        // invalid TypeScript, so it has to fail here rather than in an editor.
+        // A collision would declare two methods under the same name.
         for name in style::known_names() {
             assert!(
                 !NON_STYLE_METHODS.contains(&name),
@@ -4813,11 +4684,8 @@ mod tests {
         }
     }
 
-    /// Refreshing writes once and then leaves the file alone.
-    ///
-    /// The second half is what makes this safe to run on every launch: an editor
-    /// watching the directory is not woken, and a checkout whose files are
-    /// read-only is not an error nobody can act on.
+    /// Leave an up-to-date file alone to avoid triggering editor file watchers
+    /// or reporting a write error on a read-only checkout.
     #[test]
     fn refresh_writes_once_and_then_says_nothing() {
         let directory =
@@ -4844,7 +4712,6 @@ mod tests {
             "an up-to-date file must not be rewritten"
         );
 
-        // A stale one is replaced, which is the case this exists for.
         std::fs::write(directory.join(FILE_NAME), "// from an older runtime\n")
             .expect("overwriting");
         assert!(

@@ -1,19 +1,18 @@
 //! The refresh rate of the display a window is on, read from the platform.
 //!
-//! GPUI does not report it, and it cannot be recovered from the frames a
-//! window presented: those gaps are whole multiples of the panel's period, so
-//! they bound it from below and never from above — 41.7ms is six refreshes at
-//! 144Hz and one at 24Hz, and nothing in the timing says which. Every estimate
-//! tried before this read a real window wrong.
+//! GPUI doesn't report the refresh rate. The gaps between presented frames give
+//! a lower bound on the rate but no upper bound. A gap of 41.7 ms could be six
+//! refreshes at 144 Hz or one at 24 Hz. Every timing estimate we tried got at
+//! least one real window wrong.
 //!
-//! So it is asked for. GPUI does hand out the platform's own display handle
-//! through [`gpui::DisplayId`], which is a `CGDirectDisplayID` on macOS and an
-//! `HMONITOR` on Windows, and on Wayland the outputs can be enumerated again
-//! and matched by the identity GPUI derives from their names.
+//! Instead, the HUD queries the platform. [`gpui::DisplayId`] gives us a
+//! `CGDirectDisplayID` on macOS and an `HMONITOR` on Windows. On Wayland we
+//! enumerate the outputs again and match them by the IDs GPUI derives from
+//! their names.
 //!
-//! `None` means nobody could say — a platform without a query here, a virtual
-//! display, or a panel with no fixed rate — and the caller shows an uncapped
-//! reading rather than one held to a guess.
+//! The query can return `None` for a virtual display, a panel with no fixed
+//! rate, or a platform we can't query. The caller then leaves the rate uncapped
+//! rather than guessing a limit.
 
 use std::time::Duration;
 
@@ -38,10 +37,9 @@ mod platform {
 
     pub(super) fn refresh_rate(display: &dyn PlatformDisplay) -> Option<Duration> {
         let id: u64 = display.id().into();
-        // Zero rather than an error is how CoreGraphics says this display has
-        // no fixed rate, which is what a built-in panel reports: on ProMotion
-        // there genuinely is not one, and the nominal period would have to come
-        // from CoreVideo instead.
+        // CoreGraphics returns zero for a display without a fixed rate,
+        // including built-in panels. ProMotion varies its refresh rate. A
+        // nominal period would have to come from CoreVideo.
         let mode = CGDisplay::new(id as CGDirectDisplayID).display_mode()?;
         period_from_hertz(mode.refresh_rate())
     }
@@ -167,8 +165,8 @@ mod platform {
                     state.pending.entry(id).or_default().0 = Some(name);
                 }
                 wl_output::Event::Mode { flags, refresh, .. } => {
-                    // Outputs advertise every mode they support; only one of
-                    // them is the one being scanned out.
+                    // Outputs advertise every supported mode. Only the current
+                    // mode gives the active refresh rate.
                     let current = matches!(flags, WEnum::Value(mode) if mode.contains(wl_output::Mode::Current));
                     if current && refresh > 0 {
                         state.pending.entry(id).or_default().1 =

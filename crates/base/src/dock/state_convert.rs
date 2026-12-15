@@ -3,8 +3,8 @@ use gpui::{Axis, Pixels};
 use super::layout::{NodeKind, PaneNode, PaneRef, PaneTree, PanelId, RootKind};
 use super::state::{PanelInfo, PanelState};
 
-/// The names written to persisted layouts. These are contract, not type names:
-/// they must keep their values even if the Rust types are renamed.
+/// Names in saved layouts must remain stable even if the Rust types change
+/// names.
 pub(crate) const STACK_PANEL_NAME: &str = "StackPanel";
 pub(crate) const TAB_PANEL_NAME: &str = "TabPanel";
 
@@ -36,17 +36,13 @@ fn node_to_state(node: &PaneNode, source: &dyn PanelSource) -> PanelState {
                 .iter()
                 .map(|child| node_to_state(child, source))
                 .collect(),
-            // `None` is a representation this rewrite introduces, not
-            // something the old writer ever produced: the schema's `sizes`
-            // field is `Vec<Pixels>`, with no slot for "unconstrained". `0.0`
-            // is the sentinel this writer chooses for that case, and the
-            // corresponding reader maps a `0.0` it loads back to `None`.
+            // The schema stores `sizes` as `Vec<Pixels>` and has no separate
+            // representation for an unconstrained slot. This writer encodes
+            // `None` as `0.0` and the reader maps `0.0` back to `None`.
             //
-            // That makes a `None` slot safe to persist only transiently: a
-            // caller building a tree meant to be written out must resolve
-            // every slot to concrete pixels first. An older build reading a
-            // persisted `0.0` back has no notion of the sentinel and
-            // constructs a real, zero-pixel-wide panel from it.
+            // Use this sentinel only for temporary storage. Resolve every slot
+            // to pixels before saving a layout to disk. Older readers treat
+            // `0.0` as a real zero-pixel panel.
             info: PanelInfo::stack(
                 sizes.iter().map(|size| size.unwrap_or_default()).collect(),
                 axis,
@@ -64,11 +60,10 @@ fn node_to_state(node: &PaneNode, source: &dyn PanelSource) -> PanelState {
 
 /// Turns a persisted leaf into a live panel id.
 ///
-/// The production implementation (at the `gpui-component` layer, above this
-/// crate) consults `PanelRegistry` and falls back to an invalid-panel
-/// placeholder that retains the original `PanelState`, so a panel type this
-/// build does not know about survives a load/save round trip instead of
-/// being erased.
+/// `DockArea` looks up the panel in `PanelRegistry`. For unknown types it
+/// requests a placeholder from the renderer. The fallback placeholder retains
+/// the original `PanelState` so loading and saving the layout preserves the
+/// unknown panel.
 pub trait PanelBuilder {
     fn build(&mut self, state: &PanelState, info: &PanelInfo) -> PanelId;
 }
@@ -376,12 +371,10 @@ mod tests {
     /// Round-trips leaves by remembering the exact `PanelState` each id came
     /// from, which is what the production invalid-panel path must also do.
     ///
-    /// `PanelSource::panel_name` returns `&'static str`, which a JSON-sourced
-    /// `String` can only satisfy by leaking. Rather than leak on every call
-    /// to `panel_name` (as many times as the layout is dumped), each leak
-    /// happens once, in `build`, when the id is minted; `panel_name` then
-    /// just indexes into the already-leaked slice. Still a leak, but a
-    /// bounded one, and test-only.
+    /// `PanelSource::panel_name` requires a `&'static str`. In this test, leak
+    /// the JSON string once per ID in `build` and index the saved slice in
+    /// `panel_name`. That bounds the leak by panel count rather than the number
+    /// of times we save the layout.
     #[derive(Default)]
     struct PreservingPanels {
         states: Vec<PanelState>,
@@ -481,12 +474,11 @@ mod tests {
         assert_eq!(state.children[1].children[0].panel_name, "Beta");
         assert_eq!(state.children[2].children[0].panel_name, "Gamma");
 
-        // The fixture's inner slot (50.0 + 150.0 = 200.0) does not equal its
-        // outer slot (400.0), so the scale factor is a genuine 2x, not 1x:
-        // `distribute_slot`'s `slot / total` and a wrongly inverted
-        // `total / slot` would disagree here. The vertical single-child
-        // split's own inner size (300.0) is discarded; its outer slot
-        // (300.0) is what the surviving child inherits.
+        // The inner slots total 200.0 (50.0 + 150.0) and the outer slot is
+        // 400.0. The ratio `slot / total` in `distribute_slot` is 2, so using
+        // the reciprocal would fail this test. The vertical split's only child
+        // inherits the outer slot of 300.0. Discard the inner size even though
+        // it's also 300.0.
         let PanelInfo::Stack { sizes, .. } = &state.info else {
             panic!("expected Stack info");
         };
@@ -516,13 +508,9 @@ mod tests {
         );
     }
 
-    /// Pins the one value in the schema that means something different now
-    /// than it ever did before: a literal `0.0` slot size sits next to a
-    /// genuine, non-collapsing `200.0` sibling, so the fixture cannot pass by
-    /// accident of single-child-split collapse swallowing the slot. The
-    /// reader must map the `0.0` back to `None` (unconstrained) while
-    /// leaving the `200.0` sibling as `Some`, and the writer must round-trip
-    /// `None` back to the literal `0.0` sentinel.
+    /// Keep a `200.0` sibling next to the `0.0` slot so a single-child collapse
+    /// can't hide the result. The reader must map `0.0` to `None` and keep
+    /// `200.0` as `Some`. Writing the layout again must encode `None` as `0.0`.
     #[test]
     fn a_zero_size_slot_round_trips_through_the_none_sentinel() {
         let json = include_str!("fixtures/zero_size_sentinel.json");
@@ -550,24 +538,17 @@ mod tests {
         );
     }
 
-    /// Pins that a bare `TabPanel` root — the shape every dock in the
-    /// shipped `fixtures/layout.json` (`left_dock`, `right_dock`,
-    /// `bottom_dock`) actually stores — survives a round trip under
-    /// `RootKind::Any` as a `Tabs` node, with its one panel intact.
+    /// All three docks in `fixtures/layout.json` store a bare `TabPanel` root
+    /// (`left_dock`, `right_dock`, and `bottom_dock`). Under `RootKind::Any`
+    /// that root must survive a round trip as a `Tabs` node with its one panel
+    /// intact.
     ///
-    /// It does *not* pin that the forced-wrap arm in `from_state` is gated
-    /// on `RootKind::Split` and correctly skipped here. It can't: `normalize`
-    /// runs `collapse_root` on every pass, which un-wraps a single-child
-    /// `Split` root for any `root_kind != RootKind::Split` before this test
-    /// (or anything else) can observe the tree. So if the guard were deleted
-    /// and the wrap fired unconditionally, `collapse_root` would strip the
-    /// synthetic split right back off within the same `normalize()` call,
-    /// and this test would still pass — a correctly-guarded arm and a
-    /// missing guard produce byte-identical output here. The half of the
-    /// guard that *is* observable — the wrap firing and surviving — is
-    /// pinned by `a_split_root_is_forced_even_when_the_state_is_a_tab_group`,
-    /// where `RootKind::Split` makes `collapse_root` return early instead of
-    /// undoing it.
+    /// This test can't tell whether `from_state` wrapped the root in an
+    /// unnecessary split. Each pass of `normalize` calls `collapse_root`, which
+    /// unwraps a single-child root unless `root_kind` is `RootKind::Split`.
+    /// Both paths therefore give identical output here. The test
+    /// `a_split_root_is_forced_even_when_the_state_is_a_tab_group` checks the
+    /// observable case where the split must survive.
     #[test]
     fn a_bare_tab_panel_root_is_not_wrapped_under_root_kind_any() {
         let json = include_str!("fixtures/bare_tab_panel_root.json");

@@ -195,9 +195,8 @@ impl SidebarAnimationState {
         }
     }
 
-    /// Jump straight to `target_width`, mounting or unmounting the content
-    /// at once and cancelling a pending hide: the snap of a zero-length
-    /// transition.
+    /// Jump to `target_width` for a zero-duration transition. Cancel any
+    /// pending hide and mount or unmount the content immediately.
     fn settle(&mut self, target_width: Pixels, offcanvas_collapsed: bool) {
         self.from_width = target_width;
         self.target_width = target_width;
@@ -321,9 +320,9 @@ impl<E: SidebarItem> Sidebar<E> {
     /// between the two widths in one frame.
     ///
     /// Defaults to the theme's `motion_tokens().duration_normal`. Reduced
-    /// motion snaps whatever the duration. A sidebar toggled often, beside
-    /// content that reflows with its width, is a good candidate for a snap:
-    /// a glide re-lays out that content on every frame of it.
+    /// motion always skips the transition. Consider skipping it for a
+    /// frequently toggled sidebar beside content that reflows with the sidebar
+    /// width. Otherwise that content needs a new layout every frame.
     pub fn transition_duration(mut self, duration: Duration) -> Self {
         self.transition_duration = Some(duration);
         self
@@ -390,7 +389,7 @@ impl SidebarToggleButton {
 
     /// Set the accessibility label of the toggle button.
     ///
-    /// The default toggle is icon-only; without an explicit label it has no
+    /// The default toggle shows only an icon. Give it a label so it has an
     /// accessible name.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.btn = self.btn.accessibility_label(label);
@@ -576,7 +575,7 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
             .transition_duration
             .unwrap_or(cx.theme().motion_tokens().duration_normal);
         if duration.is_zero() {
-            // Snap: settle the state too, so a later glide starts from here.
+            // Settle the state on a snap so the next glide starts here.
             animation_state.update(cx, |state, _| {
                 state.settle(target_width, layout.offcanvas_collapsed)
             });
@@ -921,10 +920,9 @@ mod tests {
             StatefulInteractiveElement as _, TestAppContext, VisualTestContext, point,
         };
 
-        /// A sidebar 200px tall holding one menu of 30 items, which is far
-        /// taller than the sidebar and one item of its list. The active item
-        /// is the one Tab reaches. A control before the sidebar has focus to
-        /// begin with.
+        /// A 200px sidebar with a single menu of 30 items. The whole menu
+        /// occupies one list entry and is taller than the sidebar. Focus starts
+        /// on the preceding control. Tab should reach the active menu item.
         struct TallSidebar {
             active: usize,
             before: gpui::FocusHandle,
@@ -1044,8 +1042,8 @@ mod tests {
 
         /// Where item `ix` is drawn, if it is drawn.
         fn item(cx: &mut VisualTestContext, ix: usize) -> Option<Bounds<Pixels>> {
-            // The selector has to live as long as the program, which a test
-            // that leaks a few short strings doesn't mind.
+            // Selectors need a static lifetime. Leaking a few short strings is
+            // acceptable in this test.
             cx.debug_bounds(Box::leak(format!("item-{ix}").into_boxed_str()))
         }
 
@@ -1143,8 +1141,8 @@ mod tests {
             press(cx, "end");
             assert!(in_view(cx, 29));
 
-            // The wheel takes the list back to the top. Focus is still on the
-            // last item, which is out of view, and stays there.
+            // Scroll back to the top with the wheel. Focus should stay on the
+            // last item even though it's out of view.
             cx.simulate_event(ScrollWheelEvent {
                 position: point(px(100.), px(100.)),
                 delta: ScrollDelta::Pixels(point(px(0.), px(5000.))),

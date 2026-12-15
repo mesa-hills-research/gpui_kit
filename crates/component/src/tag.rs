@@ -118,9 +118,10 @@ impl TagVariant {
     }
 }
 
-/// Tag is a small status indicator.
+/// A small status indicator.
 ///
-/// Only support: Medium, Small
+/// `XSmall` and `Small` share the compact style. `Large` uses larger text than
+/// `Medium`.
 #[derive(IntoElement)]
 pub struct Tag {
     style: StyleRefinement,

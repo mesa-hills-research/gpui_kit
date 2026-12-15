@@ -1,4 +1,4 @@
-// Native-only binary size measurement: WASM assets are fetched from an endpoint.
+// Measures native binary size. Wasm loads assets from an endpoint.
 #[cfg(not(target_family = "wasm"))]
 use gpui::AssetSource;
 #[cfg(not(target_family = "wasm"))]

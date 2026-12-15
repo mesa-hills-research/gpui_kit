@@ -28,8 +28,8 @@ macro_rules! with_test_support {
     ($($item:item)*) => {};
 }
 
-/// Registers an existing element for UI queries. Its native accessibility
-/// properties are read automatically; there are no test-only property setters.
+/// Registers an existing element for UI queries. Queries read its native
+/// accessibility properties directly. There are no test-only property setters.
 ///
 /// Test-only values cannot override the native control:
 /// ```compile_fail

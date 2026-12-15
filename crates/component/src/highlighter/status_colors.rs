@@ -1,6 +1,6 @@
-//! The status colours of a highlight theme: errors, warnings, information,
-//! success and hints, for diagnostics and spelling underlines. Read from the
-//! theme with or without the `tree-sitter` feature.
+//! Highlight theme colours for diagnostics and spelling underlines. The theme
+//! supplies colours for errors, warnings, information, success, and hints with
+//! or without the `tree-sitter` feature.
 
 use gpui::{App, Hsla};
 use schemars::JsonSchema;

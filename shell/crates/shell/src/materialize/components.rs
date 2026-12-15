@@ -1,24 +1,12 @@
-//! One module per bound `gpui-base` component.
+//! Builders for `gpui-base` components. Each module handles the builder calls,
+//! callbacks, and unsupported states for a component or a family of
+//! components. For example, `tabs.rs` builds both `Tabs` and `Tab`.
 //!
-//! A submodule rather than more arms in [`materialize_node`](super::materialize_node)
-//! because the arms are the part that grows: every component the shell binds
-//! adds one, and a match that reaches a few hundred lines stops being readable
-//! at exactly the point it matters most. Each file here holds one component's
-//! whole translation — the builder calls, the callbacks it wires, and the
-//! states it cannot honour — so a reader looking for `Tabs` opens `tabs.rs`
-//! rather than scrolling.
-//!
-//! Being a child of `materialize` is what makes that free: a descendant module
-//! reaches its ancestors' private items, so [`Behavior`](super::Behavior),
-//! [`finish`](super::finish) and the rest stay private to the render path while
-//! still being usable from here. Nothing in this directory is published, and
-//! nothing outside `materialize` may name it.
-//!
-//! Each module exposes exactly one `pub(super) fn materialize` taking the same
-//! shape `materialize_node` already resolved — the node's id, its refinement,
-//! its behavior, its state styles and its children — and returning the finished
-//! element. The dispatch stays in `materialize_node`, so the description of
-//! *which* component this is never leaves the one place that knows.
+//! [`materialize_node`](super::materialize_node) resolves the description
+//! before dispatch. The builders use the parts they need, including the id,
+//! refinement, behavior, state styles, and children. As submodules they can
+//! share [`Behavior`](super::Behavior), [`finish`](super::finish), and other
+//! helpers without exposing them outside `materialize`.
 
 pub(super) mod accordion;
 pub(super) mod avatar;

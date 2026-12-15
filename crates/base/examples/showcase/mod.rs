@@ -120,8 +120,8 @@ pub const COMPONENTS: &[&str] = &[
 ];
 
 pub struct BaseShowcase {
-    /// The shell: the overview at the root, and the component opened from it
-    /// above. A showcase started on one component has that page as its root.
+    /// The shell usually starts with the overview and opens a component page
+    /// above it. When starting on one component, that page becomes the root.
     pages: gpui::Entity<NavStackState>,
     checkbox_checked: bool,
     radio_selected: usize,
@@ -561,9 +561,9 @@ impl Render for BaseShowcase {
 }
 
 impl BaseShowcase {
-    /// One page of the shell: a component's example in its scroll area, or
-    /// the overview. Called from [`ComponentPage`], which is why it takes the
-    /// component rather than reading a field.
+    /// Renders the overview or a component's example in a scroll area. Accepts
+    /// the component as an argument because [`ComponentPage`] calls this
+    /// method.
     fn render_page(
         &mut self,
         component: &str,
@@ -617,7 +617,7 @@ impl BaseShowcase {
             "virtual-list" => self.virtual_list(cx).into_any_element(),
             _ => self.overview(cx).into_any_element(),
         };
-        // Surfaces rather than parts: these take the whole viewport.
+        // These examples fill the viewport.
         let fills_viewport = component == "dock";
         let is_text_view = component == "text-view";
         div()
@@ -636,11 +636,10 @@ impl BaseShowcase {
                             .min_h_full()
                             .w_full()
                             .flex()
-                            // Most examples are small parts, centered in the
-                            // viewport. A few are whole surfaces that have to
-                            // fill it instead: centering them inside a
-                            // `flex_none` box leaves a percentage size with
-                            // nothing to resolve against, and it collapses.
+                            // Center small controls in the viewport. Full-page
+                            // examples need to fill it instead. Inside a
+                            // centered `flex_none` box, percentage sizes have
+                            // no reference size and collapse.
                             .when(!fills_viewport, |this| this.items_center().justify_center())
                             .p_4()
                             .child(
@@ -658,8 +657,8 @@ impl BaseShowcase {
     }
 }
 
-/// A page of the shell. It holds nothing but the component's name: the
-/// example's state lives on the showcase, and rendering goes back there.
+/// A shell page stores only the component name. The showcase holds the example
+/// state and renders the page.
 struct ComponentPage {
     component: String,
     showcase: gpui::WeakEntity<BaseShowcase>,

@@ -48,9 +48,9 @@ impl SettingGroup {
 
     /// Cache this group's rendered content until the supplied revision changes.
     ///
-    /// Include every application value that affects the group's content, style or
+    /// Include every application value that affects the group's content, style, or
     /// callbacks in the key. Entity-backed controls still redraw when they notify.
-    /// Search, layout and theme changes invalidate the cache automatically.
+    /// Search, layout, and theme changes invalidate the cache automatically.
     /// Groups without a key keep rendering with their containing page.
     ///
     /// The key is a revision, not an identity. When reordering or replacing groups,
@@ -86,10 +86,10 @@ impl SettingGroup {
 
     /// Render supporting content below, and outside, the group's surface.
     ///
-    /// The footer aligns with the group title and renders as small muted text,
-    /// like a description. It scrolls with the group and follows its search
-    /// visibility; it does not add an independently searchable item or a
-    /// sidebar entry, and a group needs at least one item to be shown.
+    /// The footer uses small muted text like a description and aligns with the
+    /// group title. It scrolls with the group and appears in search results
+    /// only with the group. It adds neither a separate searchable item nor a
+    /// sidebar entry. A group still needs at least one item to appear.
     pub fn footer<F, E>(mut self, footer: F) -> Self
     where
         E: IntoElement,

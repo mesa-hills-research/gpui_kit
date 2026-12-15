@@ -21,8 +21,8 @@ struct Example {
     drag: Option<MouseScroll>,
 }
 
-/// Example-only adapter: keep targeting the viewport where the drag began,
-/// even when the pointer moves over another column or outside that viewport.
+/// Keep the drag in the viewport where it began even if the pointer moves
+/// outside it or over another column. This adapter is only for the example.
 struct MouseScroll {
     anchor: Point<Pixels>,
     previous: Point<Pixels>,

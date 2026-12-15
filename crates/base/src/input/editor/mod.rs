@@ -4,10 +4,9 @@ use super::{EditorMode, InputBaseState, InputModeKind};
 
 /// State for source-code editing.
 ///
-/// This is the shared editing engine in its code-editor kind. Languages, line
-/// numbers, folding, indent guides, diagnostics, decorations, and the LSP
-/// providers exist on this kind only, so an ordinary input or textarea never
-/// exposes them.
+/// Only the code editor mode of the shared editing engine supports languages,
+/// folding, indent guides, diagnostics, decorations, and LSP providers. Both
+/// the editor and the textarea support line numbers.
 pub type EditorState = InputBaseState<EditorMode>;
 
 impl InputModeKind for EditorMode {
@@ -194,8 +193,8 @@ impl InputModeKind for EditorMode {
 impl EditorState {
     /// The LSP providers and their cached results.
     ///
-    /// This exists on the editor alone: an ordinary input or textarea has no
-    /// language server, and no field to reach one through.
+    /// Only the editor exposes this field. Single-line inputs and textareas
+    /// have no language server.
     pub fn lsp(&self) -> &super::Lsp {
         &self.extras.lsp
     }

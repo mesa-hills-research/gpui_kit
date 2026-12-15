@@ -1,10 +1,6 @@
-//! Tests that need the crate's own types.
-//!
-//! Inside the crate rather than in `tests/`, because an integration test is an
-//! external consumer and would otherwise be a reason to publish an internal
-//! representation. `SpecOp`, `ViewObject` and `materialize` are how the runtime
-//! talks to itself; a test asserting on them is not a reason for an application
-//! to be able to see them.
+//! These tests use runtime internals including `SpecOp`, `ViewObject`, and
+//! `materialize`. Keeping them in the crate lets them use the same types and
+//! functions as the runtime without adding them to the public API.
 
 mod benchmark;
 mod dock;

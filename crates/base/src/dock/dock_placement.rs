@@ -1,9 +1,8 @@
 //! Pure size arithmetic for resizing one dock (left/right/bottom), and the
 //! dock's runtime state (open/collapsible/size/resizing).
 //!
-//! This module decides *how big a dock is allowed to be*. It draws nothing:
-//! the resize-handle chrome and collapsed/expanded presentation live in
-//! `crates/component`.
+//! This module computes dock size limits. `crates/component` draws the resize
+//! handle and the collapsed and expanded states.
 
 use gpui::{Bounds, Pixels, Point, px};
 
@@ -11,11 +10,9 @@ use crate::PANEL_MIN_SIZE;
 
 use super::state::DockPlacement;
 
-/// Pure arithmetic for resizing one dock. The caller supplies the area
-/// bounds and the opposite dock's size; base does not reach across entities
-/// to find them — the original `Dock::resize` read sibling dock sizes
-/// straight off the (application-owned) `DockArea` entity, which base has no
-/// way to do.
+/// Size calculations for one dock. The caller supplies the area bounds and the
+/// opposite dock's size. The original `Dock::resize` read sibling sizes from
+/// the application's `DockArea` entity. Base can't access them that way.
 #[derive(Clone, Copy, Debug)]
 pub struct DockSizing {
     placement: DockPlacement,
@@ -56,21 +53,19 @@ impl DockSizing {
         self
     }
 
-    /// Set the size of the dock on the opposite side (right, for a left
-    /// dock; left, for a right dock). Bottom docks have no opposite side.
+    /// Sets the opposite dock's size. Left and right docks are opposites. A
+    /// bottom dock has no opposite.
     pub fn with_opposite_dock_size(mut self, size: Pixels) -> Self {
         self.opposite_dock_size = size;
         self
     }
 
-    /// The dock size the pointer implies, before clamping.
+    /// Returns the dock size implied by the pointer before clamping.
     ///
-    /// `DockPlacement::Center` names the canvas, which has no edge to measure
-    /// from and no dock size, so it answers zero. Both this and [`Self::clamp`]
-    /// are public and take a `pub` enum, so a caller can name that variant; a
-    /// base-layer arithmetic helper must not panic a desktop application over
-    /// it. [`DockPlacement::axis`] resolves the same variant the same way,
-    /// silently rather than by panicking.
+    /// `DockPlacement::Center` represents the canvas. It has no dock size or
+    /// edge to measure from, so this method returns zero. Both this method and
+    /// [`Self::clamp`] accept a public enum that includes `Center`. They handle
+    /// it without panicking, as does [`DockPlacement::axis`].
     pub fn size_from_pointer(&self, pointer: Point<Pixels>) -> Pixels {
         match self.placement {
             DockPlacement::Left => pointer.x - self.area.left(),
@@ -80,11 +75,10 @@ impl DockSizing {
         }
     }
 
-    /// Clamp a size into the range this dock may occupy: never below
-    /// `PANEL_MIN_SIZE`, and never so large it would squeeze the opposite
-    /// dock (if any) below `PANEL_MIN_SIZE` either. The `.max(PANEL_MIN_SIZE)`
-    /// on the computed maximum matters when the area itself is narrower than
-    /// both minimums combined — it keeps the clamp range non-empty.
+    /// Clamps the size to at least `PANEL_MIN_SIZE` while reserving room for
+    /// the opposite dock, if any, and at least `PANEL_MIN_SIZE` for the center.
+    /// When the area is too narrow for both minimums, `.max(PANEL_MIN_SIZE)`
+    /// keeps the clamp range nonempty.
     ///
     /// `DockPlacement::Center` constrains nothing, so it hands the size back
     /// unchanged. See [`Self::size_from_pointer`] for why that variant is
@@ -102,13 +96,11 @@ impl DockSizing {
     }
 }
 
-/// Runtime state for one dock: whether it is open, collapsible, its current
-/// size, and whether it is mid-resize.
+/// The dock's current size and whether it's open, collapsible, or being resized.
 ///
-/// This does not include the dock's placement or its panel content. `DockArea`
-/// owns one of these per dock, paired with that dock's `PaneTree` and keyed
-/// by its [`DockPlacement`]; the placement is the key, and the content is the
-/// tree.
+/// `DockArea` stores one `Dock` per [`DockPlacement`] alongside a `PaneTree`.
+/// The placement is the key and the tree holds the panel content. Neither is
+/// stored in `Dock` itself.
 #[derive(Clone, Copy, Debug)]
 pub struct Dock {
     open: bool,
@@ -151,17 +143,17 @@ impl Dock {
 
     /// Set the dock's size, never below [`PANEL_MIN_SIZE`].
     ///
-    /// The floor is here rather than at the call sites because
-    /// `DockArea::set_dock_size` is public and unclamped: a smaller value
-    /// would collapse the dock to nothing, the skin clips the resize handle
-    /// that would drag it back out, and the collapsed size persists.
+    /// `set_size` enforces the minimum because the public
+    /// `DockArea::set_dock_size` doesn't clamp the size. A smaller size could
+    /// collapse the dock entirely. The skin would clip the resize handle needed
+    /// to reopen it and the collapsed size would persist.
     pub fn set_size(&mut self, size: Pixels) {
         self.size = size.max(PANEL_MIN_SIZE);
     }
 
-    /// A size below [`PANEL_MIN_SIZE`] that a drag in progress is showing.
-    /// It is never persisted: the drag's release settles it into either a
-    /// closed dock or one at the minimum.
+    /// Temporary size below [`PANEL_MIN_SIZE`] during a drag. This value isn't
+    /// saved. Releasing the pointer either closes the dock or sets it to the
+    /// minimum.
     pub(crate) fn live_size(&self) -> Option<Pixels> {
         self.live_size
     }

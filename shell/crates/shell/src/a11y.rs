@@ -1,41 +1,27 @@
-//! The accessibility roles a script may name.
+//! The `role(...)` parser maps names like `"list_box_option"` to
+//! [`gpui::Role::ListBoxOption`]. The macro generates the parser and the name
+//! list for [`crate::typings`] from the same variants. Every declared name
+//! must parse at runtime.
 //!
-//! `role(...)` takes a string, so something has to turn `"list_box_option"`
-//! into [`gpui::Role::ListBoxOption`]. The list below is that translation, and
-//! it is written once: the macro produces both the parser the runtime
-//! dispatches through and the name list [`crate::typings`] declares, so a name
-//! that type-checks in an editor is a name the runtime accepts.
+//! Listing `accesskit` variants explicitly catches renames at compile time.
+//! Deriving the list at runtime would require `accesskit`'s `enumn` feature,
+//! currently enabled only through a Linux dependency.
 //!
-//! Spelling it out is what makes drift visible. `accesskit` owns these
-//! variants; renaming one upstream breaks this file at compile time, which is
-//! the only moment anybody could act on it. Deriving the list at runtime
-//! instead would need `accesskit`'s `enumn` feature, which is enabled here only
-//! because a Linux-only dependency happens to ask for it.
-//!
-//! One variant is deliberately absent. `Role::GenericContainer` is filtered out
-//! of the accessibility tree — GPUI debug-asserts against it — so naming it
-//! would produce an element that announces nothing while looking as though it
-//! announced something.
+//! Omit `Role::GenericContainer`. GPUI filters it from the accessibility tree
+//! and rejects it in debug assertions.
 
-/// Names the runtime rejects, and why.
-///
-/// A script that asks for this has a reason in mind, and "unknown role" is not
-/// the answer to it.
+/// Report this filtered role separately from an unknown role.
 pub const FILTERED_ROLE: &str = "generic_container";
 
 macro_rules! roles {
     ($($variant:ident),+ $(,)?) => {
-        /// Every role name a script may pass to `role(...)`, in the order
-        /// `accesskit` declares them.
+        /// Returns the snake_case role names in `accesskit` declaration order.
         pub fn role_names() -> Vec<String> {
             vec![$(snake_case(stringify!($variant))),+]
         }
 
-        /// The role a script named, or `None` if no variant spells it.
-        ///
-        /// Only the snake_case spelling is accepted. The names here are the
-        /// script API, and one role reachable under two spellings is one that
-        /// reads differently in two files for no reason.
+        /// Returns the matching role. Rejects ASCII uppercase letters and
+        /// returns `None` if the converted name matches no variant.
         pub fn role_from_name(name: &str) -> Option<gpui::Role> {
             if name.chars().any(|character| character.is_ascii_uppercase()) {
                 return None;
@@ -48,8 +34,7 @@ macro_rules! roles {
     };
 }
 
-// Wrapped by hand: one variant per line would be 182 lines of single words,
-// and the point of the list is that it can be read against `accesskit`'s own.
+// Keep the list compact so it's easy to compare with `accesskit`.
 #[rustfmt::skip]
 roles!(
     Unknown, TextRun, Cell, Label, Image, Link, Row, ListItem, ListMarker, TreeItem, ListBoxOption,
@@ -76,7 +61,7 @@ roles!(
     DocPrologue, DocPullquote, DocQna, DocSubtitle, DocTip, DocToc, ListGrid, Terminal,
 );
 
-/// `ListBoxOption` → `list_box_option`.
+/// Converts a role name such as `ListBoxOption` to `list_box_option`.
 fn snake_case(variant: &str) -> String {
     let mut out = String::with_capacity(variant.len() + 4);
     for (index, character) in variant.char_indices() {
@@ -92,8 +77,8 @@ fn snake_case(variant: &str) -> String {
     out
 }
 
-/// `list_box_option` → `ListBoxOption`. The inverse of [`snake_case`], which is
-/// what lets one written list of variants serve both directions.
+/// Converts `list_box_option` to `ListBoxOption`. This is the inverse of
+/// [`snake_case`].
 fn pascal_case(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut capitalize = true;
@@ -139,8 +124,7 @@ mod tests {
         assert!(role_names().contains(&"list_box_option".to_owned()));
     }
 
-    /// The one variant the table leaves out, so that a script naming it is told
-    /// why rather than told it does not exist.
+    /// The runtime reports the filtered role separately from unknown names.
     #[test]
     fn the_filtered_role_is_not_a_name_the_runtime_accepts() {
         assert_eq!(role_from_name(FILTERED_ROLE), None);

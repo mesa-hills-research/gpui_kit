@@ -7,13 +7,13 @@ use gpui_base::input::refresh_spelling;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// The writing aids an application shares between its textareas: the
-/// spelling dictionary, the vocabulary the word suggestions learn from what
-/// the user types, and how eagerly suggestions show.
+/// Writing aids shared by the application's textareas. They share a spelling
+/// dictionary, a vocabulary learned from what the user types, and settings for
+/// how often to show suggestions.
 ///
-/// Load one when the application starts, keep it, and hand each textarea
-/// its own [`DictionaryChecker`] and [`WordSuggestions`]. Clones share
-/// everything.
+/// Load one instance at startup and keep it for the life of the application.
+/// Give each textarea its own [`DictionaryChecker`] and [`WordSuggestions`].
+/// Clones share all state.
 ///
 /// ```ignore
 /// let writing = Writing::load(WritingOptions::new().with_data_dir(data_dir), cx);
@@ -27,7 +27,7 @@ use std::rc::Rc;
 /// });
 /// let pacing = suggestions.follow(&textarea, cx);
 ///
-/// // Learning is saved when the application says so.
+/// // The application decides when to save the learned vocabulary.
 /// writing.save_in_background(cx).detach();
 /// ```
 #[derive(Clone)]
@@ -57,11 +57,11 @@ impl Read {
 }
 
 impl Writing {
-    /// Starts loading the dictionary and the vocabulary `options` name, and
-    /// returns at once. They are read on a background thread. Until they
-    /// arrive, the spell checkers find no word misspelled and suggestions
-    /// draw on what the user types and the document's own words. Then every
-    /// textarea's spelling is checked again.
+    /// Starts loading the dictionary and vocabulary specified in `options` on a
+    /// background thread and returns immediately. Until loading finishes, spell
+    /// checkers accept every word and suggestions use what the user types and
+    /// the document's own words. Once loading finishes, every textarea checks
+    /// spelling again.
     ///
     /// Suggestions start in [`SuggestionMode::Quiet`].
     pub fn load(options: WritingOptions, cx: &mut App) -> Self {
@@ -81,15 +81,15 @@ impl Writing {
         writing
     }
 
-    /// Loads the dictionary and the vocabulary `options` name on this
-    /// thread, as [`Self::load`] does on another. For tests and tools.
+    /// Loads the same dictionary and vocabulary from `options` as
+    /// [`Self::load`] but uses the calling thread. Use this in tests and tools.
     pub fn load_blocking(options: WritingOptions) -> Self {
         let writing = Self::unloaded(&options);
         writing.install(Read::read(&options));
         writing
     }
 
-    /// Whether the dictionary and the vocabulary have arrived.
+    /// Returns whether the dictionary and vocabulary have finished loading.
     pub fn is_loaded(&self) -> bool {
         self.loaded.get()
     }
@@ -113,9 +113,9 @@ impl Writing {
         self.loaded.set(true);
     }
 
-    /// Writing aids that read and save nothing: a dictionary that accepts
-    /// every word and an empty vocabulary that lasts the session. For tests,
-    /// and for applications that don't check spelling.
+    /// Creates writing aids without reading or saving files. The dictionary
+    /// accepts every word and the vocabulary starts empty and lasts for the
+    /// session. Use this in tests and applications without spell checking.
     pub fn in_memory() -> Self {
         Self::from_parts(Rc::new(Dictionary::empty()), Vocabulary::new())
     }
@@ -129,17 +129,18 @@ impl Writing {
         }
     }
 
-    /// The spelling dictionary every textarea's checker shares.
+    /// Returns the spelling dictionary shared by all textareas.
     pub fn dictionary(&self) -> &Rc<Dictionary> {
         &self.dictionary
     }
 
-    /// A spell checker for one textarea. Give each textarea its own.
+    /// Creates a spell checker for one textarea. Give each textarea its own.
     pub fn spell_checker(&self) -> Rc<DictionaryChecker> {
         Rc::new(DictionaryChecker::new(self.dictionary.clone()))
     }
 
-    /// Word suggestions for one textarea. Give each textarea its own.
+    /// Creates a word suggestion provider for one textarea. Give each textarea
+    /// its own.
     pub fn word_suggestions(&self) -> Rc<WordSuggestions> {
         Rc::new(WordSuggestions::new(
             self.vocabulary.clone(),
@@ -147,7 +148,8 @@ impl Writing {
         ))
     }
 
-    /// How eagerly suggestions show in every textarea.
+    /// Returns the mode that controls how often suggestions appear in all
+    /// textareas.
     pub fn suggestion_mode(&self) -> SuggestionMode {
         self.pacing.mode()
     }
@@ -157,25 +159,27 @@ impl Writing {
         self.pacing.set_mode(mode);
     }
 
-    /// Adds what the suggestions learned since the last save to the
-    /// vocabulary file, on this thread, after waiting for a background save
-    /// under way, and appends the words added to the dictionary that its
-    /// background thread hasn't yet. For quitting, where nothing can wait for
-    /// [`Self::save_in_background`].
+    /// Saves changes on the calling thread. It appends any dictionary additions
+    /// the background thread hasn't written yet. After waiting for any
+    /// background vocabulary save, it adds what the suggestions learned since
+    /// the last save to the vocabulary file. Use this at shutdown if the
+    /// application can't await [`Self::save_in_background`].
     ///
-    /// It waits at most a second for a background save, and half a second
-    /// for another process's save. Past either, the learning since the last
-    /// save stays unsaved. Saving a vocabulary near the default 16 MiB cap
-    /// takes a few hundred milliseconds. Where the application can, it closes
-    /// its windows, awaits [`Self::save_in_background`] and then quits.
+    /// The wait is limited to one second for a background save and half a
+    /// second for a save by another process. If either times out, changes to
+    /// the vocabulary since the last save remain unsaved. Saving a vocabulary
+    /// near the default 16 MiB limit takes a few hundred milliseconds. When
+    /// possible, close the windows, await [`Self::save_in_background`], and then
+    /// quit.
     pub fn save(&self) {
         self.dictionary.save_added_words();
         self.vocabulary.borrow_mut().save();
     }
 
-    /// Saves as [`Self::save`] does, with the file's work on a background
-    /// thread. The task finishes when the save does. Detach it, or keep it.
-    /// Saves asked for while one runs make one more save after it.
+    /// Saves the same changes as [`Self::save`] but writes the files on a
+    /// background thread. Keep or detach the task. It finishes when the save
+    /// completes. Requests that arrive during a save are combined into one more
+    /// save.
     pub fn save_in_background(&self, cx: &App) -> Task<()> {
         let words = self.dictionary.save_added_words_in_background(cx);
         let vocabulary = Vocabulary::save_in_background(&self.vocabulary, cx);
@@ -286,8 +290,8 @@ mod tests {
         );
     }
 
-    /// A word whose append failed, as in a folder that couldn't be written,
-    /// is appended by the next save, in the background too.
+    /// Checks that the next background save retries appending a word if the
+    /// folder wasn't writable.
     #[cfg(unix)]
     #[gpui::test]
     fn a_background_save_appends_the_words_still_waiting(cx: &mut TestAppContext) {
@@ -364,8 +368,9 @@ mod tests {
         );
     }
 
-    /// Loading happens on another thread. What the user adds and teaches
-    /// meanwhile is kept, and saved with what was read.
+    /// Tests adding and learning words while a background thread loads the
+    /// files. The next save should include both the new words and those loaded
+    /// from disk.
     #[gpui::test]
     fn what_is_learned_while_loading_is_kept(cx: &mut TestAppContext) {
         let scratch = Scratch::new("loading");
@@ -396,8 +401,8 @@ mod tests {
         assert_eq!(ferns(&Writing::load_blocking(options)), 2);
     }
 
-    /// A textarea checked by the writing aids underlines what the dictionary
-    /// doesn't know, and offers its corrections.
+    /// Checks that a textarea with writing aids underlines unknown words and
+    /// offers dictionary corrections.
     #[gpui::test]
     fn a_textarea_underlines_misspellings(cx: &mut TestAppContext) {
         cx.update(gpui_base::init);
@@ -421,9 +426,8 @@ mod tests {
         assert_eq!(word.1.first().map(|word| word.as_ref()), Some("misspelled"));
     }
 
-    /// In a text editor, a word paused in isn't underlined while the caret
-    /// is in it, and a finished word is checked at once, as the textarea
-    /// does for any checker.
+    /// Tests a pause with the caret inside a word. The textarea should wait to
+    /// underline the word and check it as soon as the user finishes it.
     #[gpui::test]
     fn a_word_is_underlined_once_it_is_finished(cx: &mut TestAppContext) {
         cx.update(gpui_base::init);

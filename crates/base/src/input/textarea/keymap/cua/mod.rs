@@ -1,17 +1,20 @@
-//! CUA: the platform's usual shortcuts, and every input's default.
+//! CUA uses the platform's usual shortcuts and is the default for every
+//! input.
 //!
-//! Inputs and editors always follow it, so its own commands (in `commands`)
-//! work in every input. The tables follow each platform's text views:
+//! Single-line inputs and code editors always use CUA. Its commands (in
+//! `commands`) work in every input. The bindings follow the platform's text
+//! views:
 //!
-//! - Windows and Linux carry the shortcuts on Ctrl, with the classic CUA
-//!   clipboard keys (Shift-Delete, Ctrl-Insert, Shift-Insert) beside Ctrl-X,
-//!   C and V. Windows moves by word to word starts and stops at line ends, as
-//!   Word and Notepad do. Linux moves to word ends going right, as GTK does.
-//!   Both redo with Ctrl-Y and Ctrl-Shift-Z.
-//! - macOS carries them on Cmd and binds the Cocoa text system's keys: Option
-//!   to move by word and line, Cmd to the ends of lines and the text, the Fn
-//!   keys scrolling without moving the caret, and the Emacs-style Control keys
-//!   with a kill buffer of their own.
+//! - Windows and Linux use Ctrl shortcuts. Both support the classic CUA
+//!   clipboard keys (Shift-Delete, Ctrl-Insert, and Shift-Insert) alongside
+//!   Ctrl-X, Ctrl-C, and Ctrl-V. Both support Ctrl-Y and Ctrl-Shift-Z for
+//!   redo.
+//! - Windows word motions stop at word starts and line ends, as in Word and
+//!   Notepad. On Linux, moving right by word stops at word ends, as in GTK.
+//! - macOS uses Cmd shortcuts and the Cocoa text system's bindings. Option
+//!   moves by word and line. Cmd moves to line or document boundaries. Fn
+//!   keys scroll without moving the caret. The Emacs-style Control bindings
+//!   have their own kill buffer.
 
 mod commands;
 #[cfg(test)]
@@ -93,7 +96,7 @@ fn macos(bindings: &mut Vec<KeyBinding>, cx: &str) {
         bind("alt-shift-down", SelectForwardToLineEnd, cx),
     ]);
 
-    // Home, End, Page Up and Page Down (Fn with the arrows) scroll and leave
+    // Home, End, Page Up, and Page Down (Fn with the arrows) scroll and leave
     // the caret where it is. With Shift they select, and Option-Page Up and
     // Down move the caret.
     replace(
@@ -147,7 +150,7 @@ fn macos(bindings: &mut Vec<KeyBinding>, cx: &str) {
         bind("ctrl-l", ScrollCaretToCenter, cx),
     ]);
 
-    // History, search, cursors and the character palette.
+    // History, search, cursors, and the character palette.
     bindings.extend([
         bind("cmd-shift-z", Redo, cx),
         bind("cmd-alt-f", Replace, cx),
@@ -212,7 +215,7 @@ fn windows_and_linux(bindings: &mut Vec<KeyBinding>, platform: KeymapPlatform, c
         bind("ctrl-shift-end", SelectToEnd, cx),
     ]);
 
-    // Redo, the classic CUA clipboard keys and Replace. Shift-Delete cuts
+    // Redo, the classic CUA clipboard keys, and Replace. Shift-Delete cuts
     // here, where the shared keys have it delete. Menus show Ctrl-Y for Redo
     // on Windows and Ctrl-Shift-Z on Linux, the later of the two.
     let (redo, menu_redo) = if windows {

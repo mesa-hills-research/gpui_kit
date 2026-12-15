@@ -3,8 +3,8 @@ use std::time::Duration;
 use gpui::{Rems, rems};
 use gpui_base::{Easing, Spring};
 
-/// The most frames a second a repeating loading indicator draws, such as a
-/// skeleton, an indeterminate progress bar or ring, or shimmering text.
+/// The frame rate limit for repeating loading indicators. Examples include
+/// skeletons, indeterminate progress bars and rings, and shimmering text.
 ///
 /// A loading indicator can show for as long as a request runs, and one that
 /// draws every frame keeps the window drawing at the display's full refresh

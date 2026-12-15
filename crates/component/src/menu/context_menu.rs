@@ -122,10 +122,10 @@ struct ContextMenuSharedState {
     menu_view: Option<Entity<PopupMenu>>,
     open: bool,
     position: Point<Pixels>,
-    /// Registered on this element's dispatch node every frame and never
-    /// focused, so the menu can resolve its shortcut hints against the
-    /// trigger's key contexts on the frame it opens: GPUI looks a handle up in
-    /// the previously rendered frame, where the menu's own element is not yet.
+    /// A handle registered on the trigger's dispatch node every frame but never
+    /// focused. GPUI looks up handles in the previous frame. The menu has no
+    /// element there when it first opens, so it uses this handle to resolve
+    /// shortcut hints in the trigger's key contexts.
     trigger_focus_handle: Option<FocusHandle>,
     _subscription: Option<Subscription>,
 }
@@ -134,11 +134,11 @@ pub struct ContextMenuState {
     element: Option<AnyElement>,
     /// Whether this trigger draws the open menu this frame.
     ///
-    /// Triggers without an `ElementId` fall back to their code location, so
-    /// rows rendered from one call site share the element state and all see
-    /// the menu as open. Only the trigger that was pressed draws it: stacked
-    /// copies of one `PopupMenu` share an item's pending-click state, and the
-    /// covered copies clear it on mouse up before the visible one fires.
+    /// Triggers without an `ElementId` use their code location. Rows rendered
+    /// at the same call site share state and all see the menu as open. Only the
+    /// trigger that was pressed draws it. Stacked copies of one `PopupMenu`
+    /// would share each item's pending click. On mouse up the covered copies
+    /// would clear it before the visible one could fire.
     draws_menu: Rc<Cell<bool>>,
     /// Whether the menu is open with items to draw this frame.
     shows_menu: bool,
@@ -164,9 +164,9 @@ impl Default for ContextMenuState {
 
 /// The deferred menu layer of one trigger.
 ///
-/// Every trigger that shares the open state carries one, but only the trigger
-/// whose bounds contain the press builds and lays out the menu, so an open
-/// menu is rendered once per frame rather than once per row.
+/// Each trigger sharing the open state has one. Only the trigger containing the
+/// press builds and lays out the menu, so it renders once per frame rather than
+/// once per row.
 struct DeferredMenu {
     draws: Rc<Cell<bool>>,
     menu_view: Entity<PopupMenu>,
@@ -232,8 +232,8 @@ impl Element for DeferredMenu {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        // An empty absolute placeholder, where the menu's `anchored` root used
-        // to sit, so the trigger's own layout is unchanged.
+        // Keep an empty absolute placeholder where the menu's `anchored` root
+        // used to be so the trigger layout stays unchanged.
         let style = Style {
             position: Position::Absolute,
             ..Style::default()
@@ -447,12 +447,12 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
                                     menu.set_previous_focus(previous_focus_handle, cx);
                                 });
 
-                                // Set up the subscription for dismiss handling.
-                                // Hold a Weak here, not a strong clone: the closure
-                                // would otherwise close the cycle
-                                // `shared_state -> _subscription -> closure ->
-                                // shared_state`, so a menu left open when the window
-                                // closes leaks its PopupMenu entity.
+                                // Use a weak reference in the dismiss callback.
+                                // A strong one would create a cycle from the
+                                // shared state through its subscription and
+                                // closure back to itself. Closing a window with
+                                // an open menu would then leak the `PopupMenu`
+                                // entity.
                                 let _subscription = window.subscribe(&menu, cx, {
                                     let shared_state = Rc::downgrade(&shared_state);
                                     move |_, _: &DismissEvent, window, _cx| {
@@ -492,9 +492,9 @@ mod tests {
 
     actions!(context_menu_test, [RemoveTab, CopyText]);
 
-    /// The regression shape: the action handler lives on the trigger's
-    /// ancestor (like an action bar), which is NOT on the focus path while
-    /// focus is in the content area.
+    /// A trigger with an action handler on an ancestor like an action bar.
+    /// While focus is in the content area, the focus path excludes that
+    /// ancestor.
     struct TestRoot {
         content_focus: FocusHandle,
         received: Rc<Cell<bool>>,
@@ -584,9 +584,9 @@ mod tests {
 
     const CONTEXT: &str = "context_menu_test";
 
-    /// The story shape: nothing is focused, the key binding lives in the key
-    /// context of the trigger's ancestor, and other content outside that
-    /// context paints after the trigger.
+    /// A window with no focused element. The key binding belongs to an ancestor
+    /// of the trigger. Content outside that key context paints after the
+    /// trigger.
     struct UnfocusedRoot {
         frames: Rc<Cell<usize>>,
     }
@@ -612,8 +612,8 @@ mod tests {
         }
     }
 
-    /// The issue shape (#3134): rows rendered from one call site without an
-    /// `ElementId` share the context menu's element state.
+    /// Rows rendered from the same call site without an `ElementId`. They share
+    /// the context menu's element state (#3134).
     struct RowsRoot {
         clicked: Rc<Cell<usize>>,
     }
@@ -648,7 +648,7 @@ mod tests {
             window.draw(cx).clear(cx);
         });
 
-        // Right-click the second row; the menu opens at the press position.
+        // Right-click the second row to open the menu at the pointer.
         let press = point(px(10.), px(40.));
         cx.simulate_mouse_down(press, MouseButton::Right, Default::default());
         cx.simulate_mouse_up(press, MouseButton::Right, Default::default());
@@ -657,7 +657,7 @@ mod tests {
             window.draw(cx).clear(cx);
         });
 
-        // Click the first item, which sits inside the menu's content padding.
+        // Click the first item just inside the menu's content padding.
         let item = point(press.x + px(30.), press.y + px(17.));
         cx.simulate_mouse_move(item, None, Default::default());
         cx.simulate_click(item, Default::default());
@@ -670,12 +670,10 @@ mod tests {
         );
     }
 
-    /// Opening a context menu and closing the window without dismissing the
-    /// menu must release the `PopupMenu` entity (#3223): the dismiss
-    /// subscription used to capture a strong `Rc` clone of `shared_state`,
-    /// and the app-global listener registry kept that clone alive even after
-    /// the window (and its element state) was gone, so the menu entity
-    /// survived the window. The subscription now holds a `Weak` instead.
+    /// Checks that closing a window with an open context menu releases
+    /// `PopupMenu` (#3223). The dismiss subscription holds a `Weak` reference
+    /// to `shared_state`. A strong `Rc` would let the app's listener registry
+    /// keep the menu alive after the window and its element state are gone.
     #[gpui::test]
     fn open_without_dismiss_releases_the_menu_entity(cx: &mut TestAppContext) {
         cx.update(|cx| crate::init(cx));
@@ -689,7 +687,7 @@ mod tests {
                 window.draw(cx).clear(cx);
             });
 
-            // Right-click the first row; the menu opens and is left open.
+            // Right-click the first row and leave the menu open.
             let press = point(px(10.), px(10.));
             cx.simulate_mouse_down(press, MouseButton::Right, Default::default());
             cx.simulate_mouse_up(press, MouseButton::Right, Default::default());
@@ -703,9 +701,8 @@ mod tests {
             cx.run_until_parked();
         }
 
-        // The app itself is still alive here, so the global listener registry
-        // (which held the subscription's strong `Rc` clone) is too: any entity
-        // leaked by the old cycle is still reachable and detected.
+        // The app and its listener registry are still alive, so the detector
+        // can find any menu the subscription retains.
         cx.update(|cx| cx.assert_no_new_leaks(&before));
     }
 
@@ -726,8 +723,8 @@ mod tests {
         });
         let frames_before_open = frames.get();
 
-        // Right-click inside the tab; the menu is built in a deferred callback
-        // and drawn on the frame that follows.
+        // Right-click inside the tab. A deferred callback builds the menu for
+        // the next frame.
         cx.simulate_mouse_down(
             point(px(10.), px(10.)),
             MouseButton::Right,

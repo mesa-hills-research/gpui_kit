@@ -37,13 +37,13 @@ impl EditMenuItem {
     }
 }
 
-/// The row of commands a touch selection offers: Cut, Copy, Paste, Select All
-/// — whichever apply. It floats above the selection, or below it when there
-/// is no room above, and stays out of the way of the handles' knobs.
+/// Offer whichever of Cut, Copy, Paste, and Select All apply. Float the row
+/// above the selection or below it if there's too little room above. Keep the
+/// handle knobs clear.
 ///
-/// Every item is a [`Button`] sized for a finger, so the row keeps the button
-/// family's press feedback. It carries no arrow: it belongs to the selection
-/// it sits on, not to a trigger.
+/// Use a finger-sized [`Button`] for each command to keep the usual press
+/// feedback. Omit the arrow because the row belongs to the selection rather
+/// than a trigger.
 #[derive(IntoElement)]
 pub(crate) struct EditMenu {
     id: ElementId,
@@ -80,8 +80,8 @@ impl RenderOnce for EditMenu {
         let on_paint = self.on_paint;
         // A pill-like bar, as iOS draws its edit menu.
         let radius = cx.theme().radius_lg;
-        // The menu family's hover, not the ghost button's: the ghost's grey
-        // is the bar's own ring color and would blur the edge.
+        // Use the menu hover color. The ghost button's gray would blend into
+        // the ring around the bar.
         let item_style = ButtonCustomVariant::new(cx)
             .color(cx.theme().transparent)
             .foreground(cx.theme().popover_foreground)
@@ -90,9 +90,9 @@ impl RenderOnce for EditMenu {
         let last = self.items.len().saturating_sub(1);
         let items = self.items.into_iter().enumerate().flat_map(|(ix, item)| {
             let on_click = item.on_click;
-            // The items fill the bar edge to edge, so each one's press
-            // surface takes the bar's own corners: the first the left pair,
-            // the last the right pair, the ones between none.
+            // The items fill the bar, so round the left corners of the first
+            // item and the right corners of the last. Leave interior corners
+            // square.
             let corners = Corners {
                 top_left: ix == 0,
                 bottom_left: ix == 0,
@@ -106,8 +106,8 @@ impl RenderOnce for EditMenu {
                 .child(
                     Button::new(ix)
                         .custom(item_style)
-                        // This is a finger's menu wherever it shows: body
-                        // text in a 32px row.
+                        // Use body text and a 32px row for touch targets on
+                        // every platform.
                         .large()
                         .h(ROW_HEIGHT)
                         .px_3()

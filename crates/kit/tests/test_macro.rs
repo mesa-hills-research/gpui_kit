@@ -1,9 +1,9 @@
-//! `#[gpui_kit::test]` is GPUI's test attribute reached through the umbrella
-//! crate; it needs the `test-support` feature.
+//! The `test-support` feature exposes GPUI's test attribute as
+//! `#[gpui_kit::test]`.
 //!
-//! Test modules import what they use rather than `use gpui_kit::*;`: with
-//! `test-support` on, the glob also brings in GPUI's `test` attribute, which
-//! would shadow the built-in `#[test]` the expansion relies on.
+//! Use explicit imports in test modules. With `test-support` enabled,
+//! `use gpui_kit::*;` imports GPUI's `test` attribute and shadows the
+//! built-in `#[test]` that the expansion needs.
 
 use gpui_kit::{AppContext as _, TestAppContext};
 

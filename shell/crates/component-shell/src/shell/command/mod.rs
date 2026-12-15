@@ -1,10 +1,8 @@
-//! Retained command palette bindings.
+//! Bindings for the command palette and native popup menus.
 //!
-//! Application menus remain deferred because they are global lifecycle state:
-//! the host lacks mounted-application-scoped install/reload/removal for GPUI
-//! menus. Command row/header/footer builders use owned repeatable factories;
-//! native empty content remains deferred because the shell has no named
-//! `empty(element)` slot route.
+//! Command rows, headers, and footers use owned factories that can build their
+//! content repeatedly. The shell has no `empty(element)` slot for the palette's
+//! empty state. The lifecycle module installs and restores application menus.
 
 pub(super) use super::support::{bool_method, reject_style, require_child};
 

@@ -1,5 +1,5 @@
-// Keep every import explicit. A missing family module is a load error instead
-// of a silently incomplete gallery, which makes this the reviewable inventory.
+// Explicit imports make a missing family a load error rather than silently
+// leaving its stories out of the gallery.
 import { stories as foundations } from "./stories/foundations.js";
 import { stories as actions } from "./stories/actions.js";
 import { stories as inputs } from "./stories/inputs.js";
@@ -24,10 +24,9 @@ const byRustStory = [
   ...layouts,
 ];
 
-// Preserve the order in `crates/story/src/gallery.rs`, even though the source
-// files are grouped by family for maintenance. The explicit list is also a
-// second audit: adding a family entry without making it reachable is rejected
-// during module load.
+// The sources group stories by family. This list preserves the order in
+// `crates/story/src/gallery.rs`. The module fails to load if a family adds a
+// story that the gallery can't reach.
 const RUST_STORY_ORDER = [
   "WelcomeStory",
   "AccordionStory",

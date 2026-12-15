@@ -351,12 +351,12 @@ mod tests {
         first: Entity<TextViewState>,
         second: Entity<TextViewState>,
         second_selectable: bool,
-        /// Top padding above the views. Bumping it shifts the whole content
-        /// down, which is the layout-level equivalent of an outer container
-        /// scrolling (see `selection_follows_content_when_layout_shifts`).
+        /// Padding above the views. Increasing it shifts all content down to
+        /// simulate scrolling an outer container. See
+        /// `selection_follows_content_when_layout_shifts`.
         top_offset: gpui::Pixels,
-        /// Blank gap between the two views, used to anchor a selection in blank
-        /// space (the proxy-anchored endpoint path).
+        /// A gap between the views for testing selections anchored to a proxy
+        /// in blank space.
         mid_gap: gpui::Pixels,
         first_style: crate::text::TextViewStyle,
     }
@@ -377,12 +377,11 @@ mod tests {
 
     impl Render for ChatTestView {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            // `track_focus` makes the root a focusable container, so GPUI's
-            // focus-on-mouse-down marks every press inside it default-prevented.
-            // Selection must still start from blank space here (regression
-            // guard for `drag_from_blank_space_selects_views_below`), which the
-            // `suppress_text_selection` mechanism guarantees because blank-space
-            // presses never set that flag.
+            // `track_focus` makes the root focusable. GPUI prevents the default
+            // action on every press inside it to handle focus. Blank space
+            // still allows selection because pressing there doesn't set
+            // `suppress_text_selection`. See
+            // `drag_from_blank_space_selects_views_below`.
             div()
                 .track_focus(&self.focus_handle)
                 .size_full()
@@ -403,9 +402,9 @@ mod tests {
                         .h(px(40.))
                         .child(TextView::new(&self.second).selectable(self.second_selectable)),
                 )
-                // A 20px selection below the views that owns its press the way
-                // Input/Button do: its bubble-phase handler sets the suppress
-                // flag, so a press starting here must not start a selection.
+                // The 20px strip below the views handles presses like an input
+                // or button. Its bubble-phase handler suppresses text
+                // selection, so dragging from here shouldn't start a selection.
                 .child(
                     div()
                         .h(px(20.))
@@ -587,10 +586,10 @@ mod tests {
         assert_eq!(selected.trim(), "Single authority");
     }
 
-    /// A `scrollable(true)` TextView virtualizes its blocks, so a block only
-    /// learns its selection once it has been painted. Pressing at the top,
-    /// scrolling with the wheel and releasing at the bottom leaves every block
-    /// in between unpainted — copying used to drop all of them.
+    /// A `TextView` with `scrollable(true)` virtualizes its blocks. Each block
+    /// learns about its selection only when painted. Pressing at the top,
+    /// scrolling to the bottom with the wheel, and releasing there can skip
+    /// every intervening block. Copying must still include them.
     struct ScrollableTextViewTest {
         text_view: Entity<TextViewState>,
     }
@@ -662,10 +661,10 @@ mod tests {
         })
     }
 
-    /// Drags from `start` to `edge`, holds for `ticks` auto-scroll frames, and
-    /// returns how far the list moved. One 16 ms timer drives the list, so the
-    /// distance is bounded by `ticks` times the per-frame delta; a second
-    /// writer shows up as an overshoot.
+    /// Drags from `start` to `edge` and holds for `ticks` auto-scroll frames.
+    /// Returns the distance the list moved. One 16 ms timer drives scrolling,
+    /// so a distance greater than `ticks` times the per-frame delta indicates a
+    /// second source of scroll events.
     fn drag_and_hold(
         text_view: &Entity<TextViewState>,
         start: gpui::Point<Pixels>,
@@ -820,11 +819,9 @@ mod tests {
         assert_auto_scroll_magnitude(moved, per_tick, TICKS, "upward");
     }
 
-    /// The reader layout from the field report: a clipping row that centers a
-    /// vertically padded, full-height scrollable TextView. The list's edges
-    /// sit inside the padding, so a wheel event synthesized at the clipping
-    /// ancestor's edge misses the list hitbox; only the participant path
-    /// scrolls it.
+    /// A clipping row centers a full-height scrollable `TextView` with vertical
+    /// padding. A wheel event synthesized at the row's edge misses the list
+    /// inside that padding. Only the selection participant can scroll it.
     impl Render for PaddedReaderAutoScrollTest {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div().size_full().child(
@@ -884,8 +881,8 @@ mod tests {
             "the list must end inside the padding: list {list_bounds:?}, reader {reader:?}"
         );
 
-        // Below the list but inside the clipping ancestor: the synthetic wheel
-        // is clamped to this band and misses the list hitbox.
+        // The synthetic wheel event stays inside the clipping ancestor but
+        // below the list, outside its hitbox.
         let start = point(reader.center().x, reader.top() + px(40.));
         let edge = point(reader.center().x, reader.bottom() - px(2.));
         let moved = drag_and_hold(&text_view, start, edge, 4, cx);
@@ -1139,9 +1136,9 @@ mod tests {
         );
     }
 
-    /// Source mode has the same gap to bridge as plain text: a block the
-    /// selection spans but that scrolled past without painting reports no
-    /// selection of its own, and must still be copied — with its markup.
+    /// Tests copying a source selection across blocks scrolled past without
+    /// painting. As in plain text, these blocks report no selection themselves.
+    /// The copy must still include them and their markup.
     #[gpui::test]
     fn source_selection_spans_blocks_scrolled_past(cx: &mut TestAppContext) {
         use gpui::{ScrollDelta, ScrollWheelEvent};
@@ -1296,8 +1293,8 @@ mod tests {
         );
     }
 
-    /// A multi-click selection has to come back as source too. The click stores
-    /// the plain word it selected as a shortcut, which has lost its markup.
+    /// Checks that copying after multiple clicks preserves the source markup.
+    /// The cached word from the click contains only plain text.
     #[gpui::test]
     fn source_multi_click_selection_keeps_its_markup(cx: &mut TestAppContext) {
         cx.update(crate::init);
@@ -1546,13 +1543,14 @@ mod tests {
         }
     }
 
-    /// A dock panel renders its content through `Entity::cached`, which replays
-    /// the recorded frame whenever nothing in it changed: the TextView paints
-    /// the same text at the same place without any of its elements running.
-    /// Sweeping the participant for the generation it could not stamp cleared
-    /// the selection it had just painted, and re-registering it on the next
-    /// frame brought the selection back — it blinked, and the window never
-    /// stopped redrawing.
+    /// Tests a view cached the way a dock panel caches its content.
+    /// `Entity::cached` replays an unchanged frame without running the
+    /// `TextView` elements again. The text stays in place, but the participant
+    /// can't record the new generation.
+    ///
+    /// Removing the participant would clear the selection just painted.
+    /// Registering it again on the next frame would restore the selection,
+    /// making it blink and keeping the window in a redraw loop.
     #[gpui::test]
     fn selection_inside_a_cached_view_survives_replayed_frames(cx: &mut TestAppContext) {
         let source = (0..20)
@@ -1603,8 +1601,8 @@ mod tests {
                 "frame {frame} lost the selection painted inside the cached panel"
             );
         }
-        // Every frame the panel did repaint must have had the selection to
-        // paint; a `false` here is the blink itself.
+        // Every panel repaint needs the selection. A `false` value means it
+        // blinked.
         assert!(
             samples.borrow().iter().all(|has_selection| *has_selection),
             "the panel repainted without a selection: {:?}",
@@ -1933,7 +1931,8 @@ mod tests {
     fn drag_entirely_in_blank_gap_selects_nothing(cx: &mut TestAppContext) {
         let (chat, cx) = setup(true, cx);
 
-        // Layout: first [10,50], gap [50,110], second [110,150].
+        // The views span y = 10 to 50 and y = 110 to 150. Leave the 60px
+        // between them blank.
         chat.update(cx, |chat, cx| {
             chat.mid_gap = px(60.);
             cx.notify();
@@ -1965,9 +1964,8 @@ mod tests {
     fn selection_follows_content_when_layout_shifts(cx: &mut TestAppContext) {
         let (chat, cx) = setup(true, cx);
 
-        // Open a blank gap between the two views so we can anchor a selection
-        // in blank space that sits *below* the first view's text and *above*
-        // the second. Layout: first [10,50], gap [50,110], second [110,150].
+        // Leave room to anchor a selection between the two views. They span y =
+        // 10 to 50 and y = 110 to 150, with a 60px gap.
         chat.update(cx, |chat, cx| {
             chat.mid_gap = px(60.);
             cx.notify();
@@ -1994,11 +1992,11 @@ mod tests {
             "expected only the second view selected, got: {before:?}"
         );
 
-        // Shift the whole content down by 80px — the equivalent of an outer
-        // container scrolling. A window-anchored blank endpoint stays at window
-        // y=80, which the first view now covers (first moves to ~[90,130]), so
-        // the selection drifts to also grab "Hello world". A proxy-anchored
-        // endpoint moves with the content and the selection stays stable.
+        // Shift the content down 80px to simulate scrolling an outer container.
+        // The first view now spans about y = 90 to 130. An anchor fixed at y =
+        // 80 in the window would now sit above that view and include "Hello
+        // world" in the selection. A proxy anchor moves with the content and
+        // keeps the selection stable.
         chat.update(cx, |chat, cx| {
             chat.top_offset = px(90.);
             cx.notify();
@@ -2015,10 +2013,10 @@ mod tests {
     fn suppressed_mouse_down_does_not_start_selection(cx: &mut TestAppContext) {
         let (_, cx) = setup(true, cx);
 
-        // The suppress selection sits below the two views (root pt=10, two 40px
-        // view rows -> y in [90, 110)). Pressing inside it makes its bubble
-        // handler set the suppress flag, so dragging up across both views must
-        // not produce any window selection.
+        // After 10px of padding and two 40px rows, the strip that suppresses
+        // selection spans y = 90 up to but not including 110. Pressing there
+        // sets the flag during bubbling, so dragging up across both views
+        // shouldn't select anything.
         drag(cx, point(px(20.), px(100.)), point(px(20.), px(15.)));
 
         let text = window_selected_text(cx);
@@ -2075,8 +2073,8 @@ mod tests {
     fn double_click_selects_word_under_root(cx: &mut TestAppContext) {
         let (_, cx) = setup(true, cx);
 
-        // Double-click inside the first view: must trigger the per-view word
-        // selection (Inline), not a window-level drag selection.
+        // Double-click in the first view to select a word with `Inline` rather
+        // than starting a window-wide drag.
         let position = point(px(10.), px(15.));
         cx.simulate_event(MouseDownEvent {
             position,
@@ -2105,8 +2103,8 @@ mod tests {
         let (chat, cx) = setup(true, cx);
         let second = chat.read_with(cx, |chat, _| chat.second.clone());
 
-        // Drag from view A down into view B: this is a cross-view selection, so
-        // B paints a highlight and `selected_text` reports it.
+        // Drag from view A into view B. View B should highlight its part of the
+        // selection and report it through `selected_text`.
         cx.simulate_mouse_down(
             point(px(0.), px(15.)),
             MouseButton::Left,
@@ -2130,10 +2128,9 @@ mod tests {
             "precondition: B should be selected, got {text:?}"
         );
 
-        // Observe B's re-render requests. A view only drops a stale highlight
-        // when it is notified and repaints; this asserts the controller does
-        // notify B, independently of whether the test harness happens to
-        // repaint B for unrelated reasons.
+        // View B clears the stale highlight only after a notification and
+        // repaint. Observe its notifications directly so an unrelated repaint
+        // by the test harness can't make the test pass.
         let b_notified = Rc::new(Cell::new(false));
         let _subscription = cx.update({
             let b_notified = b_notified.clone();
@@ -2142,13 +2139,11 @@ mod tests {
         });
         b_notified.set(false);
 
-        // Drag back up inside view A. The drag now lives entirely in A, so
-        // `single_view` is Some(A) and the fast path runs. It must still notify
-        // B (whose old band crossed B) so B can clear its now-stale highlight.
+        // Drag back into view A. Now `single_view` is Some(A), so the fast path
+        // runs. It must still notify B to clear the previous highlight.
         //
-        // We check this on the in-drag frame, not after mouse-up:
-        // `TextSelection::end` notifies every selectable view, which would
-        // notify B for an unrelated reason and mask the bug.
+        // Check during the drag. On mouse-up, `TextSelection::end` notifies
+        // every selectable view and would hide a missed notification to B.
         cx.simulate_mouse_move(
             point(px(60.), px(15.)),
             Some(MouseButton::Left),
@@ -2271,8 +2266,8 @@ mod tests {
         let (_, cx) = setup_modal(cx);
         let dialog_state = open_dialog_with_text(cx, "Dialog text");
 
-        // A drag entirely within the dialog's TextView must still select (the
-        // scope filter must not break in-dialog selection — see #2501).
+        // The scope filter should still allow a drag entirely within the
+        // dialog's `TextView` to select text (#2501).
         let b = dialog_state.read_with(cx, |s, _| s.bounds());
         drag(
             cx,
@@ -2327,17 +2322,16 @@ mod tests {
         );
     }
 
-    /// Regression guard: with a dialog open, a drag that starts in the
-    /// dialog's text and leaves it over the overlay must not select the
-    /// TextView behind the overlay (#2501 de-guarded both Dialog and Sheet).
+    /// Checks that dragging from dialog text onto the overlay can't select text
+    /// behind it. Both Dialog and Sheet lost their selection guards in #2501.
     #[gpui::test]
     fn selection_behind_active_dialog_is_excluded(cx: &mut TestAppContext) {
         let (view, cx) = setup_modal(cx);
         let dialog_state = open_dialog_with_text(cx, "Dialog text");
 
-        // Anchor inside the dialog's text, then drag up onto the base view's
-        // glyphs (left side; the base view spans the full window width, so its
-        // center is far from its text).
+        // Start in the dialog's text and drag up to the text in the underlying
+        // view. Aim for the left edge because the view spans the window and the
+        // text is far from its center.
         let from = dialog_state.read_with(cx, |s, _| s.bounds().center());
         let to = view.read_with(cx, |v, cx| {
             let b = v.base.read(cx).bounds();

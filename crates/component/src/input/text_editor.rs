@@ -6,14 +6,14 @@ use super::{ContextMenuStyle, ContextMenuTarget, SuggestionItemContext, Textarea
 use crate::native_menu::NativeMenu;
 use crate::{Sizable, Size};
 
-/// A textarea laid out as a text editor: it fills its parent's height, with
-/// square corners and no border, on the theme's `editor.background` like a
-/// code editor. Its right-click menu is drawn by GPUI in the theme's colors on
-/// every platform, unless the application chose another style for every text
-/// field (see [`Self::context_menu_style`]).
+/// A borderless textarea with square corners. It fills its parent's height and
+/// uses the theme's `editor.background` like a code editor. By default GPUI
+/// draws the right-click menu in the theme's colors on every platform. The
+/// application can set a different style for all text fields (see
+/// [`Self::context_menu_style`]).
 ///
-/// Give it a state set up with [`TextareaState::text_editor`], which turns on
-/// line numbers, the search panel and soft wrap:
+/// Use [`TextareaState::text_editor`] to enable line numbers, the search panel,
+/// and soft wrap:
 ///
 /// ```ignore
 /// let document = cx.new(|cx| {
@@ -90,9 +90,9 @@ impl TextEditor {
         self
     }
 
-    /// What draws the right-click menu: GPUI's menu in the theme's colors,
-    /// the default, or the operating system's menu on macOS and Windows with
-    /// [`ContextMenuStyle::Native`].
+    /// Sets the right-click menu style. GPUI draws the menu in the theme's
+    /// colors by default. Use [`ContextMenuStyle::Native`] for the system menu
+    /// on macOS and Windows.
     ///
     /// Without it the editor follows [`ContextMenuStyle::set_app_default`]
     /// when the application set one, and draws its menu otherwise.
@@ -208,8 +208,8 @@ mod tests {
         }
     }
 
-    /// The menu GPUI draws opens complete: its first frame lays out the
-    /// shortcuts beside the items, at the width it keeps.
+    /// Checks that the GPUI menu opens at its final width with shortcuts beside
+    /// the items on the first frame.
     #[gpui::test]
     fn the_drawn_menu_opens_with_its_shortcuts(cx: &mut TestAppContext) {
         cx.update(crate::init);

@@ -1,6 +1,7 @@
-//! Completion workflows through the styled editor, its real popup, and native input.
-//! The popup has no TestWindowExt observation; text, focus, and provider requests
-//! are the public evidence, with acceptance proving that menu actions were routed.
+//! Tests completions with native input and the styled editor's popup.
+//! `TestWindowExt` can't inspect the popup directly. Check text, focus, and
+//! provider requests instead. Accepting a completion confirms that the menu
+//! received the action.
 
 use std::{
     cell::{Cell, RefCell},
@@ -377,9 +378,9 @@ fn continued_typing_refreshes_provider_filtered_suggestions(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn typing_over_a_selection_measures_the_prefix_from_where_the_text_begins(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
-    // No menu has opened yet, so nothing but the replaced range locates the
-    // typed text. Replacing a longer span used to drop the request; replacing
-    // one of equal length used to hand the provider an empty prefix.
+    // Before the menu opens, only the replaced range locates the typed text.
+    // Replacing a longer span must still trigger a request. Replacing an equal
+    // span must preserve the prefix.
     fixture.set_value("print", cx);
     fixture.select(2..5, cx);
     fixture.input("x", cx);
@@ -449,9 +450,9 @@ fn typing_elsewhere_does_not_reuse_a_stale_trigger_offset(cx: &mut TestAppContex
 fn replacing_the_document_starts_a_new_query_at_the_edit(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
-    // The trigger offset latched for "p" survives a programmatic replacement
-    // of the whole document; the new text at that offset is not the word the
-    // menu opened for, so typing measures from the edit, not from offset 0.
+    // After a programmatic replacement, the trigger offset for "p" still points
+    // into the document but no longer identifies the original word. Measure
+    // typing from the edit rather than offset 0.
     fixture.set_value("hello", cx);
     fixture.select(5..5, cx);
     fixture.input("x", cx);

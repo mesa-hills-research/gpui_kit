@@ -1,20 +1,12 @@
-//! What a piece of running script is allowed to do, and who answers for it.
+//! A script's policy specifies its capabilities, settings file, and host
+//! modules.
 //!
-//! A policy is the capability grant, the settings file and the HostModules,
-//! held together because they answer the same question: *this code, right now,
-//! under whose authority?*
+//! # Why a thread-local grant isn't enough
 //!
-//! # Why it is not thread state
-//!
-//! It used to be. `set_capabilities` wrote into a thread-local and every `fs`
-//! call read it back, which is sound for exactly one running application and
-//! wrong the moment there are two. Two runtimes on one thread shared the last
-//! installer's permissions; and a plugin host — two plugins inside *one*
-//! runtime — could only install one grant at a time and swap it around each
-//! call.
-//!
-//! That swap cannot be made correct, and the reason is worth stating because it
-//! rules out the obvious repairs. It is a guard in *time*:
+//! Two runtimes can share a thread, and two plugins can share a runtime.
+//! Neither the thread nor the runtime can identify the caller. If the host
+//! swaps a single grant on each call, one plugin can resume with the other's
+//! permissions after `await`:
 //!
 //! ```text
 //! activate(A) ─▶ A runs ─▶ await ────────────────▶ A resumes
@@ -22,26 +14,21 @@
 //!                                                 under B's grant
 //! ```
 //!
-//! `await` crosses time. So does a second panel rendering between two frames of
-//! the first. Anything that answers "whose grant?" by asking what was installed
-//! most recently is answering a question about the past.
+//! The same problem arises if a second panel renders between two frames of the
+//! first. A grant stored on the runtime would still apply to every plugin that
+//! shares it.
 //!
-//! Moving the state onto the runtime does not help either: two plugins share one
-//! runtime, so they would share the field.
+//! # Policies on call frames
 //!
-//! # Where it lives instead
+//! The shell pushes a frame on entry to script code and pops it on return. It
+//! uses this frame to check whether a host call is valid and to look up the
+//! current policy. A continuation restores its own frame after `await`, so it
+//! resumes under the original policy.
 //!
-//! On the call. The internal call scope already pushes a frame for every entry into
-//! script and pops it on the way out — it exists to answer "am I inside a legal
-//! host call?" — so the policy is a field of that frame. Code executing under a
-//! frame reads its policy; a continuation resuming after an `await` brings its
-//! own frame back with it, and nothing can be swapped underneath it.
-//!
-//! A [`crate::view::ScriptView`] carries the policy its script runs under, and
-//! every entry point that has a view takes the policy from it. The entry points
-//! that have no view yet — loading a module, constructing a view — take one
-//! explicitly, because "under whose authority is this code being loaded" is a
-//! question the caller has to answer rather than inherit.
+//! Each [`crate::view::ScriptView`] holds the policy for its script. Entry
+//! points use the policy from the view when one exists. For operations that
+//! precede the view, like module loading and view construction, the caller
+//! supplies the policy explicitly.
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
@@ -54,50 +41,34 @@ use crate::{
 /// The application name a policy carries when the host named none.
 const DEFAULT_APPLICATION: &str = "app";
 
-/// The authority one application or plugin runs under.
+/// The capabilities, storage, and host modules available to an application or
+/// plugin.
 ///
-/// Built once by the host and shared by handle: a view holds one, a call frame
-/// borrows it, and two plugins hold two.
+/// The host builds a policy once per application or plugin. Each view holds a
+/// handle to its policy and each call frame borrows it.
 pub struct Policy {
-    /// The name this application's panels are filed under.
-    ///
-    /// A dock layout persists a panel by name, and two applications that both
-    /// call a panel `inbox` must not collide in one layout file — so the name
-    /// is namespaced by the application, and *this* is where the application
-    /// half comes from. The policy carries it rather than the runtime because
-    /// one runtime can host several plugins, and because a policy already
-    /// answers "under whose authority?"; "filed under whose name?" is the same
-    /// question asked of persistence.
+    /// Saved dock layouts use the application name to distinguish panels with
+    /// the same name, such as two plugins' `inbox` panels.
     application: Rc<str>,
     capabilities: Capabilities,
-    /// A live handle, not a value — and deliberately unlike `capabilities`.
+    /// Copies of a policy share the host module registry. Changes through
+    /// [`update_default`] reach existing views, unlike changes to capability
+    /// grants. In particular, [`crate::host_modules::clear_modules`] must
+    /// revoke access to closures that hold GPUI entity handles so the host can
+    /// release those handles on shutdown.
     ///
-    /// A grant is frozen with the code it was given to: that is the whole point
-    /// of a policy, and a view that could have its permissions changed after it
-    /// was built would be back where this started. The module registry is the
-    /// opposite question. It is not the script's authority but the *host's own
-    /// surface*, and every module closure holds GPUI entity handles — so
-    /// [`crate::host_modules::clear_modules`] has to actually revoke, or a host that
-    /// tears itself down leaves handles registered and GPUI reports the leak.
-    ///
-    /// Shared by every copy of a policy, so an edit made through
-    /// [`update_default`] reaches the views already holding the old one. Not
-    /// shared *between* policies: a plugin's registry is its own, and a host
-    /// clearing its modules does not reach into one.
+    /// Each plugin has a separate registry. Clearing the host's modules leaves
+    /// those registries intact.
     modules: Rc<RefCell<Rc<HostModules>>>,
-    /// `None` when the host named no settings file, which is a denial with its
-    /// own message rather than an empty store.
+    /// Copies of a policy share one cache and write queue. Separate caches
+    /// could return different values and overwrite each other's changes to the
+    /// settings file.
     ///
-    /// Shared like `modules` and for a sharper reason: a store *is* its file, so
-    /// two caches for one path is never a thing anyone wants. Two would answer
-    /// `get` differently and run two write queues over the same temporary file.
+    /// `None` means the host supplied no settings file. Report that separately
+    /// from an empty store.
     store: Rc<RefCell<Option<Storage>>>,
-    /// `sessionStorage`: the same store with no file behind it.
-    ///
-    /// Always present, unlike `store` — there is no placement for a host to
-    /// skip and no capability to grant, because nothing here outlives the
-    /// process. Shared across copies of a policy for the same reason the other
-    /// two are: one application, one storage.
+    /// Copies of a policy share `sessionStorage`. It needs no file or
+    /// permission because its contents last only for the process.
     session: Rc<RefCell<Option<Storage>>>,
 }
 
@@ -108,7 +79,7 @@ impl Default for Policy {
 }
 
 impl Policy {
-    /// A policy that permits nothing. Every grant is added deliberately.
+    /// Creates a policy with no grants.
     pub fn new() -> Self {
         Self {
             application: Rc::from(DEFAULT_APPLICATION),
@@ -119,12 +90,11 @@ impl Policy {
         }
     }
 
-    /// Names the application this policy answers for.
+    /// Sets the application name used in saved dock layouts.
     ///
-    /// A host that loads one application never needs to call it: the default
-    /// is `app`, and a layout file written by a single-application host has
-    /// nothing to collide with. A plugin host passes the plugin's manifest id,
-    /// which is already unique among the plugins it loaded.
+    /// The default (`app`) is enough for a host that runs a single
+    /// application. A plugin host should use each plugin's manifest ID so
+    /// panel names stay unique across plugins.
     pub fn with_application(mut self, name: impl AsRef<str>) -> Self {
         let name = name.as_ref().trim();
         self.application = if name.is_empty() {
@@ -135,7 +105,7 @@ impl Policy {
         self
     }
 
-    /// The name this application's panels are filed under.
+    /// Returns the application name used to save this application's panels.
     pub fn application(&self) -> &str {
         &self.application
     }
@@ -145,11 +115,11 @@ impl Policy {
         self
     }
 
-    /// Names the `localStorage` file and reads it.
+    /// Sets the `localStorage` path and reads the file.
     ///
-    /// The read happens here rather than on first use, because here is
-    /// start-up — before a window exists — and first use is wherever the script
-    /// happens to touch the store, which may be `render`.
+    /// Call this at startup before opening a window. Reading the file here
+    /// avoids doing I/O the first time the script accesses the store, possibly
+    /// during `render`.
     pub fn with_storage_path(self, path: PathBuf) -> Self {
         let mut store = Storage::new(path);
         store.warm = Some(store.load());
@@ -157,17 +127,16 @@ impl Policy {
         self
     }
 
-    /// Adds a HostModule this application may import.
+    /// Adds a host module this application can import.
     ///
-    /// Per policy rather than per process, because "which host functions may
-    /// this plugin call" is exactly as much a grant as "which directories may it
-    /// read". A global registry cannot express a host that gives one plugin a
-    /// module and not another.
+    /// Like access to directories, access to host functions depends on the
+    /// policy. You can grant one plugin access to a module without granting it
+    /// to another.
     ///
-    /// Fails on a name the runtime owns, or on a TypeScript face that disagrees
-    /// with the functions registered — see [`crate::HostModule::validate`]. It
-    /// is the builder step rather than the module construction that answers for
-    /// this, because this is where a host is still holding the `?`.
+    /// Returns an error if the runtime reserves the module name or the
+    /// TypeScript declarations disagree with the registered exports. See
+    /// [`crate::HostModule::validate`]. The builder checks at registration so
+    /// the host can propagate the error with `?`.
     pub fn with_host_module(self, module: HostModule) -> Result<Self, crate::HostError> {
         module.validate()?;
         Ok(self.with_module_unchecked(module))
@@ -175,16 +144,15 @@ impl Policy {
 
     /// Adds a module whose name and declarations have already been checked.
     pub(crate) fn with_module_unchecked(self, module: HostModule) -> Self {
-        // Cloned out and put back rather than edited in place: the registry is
-        // handed out by `Rc` on every call, and the copies already in flight
-        // must keep answering with the set they were linked against.
+        // Replace the registry so calls in progress keep their original `Rc`
+        // and set of modules.
         let mut modules = (**self.modules.borrow()).clone();
         modules.insert(module);
         *self.modules.borrow_mut() = Rc::new(modules);
         self
     }
 
-    /// Withdraws every HostModule, keeping everything else.
+    /// Withdraws all host modules without changing the rest of the policy.
     pub(crate) fn without_host_modules(self) -> Self {
         *self.modules.borrow_mut() = Rc::new(HostModules::new());
         self
@@ -195,8 +163,8 @@ impl Policy {
     }
 
     pub(crate) fn modules(&self) -> Rc<HostModules> {
-        // Cloned out rather than borrowed across the call: dispatching into a
-        // module may register modules again, and the borrow would still be open.
+        // Release the borrow before dispatch. A module can register other
+        // modules during the call.
         self.modules.borrow().clone()
     }
 
@@ -205,8 +173,7 @@ impl Policy {
         self.store.borrow_mut().as_mut().map(body)
     }
 
-    /// The session storage. Always `Some`; the `Option` is only so that the two
-    /// fields have one shape.
+    /// Always `Some`. The `Option` lets both stores use the same type.
     pub(crate) fn with_session_storage<R>(
         &self,
         body: impl FnOnce(&mut Storage) -> R,
@@ -216,22 +183,18 @@ impl Policy {
 }
 
 thread_local! {
-    /// The policy a view gets when nobody gave it one.
-    ///
-    /// A host that runs a single application configures this and never thinks
-    /// about policies again; a plugin host builds one per plugin and hands each
-    /// to its view. The default exists so the simple case stays simple, not so
-    /// that the policy can be ambient — nothing *reads* this at call time, it is
-    /// only what a view is born holding.
+    /// A single-application host can set a default for new views. A plugin
+    /// host supplies a policy to each view instead. Once created, a view uses
+    /// its own policy.
     static DEFAULT: RefCell<Rc<Policy>> = RefCell::new(Rc::new(Policy::new()));
 }
 
-/// Replaces the policy new views are created with.
+/// Replaces the default policy for new views.
 pub fn set_default(policy: Policy) {
     DEFAULT.with(|current| *current.borrow_mut() = Rc::new(policy));
 }
 
-/// Edits the default in place, for the host entry points that grant one thing.
+/// Updates the default policy when the host changes a single grant.
 pub fn update_default(edit: impl FnOnce(Policy) -> Policy) {
     DEFAULT.with(|current| {
         let existing = current.borrow().clone();
@@ -240,28 +203,18 @@ pub fn update_default(edit: impl FnOnce(Policy) -> Policy) {
     });
 }
 
-/// The policy a view is created with.
+/// Returns the default policy for new views.
 pub fn default() -> Rc<Policy> {
     DEFAULT.with(|current| current.borrow().clone())
 }
 
 impl Policy {
-    /// A copy that keeps the grant and shares everything else.
-    ///
-    /// Used when the default is edited while a view already holds it: the view
-    /// keeps what it was given, and the edit lands on a new default handle.
-    ///
-    /// The split is the rule this whole module exists for. **The capability
-    /// grant is the one thing a view freezes** — authority belongs to the code,
-    /// and a view whose permissions could be changed after it was built is
-    /// exactly the hole the policy replaced. Everything else here is the host's
-    /// live configuration of one application: revoking a module has to reach the
-    /// views that can call it, and a store has to stay one cache over one file.
+    /// Copies the policy so the host can change the default grant without
+    /// changing permissions for existing views. The copies share both stores
+    /// and the module registry so a revocation still reaches those views.
     pub(crate) fn duplicate(&self) -> Self {
         Self {
-            // Carried, not reset: the name is what the application's persisted
-            // panels are filed under, and a copy that renamed them would lose
-            // the layout the user had.
+            // Keep the name used in saved panel layouts.
             application: self.application.clone(),
             capabilities: self.capabilities.clone(),
             modules: self.modules.clone(),
@@ -281,7 +234,6 @@ mod tests {
         Policy::new().with_capabilities(Capabilities::new().read_roots([PathBuf::from(root)]))
     }
 
-    /// Two plugins loaded at once hold two grants. This is the whole point.
     #[test]
     fn two_policies_do_not_share_a_grant() {
         let plugin = Rc::new(reading("/tmp/plugin"));
@@ -291,9 +243,8 @@ mod tests {
         assert!(!application.capabilities().has_read_access());
     }
 
-    /// Editing the default while a view holds it must not change what that view
-    /// was granted — otherwise a host that grants a second application something
-    /// silently widens the first.
+    /// Granting access to a second application must not change the first
+    /// application's permissions.
     #[test]
     fn editing_the_default_does_not_widen_a_grant_already_handed_out() {
         set_default(Policy::new());
@@ -311,9 +262,9 @@ mod tests {
         assert!(default().capabilities().has_read_access());
     }
 
-    /// The deliberate exception. A module closure holds GPUI entity handles, so
-    /// a host tearing itself down has to be able to revoke — leaving them
-    /// registered is a leak GPUI reports at shutdown.
+    /// Unlike capability grants, a module registry must reflect revocations
+    /// even in existing policies. Otherwise a module closure can retain GPUI
+    /// entity handles and GPUI reports a leak at shutdown.
     #[test]
     fn revoking_a_module_reaches_a_policy_already_handed_out() {
         set_default(Policy::new());
@@ -341,8 +292,6 @@ mod tests {
         assert!(second.modules().get("cards").is_err());
     }
 
-    /// One file, one cache, one write queue. Two would answer `get` differently
-    /// and race each other through the same temporary file.
     #[test]
     fn a_copy_of_a_policy_shares_its_store() {
         let path = std::env::temp_dir().join("gpui-shell-policy-test.json");

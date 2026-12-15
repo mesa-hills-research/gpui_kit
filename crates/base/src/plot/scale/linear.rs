@@ -13,9 +13,9 @@ pub struct ScaleLinear<T> {
 }
 
 impl<T: PlotValue> ScaleLinear<T> {
-    /// Map the extent of `domain` onto `range`: the smallest domain value to
-    /// `range[0]` and the largest to `range[1]`, so a reversed range such as
-    /// `[height, 0.]` puts larger values higher.
+    /// Map the smallest `domain` value to `range[0]` and the largest to
+    /// `range[1]`. Reverse the range (for example, `[height, 0.]`) to place
+    /// larger values higher.
     pub fn new(domain: impl IntoIterator<Item = T>, range: [f32; 2]) -> Self {
         let (domain_start, domain_end) = domain
             .into_iter()

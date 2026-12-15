@@ -404,7 +404,7 @@ mod tests {
                     .into_any_element()
             };
 
-            // Supply the slots out of order; their visual order is a contract.
+            // Supply the slots out of order to check their display order.
             Empty::new()
                 .when(self.leading, |this| this.items_start().text_left())
                 .child(div().size_4().debug_selector(|| "trailing".into()))

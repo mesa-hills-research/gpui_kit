@@ -27,8 +27,8 @@ use serde::Deserialize;
 use super::StackedBarChart;
 use crate::{Story, story_toolbar_group};
 
-/// The height of one chart card, and the list's overdraw: the virtual list
-/// keeps one row of cards live on either side of the viewport.
+/// Height of a chart card. The virtual list also keeps one row of cards on each
+/// side of the viewport.
 const CARD_HEIGHT: Pixels = px(400.);
 /// The gap between cards in a row, and between rows.
 const CARD_GAP: Pixels = px(16.);
@@ -168,8 +168,8 @@ struct TslaIncomeStatement {
 #[derive(Clone)]
 pub struct TslaNode {
     pub name: SharedString,
-    /// The real dollar value, for the label; the layout gets sqrt-compressed
-    /// link values to keep small flows readable.
+    /// Dollar amount for the label. The layout uses the square root of each
+    /// link value to keep small flows visible.
     pub value: f64,
     /// Year-over-year growth in percent, for the label.
     pub growth: Option<f64>,
@@ -197,7 +197,8 @@ struct ChartData {
     tsla_statements: Vec<(SharedString, Vec<TslaNode>, Vec<SankeyLink>)>,
 }
 
-/// `1234` as `1.2K`, `1234567` as `1.2M`; smaller numbers keep their digits.
+/// Formats `1234` as `1.2K` and `1234567` as `1.2M`. Values with a magnitude
+/// below 1,000 round to the nearest integer.
 fn compact(value: f64) -> String {
     let magnitude = value.abs();
     if magnitude >= 1_000_000. {
@@ -259,7 +260,7 @@ enum Headline {
     Text(SharedString),
 }
 
-/// A chart card: heading, legend, the chart and a footer that reads the data.
+/// A chart card with a heading, a legend, a chart, and a summary in the footer.
 struct Card {
     title: SharedString,
     period: SharedString,
@@ -355,8 +356,7 @@ impl Card {
                     .justify_between()
                     .when(centered, |this| this.justify_center())
                     .child(
-                        // The heading holds its width; the legend beside it is
-                        // what gives way and wraps.
+                        // Keep the heading width fixed and let the legend wrap.
                         v_flex()
                             .flex_shrink_0()
                             .when(centered, |this| this.text_center())
@@ -395,11 +395,9 @@ impl Card {
     }
 }
 
-/// A row of swatch-and-label pairs.
-///
-/// It shares the heading row with the title, so it has to yield width rather
-/// than hold its own: shrinking lets `flex_wrap` fold a long series list onto a
-/// second line instead of running out past the card.
+/// Displays a swatch and label for each series. The legend shares the heading
+/// row with the title. Let it shrink so `flex_wrap` can wrap long lists onto a
+/// second line inside the card.
 fn legend(entries: Vec<(Hsla, SharedString)>, cx: &App) -> gpui_kit::Div {
     h_flex()
         .flex_wrap()
@@ -460,9 +458,8 @@ enum ChartCard {
     Sankey(usize),
 }
 
-/// The shade a category takes in a single-hue chart: the first category in
-/// the full color, each next one a step more transparent, so a pie or a bar
-/// group reads as one ramp rather than five competing hues.
+/// Returns a shade for each category in a single-hue chart. Use full color for
+/// the first category and increase transparency with each slice or bar.
 fn shade(base: Hsla, index: usize) -> Hsla {
     base.alpha(1. - 0.14 * index as f32)
 }
@@ -489,9 +486,9 @@ fn area_gradient(color: Hsla) -> Background {
     )
 }
 
-/// A fill that shades a bar across its width, from `color` on one edge to a
-/// lighter tint on the other, so the bar reads with a little depth while its
-/// length stays evenly colored.
+/// Shades a bar from `color` on one edge to a lighter tint on the other. The
+/// gradient runs across the width to suggest depth while keeping the color even
+/// along the length.
 fn bar_shading(color: Hsla, alignment: BarAlignment) -> Background {
     let angle = if alignment.is_horizontal() { 0. } else { 90. };
     linear_gradient(
@@ -736,7 +733,7 @@ impl ChartCard {
                 .centered()
                 .chart(
                     RadarChart::new(data.product_scores.clone())
-                        // An element label: the dimension name over a grade badge.
+                        // A dimension name above a grade badge.
                         .label({
                             let muted_foreground = cx.theme().muted_foreground;
                             let badge_radius = cx.theme().radius_full();
@@ -1310,9 +1307,9 @@ impl ChartCard {
                     .node_padding(40.)
                     .value_scale(SankeyValueScale::Sqrt)
                     .node_color(|d: &TslaNode| d.color);
-                // The first chart shows fully custom three-line labels with
-                // the year-over-year change; the other keeps the default
-                // value/name lines.
+                // The first chart uses custom three-line labels that include
+                // the year-over-year change. The other keeps the default value
+                // and name.
                 let chart = if index == 0 {
                     let up = cx.theme().success;
                     let down = cx.theme().danger;
@@ -1546,8 +1543,8 @@ impl ChartStory {
             .collect();
 
         let sections = sections(tsla_statements.len());
-        // The story is docked inside a narrower panel than the window, so this
-        // is only a first guess; the prepaint below corrects it.
+        // Use the window width as an initial estimate. Prepaint corrects it for
+        // the narrower dock panel.
         let columns = columns_for(window.viewport_size().width);
         let list_state = ListState::new(
             rows_of(&sections, columns).len(),
@@ -1730,9 +1727,9 @@ impl Render for ChartStory {
                                 .into_any_element()
                         })
                         .size_full()
-                        // The list's own style honours vertical padding only, so the
-                        // horizontal inset rides on each row above; the toolbar
-                        // above holds the top gap.
+                        // The list accepts only vertical padding. Apply
+                        // horizontal insets to each row and leave the top gap
+                        // to the toolbar.
                         .pb(CONTENT_INSET),
                     )
                     .vertical_scrollbar(&self.list_state),

@@ -10,33 +10,31 @@ use crate::{
 use gpui::{App, ElementId, Entity, Window};
 use std::rc::Rc;
 
-/// Extension trait for [`Window`] to add dialog, sheet .. functionality.
+/// Methods on [`Window`] for dialogs, sheets, image viewers, notifications, and input focus.
 pub trait WindowExt: Sized {
-    /// Opens a Sheet at right placement.
+    /// Opens a sheet on the right.
     fn open_sheet<F>(&mut self, cx: &mut App, build: F)
     where
         F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static;
 
-    /// Opens a Sheet at the given placement.
+    /// Opens a sheet at the given placement.
     fn open_sheet_at<F>(&mut self, placement: Placement, cx: &mut App, build: F)
     where
         F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static;
 
-    /// Return true, if there is an active Sheet.
+    /// Returns `true` if a sheet is active.
     fn has_active_sheet(&mut self, cx: &mut App) -> bool;
 
-    /// Closes the active Sheet.
+    /// Closes the active sheet.
     fn close_sheet(&mut self, cx: &mut App);
 
-    /// Opens a Dialog.
+    /// Opens a dialog.
     fn open_dialog<F>(&mut self, cx: &mut App, build: F)
     where
         F: Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static;
 
-    /// Opens an AlertDialog.
-    ///
-    /// This is a convenience method for opening an alert dialog with opinionated defaults.
-    /// The footer buttons are center-aligned and include an icon based on the variant.
+    /// Opens an `AlertDialog`. By default the footer aligns the buttons to the end.
+    /// Use `.icon(...)` to add an icon to the header.
     ///
     /// # Examples
     ///
@@ -54,22 +52,21 @@ pub trait WindowExt: Sized {
     where
         F: Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static;
 
-    /// Return true, if there is an active Dialog.
+    /// Returns `true` if a dialog is active.
     fn has_active_dialog(&mut self, cx: &mut App) -> bool;
 
-    /// Closes the last active Dialog.
+    /// Closes the last active dialog.
     fn close_dialog(&mut self, cx: &mut App);
 
-    /// Closes all active Dialogs.
+    /// Closes all active dialogs.
     fn close_all_dialogs(&mut self, cx: &mut App);
 
-    /// Opens a full-window [`ImageViewer`](crate::image_viewer::ImageViewer)
-    /// over the window, below its title bar, showing `items[selected_index]`.
+    /// Opens an [`ImageViewer`](crate::image_viewer::ImageViewer) at `items[selected_index]`.
+    /// The viewer fills the window below the title bar and replaces any open viewer.
+    /// Use the returned state to track or change the displayed image.
     ///
-    /// The viewer takes focus. Escape or its close button closes it and gives
-    /// focus back to what had it, usually the thumbnail that opened it. Opening
-    /// another replaces it. Returns the viewer's state, to follow or change
-    /// the image shown.
+    /// The viewer takes focus. Press Escape or click the close button to close
+    /// it and restore focus to the previous element, usually the thumbnail.
     fn open_image_viewer(
         &mut self,
         items: impl IntoIterator<Item = ImageViewerItem>,
@@ -77,10 +74,10 @@ pub trait WindowExt: Sized {
         cx: &mut App,
     ) -> Entity<ImageViewerState>;
 
-    /// Return true if an image viewer is open.
+    /// Returns `true` if an image viewer is open.
     fn has_active_image_viewer(&mut self, cx: &mut App) -> bool;
 
-    /// Closes the image viewer, giving focus back to what had it before.
+    /// Closes the image viewer and restores focus to the previous element.
     fn close_image_viewer(&mut self, cx: &mut App);
 
     /// Pushes a notification to the notification list.
@@ -96,17 +93,17 @@ pub trait WindowExt: Sized {
     /// Clears all notifications.
     fn clear_notifications(&mut self, cx: &mut App);
 
-    /// Returns number of notifications.
+    /// Returns the window's notifications.
     fn notifications(&mut self, cx: &mut App) -> Rc<Vec<Entity<Notification>>>;
 
-    /// Return the currently focused input state.
+    /// Returns the state of the focused `Input`, `Textarea`, `Editor`, or `OtpInput`.
+    /// Use [`AnyInputState::as_input`] or the corresponding method for the
+    /// other input types to get the concrete state.
     ///
-    /// Covers `Input`, `Textarea`, `Editor` and `OtpInput`, use
-    /// [`AnyInputState::as_input`] and friends to get the concrete state.
-    /// A registration whose focus handle is no longer focused (e.g. the input
-    /// was removed from the tree while focused) is treated as `None`.
+    /// Returns `None` if the registered input no longer has focus. This can
+    /// happen if the input was removed from the tree while focused.
     fn focused_input(&mut self, cx: &mut App) -> Option<AnyInputState>;
-    /// Returns true if there is a focused Input entity.
+    /// Returns `true` if an input has focus.
     fn has_focused_input(&mut self, cx: &mut App) -> bool;
 }
 
@@ -259,8 +256,8 @@ impl WindowExt for Window {
             return Some(state);
         }
 
-        // An input removed from the tree while focused never re-renders to
-        // unregister itself; drop the stale registration lazily.
+        // An input removed while focused never renders again to unregister
+        // itself. Drop the stale registration on demand.
         WindowState::try_update(self, cx, |root, _, cx| {
             if root.focused_input.as_ref() == Some(&state) {
                 root.focused_input = None;

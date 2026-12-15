@@ -1,40 +1,26 @@
-//! `NumberInput` — the spinbutton frame around retained single-line text state.
+//! `NumberInput` wraps the same single-line
+//! [`InputState`](gpui_base::input::InputState) as a text field. The state
+//! holds the step, bounds, and numeric mask. Configure the step and bounds
+//! with `set_step`, `set_min`, and `set_max` on `InputStateHandle`.
 //!
-//! There is no `NumberInputState`. A number input is an ordinary
-//! [`InputState`](gpui_base::input::InputState) with a step, a range and a
-//! numeric mask, so the script keeps holding the same handle it would hold for
-//! a text field and the entity store needs nothing new. The step, the bounds
-//! and the mask are set on that handle rather than on the element — see the
-//! `set_step`, `set_min` and `set_max` calls on `InputStateHandle`.
+//! # Step buttons
 //!
-//! # Why the two button slots are not ordinary slots
+//! Base calls a decorator of type `FnOnce(Button) -> Button` for each step
+//! button. It needs the `Button` back to apply `focusable(false)`,
+//! `disabled(...)`, and `on_click(...)`. A finished `AnyElement` would lose
+//! the type.
 //!
-//! Every other slot in the shell hands its component a finished `AnyElement`.
-//! These two cannot. Base builds the step buttons itself and then chains
-//! `focusable(false)`, `disabled(...)` and `on_click(...)` onto whatever the
-//! decorator returned, so `decrement_button` takes a `FnOnce(Button) -> Button`
-//! — it needs the `Button` back, not an element of some other type. A
-//! materialized `AnyElement` is not a `Button` and never can be.
+//! We turn each button slot into a [`Decoration`] with a style refinement,
+//! state styles, accessibility label, and children. The decorator applies them
+//! to the button Base supplies. Undecorated buttons have no content or size
+//! and cannot be seen or clicked. If the script omits the `input` slot, the
+//! shell supplies a bare editor for the same state.
 //!
-//! So these two slots are resolved rather than materialized: the described
-//! node's ops are turned into a [`Decoration`] — a refinement, its state
-//! styles, its accessibility label and its already-materialized children — and
-//! replayed onto the `Button` base hands the decorator.
+//! # Keyboard controls
 //!
-//! That is not a nicety. Base's `Button` is unstyled: zero content and zero
-//! size. A number input whose buttons were left undecorated has two step
-//! controls that cannot be seen and cannot be hit, and one whose `input` slot
-//! is empty has nowhere to type. All three slots are load-bearing, which is why
-//! the `input` one falls back to the bare editor for the state the control
-//! already holds rather than to nothing.
-//!
-//! # The keyboard is free here
-//!
-//! Base's `NumberInput` sets `key_context("NumberInput")` on its own frame and
-//! binds Up and Down to its two actions in `gpui_base::init`, which the shell
-//! calls. So arrow-key stepping works in a script without the shell wiring
-//! anything — unlike `DatePicker`, which sets no key context and therefore
-//! loses its keyboard once it is driven from a script.
+//! Base sets `key_context("NumberInput")` on the frame. The shell calls
+//! `gpui_base::init` to register the Up and Down bindings, so keyboard
+//! stepping needs no extra handlers.
 
 use std::rc::Rc;
 
@@ -56,9 +42,8 @@ use crate::{
     spec::{Component, SpecArena, SpecId},
 };
 
-// Eleven arguments, because this is the one component that reads its slots
-// unmaterialized: the arena, the ambient text color and the two GPUI contexts
-// are what `materialize_node` would otherwise have already spent on its behalf.
+// Building the slots here requires the arena, inherited text color, window,
+// and app that `materialize_node` would otherwise use.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::materialize) fn number_input(
     runtime: &Rc<ShellRuntime>,
@@ -74,8 +59,7 @@ pub(in crate::materialize) fn number_input(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    // The identity is the state, exactly as it is for `Input`: the handle
-    // outlives the description, and a second name would only compete with it.
+    // Use the state handle for identity. It outlives the description.
     warn_ignored_key(&behavior, "NumberInput");
     // The keyboard belongs to the `InputState`, and base announces the frame as
     // a spinbutton itself.
@@ -86,10 +70,8 @@ pub(in crate::materialize) fn number_input(
         return div().into_any_element();
     };
 
-    // `NumberInput` is `Styled` and `ParentElement` but not interactive: it
-    // renders an `InputBase` and hangs its actions on that, so a state style on
-    // the root has no `Interactivity` to land on. The `Switch` precedent — say
-    // so rather than drop it in silence.
+    // `NumberInput` attaches its actions to an inner `InputBase`. Its root can
+    // take styles and children but can't apply state styles.
     if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
         tracing::warn!(
             "state styles on a NumberInput are ignored; put them on the step buttons, which are \
@@ -109,11 +91,9 @@ pub(in crate::materialize) fn number_input(
 
     let editor = match editor {
         Some(slot) => materialize_node(runtime, snapshot, arena, slot, inherited, window, cx),
-        // Base supplies no editor of its own, so an unfilled slot would leave a
-        // frame with nothing to type into. The bare editor for the state the
-        // control already holds is the only thing it could mean — and it is the
-        // bare one on purpose: `Input.new(state)` is the *framed* editor, and a
-        // frame inside this frame draws two borders.
+        // Base leaves the editor slot empty. Use a bare editor on the existing
+        // state so the user can type. The script's `Input.new(state)` would
+        // add a second frame and border.
         None => Input::new(&state).into_any_element(),
     };
     let decrement = decrement.map(|slot| {
@@ -179,11 +159,9 @@ pub(in crate::materialize) fn number_input(
     finish(element, refinement, children)
 }
 
-/// Takes the node filling `name`, leaving any other slot for its own reader.
-///
-/// The unmaterialized twin of [`take_slot`](crate::materialize::take_slot):
-/// what the two button slots need is the description, not an element built
-/// from it.
+/// Takes the named slot description and leaves the other slots intact. Unlike
+/// [`take_slot`](crate::materialize::take_slot), this returns the description
+/// needed by the button decorators.
 fn take_slot(slots: &mut SlotSpecs, name: &str) -> Option<SpecId> {
     slots
         .iter()
@@ -195,9 +173,9 @@ fn take_slot(slots: &mut SlotSpecs, name: &str) -> Option<SpecId> {
 /// `Button` somebody else constructed.
 #[derive(Default)]
 struct Decoration {
-    /// Set when the slot was filled with `h_flex()` or `v_flex()`. Those two
-    /// carry their layout in the constructor rather than in a recorded op, so
-    /// it has to be reapplied before the script's own styles refine over it.
+    /// The layout from `h_flex()` or `v_flex()`. These constructors do not
+    /// record a layout operation, so apply their layout before the script's
+    /// styles.
     flex: Option<gpui::Axis>,
     refinement: StyleRefinement,
     states: StateStyles,
@@ -225,9 +203,8 @@ impl Decoration {
         };
 
         let (mut refinement, behavior, states, motions, inner) = resolve_ops(arena, node);
-        // Motion is sampled against an identity the same way every other node's
-        // is; the script's own name for the slot wins over its address for the
-        // same reason it does there.
+        // Prefer the script's slot ID over its address so motion follows the
+        // slot.
         apply_motion(
             element_id(slot, behavior.key.clone()),
             &motions,
@@ -305,9 +282,8 @@ impl Decoration {
                 gpui::Axis::Vertical => button.v_flex(),
             };
         }
-        // Honoured rather than warned about, unlike `disabled`: base sets no
-        // label on the step buttons, and an icon-only one announces nothing
-        // without it.
+        // Base leaves the step buttons unlabeled. An icon alone won't give a
+        // screen reader a name to announce.
         if let Some(label) = self.accessibility_label {
             button = button.accessibility_label(label);
         }

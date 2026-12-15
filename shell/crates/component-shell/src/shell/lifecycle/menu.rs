@@ -166,10 +166,9 @@ impl ComponentMaterializer for BarMaterializer {
             let mut element = request.materialize_child(&mut child)?;
             specs.push(take::<MenuSpec>(&mut element, "Menu")?);
         }
-        // A revision only has to change when the menu does. Hashing the specs
-        // gives that without formatting the whole tree into a string on every
-        // render, and without leaning on `Debug`, whose output is explicitly
-        // not a stable format to key on.
+        // Hash the menu specs so the revision changes with the menu. Formatting
+        // the tree on each render would allocate a string and rely on the
+        // unstable output of `Debug`.
         let revision = {
             let mut hasher = std::hash::DefaultHasher::new();
             std::hash::Hash::hash(&specs, &mut hasher);

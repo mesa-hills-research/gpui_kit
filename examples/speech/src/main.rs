@@ -1,9 +1,9 @@
-//! Speech: a notepad you can talk into, built on GPUI Component's speech
-//! input. It doubles as a test bench for the platform recognizers: the sidebar
-//! reports what this machine supports and the session log records every event.
+//! A notepad that takes dictation through GPUI Component's speech input. Use it
+//! to try the platform recognizers. The sidebar shows what this machine
+//! supports and the session log records every event.
 //!
-//! `cargo run -p speech` opens the app; `cargo run -p speech -- --check`
-//! prints the same checks to the terminal and exits.
+//! Run `cargo run -p speech` to open the app. Use `cargo run -p speech --
+//! --check` to print the same checks to the terminal and exit.
 
 mod demo;
 
@@ -57,7 +57,7 @@ impl AssetSource for AppAssets {
 actions!(speech, [ToggleSpeech]);
 
 const TOGGLE_KEYS: &str = "secondary-shift-d";
-/// Most log entries kept; older ones scroll away.
+/// Maximum number of log entries to keep as older ones scroll away.
 const LOG_LIMIT: usize = 200;
 
 /// Where the text comes from.
@@ -65,7 +65,7 @@ const LOG_LIMIT: usize = 200;
 enum Engine {
     /// The operating system's recognizer.
     System,
-    /// [`DemoRecognizer`]: a scripted passage, no service needed.
+    /// [`DemoRecognizer`] follows a script without a speech service.
     Demo,
 }
 
@@ -162,7 +162,7 @@ struct SpeechApp {
     _device_check: Task<()>,
     /// When the current or last session started.
     session_started: Option<Instant>,
-    /// When the app opened; log times count from here.
+    /// Log timestamps are relative to when the app opened.
     opened: Instant,
     log: Vec<LogEntry>,
     _speech_subscription: Subscription,
@@ -271,8 +271,8 @@ impl SpeechApp {
                 self.push_log(Tone::Progress, "Started", "Listening".into());
             }
             SpeechEvent::Partial(text) => {
-                // Partial results arrive many times a second; keep one line per
-                // stretch of them.
+                // Partial results arrive many times a second. Keep each
+                // sequence on one line.
                 if let Some(last) = self.log.last_mut()
                     && last.label == "Partial"
                 {
@@ -479,7 +479,7 @@ impl SpeechApp {
             )
     }
 
-    /// The bar that runs a speech session: button, level, live text and controls.
+    /// Session bar with a button, level, live text, and controls.
     fn render_speech_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let speech = self.speech.read(cx);
         let status = speech.status();

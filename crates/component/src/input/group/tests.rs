@@ -391,8 +391,9 @@ mod interaction {
         draw(&mut cx);
         assert!(state.read_with(&cx, |state, _| state.scroll_offset().y < px(0.)));
         let (caret, viewport) = state.read_with(&cx, |state, _| {
-            // cursor_layout keeps y in content coordinates; the native painter
-            // applies the vertical scroll offset when painting the caret.
+            // `cursor_layout` stores y in content coordinates. The native
+            // painter applies the vertical scroll offset when drawing the
+            // caret.
             let mut caret = state.cursor_layout().unwrap().0;
             caret.origin.y += state.scroll_offset().y;
             (caret, state.input_bounds())
@@ -594,8 +595,9 @@ mod interaction {
                         ),
                 )
                 .child(
-                    // Exercise inherited disabled state without the group's capture
-                    // handlers: the native button itself must reject activation.
+                    // Test inherited disabled state without the group's capture
+                    // handlers. The native button must reject activation on its
+                    // own.
                     InputGroupAddon::new("disabled-addon")
                         .child(
                             InputGroupButton::new("disabled-action")

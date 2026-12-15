@@ -93,7 +93,7 @@ fn text_fields_use_one_focus_border() {
 
 /// A text field's drawn context menu takes the keyboard focus as it opens,
 /// and the field goes on looking focused while the menu is open. Its
-/// selection, caret and focus border stay as they were.
+/// selection, caret, and focus border stay as they were.
 #[test]
 fn a_text_field_looks_focused_under_its_drawn_menu() {
     for (kind, name) in [(0, "input"), (1, "textarea")] {

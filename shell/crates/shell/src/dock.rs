@@ -1,42 +1,36 @@
-//! Dock and panel integration: a script contributes a panel to a docked
-//! layout, and draws the dock's chrome.
+//! Scripts can add panels to a dock layout and draw the dock's chrome.
 //!
-//! `gpui_base::dock` already has the half of a plugin system that is hard to
-//! build: a layout that is pure data, a
-//! [`PanelRegistry`](gpui_base::dock::PanelRegistry) that rebuilds a panel
-//! from a name in a persisted file, and a per-panel `serde_json::Value` that
-//! rides along with it. What it lacks is a way for a panel to come from
-//! somewhere other than the host binary. This module is that way — see
-//! `docs/gpui-shell.md` §15.
+//! `gpui_base::dock` stores layouts as data with a `serde_json::Value` for
+//! each panel. When restoring a layout,
+//! [`PanelRegistry`](gpui_base::dock::PanelRegistry) looks up panels by their
+//! saved names. This module lets the registry restore panels defined outside
+//! the host binary (see `docs/gpui-shell.md` §15).
 //!
-//! Three parts, and they are independent of each other:
+//! Three parts work independently:
 //!
-//! - [`ScriptPanel`] is a [`Panel`] whose body is a [`ScriptView`]. It carries
-//!   the script's own `serialize()` payload through
-//!   [`PanelInfo::panel`](gpui_base::dock::PanelInfo::panel), and
-//!   [`register_panel`] teaches the registry to rebuild it, so a layout
-//!   written before a restart comes back with the panel in place.
-//! - [`ScriptDockSkin`] is the appearance. Base draws no chrome at all — an
-//!   area with no renderer docks, drags, resizes and persists while painting
-//!   nothing but the panels — so every tab bar and dock frame a script wants
-//!   has to come back through the two renderer traits. The
-//!   skin forwards each one to [`DockChrome`], and a skin with no chrome is
-//!   still a working dock.
-//! - A **dock command** is what a chrome element *does*. A chrome description
-//!   is cached until its callback or resolved native state changes, so it may
-//!   not register a handler — cached elements have no script callback lifetime.
-//!   A command names a container and what to ask it,
-//!   carries no script value at all, and is resolved against the contexts the
-//!   last drawn frame recorded, when the pointer arrives.
+//! - [`ScriptPanel`] implements [`Panel`] with a [`ScriptView`] for its body.
+//!   It saves the result of the script's `serialize()` in
+//!   [`PanelInfo::panel`](gpui_base::dock::PanelInfo::panel). Use
+//!   [`register_panel`] so the registry can restore the panel in place after a
+//!   restart.
+//! - [`ScriptDockSkin`] implements both renderer traits and forwards requests
+//!   for tab bars and dock frames to [`DockChrome`]. Without a renderer, Base
+//!   draws only the panels. Docking, dragging, resizing, and saving still work
+//!   without chrome.
+//! - A dock command tells a chrome element what to do. The dock caches chrome
+//!   descriptions until the callback or resolved native state changes. Cached
+//!   elements cannot register handlers because they have no script callback
+//!   lifetime. Instead a command names a container and an operation. On
+//!   pointer input the dock resolves the command against the contexts from the
+//!   last frame.
 //!
 //! # Engine independence
 //!
-//! Nothing here knows what a script value is. The script side of the first two
-//! is a trait — [`DockChrome`] for the chrome callbacks, [`PanelScript`] for
-//! the panel's build and (de)serialize hooks — that the engine implements, and
-//! the third is plain data. This module deals only in [`Entity<ScriptView>`],
-//! [`AnyElement`], callback ids and `serde_json::Value`, which is what lets the
-//! dock work the same under either engine.
+//! The engine implements [`DockChrome`] for chrome callbacks and
+//! [`PanelScript`] for construction, serialization, and deserialization.
+//! Commands contain only data. The dock works independently of the engine
+//! because it uses [`Entity<ScriptView>`], [`AnyElement`], callback IDs, and
+//! `serde_json::Value` instead of script values.
 
 use std::{
     cell::{Cell, RefCell},
@@ -64,48 +58,38 @@ use crate::{
     view::ScriptView,
 };
 
-/// The prefix every script panel name carries.
-///
-/// It is `shell:` rather than the engine's name because the same layout file
-/// must still restore after the host switches engines: what wrote the panel is
-/// the shell, not QuickJS.
+/// Use `shell:` rather than an engine name so saved layouts still load if the
+/// host switches engines.
 const NAME_PREFIX: &str = "shell:";
 
-/// The interned, process-wide name for one application's panel:
-/// `shell:<application>/<panel>`.
+/// Returns the interned name `shell:<application>/<panel>` for a script panel.
 ///
-/// Namespacing is what keeps a script panel from ever colliding with a host
-/// panel — no host name begins with `shell:` — and what keeps two
-/// applications that both call their panel `inbox` apart in one layout file.
+/// Host panel names never start with `shell:`. The application name keeps two
+/// panels called `inbox` from colliding in the same layout file.
 ///
-/// The returned pointer is stable: calling this twice with the same pair
-/// returns the same `&'static str`, so passing a name back through
-/// [`ScriptPanel::new`] leaks nothing further.
+/// Names are interned process-wide. The same pair always returns the same
+/// `&'static str`, so passing it back to [`ScriptPanel::new`] leaks no
+/// additional memory.
 pub fn panel_name(application: &str, panel: &str) -> &'static str {
     intern(&format!("{NAME_PREFIX}{application}/{panel}"))
 }
 
-/// Leaks `name` once and answers with the same pointer forever after.
+/// Interns each distinct panel name once for the life of the process.
 ///
-/// [`Panel::panel_name`] must return `&'static str`, and a script's panel name
-/// is only known when the application is loaded. There is no way to satisfy
-/// the signature without a leak, so the leak is made once per distinct name
-/// and bounded by the number of *registered* panels — applications loaded ×
-/// panels each, which is a number in the hundreds, tens of bytes apiece.
-///
-/// Unloading an application does **not** reclaim its name. The design accepts
-/// this (§15.4): reclaiming would mean a name could be freed while a persisted
-/// layout still refers to it, and the whole point of the name is that it
-/// outlives the load that produced it.
+/// [`Panel::panel_name`] must return `&'static str`, but the application
+/// supplies its panel names at load time. The table leaks one string per
+/// distinct registered name, typically tens of bytes each for a few hundred
+/// panels. Unloading an application doesn't free the name because a saved
+/// layout can refer to it later (§15.6).
 fn intern(name: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
 
     let mut names = NAMES
         .get_or_init(|| Mutex::new(HashSet::new()))
         .lock()
-        // A poisoned table still holds valid names: the only mutation is an
-        // insert, and a panic between the leak and the insert would leak one
-        // name twice at worst.
+        // Inserts are the only mutation. If a panic poisons the lock after
+        // leaking a name but before inserting it, existing names stay valid
+        // and a retry may leak that name again.
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     if let Some(interned) = names.get(name) {
@@ -117,57 +101,55 @@ fn intern(name: &str) -> &'static str {
     interned
 }
 
-/// The script side of a panel, implemented by the engine.
+/// The engine's interface to a script panel.
 ///
-/// Three hooks, because three things cross the language boundary: building the
-/// view a restored panel shows, reading the script's `serialize()`, and handing
-/// a persisted payload back to `deserialize(data)`. Everything else about a
-/// panel — where it sits, whether it is displayed, what it is called — is the
-/// layout's business and never reaches the script.
+/// When saving a layout, the engine calls `serialize()`. When restoring it,
+/// the engine builds the view and passes any saved data to
+/// `deserialize(data)`. The layout tracks panel names, positions, and the
+/// active panel. The script supplies panel options and receives lifecycle
+/// notifications.
 #[allow(unused_variables)]
 pub trait PanelScript: 'static {
-    /// Whether the restored panel may be closed.
+    /// Returns whether the restored panel can be closed.
     ///
-    /// Panel options belong to the application definition rather than the
-    /// persisted layout, so the registry asks the script again on every load.
+    /// The application defines panel options. The registry asks the script for
+    /// them on every load instead of storing them in the layout.
     fn closable(&self) -> bool {
         true
     }
 
-    /// Whether the restored panel may fill its dock.
+    /// Returns whether the restored panel can fill its dock.
     fn zoomable(&self) -> bool {
         true
     }
 
-    /// Whether the restored panel is currently drawn.
+    /// Returns whether the restored panel is visible.
     fn visible(&self) -> bool {
         true
     }
 
-    /// Builds a fresh script view for this panel.
+    /// Builds a fresh script view when
+    /// [`PanelRegistry`](gpui_base::dock::PanelRegistry) restores a saved
+    /// panel.
     ///
-    /// Called when [`PanelRegistry`](gpui_base::dock::PanelRegistry) rebuilds
-    /// the panel from a persisted layout. `None` means the script could not
-    /// be instantiated — the application is broken, or its entry point threw —
-    /// and the panel's persisted state is carried forward untouched rather
-    /// than dropped.
+    /// Returns `None` if the application is broken or its entry point throws
+    /// during construction. The saved state survives a failed build unchanged.
     fn build(&self, window: &mut Window, cx: &mut App) -> Option<Entity<ScriptView>>;
 
-    /// The script's `serialize()`, or `None` for a panel that has none.
+    /// Returns the result of the script's `serialize()` or `None` if the panel
+    /// has no such method.
     ///
-    /// Note the `&App`: [`Panel::dump`] is a read, so there is no `&mut
-    /// Window` here and therefore no call scope to open. A
-    /// script `serialize()` must be a plain value-returning method that calls
-    /// nothing back into the host.
+    /// [`Panel::dump`] is read-only. It supplies `&App` but no `&mut Window`,
+    /// so the engine cannot open a call scope. The script must return a value
+    /// without calling back into the host.
     fn serialize(&self, view: &Entity<ScriptView>, cx: &App) -> Option<Value> {
         None
     }
 
-    /// Hands `data` — whatever [`Self::serialize`] wrote last time — back to
-    /// the script's `deserialize(data)`.
+    /// Passes the data saved by [`Self::serialize`] to `deserialize(data)`.
     ///
-    /// Called after [`Self::build`], with a real host call available, so this
-    /// one may open a scope and touch entities.
+    /// This runs after [`Self::build`] with a host call available, so the
+    /// engine can open a scope and access entities.
     fn deserialize(
         &self,
         view: &Entity<ScriptView>,
@@ -177,11 +159,11 @@ pub trait PanelScript: 'static {
     ) {
     }
 
-    /// The panel became, or stopped being, the one its group displays.
+    /// Notifies the panel when its group starts or stops displaying it.
     ///
-    /// A tab that is not displayed is not rendered at all, so this is the only
-    /// way a panel learns that it is back on screen — which is when a script
-    /// refreshes something it stopped keeping up to date while hidden.
+    /// Hidden tabs do not render. This notification is the only way a panel
+    /// learns it is visible again so it can refresh any data it stopped
+    /// updating while hidden.
     fn set_active(
         &self,
         view: &Entity<ScriptView>,
@@ -191,7 +173,7 @@ pub trait PanelScript: 'static {
     ) {
     }
 
-    /// The panel's container was zoomed in or out around it.
+    /// Notifies the panel when its container zooms in or out.
     fn set_zoomed(
         &self,
         view: &Entity<ScriptView>,
@@ -201,21 +183,21 @@ pub trait PanelScript: 'static {
     ) {
     }
 
-    /// The panel left the layout and its view is about to be dropped.
+    /// Releases resources when the panel leaves the layout, just before its
+    /// view drops.
     ///
-    /// Where [`Self::build`] made something the engine has to hand back — a
-    /// retained handle, a registration — this is the matching release. A panel
-    /// whose view the *script* created and still holds is not the engine's to
-    /// free, so an implementation frees only what its own `build` produced.
+    /// Release only the handles and registrations created by [`Self::build`].
+    /// If the script created the view and still owns it, the engine must leave
+    /// it intact.
     fn release(&self, view: &Entity<ScriptView>, window: &mut Window, cx: &mut App) {}
 }
 
-/// A dockable panel whose body is a script view.
+/// A dockable panel with a script view for its body.
 ///
-/// Only [`gpui_base::dock::Panel`] — behavior — is implemented, not the
-/// presentation trait one layer up. A script panel's title, toolbar and menus
-/// are drawn by [`ScriptDockSkin`] from the script's own elements, which is
-/// what "the script owns presentation" means here.
+/// It implements [`gpui_base::dock::Panel`] for behavior but leaves
+/// presentation to [`ScriptDockSkin`] rather than implementing the
+/// higher-level presentation trait. The skin draws the title, toolbar, and
+/// menus with the script's elements.
 pub struct ScriptPanel {
     /// Interned, always prefixed. See [`intern`].
     name: &'static str,
@@ -228,11 +210,10 @@ pub struct ScriptPanel {
 }
 
 impl ScriptPanel {
-    /// Wraps `view` as a panel named `name`.
+    /// Wraps `view` in a panel named `name`.
     ///
-    /// `name` is normally the value [`panel_name`] or [`register_panel`]
-    /// returned. A name that does not already carry the `shell:` prefix gets
-    /// it, so the namespace guarantee holds however the panel was built.
+    /// Pass the name returned by [`panel_name`] or [`register_panel`]. If the
+    /// name lacks the `shell:` prefix, the constructor adds it.
     pub fn new(name: &str, view: Entity<ScriptView>, cx: &mut App) -> Self {
         let name = if name.starts_with(NAME_PREFIX) {
             intern(name)
@@ -251,15 +232,15 @@ impl ScriptPanel {
         }
     }
 
-    /// Connects the script hooks, without which the panel persists its
-    /// position and nothing else.
+    /// Connects the script hooks. Without them the panel saves only its
+    /// position.
     pub fn with_script(mut self, script: Rc<dyn PanelScript>) -> Self {
         self.script = Some(script);
         self
     }
 
-    /// Whether the dock may close this panel — the script's
-    /// `static options.closable`.
+    /// Sets whether the dock can close the panel. This corresponds to the
+    /// script's `static options.closable`.
     pub fn with_closable(mut self, closable: bool) -> Self {
         self.closable = closable;
         self
@@ -275,7 +256,7 @@ impl ScriptPanel {
         self
     }
 
-    /// The interned name this panel persists under.
+    /// Returns the interned name used to save the panel.
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -302,10 +283,9 @@ impl Panel for ScriptPanel {
         self.zoomable
     }
 
-    /// The script's own state, under the panel's interned name.
-    ///
-    /// A panel whose script has no `serialize()` still writes a leaf here, so
-    /// its place in the tree survives; only the payload is absent.
+    /// Stores the script's state under its interned panel name. Even without
+    /// `serialize()`, a panel gets a leaf in the saved layout so it keeps its
+    /// position.
     fn dump(&self, cx: &App) -> PanelState {
         let mut state = PanelState::new(self.name);
         if let Some(value) = self
@@ -348,12 +328,9 @@ impl Focusable for ScriptPanel {
 }
 
 impl Render for ScriptPanel {
-    /// The script's root element, and one focus target around it.
-    ///
-    /// `size_full` is the only presentation here and it is not a style choice:
-    /// a tab group draws its displayed panel as an ordinary child, so a
-    /// wrapper that shrink-wrapped would leave the script's own root — which
-    /// the script *does* style — with nothing to fill.
+    /// Wraps the script's root element in a single focus target. The tab group
+    /// treats the panel as an ordinary child, so the wrapper needs `size_full`
+    /// to give the root room to fill.
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .track_focus(&self.focus_handle)
@@ -362,27 +339,25 @@ impl Render for ScriptPanel {
     }
 }
 
-/// Teaches [`PanelRegistry`](gpui_base::dock::PanelRegistry) to rebuild
-/// `application`'s `panel` from a persisted layout, and answers with the
-/// interned name it registered under.
+/// Registers a builder for `panel` in `application` with
+/// [`PanelRegistry`](gpui_base::dock::PanelRegistry) and returns the interned
+/// panel name.
 ///
-/// Call this when the application is activated, before any
-/// [`DockArea::load`](gpui_base::dock::DockArea::load) that might mention the
-/// panel. The builder runs [`PanelScript::build`], then hands the persisted
+/// Register the panel when the application is activated, before any call to
+/// [`DockArea::load`](gpui_base::dock::DockArea::load) that might restore it.
+/// The builder calls [`PanelScript::build`] and passes any non-null saved
 /// `serde_json::Value` to [`PanelScript::deserialize`].
 ///
-/// # An uninstalled application still round-trips
+/// # Restoring an unavailable panel
 ///
-/// If the application is *not* loaded, nothing is registered under its name
-/// and `DockArea::load` finds no builder. It does not drop the panel: it
-/// substitutes a draw-nothing placeholder that answers `Panel::dump` with the
-/// `PanelState` it was handed, so the next save writes the panel — name,
-/// payload and position — back out unchanged. That is verified base behavior
-/// (`dock_area.rs`, `PlaceholderPanel`), and it is what makes uninstalling and
-/// reinstalling an application put its panels back where they were. This
-/// module keeps the same promise one step further in: a registered panel whose
-/// [`PanelScript::build`] fails is carried forward the same way rather than
-/// losing its state.
+/// If the application isn't loaded, `DockArea::load` finds no builder. Base
+/// substitutes an invisible `PlaceholderPanel` (see `dock_area.rs`). Its
+/// `Panel::dump` returns the original `PanelState`, so the next save preserves
+/// the panel's name, payload, and position. Reinstalling the application
+/// restores its panels where they were.
+///
+/// This module also preserves the saved state if a registered
+/// [`PanelScript::build`] fails.
 pub fn register_panel(
     application: &str,
     panel: &str,
@@ -427,13 +402,9 @@ fn build_panel(
     }))
 }
 
-/// Stands in for a registered panel whose script would not build.
-///
-/// It draws nothing and hands back the [`PanelState`] it was given, so a
-/// script that throws on load costs the user the panel's *contents* for this
-/// session, not its place in the layout or its saved payload. Base does the
-/// same for a panel with no builder at all; this covers the case where the
-/// builder exists and fails.
+/// Preserves the [`PanelState`] when a registered builder fails. The panel
+/// stays blank for this session but keeps its position and saved data. Base
+/// handles panels with no builder the same way.
 struct RetainedPanel {
     name: &'static str,
     state: PanelState,
@@ -474,28 +445,26 @@ impl Render for RetainedPanel {
     }
 }
 
-/// The chrome a script draws for a dock, implemented by the engine.
+/// The engine's interface to script-defined dock chrome.
 ///
-/// One method per place base asks for appearance and a script can plausibly
-/// supply it. Every method has a default that reproduces base's own
-/// no-chrome behavior, so an application that draws no dock chrome implements
-/// none of them and still gets a dock that docks, drags, resizes and persists.
+/// Each method draws one part of the dock. With the defaults, the application
+/// can dock, drag, resize, and save panels without drawing any chrome.
 ///
-/// Each method is handed the *resolved* context. A renderer never sees a drag
-/// event, a mouse position or a hit test — base attaches all of that to the
-/// elements it gets back — so the script's job is to turn state into elements
-/// and to call the context's own callbacks (`select_tab`, `close`,
-/// `toggle_zoom`, `resize_to`) rather than reimplement them. [`tab_group_data`]
-/// and [`dock_data`] convert the state half into plain JSON, which is the form
-/// the engine hands to script code.
+/// Base handles input on the returned elements. Renderers receive resolved
+/// contexts rather than drag events, pointer positions, or hit tests. The
+/// script draws elements from that state and calls `select_tab`, `close`,
+/// `toggle_zoom`, or `resize_to` on the context to change it.
+///
+/// The engine uses [`tab_group_data`] and [`dock_data`] to pass the state to
+/// scripts as JSON.
 #[allow(unused_variables)]
 pub trait DockChrome: 'static {
-    /// The tab bar above a group's displayed panel.
+    /// Builds the tab bar above the group's visible panel.
     fn tab_bar(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> AnyElement {
         Empty.into_any_element()
     }
 
-    /// What a group with no displayed panel shows.
+    /// Returns the content for a group with no visible panel.
     fn empty_group(
         &self,
         group: &TabGroupContext,
@@ -505,7 +474,7 @@ pub trait DockChrome: 'static {
         None
     }
 
-    /// The hint showing where a dragged panel would land.
+    /// Returns an indicator showing where the dragged panel would land.
     fn drop_indicator(
         &self,
         indicator: DropIndicator,
@@ -515,17 +484,10 @@ pub trait DockChrome: 'static {
         None
     }
 
-    /// One dock's chrome around its content: title strip, collapse
-    /// affordance, resize handle. Whatever this returns replaces the content,
-    /// so a chrome that wants both must place `content` itself.
-    ///
-    /// Chrome only, and the emphasis is earned. The dock's own box -- its
-    /// extent along its own axis, and the `flex_none` that holds it there --
-    /// is base's, applied around whatever this returns, so a script cannot
-    /// misplace a dock by not knowing it had a box to draw. It used to be able
-    /// to: the extent lived in base's `DockSkin::render_dock`, this hook
-    /// replaced that method whole, and its default handed the content straight
-    /// back, so every script-drawn dock came out with no width at all.
+    /// Draws a title strip, collapse control, and resize handle around the
+    /// dock content. The result replaces `content`, so include `content` to
+    /// keep it visible. Base sets the size along the dock axis and applies
+    /// `flex_none` around the result.
     fn dock(
         &self,
         dock: &DockContext,
@@ -537,15 +499,13 @@ pub trait DockChrome: 'static {
     }
 }
 
-/// A [`DockChrome`] that draws nothing, which is also base's own behavior.
+/// Matches Base's default [`DockChrome`] behavior of drawing only the panels.
 struct BareChrome;
 
 impl DockChrome for BareChrome {}
 
-/// Which script handler draws each piece of chrome, right now.
-///
-/// One field per [`DockChrome`] method, and `None` means the script did not
-/// ask to draw that piece — so base's own no-chrome behavior stands.
+/// One handler per [`DockChrome`] method. `None` leaves that part of the dock
+/// without chrome.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct DockChromeHooks {
     pub(crate) tab_bar: Option<CallbackId>,
@@ -554,18 +514,12 @@ pub(crate) struct DockChromeHooks {
     pub(crate) dock: Option<CallbackId>,
 }
 
-/// The chrome handlers in force for the frame being drawn.
+/// The chrome handlers for the current frame.
 ///
-/// The indirection exists because the two ends move at different rates. A skin
-/// is installed once, when the area is created, and a
-/// [`DockArea`](gpui_base::dock::DockArea) offers no way to replace it
-/// afterwards — while the handlers belong to whichever script render is
-/// currently published, and a snapshot rebuilt while the dock stands has to be
-/// able to replace them without the area being rebuilt around it.
-///
-/// [`crate::materialize`] writes this as it replays a `dock_area(...)`
-/// description, which is once per frame and before base asks the skin for
-/// anything; the engine's [`DockChrome`] reads it when base does ask.
+/// A [`DockArea`](gpui_base::dock::DockArea) keeps its original skin, but a
+/// new snapshot can replace the handlers. When [`crate::materialize`] replays
+/// `dock_area(...)`, it updates these handlers before Base calls the skin. The
+/// engine's [`DockChrome`] reads them at that point.
 #[derive(Default)]
 pub(crate) struct DockChromeSlots(Cell<DockChromeHooks>);
 
@@ -579,33 +533,26 @@ impl DockChromeSlots {
     }
 }
 
-/// The contexts base handed the chrome while it drew, kept until it draws
-/// again.
+/// Keeps the latest chrome contexts for event handlers.
 ///
-/// A [`TabGroupContext`] carries the callbacks a skin invokes — `select_tab`,
-/// `close`, `toggle_zoom` — and lives only for the length of one chrome call.
-/// A script's tab, though, reports its click *later*, from an event handler,
-/// long after that borrow has ended. So each context is cloned as it goes past
-/// (all three are `Clone` over `Rc` handlers) and filed under the id the script
-/// was given, and a command arriving afterwards finds the one that belongs to
-/// it.
+/// A [`TabGroupContext`] provides callbacks such as `select_tab`, `close`, and
+/// `toggle_zoom`. Base lends the context to the renderer, but clicks arrive
+/// after the renderer returns. Clone each context under the ID the script
+/// received so a later command can find it. The clones share `Rc` handlers.
 ///
-/// Cleared once per frame by [`crate::materialize`], before the area is laid
-/// out and therefore before anything is recorded again. That is what bounds it:
-/// a node that stopped existing is not re-recorded, so its entry is gone by the
-/// next frame rather than accumulating for the life of the window.
+/// [`crate::materialize`] clears the table before laying out the area. Only
+/// nodes still in the layout get new entries.
 #[derive(Default)]
 pub(crate) struct DockContexts {
-    /// Keyed by [`NodeId::as_u64`](gpui_base::dock::NodeId::as_u64) rather than
-    /// by the id itself: base does not publish a way to rebuild a `NodeId` from
-    /// a number, and a number is what comes back from script.
+    /// Scripts return numeric IDs. Use
+    /// [`NodeId::as_u64`](gpui_base::dock::NodeId::as_u64) as the key because
+    /// Base exposes no constructor for the reverse conversion.
     tab_groups: RefCell<HashMap<u64, TabGroupContext>>,
     docks: RefCell<HashMap<DockPlacement, DockContext>>,
 }
 
 impl DockContexts {
-    /// Forgets every context, so that the frame about to be drawn records its
-    /// own.
+    /// Clears the previous frame's contexts before drawing the next frame.
     pub(crate) fn clear(&self) {
         self.tab_groups.borrow_mut().clear();
         self.docks.borrow_mut().clear();
@@ -633,27 +580,19 @@ impl DockContexts {
 }
 
 thread_local! {
-    /// The dock content the chrome handler running right now may place.
+    /// Holds the `AnyElement` that Base gives the chrome renderer. The
+    /// renderer's return value replaces the content. To include that content,
+    /// the script inserts a `dock_content()` placeholder that takes the
+    /// element from this slot.
     ///
-    /// Base hands a dock's content to the chrome as a finished `AnyElement`
-    /// and keeps whatever comes back, so a chrome that wants both has to place
-    /// the content itself. An element cannot cross into script, so the engine
-    /// installs the real one here for the length of the call and the script's
-    /// `dock_content()` description takes it.
-    ///
-    /// Thread-local because the two ends are a GPUI layout pass and a script
-    /// callback inside it, with base's own code in between — there is no value
-    /// to thread it through. Single-threaded by construction: the VM and
-    /// GPUI's `App` are both main-thread only.
+    /// Base calls the renderer during layout, so the script can't receive the
+    /// element directly. Both the VM and GPUI's `App` run on the main thread
+    /// and can share a thread-local slot.
     static DOCK_CONTENT: RefCell<Option<AnyElement>> = const { RefCell::new(None) };
 }
 
-/// Installs a dock's content as what a `dock_content()` description resolves
-/// to, until the guard drops.
-///
-/// The previous occupant is put back rather than cleared, so a dock area
-/// nested inside a panel of another dock area is no different from one on its
-/// own.
+/// Makes the dock content available to `dock_content()` until the guard drops.
+/// Restore the previous element on drop so dock areas can nest.
 pub(crate) struct ContentSlot(Option<AnyElement>);
 
 impl ContentSlot {
@@ -661,8 +600,7 @@ impl ContentSlot {
         Self(DOCK_CONTENT.with(|slot| slot.borrow_mut().replace(content)))
     }
 
-    /// Whatever the chrome did not place, for a caller that has to draw it
-    /// anyway.
+    /// Returns the content the caller must draw if the chrome omitted it.
     pub(crate) fn unplaced(&self) -> Option<AnyElement> {
         take_dock_content()
     }
@@ -674,23 +612,17 @@ impl Drop for ContentSlot {
     }
 }
 
-/// The dock content a `dock_content()` description stands for.
-///
-/// Taken, not cloned — an `AnyElement` is a value that is consumed when it is
-/// used. A description with two of them draws the content once and says so.
+/// The first `dock_content()` consumes the `AnyElement`. A second placeholder
+/// in the same description gets no content and triggers a warning.
 pub(crate) fn take_dock_content() -> Option<AnyElement> {
     DOCK_CONTENT.with(|slot| slot.borrow_mut().take())
 }
 
-/// Removes the panel `id` names, wherever it sits.
+/// Removes a panel by `PanelId` and returns whether it was found and removed.
 ///
-/// Base removes a panel by *entity*, which a script has no way to name — it
-/// holds the `PanelId` the area reported. The two are one downcast apart: a
-/// panel is registered as an `Arc<dyn PanelView>` over the entity that
-/// implements it, and `as_any` gives it back.
-///
-/// Answers whether anything was removed, so a script asking for a panel that
-/// has already gone hears about it.
+/// Base removes a panel by entity. Look up the script's ID in the dock area,
+/// then downcast the registered `Arc<dyn PanelView>` through `as_any` to
+/// recover the entity.
 pub(crate) fn remove_panel(
     area: &Entity<gpui_base::dock::DockArea>,
     panel: PanelId,
@@ -707,8 +639,8 @@ pub(crate) fn remove_panel(
         area.update(cx, |area, cx| area.remove_panel(entity, window, cx));
         return true;
     }
-    // A panel whose script would not build stands in for it, and closing one is
-    // still closing the panel as far as the layout is concerned.
+    // If the script failed to build the panel, remove its placeholder from the
+    // layout.
     if let Some(entity) = view.as_any().downcast_ref::<Entity<RetainedPanel>>() {
         let entity = entity.clone();
         area.update(cx, |area, cx| area.remove_panel(entity, window, cx));
@@ -717,54 +649,44 @@ pub(crate) fn remove_panel(
     false
 }
 
-/// What one chrome element does when it is used.
+/// Records the container and operation for a chrome element. On input, GPUI
+/// resolves the command against [`DockContexts`] because the renderer's borrow
+/// of [`TabGroupContext`] has ended.
 ///
-/// A [`TabGroupContext`] carries the callbacks a skin invokes and lives only
-/// for the length of one chrome call — but a tab reports its click *later*,
-/// from GPUI's event pass. So a chrome element does not hold a callback; it
-/// holds one of these, which names the container and what to ask it, and is
-/// resolved against [`DockContexts`] when the moment comes.
-///
-/// That is also why none of these is a script callback. A chrome handler runs
-/// once per frame for as long as the dock is on screen, and a handler
-/// registered from inside one would pile up exactly the way a virtual list's
-/// row handlers would — see [`crate::materialize::components::virtual_list`].
-/// A command carries no script value at all, so there is nothing to pile up.
+/// Commands hold no script values. Registering a new script callback on each
+/// render would accumulate handlers, just as it would in
+/// [`crate::materialize::components::virtual_list`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DockCommand {
     /// Display the tab at this position in its group.
     SelectTab { node: u64, index: usize },
-    /// Close this panel, if its group allows it.
+    /// Close this panel if its group allows it.
     ClosePanel { node: u64, panel: u64 },
-    /// Zoom this group in, or back out.
+    /// Toggle zoom for this group.
     ToggleGroupZoom { node: u64 },
-    /// Make this tab a drag source carrying base's own panel payload.
+    /// Use this tab as a drag source with Base's panel payload.
     DragTab { node: u64, index: usize },
-    /// Accept a dragged panel here. `index` is the slot it lands in, or `None`
-    /// to append.
+    /// Accept a panel at `index`. Use `None` to append it.
     DropTab { node: u64, index: Option<usize> },
     /// Open or close this dock.
     ToggleDock { placement: DockPlacement },
-    /// Drag this dock's edge. Base clamps the size it is given.
+    /// Resize this dock by dragging its edge. Base clamps the size.
     ResizeDock { placement: DockPlacement },
 }
 
-/// The drag GPUI carries while a dock's edge is being dragged.
-///
-/// A marker rather than a payload: base already holds the gesture, and all
-/// this has to do is tell one dock's `on_drag_move` from another's.
+/// Identifies the dock for `on_drag_move` during a resize. Base already tracks
+/// the gesture.
 #[derive(Clone, Copy)]
 pub(crate) struct ResizingDock(pub(crate) DockPlacement);
 
 impl Render for ResizingDock {
-    /// A drag GPUI does not paint: the feedback is the dock edge moving under
-    /// the pointer, which base is already doing.
+    /// The dock edge follows the pointer, so GPUI needs no drag image.
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         Empty
     }
 }
 
-/// One command together with the area it belongs to.
+/// A command and its target dock area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DockAction {
     dock: EntityHandle,
@@ -785,14 +707,13 @@ impl DockAction {
     }
 }
 
-/// The appearance of a dock area, forwarded to script.
+/// A dock skin that delegates rendering to the script.
 ///
 /// Install it with
-/// [`DockArea::with_renderer`](gpui_base::dock::DockArea::with_renderer). One
-/// value implements both renderer traits and hands out clones of itself for
-/// the per-container one, because the only thing a container renderer needs is
-/// the same chrome handle — and the same context table, so a command from a
-/// tab finds the group a *tab group* renderer recorded.
+/// [`DockArea::with_renderer`](gpui_base::dock::DockArea::with_renderer). The
+/// skin implements both renderer traits and clones itself for each container.
+/// The clones share the chrome handle and context table so a command from a
+/// tab can find the group recorded by the tab group renderer.
 pub struct ScriptDockSkin {
     chrome: Rc<dyn DockChrome>,
     contexts: Rc<DockContexts>,
@@ -815,8 +736,7 @@ impl ScriptDockSkin {
         self
     }
 
-    /// The table this skin files contexts in, for the entity store to hand back
-    /// to a command.
+    /// The entity store uses this table to resolve commands.
     pub(crate) fn contexts(&self) -> Rc<DockContexts> {
         self.contexts.clone()
     }
@@ -836,25 +756,18 @@ impl ScriptDockSkin {
 }
 
 impl Default for ScriptDockSkin {
-    /// A dock with no chrome at all — still draggable, resizable and
-    /// persistent, drawing only the panels.
+    /// Draws only the panels. Dragging, resizing, and persistence still work.
     fn default() -> Self {
         Self::new(Rc::new(BareChrome))
     }
 }
 
-/// Runs `f` in a nested [`ScopePhase::Layout`] scope.
+/// Runs a chrome callback in a nested [`ScopePhase::Layout`] scope during GPUI
+/// layout or prepaint.
 ///
-/// Every chrome callback is reached from inside GPUI's layout/prepaint pass
-/// rather than from a view's `render`, and there may already be an outer scope
-/// around it — a dock area nested in a script view has one. `Layout` is the
-/// phase that says so: it forbids `notify`, entity creation and spawning, and
-/// runs on the render time budget. A frame is pushed, not reused, so the
-/// budget starts fresh for each callback and a stale `cx` captured from an
-/// earlier call is still rejected.
-///
-/// The scope inherits the enclosing view, if any: the chrome is drawn on
-/// behalf of whatever view is being rendered and owns no view of its own.
+/// The scope inherits the enclosing view, if any. Each callback gets a fresh
+/// render budget and rejects stale `cx` values from earlier calls. Scripts
+/// can't notify, create entities, or spawn tasks during layout.
 fn in_layout_scope<R>(
     window: &mut Window,
     cx: &mut App,
@@ -898,12 +811,8 @@ impl TabGroupRenderer for ScriptDockSkin {
         })
     }
 
-    /// Nothing at all while the group is folded away.
-    ///
-    /// A collapsed group is a strip of tabs with no content region, and the
-    /// trait's default still renders the panel into it -- so the pane the user
-    /// folded away went on paying for itself behind the fold. The host's own
-    /// `TabPanel` has always drawn a collapsed group empty.
+    /// Skip the panel when the group is collapsed. Only the tab strip remains
+    /// visible, but the trait default still renders the hidden content.
     fn render_active_panel(
         &self,
         panel: AnyView,
@@ -942,7 +851,7 @@ impl TabGroupRenderer for ScriptDockSkin {
     }
 }
 
-/// One tab group's state as plain JSON, the form script code reads:
+/// Returns the tab group's state as JSON for the script:
 ///
 /// ```json
 /// {
@@ -957,15 +866,13 @@ impl TabGroupRenderer for ScriptDockSkin {
 /// }
 /// ```
 ///
-/// `index` is the tab's position in the group, which is what the script passes
-/// back to [`TabGroupContext::select_tab`]. Hidden panels are included: base
-/// keeps them in tab order and a script that wants them gone filters on
-/// `visible`, rather than having to re-derive an index into an already
-/// filtered list.
+/// Pass `index` to [`TabGroupContext::select_tab`] to select the tab at its
+/// position in the group. Base includes hidden panels in tab order. To omit
+/// them, filter on `visible` and keep the original indices.
 ///
-/// The callbacks are deliberately absent — they cannot be JSON. The engine
-/// keeps the [`TabGroupContext`] alongside this value and wires
-/// `select_tab`/`close`/`toggle_zoom` onto the elements the script returns.
+/// JSON cannot represent callbacks. The engine keeps the [`TabGroupContext`]
+/// alongside the data and attaches `select_tab`, `close`, and `toggle_zoom` to
+/// the elements the script returns.
 pub fn tab_group_data(group: &TabGroupContext, cx: &App) -> Value {
     let active = group.active_panel().map(|panel| panel.panel_id(cx));
 
@@ -1000,7 +907,7 @@ pub fn tab_group_data(group: &TabGroupContext, cx: &App) -> Value {
     })
 }
 
-/// Where a dragged panel would land, as plain JSON:
+/// Returns the proposed drop location for a dragged panel as JSON:
 ///
 /// ```json
 /// {
@@ -1011,10 +918,10 @@ pub fn tab_group_data(group: &TabGroupContext, cx: &App) -> Value {
 /// }
 /// ```
 ///
-/// `bounds` is the hovered group's content box in window coordinates;
-/// `from` and `to` are relative to it, and are the two ends of the placeholder
-/// the skin animates between. A `placement` of `null` means the drop merges
-/// into the group's tabs rather than splitting beside it.
+/// `bounds` gives the hovered group's content box in window coordinates. The
+/// skin animates the placeholder between `from` and `to`, both relative to
+/// that box. A `null` placement merges the panel into the group's tabs instead
+/// of splitting the group.
 pub fn drop_indicator_data(indicator: &DropIndicator) -> Value {
     let placeholder = |bounds: DropPlaceholderBounds| {
         json!({
@@ -1039,8 +946,7 @@ pub fn drop_indicator_data(indicator: &DropIndicator) -> Value {
     })
 }
 
-/// The word a split placement crosses as. Base's own spelling, lowercased,
-/// which is also what a script writes for a dock placement.
+/// Uses Base's lowercase placement names for splits and docks.
 fn placement_name(placement: gpui_base::Placement) -> &'static str {
     match placement {
         gpui_base::Placement::Left => "left",
@@ -1050,15 +956,14 @@ fn placement_name(placement: gpui_base::Placement) -> &'static str {
     }
 }
 
-/// One dock's state as plain JSON:
+/// Returns the dock's state as JSON:
 ///
 /// ```json
 /// { "placement": "left", "size": 240.0, "open": true, "collapsible": true }
 /// ```
 ///
-/// `placement` uses the same tags as the persisted layout, which are frozen.
-/// `size` is the dock's extent along its own axis — width for left and right,
-/// height for bottom.
+/// `placement` uses the fixed tags from the saved layout. `size` is the width
+/// of a left or right dock or the height of a bottom dock.
 pub fn dock_data(dock: &DockContext) -> Value {
     json!({
         "placement": serde_json::to_value(dock.placement()).unwrap_or(Value::Null),
@@ -1078,8 +983,7 @@ mod tests {
     use super::*;
     use crate::engine::{ShellRuntime, ViewType};
 
-    /// The smallest thing each engine calls a view. The dock tests never look
-    /// at what it renders — only at what survives a save and a load.
+    /// A minimal panel view for testing what survives a save and reload.
     #[cfg(feature = "quickjs")]
     const PANEL_SOURCE: &str = r#"
 import { View, div } from "gpui-kit";
@@ -1102,13 +1006,13 @@ end
 return Inbox
 "#;
 
-    /// Stands in for the engine's half of [`PanelScript`]: it builds a real
-    /// script view, hands back a fixed payload as the script's `serialize()`,
-    /// and records what `deserialize` was given.
+    /// A test implementation of [`PanelScript`]. It builds a real script view,
+    /// returns a fixed value from `serialize`, and records the data passed to
+    /// `deserialize`.
     struct Probe {
-        /// Declared before the runtime, because fields drop in declaration
-        /// order and a script handle released after its runtime aborts the
-        /// process. `ShellRuntime` orders its own fields for the same reason.
+        /// The view type must drop before the runtime. Releasing a script
+        /// handle afterward aborts the process. Rust drops fields in
+        /// declaration order, as in `ShellRuntime`.
         view_type: ViewType,
         runtime: Rc<ShellRuntime>,
         payload: Option<Value>,
@@ -1228,7 +1132,7 @@ return Inbox
         });
     }
 
-    /// The persisted leaf for `name`, wherever it sits in the tree.
+    /// Finds the panel named `name` in the saved tree.
     fn leaf<'a>(state: &'a PanelState, name: &str) -> Option<&'a PanelState> {
         if state.panel_name == name {
             return Some(state);
@@ -1266,14 +1170,13 @@ return Inbox
         context.read(|cx| {
             let name = panel.read(cx).panel_name();
             assert_eq!(name, "shell:mail/inbox");
-            // The panel holds the interned string itself, not a copy of it,
-            // which is the whole reason the table exists.
+            // Check that the panel uses the interned string itself.
             assert!(std::ptr::eq(name, panel_name("mail", "inbox")));
         });
     }
 
-    /// A bare name still lands in the namespace, so a panel built without
-    /// going through `panel_name` cannot shadow a host panel.
+    /// `ScriptPanel::new` prefixes an unqualified name so it can't shadow a
+    /// host panel.
     #[gpui::test]
     fn an_unqualified_name_is_still_namespaced(cx: &mut TestAppContext) {
         let (runtime, view_type) = boot(cx);
@@ -1323,8 +1226,7 @@ return Inbox
             PanelInfo::panel(json!({ "filter": "unread", "sort": 2 }))
         );
 
-        // A fresh area rebuilds the panel through the registry, which is the
-        // path a restart takes.
+        // Restore through the registry as on a restart.
         let reloaded = context.update(|window, cx| {
             let area = cx.new(|cx| DockArea::new("workspace", Some(1), window, cx));
             area.update(cx, |area, cx| {
@@ -1401,8 +1303,8 @@ return Inbox
         );
     }
 
-    /// The layout must survive a script that cannot be built at all — the
-    /// same promise base makes for a panel it has no builder for.
+    /// If the script fails to build, preserve the layout as Base does for a
+    /// missing panel builder.
     #[gpui::test]
     fn a_panel_whose_script_fails_keeps_its_persisted_state(cx: &mut TestAppContext) {
         struct Broken;

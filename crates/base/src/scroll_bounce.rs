@@ -1,4 +1,5 @@
-//! Boundary displacement only: the list keeps its clamped logical position.
+//! Only the viewport moves past the boundary. The list keeps its clamped
+//! logical position.
 
 use crate::{OngoingScrollExt as _, ScrollbarHandle};
 use gpui::{
@@ -12,11 +13,11 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 #[cfg(target_family = "wasm")]
 use web_time::Instant;
 
-/// Motion tokens for [`ScrollBounce`]: how far a drag stretches the viewport
-/// past an edge, and how quickly a released edge returns.
+/// Motion settings for [`ScrollBounce`] control how far a drag stretches the
+/// viewport beyond an edge and how quickly it returns on release.
 ///
-/// Base plays the stretch and the return; the feel belongs to the caller.
-/// The default is tuned to feel like a `UIScrollView` bounce.
+/// Base animates the stretch and return using the caller's settings. The
+/// defaults approximate a `UIScrollView` bounce.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollBounceMotion {
     tracking: f32,
@@ -24,7 +25,7 @@ pub struct ScrollBounceMotion {
 }
 
 impl Default for ScrollBounceMotion {
-    /// Tuned to feel like a `UIScrollView` bounce; these are not UIKit constants.
+    /// Approximates a `UIScrollView` bounce without using UIKit constants.
     fn default() -> Self {
         Self {
             tracking: 0.55,
@@ -54,11 +55,10 @@ impl ScrollBounceMotion {
 
     /// Time scale of the return once the finger lifts.
     ///
-    /// Read the way [`crate::Spring::new`] reads its response: the period one
-    /// full oscillation would take without damping, which is the scale the
-    /// return is felt at rather than the moment it stops. The return is
-    /// critically damped, so it never crosses the edge. A zero response snaps
-    /// the edge back on the spot.
+    /// As in [`crate::Spring::new`], the response is the period of one full
+    /// oscillation without damping. It sets the pace of the return rather than
+    /// an end time. Critical damping prevents overshoot. A zero response snaps
+    /// the edge back immediately.
     pub fn with_response(mut self, response: Duration) -> Self {
         self.response = response;
         self
@@ -83,15 +83,18 @@ impl ScrollBounceMotion {
 
 /// Adds vertical touch overscroll to an existing scroll viewport.
 ///
-/// The child owns layout, content, and ordinary scrolling; `handle` must be the
-/// child's scroll handle. Only unused vertical deltas stretch the viewport.
-/// The stable `id` owns gesture and spring state. Change it when replacing the
-/// document. Put fixed chrome (scrollbars, toolbars) outside this wrapper.
+/// The child handles layout, content, and ordinary scrolling. Pass its scroll
+/// handle as `handle`. Only unused vertical deltas stretch the viewport. The
+/// stable `id` identifies the gesture and spring state. Change it when
+/// replacing the document. Keep fixed elements like scrollbars and toolbars
+/// outside this wrapper.
 ///
-/// Enabled by default on iOS and Android. Other platforms pass through unless
-/// explicitly enabled; their input must emit `Ended` at finger release, before momentum.
-/// Reduced motion disables displacement. Keyboard, focus, and line-wheel input
-/// remain owned by the child. No colors, padding, or dimensions are imposed.
+/// Bounce is on by default on iOS and Android. Other platforms pass input
+/// through unless you enable bounce explicitly. They must emit `Ended` at
+/// finger release before momentum begins. Reduced motion disables displacement.
+///
+/// The child still handles keyboard, focus, and line-wheel input. The wrapper
+/// imposes no colors, padding, or dimensions.
 pub struct ScrollBounce {
     id: ElementId,
     handle: Rc<dyn ScrollbarHandle>,
@@ -151,10 +154,10 @@ struct State {
 }
 
 impl State {
-    /// Release the edge. A stretch made outside a gesture is momentum (or a
-    /// phaseless wheel) hitting the edge; that stream only pushes outward,
-    /// so an inward packet is a new scroll and ends the suppression. After a
-    /// gesture's own release the suppressed momentum may point either way.
+    /// Releases the edge. A stretch outside a gesture comes from momentum or a
+    /// wheel without phase information. That stream pushes only outward, so
+    /// inward motion starts a new scroll and ends suppression. After a gesture
+    /// ends, momentum can go either way.
     fn release(&mut self, from_rest: bool) {
         self.physics.release();
         self.suppressed_direction =
@@ -167,15 +170,14 @@ impl State {
 // old fling rather than turn a few fast pixels into a new one.
 const CATCH_DRAG_SLOP: f32 = 8.;
 
-// Momentum arrives once per frame until it stops, so a longer silence means
-// the suppressed stream has ended. Smooth-scrolling mouse drivers on macOS
-// send precise deltas with no phase: they never send the `Started` that
-// otherwise ends suppression, and would stay locked after one bounce.
+// Momentum normally sends one event per frame. A long gap ends suppression even
+// without a new `Started` event. Some macOS mouse drivers send precise deltas
+// without phases and would otherwise stay locked after one bounce.
 const MOMENTUM_GAP: Duration = Duration::from_millis(250);
 
-/// `ScrollbarHandle` has no `max_offset`; recover it from the definition
-/// `content_size = viewport + max_offset`. Both dispatch phases clamp against
-/// this bound and must agree on it.
+/// Returns the maximum scroll offset for both dispatch phases.
+/// `ScrollbarHandle` has no `max_offset`, so subtract the viewport height from
+/// the content height.
 fn max_scroll_extent(handle: &dyn ScrollbarHandle) -> Pixels {
     (handle.content_size().height - handle.viewport_bounds().size.height).max(px(0.))
 }
@@ -312,8 +314,8 @@ impl Element for ScrollBounce {
                     } else {
                         false
                     };
-                    // The current Ended packet may still cross an edge; only
-                    // momentum packets after it should be suppressed.
+                    // The current `Ended` packet can still cross an edge.
+                    // Suppress only later momentum packets.
                     allow_end_bounce = suppress_short_drag_momentum;
                     let now = cx.background_executor().now();
                     let paused = state
@@ -435,10 +437,10 @@ impl Physics {
 
     fn begin(&mut self, extent: f32) {
         let offset = self.offset();
-        // A displaced edge keeps the extent it was stretched under. The
-        // rubber-band curve saturates at the extent, so re-reading a viewport
-        // that shrank mid-return (rotation, keyboard) could not place the
-        // finger where the edge is: it would snap, then need a long pull back.
+        // Keep the original extent while the edge is displaced. The rubber-band
+        // curve saturates at that extent. If rotation or a keyboard shrinks the
+        // viewport during the return, using the smaller extent could make the
+        // edge jump away from the finger.
         if offset == 0. {
             self.extent = extent.max(1.);
         }

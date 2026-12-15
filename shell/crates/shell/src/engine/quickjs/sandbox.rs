@@ -1,36 +1,25 @@
-//! Sandbox policy: language trimming, capability-gated process access, and the
-//! resource limits that keep a runaway application from taking the window with
-//! it (design doc §19).
+//! Sandbox policy for JavaScript features, process access, and resource limits
+//! (design doc §19).
 //!
-//! # Ordering
+//! # Installation order
 //!
-//! [`install`] must run **after** the runtime's own globals are installed — the
-//! JS prelude, `host` and `scheduler` — and **before** any application module is
-//! evaluated. Both halves matter. Running it earlier would let the prelude's own
-//! writes land on prototypes that are supposed to be frozen by then, and would
-//! let a later subsystem re-add a global this module means to withhold. Running
-//! it later would mean application code had already had a turn with `eval` and a
-//! mutable `Object.prototype`. `install_globals` in the parent module is the one
-//! call site, and it is placed last for exactly this reason.
+//! Call [`install`] after installing the prelude, `host`, and `scheduler`
+//! globals but before evaluating any application module. Later setup could
+//! otherwise restore a withheld global. Running application code first would
+//! expose `eval` and mutable built-in prototypes.
 //!
-//! # What this module does and does not own
+//! This module restricts dynamic code, freezes shared prototypes, and supplies
+//! stubs for unavailable globals. It also checks capabilities for `process`
+//! operations. `fs/promises` uses [`super::host`] and the same
+//! [`crate::capability::Capabilities`] resolver.
 //!
-//! - It owns the *language* surface: dynamic code, the shared built-in
-//!   prototypes, the stubs for globals that do not exist here.
-//! - It owns `process`, the capability-gated command and exit surface.
-//! - It does **not** own filesystem access. `fs/promises` uses [`super::host`]
-//!   and goes through the same [`crate::capability::Capabilities`] resolver, so
-//!   there is one path policy, not two.
-//! - It does **not** re-check module resolution. `AppModules` in the parent
-//!   module already confines both static `import` and dynamic `import()` to the
-//!   application root; a second check here would be a second source of truth for
-//!   the same rule. Dynamic `import()` is deliberately left callable — it is how
-//!   §18.2 does lazy module loading.
+//! `AppModules` confines static and dynamic imports to the application and its
+//! declared dependency roots. Dynamic `import()` remains available for lazy
+//! loading (§18.2).
 //!
-//! # Wiring the engine still needs
+//! # Resource limits
 //!
-//! The resource limits belong to the `Runtime`, which this module does not own.
-//! The engine has to apply them itself, right after `JsRuntime::new()`:
+//! The engine applies these limits when it creates the runtime:
 //!
 //! ```ignore
 //! js_runtime.set_memory_limit(sandbox::memory_limit_bytes());
@@ -38,19 +27,10 @@
 //! js_runtime.set_interrupt_handler(Some(Box::new(sandbox::interrupt_handler())));
 //! ```
 //!
-//! One more, and it is the stronger half of the dynamic-code policy: QuickJS
-//! makes evaluation an *optional intrinsic*, so a context assembled without it
-//! has no `eval` and no `Function` compiler to reach in the first place —
-//! `JsContext::custom::<(Date, RegExpCompiler, RegExp, Json, Proxy, MapSet,
-//! TypedArrays, Promise, Performance, WeakRef)>(&js_runtime)` in place of
-//! `JsContext::full`. That is `intrinsic::All` minus `intrinsic::Eval`.
-//!
-//! It is not done here because this module only receives a `Ctx`, and because
-//! it is not free: `Ctx::eval` is `JS_Eval`, which the same intrinsic gates, so
-//! dropping it also disables the engine's own `ctx.eval` — the JS prelude and
-//! the two snippets below would have to become `Module::evaluate` calls or
-//! precompiled bytecode first. Until that happens [`WITHHOLD_DYNAMIC_CODE`] is
-//! the layer that is actually in force.
+//! The runtime still needs the QuickJS `Eval` intrinsic for `Ctx::eval` to run
+//! the prelude and sandbox setup. [`WITHHOLD_DYNAMIC_CODE`] restricts the
+//! JavaScript API rather than removing the intrinsic. Omitting it would
+//! require loading this code as modules or precompiled bytecode.
 
 use std::{
     cell::Cell,
@@ -70,10 +50,7 @@ use crate::{
 
 use super::{host, scheduler};
 
-/// Installs the sandbox policy into one context.
-///
-/// See the module header for the ordering requirement — this is the last thing
-/// `install_globals` does.
+/// Applies the sandbox policy to one context at the end of `install_globals`.
 pub fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     install_absent_globals(ctx)?;
 
@@ -97,41 +74,28 @@ pub fn install(ctx: &Ctx<'_>) -> JsResult<()> {
 static STRICT_BUILTINS: AtomicBool = AtomicBool::new(true);
 static DEVELOPMENT_MODE: AtomicBool = AtomicBool::new(false);
 
-// `mod sandbox` is private to the engine, so the host-facing entry points in
-// this file — the two policy switches, the three resource limits and the exit
-// request — have no caller yet. They become reachable when `engine` re-exports
-// them for the host binary's `--dev` flag and runtime setup.
+// These switches affect contexts created after the setting changes.
 
-/// Whether the built-in prototypes are frozen. On by default.
+/// Sets whether to freeze shared built-in prototypes. Freezing is on by
+/// default. Call this before creating [`crate::ShellRuntime`].
 ///
-/// Freezing is not free of cost to applications: a library that patches
-/// `Array.prototype` — a polyfill, an older utility bundle — stops working, and
-/// it stops working at import time with a `TypeError` that points at the
-/// library rather than at this policy. That is the deliberate trade. One VM
-/// hosts several plugins (§27), so the built-in prototypes are shared mutable
-/// state; one plugin adding an enumerable property to `Object.prototype`
-/// changes `for...in` for every other plugin and for the shell's own prelude.
-/// A host that knowingly runs such a library can turn the freeze off, and keeps
-/// every other part of the sandbox.
-///
-/// Read when a context is created, so call this before [`crate::ShellRuntime`]
-/// is constructed.
+/// Plugins share a VM (§27). Adding an enumerable property to
+/// `Object.prototype` would change `for...in` for every plugin and the shell
+/// prelude. Freezing prevents this, but libraries that patch `Array.prototype`
+/// can fail at import time with a `TypeError`. Turning off freezing leaves the
+/// rest of the sandbox in place.
 #[allow(dead_code)]
 pub fn set_strict_builtins(enabled: bool) {
     STRICT_BUILTINS.store(enabled, Ordering::Relaxed);
 }
 
-/// Turns on the relaxations a `--dev` host flag wants: `eval` and the `Function`
-/// constructor come back, and the built-in prototypes are left writable so a
-/// DevTools REPL can patch things while debugging.
+/// Configures development mode for `--dev`. It allows `eval` and the
+/// `Function` constructor and leaves built-in prototypes writable for
+/// debugging. Filesystem and process operations still require the same
+/// capability grants.
 ///
-/// Capability gating is *not* relaxed. Development mode makes the language
-/// easier to poke at; it never hands out filesystem or process access that the
-/// manifest did not declare, because a grant the author never wrote down is a
-/// grant that will be missing in production.
-///
-/// §19.4 requires the host to keep a visible "development mode" marker in the
-/// interface for as long as this is on.
+/// The host must display a development mode indicator as long as this setting
+/// is on (§19.4).
 #[allow(dead_code)]
 pub fn set_development_mode(enabled: bool) {
     DEVELOPMENT_MODE.store(enabled, Ordering::Relaxed);
@@ -145,26 +109,15 @@ pub fn is_development_mode() -> bool {
 // Language trimming
 // ---------------------------------------------------------------------------
 
-/// Withholds every path from a string to executable code.
+/// Restricts dynamic code compilation in JavaScript. Delete `globalThis.eval`
+/// rather than installing a throwing stub so feature detection sees it as
+/// absent.
 ///
-/// `globalThis.eval` is deleted outright: a `ReferenceError` cannot be mistaken
-/// for a working `eval` by feature detection, which a throwing stub would be.
-///
-/// The `Function` constructor is *replaced* rather than deleted, because
-/// `Function` is load-bearing for reasons unrelated to eval — `x instanceof
-/// Function` and `Function.prototype.{call,apply,bind}` are ordinary, legitimate
-/// JavaScript. The replacement keeps the real `Function.prototype` as its
-/// `.prototype`, so those keep working and only construction throws.
-///
-/// Deleting `globalThis.Function` alone would achieve nothing anyway:
-/// `(function () {}).constructor` is the same object, and each of the async,
-/// generator and async-generator function prototypes carries its own
-/// constructor which is an independent compiler. All four are swapped here.
-///
-/// This is the weaker of the two available layers, and it is deliberate that it
-/// is the one implemented: the stronger fix is to assemble the context without
-/// QuickJS's `Eval` intrinsic, which only the parent module can do. See the
-/// module header for what that costs.
+/// Replace `Function` but preserve its prototype for `instanceof`, `call`,
+/// `apply`, and `bind`. The replacement throws on construction. Update the
+/// constructors on ordinary, async, generator, and async generator function
+/// prototypes as well. These are separate references to compiler entry points.
+/// The engine still uses QuickJS's `Eval` intrinsic internally.
 const WITHHOLD_DYNAMIC_CODE: &str = r#"
 (() => {
   const hint = "the shell sandbox withholds dynamic code; run the host with --dev to allow it";
@@ -196,10 +149,8 @@ const WITHHOLD_DYNAMIC_CODE: &str = r#"
 })();
 "#;
 
-/// Freezes the prototypes that every piece of script code shares.
-///
-/// Runs after [`WITHHOLD_DYNAMIC_CODE`] so the swapped `constructor` is what
-/// gets frozen — freezing first would make the swap impossible.
+/// Freezes shared prototypes after [`WITHHOLD_DYNAMIC_CODE`] replaces the
+/// constructors. Freezing them first would prevent replacement.
 const FREEZE_BUILTINS: &str = r#"
 (() => {
   for (const proto of [
@@ -214,17 +165,11 @@ const FREEZE_BUILTINS: &str = r#"
 })();
 "#;
 
-/// Names an author will reach for that this runtime does not have.
-///
-/// Having the name present and throwing a message that points at the
-/// replacement beats a bare `ReferenceError`, which says only that the name is
-/// missing and nothing about what to write instead (§2.1, §19.1).
-///
-/// The DOM names — `window`, `document`, `localStorage` — are deliberately *not*
-/// stubbed. They are read through `typeof` by every bundle that does environment
-/// detection, and `typeof window === "undefined"` is the answer that makes such
-/// a bundle take its non-browser branch. A throwing getter would turn a working
-/// feature test into a crash.
+/// Unavailable globals with errors that suggest a replacement (§2.1 and
+/// §19.1). Leave browser names like `window`, `document`, and `localStorage`
+/// out of the stub list. Bundles use checks like `typeof window ===
+/// "undefined"` to select non-browser code. A throwing getter would break that
+/// check.
 const ABSENT_GLOBALS: &[(&str, &str)] = &[
     ("setTimeout", "use cx.timer.after(ms, callback)"),
     ("setInterval", "use cx.timer.every(ms, callback)"),
@@ -239,9 +184,8 @@ const ABSENT_GLOBALS: &[(&str, &str)] = &[
     ("require", "this runtime uses ES modules; use `import`"),
 ];
 
-/// Installs the throwing stubs, skipping any name a subsystem has already
-/// claimed. `scheduler` may one day provide a real `setTimeout`; if it does, it
-/// wins, and this module does not have to be edited to notice.
+/// Installs throwing stubs for names not already provided by another
+/// subsystem.
 fn install_absent_globals(ctx: &Ctx<'_>) -> JsResult<()> {
     let globals = ctx.globals();
     for (name, hint) in ABSENT_GLOBALS {
@@ -264,35 +208,17 @@ fn install_absent_globals(ctx: &Ctx<'_>) -> JsResult<()> {
 // Capability-gated process access
 // ---------------------------------------------------------------------------
 
-/// Installs `process.run` and `process.exit`.
+/// Runs a command for `process.run` and returns a promise for its status,
+/// standard output, and standard error. `process` is available as both a
+/// global and a module. Both use the same capability checks. As with
+/// filesystem APIs, operations remain visible without a grant so the error can
+/// identify the missing manifest setting.
 ///
-/// The project's ruling is that process and filesystem operations stay
-/// *reachable* and are gated, rather than being removed: an author who declares
-/// the capability gets the operation under its ordinary name, and an author who
-/// does not gets an error naming the manifest key to add. Removing them instead
-/// would produce a `ReferenceError` that teaches nothing.
-///
-/// `process` is a global as well as a bare module, because `process` is
-/// the name a JavaScript author — or a model generating JavaScript — will reach
-/// for. The module loader and this installer share the same policy-aware
-/// implementation.
-///
-/// Runs a command and resolves with what it did.
-///
-/// A promise, for a sharper version of the reason `fs/promises` is one. A file read
-/// has no bound; a child process has *less* — it can compute for minutes, wait
-/// on input that never comes, or outlive the window. `.status()` blocked the
-/// frame and the VM together for as long as that took, in the kernel, where the
-/// interrupt budget cannot see it. So the wait happens on the background
-/// executor and the promise settles on the main thread.
-///
-/// The capability check stays here, on the calling thread, so a denial is still
-/// a thrown error at the call site rather than a rejected promise nobody
-/// awaited.
-///
-/// Output is captured rather than inherited. A script that runs a command
-/// almost always wants what it said, and in a windowed application a child
-/// writing to the host's stdout is writing to nowhere a user will look.
+/// Check permission on the calling thread so a denial throws at the call site.
+/// Run the bounded command on the background executor and settle the promise
+/// on the main thread. Waiting for a child process here would block both the
+/// frame and the VM beyond the reach of the script interrupt handler. Capture
+/// output rather than writing to the host's console.
 fn run<'js>(ctx: Ctx<'js>, command: String, args: Opt<Vec<String>>) -> JsResult<Promise<'js>> {
     if !host::capabilities().may_run(&command) {
         return Err(Exception::throw_type(
@@ -327,11 +253,8 @@ fn next_tick<'js>(ctx: Ctx<'js>, callback: Function<'js>, args: Rest<Value<'js>>
     callback.defer_arg(deferred)
 }
 
-/// What a command did: its status, and both streams.
-///
-/// A plain struct because it crosses threads — the work runs on the background
-/// executor and only the result comes back — so the conversion to a script value
-/// happens here, on the main thread, the way `DirEntry` does in `host`.
+/// Converts the command status and captured streams to a JavaScript object on
+/// the main thread. Only the Rust result crosses threads.
 impl<'js> IntoJs<'js> for crate::process::Output {
     fn into_js(self, ctx: &Ctx<'js>) -> JsResult<Value<'js>> {
         let object = Object::new(ctx.clone())?;
@@ -359,11 +282,10 @@ pub(super) fn install_process(ctx: &Ctx<'_>) -> JsResult<()> {
                 ));
             }
 
-            // A request, never `exit(2)`: one plugin must not be able to take
-            // the host process down, and the host may have unsaved state. What
-            // the request *does* is the host's to decide — and a host that
-            // granted the capability without deciding is told here, rather than
-            // handing the script a success while nothing happens.
+            // Only the host can decide whether to exit. A plugin mustn't
+            // terminate the process while the host may have unsaved work. If
+            // the host granted exit but installed no handler, report the
+            // missing handler.
             let Some(handler) = crate::runtime::exit_handler() else {
                 return Err(Exception::throw_message(
                     &ctx,
@@ -395,41 +317,30 @@ pub(super) fn install_process(ctx: &Ctx<'_>) -> JsResult<()> {
 // Resource limits
 // ---------------------------------------------------------------------------
 
-/// The heap ceiling for one QuickJS runtime.
-///
-/// Generous enough that an ordinary application never meets it, small enough
-/// that a leak reports as a catchable JavaScript exception on the offending
-/// allocation instead of as an OOM kill of the whole host (§19.3).
-///
-/// The engine owns the `Runtime`, so it has to apply this — see the module
-/// header for the exact lines.
+/// Returns the heap limit per runtime (§19.3). The limit lets a script catch
+/// an allocation failure before a leak exhausts host memory.
 #[allow(dead_code)]
 pub fn memory_limit_bytes() -> usize {
     256 * 1024 * 1024
 }
 
-/// The interpreter stack ceiling.
-///
-/// QuickJS's default is 256 KiB. Deep recursion in an application should surface
-/// as a `RangeError` the script can report, not as a native stack overflow,
-/// which is a process abort and takes the host with it.
+/// Returns the 1 MiB interpreter stack limit. Deep recursion should raise
+/// a `RangeError` rather than exhaust the native stack and abort the host
+/// process.
 #[allow(dead_code)]
 pub fn max_stack_size_bytes() -> usize {
     1024 * 1024
 }
 
-/// How long one host call may keep the interpreter before it is cut off.
-///
-/// Kept private: the numbers are policy, not API, and tests need a version with
-/// a millisecond deadline so they finish quickly.
+/// Execution time limits per host call. Tests can use shorter deadlines
+/// without making the production values part of the API.
 #[derive(Clone, Copy)]
 struct Budgets {
-    /// Render and layout run inside GPUI's frame; overrunning here is visible
-    /// as a dropped frame, so the budget is the tight one.
+    /// The shorter deadline for render and layout. Both run during a frame.
     render: Duration,
     /// An event handler may legitimately do real work before it returns.
     event: Duration,
-    /// Module evaluation at startup, which happens outside any call scope.
+    /// The deadline for module evaluation outside a call scope at startup.
     detached: Duration,
 }
 
@@ -443,18 +354,13 @@ impl Default for Budgets {
     }
 }
 
-/// A deadline-based interrupt handler for `Runtime::set_interrupt_handler`.
+/// Builds the deadline handler for `Runtime::set_interrupt_handler`. QuickJS
+/// polls it during execution and unwinds when it returns `true`.
 ///
-/// QuickJS calls this periodically while interpreting; returning `true` unwinds
-/// the current execution. The budget is per host call rather than global:
-/// [`scope::enter`] identifies scoped render/event/task calls, while
-/// [`begin_host_execution`] identifies prelude and module evaluations outside
-/// a scope. A change of either identity restarts the clock. That is what lets
-/// the render path have a tighter budget than an event handler without the
-/// handler needing to be reinstalled between calls.
-///
-/// The engine owns the `Runtime`, so it has to install this — see the module
-/// header.
+/// Each host call has its own budget. [`scope::enter`] identifies render,
+/// layout, event, and task calls. [`begin_host_execution`] identifies unscoped
+/// prelude and module evaluations. A new call restarts the clock so the same
+/// handler can enforce different budgets.
 #[allow(dead_code)]
 pub fn interrupt_handler() -> impl FnMut() -> bool + 'static {
     deadline(Budgets::default())
@@ -466,13 +372,10 @@ thread_local! {
     static DETACHED_EXECUTION: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Starts one host-initiated entry into the JavaScript context.
-///
-/// Module evaluation and the runtime prelude execute without a GPUI call
-/// scope, so [`scope::current_generation`] cannot distinguish one from the
-/// next. Advancing this epoch gives each such evaluation its own interrupt
-/// budget. Render, layout, event, and task calls continue to use their scope
-/// generation, so nested engine helpers cannot refresh those tighter budgets.
+/// Starts a host call into JavaScript. Prelude and module evaluations have no
+/// GPUI scope, so [`scope::current_generation`] cannot distinguish them.
+/// Advance the epoch to give each its own budget. Scoped calls use their scope
+/// generation so nested helpers cannot reset the tighter deadline.
 pub(super) fn begin_host_execution() {
     DETACHED_EXECUTION.with(|epoch| {
         epoch.set(
@@ -522,9 +425,9 @@ mod tests {
 
     use super::*;
 
-    /// The policy switches are process-wide, so tests that flip them have to be
-    /// serialized. The guard also restores the defaults, so a test never
-    /// inherits the previous one's mode.
+    /// Serializes tests that change the process-wide policy flags. Reset the
+    /// defaults after acquiring the lock so the previous test's settings don't
+    /// affect this one.
     fn policy() -> MutexGuard<'static, ()> {
         static LOCK: Mutex<()> = Mutex::new(());
         let guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -533,8 +436,8 @@ mod tests {
         guard
     }
 
-    /// A context with the sandbox installed, matching the ordering the engine
-    /// uses: full intrinsics first, policy last.
+    /// Creates a full context and then applies the sandbox policy in the same
+    /// order as the engine.
     fn sandboxed() -> (JsRuntime, JsContext) {
         let runtime = JsRuntime::new().unwrap();
         let context = JsContext::full(&runtime).unwrap();
@@ -545,8 +448,8 @@ mod tests {
         (runtime, context)
     }
 
-    /// The message of the exception a piece of script threw, or `None` if it
-    /// did not throw.
+    /// Returns the exception message or `None` if the script completes
+    /// normally.
     fn rejection(context: &JsContext, source: &str) -> Option<String> {
         context.with(|ctx| {
             let result = ctx.eval::<Value, _>(source);
@@ -567,8 +470,8 @@ mod tests {
 
         let (_runtime, context) = sandboxed();
         assert!(rejection(&context, "eval('1 + 1')").is_some());
-        // The host's own evaluation path is `JS_Eval`, not the global, so
-        // removing the global does not disarm the engine itself.
+        // The host calls `JS_Eval` directly. It doesn't need the global
+        // `eval`.
         let still_works: i32 = context.with(|ctx| ctx.eval("1 + 1").unwrap());
         assert_eq!(still_works, 2);
 
@@ -620,14 +523,13 @@ mod tests {
         let _policy = policy();
         let (_runtime, context) = sandboxed();
 
-        // Application code is module code, which is strict by definition, so a
-        // write to a frozen prototype is a `TypeError` the author sees.
+        // Modules run in strict mode. Assigning to a frozen prototype throws a
+        // `TypeError`.
         assert!(rejection(&context, "Object.prototype.polluted = 1;").is_some());
         assert!(rejection(&context, "Array.prototype.first = () => 1;").is_some());
 
-        // A sloppy-mode write discards silently instead of throwing — that is
-        // ECMAScript's rule, not a hole in the policy. Assert the outcome that
-        // actually matters: the property never appears.
+        // Outside strict mode the same assignment fails silently. Check that
+        // it didn't add the property.
         let leaked: bool = context
             .with(|ctx| {
                 let mut options = rquickjs::context::EvalOptions::default();
@@ -657,7 +559,7 @@ mod tests {
             .unwrap();
         assert!(patched);
 
-        // Turning the freeze off must not hand back a compiler.
+        // Allowing prototype changes must not enable dynamic compilation.
         assert!(rejection(&context, "new Function('return 1')").is_some());
     }
 
@@ -692,10 +594,8 @@ mod tests {
         );
     }
 
-    /// A granted exit that nobody answers used to be a success that did
-    /// nothing: the code went into a cell no production caller ever read. The
-    /// script cannot tell the difference between that and a working exit, which
-    /// is the worst shape a no-op can take.
+    /// An exit grant lets a script request an exit. Without a host handler to
+    /// receive the request, `process.exit` must report an error.
     #[test]
     fn a_granted_exit_without_a_handler_says_so_rather_than_succeeding() {
         let _policy = policy();
@@ -725,8 +625,8 @@ mod tests {
         let message = rejection(&context, "clearInterval(1)").unwrap();
         assert!(message.contains("cx.timer.every"), "got: {message}");
 
-        // Environment detection has to keep working, so the DOM names stay
-        // absent rather than becoming throwing stubs.
+        // The sandbox leaves DOM globals undefined so feature detection works.
+        // The shell prelude isn't installed in this context.
         let detected: bool = context
             .with(|ctx| {
                 ctx.eval("typeof window === 'undefined' && typeof document === 'undefined'")
@@ -740,18 +640,16 @@ mod tests {
         let _policy = policy();
         let (_runtime, context) = sandboxed();
 
-        // `std` and `os` are quickjs-libc, and rquickjs-sys does not compile
-        // that file at all — this is a regression guard on the build, not a
-        // check on anything this module removed.
+        // The build omits `quickjs-libc`. The sandbox itself doesn't remove
+        // the `std` and `os` globals.
         let absent: bool = context
             .with(|ctx| ctx.eval("typeof std === 'undefined' && typeof os === 'undefined'"))
             .unwrap();
         assert!(absent);
 
-        // Dynamic `import()` stays callable on purpose (§18.2 lazy loading) and
-        // reports asynchronously, so a bad specifier is a rejected promise
-        // rather than a thrown exception. Confining it is the resolver's job,
-        // not this module's.
+        // Dynamic `import()` supports lazy loading (§18.2). The resolver
+        // checks specifiers. An invalid import rejects the promise instead of
+        // throwing synchronously.
         let deferred: bool = context
             .with(|ctx| ctx.eval("import('std') instanceof Promise"))
             .unwrap();
@@ -801,9 +699,9 @@ mod tests {
         }
     }
 
-    /// §19.3 requires this to be measured rather than assumed: if a script could
-    /// swallow the interrupt, the interrupt would not be a defence at all and
-    /// the policy would have to escalate to discarding the whole context.
+    /// The time limit in §19.3 depends on interrupts being uncatchable.
+    /// Otherwise a script could resume an infinite loop in its `catch` block
+    /// and the host would have to discard the context.
     #[test]
     fn an_interrupt_cannot_be_swallowed_by_a_catch_block() {
         let runtime = interrupting_runtime(Duration::from_millis(20));

@@ -1,28 +1,25 @@
-//! Syntax highlighting for the fenced code blocks of a `TextView`, kept per
-//! block and brought up to date incrementally while a block streams in.
+//! Incremental syntax highlighting for fenced code blocks in a `TextView`.
 //!
-//! A streamed code block reaches the highlighter as a new block for every
-//! chunk, each one the previous text plus the chunk. Highlighting each from
-//! scratch costs time in proportion to the whole block, so a long block
-//! streamed in small chunks costs time in proportion to its length squared,
-//! all of it on the UI thread. Here a block's parse, injected layers and
-//! highlights are kept, found again by the text they were made for, and a
-//! block that extends a kept one only pays for what changed:
+//! Each chunk of a streamed code block arrives with all the preceding text.
+//! Highlighting the whole block on the UI thread after each small chunk would
+//! take quadratic time. The highlighter caches the syntax tree, injected
+//! layers, and highlights by source text. When a chunk extends a cached block,
+//! it updates only the affected part:
 //!
-//! 1. The tree takes an append edit and reparses incrementally, reusing
-//!    every node the new text left alone.
-//! 2. Highlighting starts again from the first byte whose highlights can
-//!    differ, the earlier of the line the appended text continues and the
-//!    first node the reparse changed (see [`first_change`]).
-//! 3. Injected layers ending before that point are kept as they are. Only
-//!    the injections found from it on are parsed again, from their old trees.
-//! 4. The highlight query runs over that stretch alone, and its highlights
-//!    replace the kept ones from that point on.
+//! 1. Apply the append edit to the syntax tree and reparse it incrementally to
+//!    reuse unchanged nodes.
+//! 2. Find the start of the line that continues into the new chunk, looking
+//!    back at most `LINE_MARGIN` bytes. Start highlighting earlier if
+//!    [`first_change`] finds a change before that point.
+//! 3. Move the starting point back to include any overlapping injected layers.
+//!    Reuse earlier layers and reparse affected injections from their old
+//!    trees.
+//! 4. Run the highlight query from the new starting point and replace the
+//!    cached highlights from there on.
 //!
-//! Highlights are kept as the highlight names that cover each stretch of
-//! code, not as colors. They are turned into the colors of a theme when
-//! they are asked for, so a theme change is a lookup per stretch, not a
-//! parse.
+//! The cache stores highlight names for each range of code. Resolve them to
+//! colors on demand so changing themes takes one lookup per range instead of a
+//! new parse.
 
 use std::{
     cell::RefCell,
@@ -57,32 +54,29 @@ use super::{
     },
 };
 
-/// The most code blocks whose highlighting is kept, per thread.
+/// Maximum number of code blocks cached per thread.
 const MAX_KEPT_BLOCKS: usize = 64;
-/// The most memory the highlighting of kept code blocks takes, as
-/// [`CodeBlockHighlighter::memory`] estimates it, per thread. Past it the
-/// least recently highlighted blocks are dropped, down to the block in use.
+/// Per-thread memory limit for cached blocks. Estimate usage with
+/// [`CodeBlockHighlighter::memory`]. Over the limit, evict the least recently
+/// highlighted blocks first. Keep the block in use.
 const MAX_KEPT_MEMORY: usize = 64 * 1024 * 1024;
-/// About how many bytes the syntax trees of a byte of code take.
+/// Estimated bytes of syntax tree storage per byte of code.
 const TREE_BYTES_PER_SOURCE_BYTE: usize = 60;
-/// How long an injected layer of a block highlighted in the background is
-/// parsed before it's given up, where [`INJECTION_PARSE_TIMEOUT`] keeps a
-/// parse on the UI thread short.
+/// Maximum parse time for an injected layer during background highlighting. The
+/// UI thread uses the shorter [`INJECTION_PARSE_TIMEOUT`].
 const BACKGROUND_INJECTION_PARSE_TIMEOUT: std::time::Duration =
     std::time::Duration::from_millis(250);
-/// How far before the appended text highlighting starts again at least,
-/// which is the start of the line it continues but never more than this many
-/// bytes back.
-/// [`first_change`] finds what the reparse changed, and this keeps a margin
-/// around the edit.
+/// When text is appended, restart highlighting at least as far back as the
+/// start of the continued line, up to this many bytes. That adds a margin
+/// around the edit to the changes [`first_change`] finds in the new tree.
 const LINE_MARGIN: usize = 256;
 
-/// The highlight names covering a stretch of code, in the order they are
-/// layered. Where they disagree, a later one wins.
+/// The highlight names for a range of code in layer order. Later names take
+/// precedence.
 type NameStack = SmallVec<[HighlightName; 2]>;
 
-/// A stretch of code and the [`NameStack`] covering it, as an index into
-/// [`CodeBlockHighlighter::stacks`]. Stack 0 is empty, for no highlight.
+/// A range of code and the index of its [`NameStack`] in
+/// [`CodeBlockHighlighter::stacks`]. Stack 0 means no highlighting.
 #[derive(Debug, Clone, PartialEq)]
 struct Segment {
     range: Range<usize>,
@@ -92,18 +86,18 @@ struct Segment {
 /// The colors of [`CodeBlockHighlighter::segments`] in one theme.
 struct Resolved {
     theme: Arc<super::HighlightTheme>,
-    /// The style of each name stack, resolved when first needed.
+    /// The style for each name stack. Resolve it on first use.
     stack_styles: Vec<Option<HighlightStyle>>,
-    /// The styles of the first `styles.len()` segments, shared with the
-    /// code blocks they were handed to.
+    /// Styles for the first `styles.len()` segments. The code blocks that
+    /// received these styles share the same storage.
     styles: Arc<Vec<(Range<usize>, HighlightStyle)>>,
 }
 
-/// The highlighting of one code block, kept to be extended.
+/// Cached highlighting for a single code block that can grow as text arrives.
 pub(crate) struct CodeBlockHighlighter {
     language: Arc<CompiledLanguage>,
     parser: Parser,
-    /// The code the highlighting is for.
+    /// The source code for this block.
     source: SharedString,
     text: Rope,
     tree: Option<Tree>,
@@ -133,7 +127,7 @@ pub(crate) struct CodeBlockHighlighter {
     #[cfg(test)]
     parses: usize,
     /// The time the last append spent parsing, finding what changed,
-    /// updating the injected layers and highlighting.
+    /// updating the injected layers, and highlighting.
     #[cfg(test)]
     phases: [std::time::Duration; 4],
 }
@@ -177,7 +171,7 @@ impl CodeBlockHighlighter {
         self.text.len()
     }
 
-    /// About how much memory the trees, the text, the highlights and their
+    /// About how much memory the trees, the text, the highlights, and their
     /// styles take.
     fn memory(&self) -> usize {
         let styles = self
@@ -227,7 +221,7 @@ impl CodeBlockHighlighter {
         self.highlight_from(0);
     }
 
-    /// Highlights `code`, which extends the current source.
+    /// Highlight `code` after it extends the current source.
     fn append(&mut self, code: &SharedString) {
         self.incremental = true;
         let old_len = self.len();
@@ -292,13 +286,13 @@ impl CodeBlockHighlighter {
         )
     }
 
-    /// Brings the injected layers up to date with the tree, which is the
-    /// same as before up to `dirty`, and returns where highlighting has to
-    /// start again. That's `dirty`, or the start of a layer whose highlights
-    /// can have changed before it. `edit` is the edit the tree took, if any.
+    /// Update the injected layers after applying `edit`, if any. The tree
+    /// matches its previous version up to `dirty`. Return `dirty` as the
+    /// restart position unless a layer's highlights could change earlier. In
+    /// that case restart at the beginning of the layer.
     ///
-    /// Mirrors [`SyntaxHighlighter::compute_injection_layers`], which does
-    /// the same for a whole tree.
+    /// [`SyntaxHighlighter::compute_injection_layers`] performs the same update
+    /// for a whole tree.
     fn update_layers(&mut self, dirty: usize, edit: Option<&InputEdit>) -> usize {
         let Some(injections) = self.language.injections.clone() else {
             return dirty;
@@ -308,15 +302,16 @@ impl CodeBlockHighlighter {
             return dirty;
         };
 
-        // Injections are found again from `from`: `dirty`, moved back to the
-        // start of every layer and combined range that reaches past it, as
-        // its node may have grown or shrunk. Nothing before `dirty` changed,
-        // so a layer that ends by `from` is what a highlight from scratch
-        // would build again, unless its node now goes on past `from`: the
-        // query finds that node again, and the layer it builds supersedes
-        // the kept one (same language and start). These use the old offsets:
-        // the edit stretches a range that ends where the appended text
-        // starts, whether or not its node goes on.
+        // Find injections again starting at `from`. Begin at `dirty` and move
+        // back to include each layer or combined range that extends beyond it.
+        // Its node may have grown or shrunk.
+        //
+        // Before `dirty` the source is unchanged, so reuse layers ending by
+        // `from`. If a node now extends past `from`, the query finds it again
+        // and its new layer replaces the one with the same language and start.
+        //
+        // Use the old offsets. Appending text stretches any range ending at the
+        // insertion point even if its node stays the same size.
         let mut from = dirty;
         loop {
             let layer_starts = self
@@ -339,8 +334,8 @@ impl CodeBlockHighlighter {
         let (mut kept, replaced): (Vec<_>, Vec<_>) = std::mem::take(&mut self.layers)
             .into_iter()
             .partition(|layer| !layer.combined && layer.byte_range.end <= from);
-        // The layers of combined injections, with the ranges they were
-        // parsed over: the edit stretches a range that ends where it starts.
+        // Keep the ranges originally parsed for combined layers. The edit
+        // stretches a range ending at the insertion point.
         let (old_combined, mut replaced): (Vec<_>, Vec<_>) =
             replaced.into_iter().partition(|layer| layer.combined);
         let mut old_combined = old_combined
@@ -404,8 +399,8 @@ impl CodeBlockHighlighter {
                 .filter(|cap| Some(cap.index) == self.language.injection_content_capture_index)
                 .map(|capture| capture.node.range())
                 .collect::<Vec<_>>();
-            // A match that ends by `from` was handled before: its layer is
-            // kept, or it was skipped the same way.
+            // We already handled matches ending by `from`. We either kept the
+            // layer or skipped it for the same reason.
             if ranges.is_empty() || ranges.iter().all(|range| range.end_byte <= from) {
                 continue;
             }
@@ -547,11 +542,11 @@ impl CodeBlockHighlighter {
                     unchanged.push(old_combined.swap_remove(ix).1);
                     continue;
                 }
-                // Parsed from scratch: reparsing a combined layer from its
-                // old tree, over included ranges that changed, can recover
-                // from the errors of unfinished code differently than a parse
-                // from scratch, and the highlights then depend on how the
-                // code arrived. Its old tree still bounds what changed, below.
+                // Parse the combined layer from scratch. If the included ranges
+                // change, reusing the old tree can change how the parser
+                // recovers from unfinished code. The highlights would then
+                // depend on how the code arrived. Keep the old tree to bound
+                // the changed region below.
                 if let Some(layer) = SyntaxHighlighter::parse_injection_layer(
                     language_name,
                     highlight_query.clone(),
@@ -821,30 +816,31 @@ const SIBLING_MARGIN: usize = 2;
 /// descends through are highlighted again, at most.
 const LEVEL_MARGIN: usize = 1024;
 
-/// The first byte where `new`, a reparse of `old` after an edit at
-/// `edit_start` that `old` took, can be highlighted differently, found by
-/// comparing the trees from their roots down.
+/// Compare `old` and `new` from the roots down. Return the first byte that may
+/// need different highlighting after applying the edit at `edit_start` to `old`
+/// and reparsing.
 ///
-/// [`Tree::changed_ranges`] reports an ERROR node as changed as a whole, and
-/// error recovery often wraps the whole of unfinished code in one ERROR root,
-/// so every chunk of a long streamed block was highlighted again from the
-/// start. Here nodes match when they have the same kind, range and number of
-/// children and the edit left the old one alone. A node holding an error is
-/// compared all the way down, because error recovery parses it again and can
-/// build it differently. The first node that does not match, and the
-/// [`SIBLING_MARGIN`] siblings before it, are highlighted again. A node of
-/// the same kind and start is entered instead, to look for the first
-/// difference among its children, and the siblings before it at every level
-/// entered are highlighted again too, back to [`LEVEL_MARGIN`] before the
-/// edit, as a pattern can match a node by what a later sibling's descendant
-/// looks like.
+/// [`Tree::changed_ranges`] reports an entire ERROR node as changed. Error
+/// recovery often wraps unfinished code in one ERROR root, so relying on it
+/// would rehighlight a long block from the start after each chunk.
 ///
-/// Error recovery also turns the root, or the only child of the root, into
-/// an ERROR node and back as the code goes in and out of parsing. Those
-/// nodes have no fields to tell them by, so one of another kind is entered
-/// too, unless the query names one of the two kinds (`named`). The ERROR
-/// node holds the items a node of one child, such as a JSON array or a YAML
-/// sequence, holds in that child, so that child is entered for the
+/// Nodes match if the edit left the old node untouched and both nodes have the
+/// same kind, range, and child count. Compare every descendant of a node
+/// containing an error because recovery can rebuild the subtree differently.
+///
+/// Rehighlight the first mismatch and the preceding [`SIBLING_MARGIN`]
+/// siblings. If the nodes share a kind and start, look for the first mismatch
+/// among their children instead. At each level, include preceding siblings back
+/// to [`LEVEL_MARGIN`] before the edit. A pattern can match a node based on a
+/// later sibling's descendant.
+///
+/// Error recovery can turn the root or its only child into an ERROR node and
+/// back again. These nodes have no distinguishing fields. Compare their
+/// children even when their kinds differ unless the query names either kind
+/// (`named`).
+///
+/// An ERROR node can hold items directly that would normally appear in a single
+/// child like a JSON array or YAML sequence. Descend into that child for
 /// comparison.
 fn first_change(old: &Tree, new: &Tree, edit_start: usize, named: impl Fn(&str) -> bool) -> usize {
     /// The only child of `node`, when `other` has several.
@@ -863,8 +859,8 @@ fn first_change(old: &Tree, new: &Tree, edit_start: usize, named: impl Fn(&str) 
     let mut new = new.root_node();
     let floor = edit_start.saturating_sub(LEVEL_MARGIN);
     let mut levels_margin = usize::MAX;
-    // Whether `old` and `new` can be of different kinds and still be
-    // compared: the roots, and the only children of nodes that matched.
+    // Compare roots and only children of matching nodes even if their kinds
+    // differ.
     let mut kinds_can_differ = true;
     loop {
         if old.kind_id() != new.kind_id() {
@@ -885,8 +881,8 @@ fn first_change(old: &Tree, new: &Tree, edit_start: usize, named: impl Fn(&str) 
             return old.start_byte().min(new.start_byte()).min(levels_margin);
         }
 
-        // The first children that differ, stepping through the siblings
-        // with cursors: `Node::child` walks from the first child every time.
+        // Use cursors to find the first differing children. `Node::child`
+        // starts at the first sibling on every call.
         let mut old_cursor = old.walk();
         let mut new_cursor = new.walk();
         let mut old_children = old.children(&mut old_cursor);
@@ -967,9 +963,9 @@ fn edit_layer(layer: &mut InjectionLayer, edit: &InputEdit) {
     }
 }
 
-/// Combined injections whose ranges are parsed in groups in the background.
-/// There's one, Markdown's inline text, whose paragraphs, headings and list
-/// items parse apart from one another.
+/// Identify combined injections to parse in groups in the background. Only
+/// Markdown inline text qualifies. Its paragraphs, headings, and list items can
+/// be parsed independently.
 const GROUPED_INJECTIONS: [&str; 1] = ["markdown_inline"];
 
 /// About how many bytes of ranges a group of [`grouped_ranges`] takes.
@@ -978,11 +974,10 @@ const RANGE_GROUP_BYTES: usize = 4096;
 /// `ranges` in groups of about [`RANGE_GROUP_BYTES`], each parsed as a layer
 /// of its own.
 ///
-/// Markdown's inline text is one combined layer over every paragraph of a
-/// block, and its included ranges change with every chunk, so it was parsed
-/// again as a whole every time, 190 ms for a 200 KB block. Groups are made
-/// from the first range on, so the groups before the last stay the same as
-/// text is appended, and their layers are kept.
+/// Markdown combines inline text across all paragraphs into one layer. Each new
+/// chunk changes the included ranges. Reparsing the entire layer took 190 ms
+/// for a 200 KB block. Build groups from the first range forward so appending
+/// text preserves all but the last group and lets us reuse their layers.
 fn grouped_ranges(ranges: &[tree_sitter::Range]) -> Vec<Vec<tree_sitter::Range>> {
     let mut groups = Vec::new();
     let mut group = Vec::new();
@@ -1085,14 +1080,14 @@ thread_local! {
     static KEPT_BLOCKS: RefCell<KeptBlocks> = RefCell::default();
 }
 
-/// The highlight styles of a code block in `lang`, in `theme`. `complete`
-/// is whether the code can still grow (see [`CodeBlock::is_complete`]).
+/// Return the highlight styles for `code` in `lang` and `theme`. `complete`
+/// indicates whether the block has finished growing (see
+/// [`CodeBlock::is_complete`]).
 ///
-/// Empty for a language without a grammar. With a `waiter`, nothing is
-/// parsed or highlighted here. A language that is not compiled yet is
-/// compiled in the background, and the code is plain until then, and the
-/// code is highlighted in the background too (see [`highlight_in_background`]).
-/// Without one, it is all done here.
+/// Return empty styles for languages without a grammar. With a `waiter`, run
+/// compilation as needed and all parsing and highlighting in the background
+/// (see [`highlight_in_background`]). The code stays plain until compilation
+/// finishes. Without a waiter, do all the work here.
 ///
 /// [`CodeBlock::is_complete`]: gpui_base::text::CodeBlock::is_complete
 pub(crate) fn highlight_code_block(
@@ -1136,8 +1131,8 @@ pub(crate) fn highlight_code_block(
     })
 }
 
-/// The highlighting of a code block kept by [`highlight_in_background`],
-/// shared with the task that brings it up to date.
+/// [`highlight_in_background`] shares the stored highlights for a code block
+/// with the task that updates them.
 struct BlockJob {
     /// The [`Waiter`] domain whose executor the task runs on, so that an
     /// application's blocks are its own.
@@ -1195,10 +1190,9 @@ impl BlockJob {
                 .is_some_and(|done| Arc::ptr_eq(&done.theme, &self.theme))
     }
 
-    /// The highlights made last in the theme asked for, when only the theme
-    /// changed since and no task has the highlighter. That takes a lookup
-    /// of each stretch's colors, where a task would show the previous
-    /// theme's colors until it's done.
+    /// Recolor the last highlights if only the theme changed and no task holds
+    /// the highlighter. Look up the colors for each span now. A background task
+    /// would leave the old colors on screen until it finished.
     fn recolored(&mut self) -> Option<CodeBlockHighlights> {
         if !self.is_current() {
             return None;
@@ -1211,8 +1205,8 @@ impl BlockJob {
     }
 }
 
-/// The most bytes of a closing fence [`BackgroundBlocks::find`] looks past,
-/// for its line break, indentation and backticks or tildes.
+/// Maximum number of bytes [`BackgroundBlocks::find`] looks past to account for
+/// a closing fence's line break, indentation, and backticks or tildes.
 const MAX_FENCE_START: usize = 16;
 
 /// The code blocks [`highlight_in_background`] keeps, the most recently
@@ -1312,14 +1306,13 @@ thread_local! {
 
 /// [`highlight_code_block`] off the calling thread.
 ///
-/// A block's highlighting is kept and brought up to date by a task on
-/// `waiter`'s executor, as [`highlight_code_block`] does on the calling
-/// thread. The highlights the task made last are handed out meanwhile,
-/// pending until the task makes newer ones. While a block streams in, those
-/// are the highlights of the code before the latest chunk, which leave the
-/// chunk plain, and a block highlighted the first time has none. Chunks that
-/// arrive while the
-/// task works are taken in one go when it's done.
+/// Update the block's highlights on `waiter`'s executor.
+/// [`highlight_code_block`] can do the same work on the calling thread.
+///
+/// Return the last highlights as pending until the task finishes. The latest
+/// chunk of a streaming block stays plain and a new block has no highlights
+/// yet. Process any chunks that arrived during the task together when it
+/// finishes.
 ///
 /// A block that streamed in is highlighted once more from scratch when it's
 /// complete, so it ends up highlighted as if it arrived whole.
@@ -1403,9 +1396,8 @@ async fn bring_up_to_date(job: Arc<Mutex<BlockJob>>, waiter: Waiter) {
         };
         let highlighter = match highlighter {
             Some(mut highlighter) => {
-                // Complete code is highlighted from scratch, once: appending
-                // to it first, as a capped block shown whole would, parses it
-                // twice.
+                // Highlight complete code once from scratch. Appending first
+                // would parse it twice when expanding a capped block.
                 if complete && (highlighter.incremental || highlighter.source != code) {
                     highlighter.reset(&code);
                 } else {
@@ -1418,7 +1410,7 @@ async fn bring_up_to_date(job: Arc<Mutex<BlockJob>>, waiter: Waiter) {
         let mut highlighter = match highlighter {
             Some(highlighter) => highlighter,
             None => {
-                // No parser: the code stays plain.
+                // Leave code plain without a parser.
                 let mut job = job.lock().unwrap();
                 job.done = Some(Done {
                     code,

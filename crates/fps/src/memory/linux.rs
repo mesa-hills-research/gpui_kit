@@ -1,17 +1,17 @@
-//! Reads `RssAnon` out of `/proc/self/status`: the resident anonymous memory of
-//! this process — its heap, its thread stacks and every private mapping — and
-//! none of the files it maps.
+//! Reads `RssAnon` from `/proc/self/status`. It counts resident anonymous
+//! memory, including the heap, thread stacks, and private anonymous mappings. It
+//! excludes mapped files.
 //!
-//! `RssAnon` rather than the `Private_Dirty` of `/proc/self/smaps_rollup`, which
-//! is the closer analogue of what macOS and Windows report here. `smaps_rollup`
-//! is computed by walking every mapping in the address space under its lock,
-//! and on a windowed application — a few hundred mappings once the graphics
-//! stack is up — that measures ~425us a read against ~5us for `status`. The
-//! difference between the two counters is the process' private *file* pages:
-//! relocations, `.data`, the GOT, single-digit megabytes that do not move. A
-//! performance HUD should not take the address space lock twice a second to
-//! account for them — least of all one whose whole job is to not perturb what
-//! it measures.
+//! `Private_Dirty` in `/proc/self/smaps_rollup` is closer to the counters on
+//! macOS and Windows. But reading `smaps_rollup` locks the address space while
+//! the kernel walks every mapping. A windowed application with the graphics
+//! stack loaded has a few hundred mappings. A read took about 425 µs for
+//! `smaps_rollup` and 5 µs for `status`.
+//!
+//! `Private_Dirty` also counts private file pages for relocations, `.data`, and
+//! the GOT. Those account for a few megabytes and hardly change. Using
+//! `RssAnon` avoids taking the address space lock twice a second just to count
+//! them, which could distort the measurement.
 
 use std::fs;
 
@@ -30,8 +30,8 @@ pub(super) struct Probe {
 
 impl Probe {
     pub(super) fn new() -> Option<Self> {
-        // Doubles as the support check: a kernel that does not publish the
-        // line leaves the HUD on the resident set rather than at zero.
+        // Check that the kernel publishes this line. Otherwise the HUD falls
+        // back to the resident set instead of showing zero.
         read()?;
         Some(Self { _private: () })
     }
@@ -41,9 +41,8 @@ impl Probe {
     }
 }
 
-/// The kernel publishes the value in kibibytes, and the unit is part of the
-/// line; it is parsed as a fixed `kB` rather than read back, since every
-/// counter in this file is published in it.
+/// The kernel labels all these memory counters `kB` and reports them in
+/// kibibytes. We convert to bytes without parsing the unit.
 fn read() -> Option<u64> {
     let status = fs::read_to_string(STATUS).ok()?;
     let value = status
@@ -57,11 +56,9 @@ fn read() -> Option<u64> {
 mod tests {
     use super::*;
 
-    /// The whole point of the counter: it leaves out the file pages that make
-    /// the resident set say more about the machine's graphics stack than about
-    /// the application. On Linux this is an identity — `RssAnon` is one of the
-    /// two halves `VmRSS` is the sum of — so it can be asserted rather than
-    /// merely expected.
+    /// `RssAnon` excludes the file pages that can make the graphics stack
+    /// dominate the resident set. It's part of the sum that makes up `VmRSS`,
+    /// so we can check this relationship directly.
     #[test]
     fn anonymous_memory_is_a_part_of_the_resident_set() {
         let Some(anonymous) = read() else {

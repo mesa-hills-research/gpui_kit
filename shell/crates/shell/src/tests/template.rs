@@ -1,10 +1,7 @@
-//! `template(build)`: a description recorded once and filled per call.
-//!
-//! The behaviour these pin is the contract of `engine/quickjs/template.rs` —
-//! that a template describes exactly what the same builder chain would
-//! describe, that filling it changes values and never structure, and that the
-//! four things a template cannot hold are refused where they were written
-//! rather than baked in.
+//! Tests for `template(build)` in `engine/quickjs/template.rs`. A template records
+//! the builder chain once. Each call fills in values without changing the
+//! structure and must produce the same description as the original chain.
+//! The runtime must report invalid definitions and arguments at their source.
 
 use gpui::TestAppContext;
 
@@ -96,13 +93,9 @@ export default class Board extends View {
     );
 }
 
-/// Two calls must not share a handler, and a second render must not reuse the
-/// first render's.
-///
-/// This is the property that makes a template safe rather than the one that
-/// makes it fast: a callback belongs to the snapshot that registered it and is
-/// retired with it, so a template holding one would hand a retired id to every
-/// call that followed.
+/// Checks that every call gets a fresh handler, even within one render.
+/// Callbacks expire with the snapshot that registered them. Reusing a handler
+/// on the next render could leave the new snapshot with a retired ID.
 #[gpui::test]
 fn every_call_mints_its_own_handler(cx: &mut TestAppContext) {
     let (runtime, mut context, object) = script_object(
@@ -298,12 +291,10 @@ export default class Board extends View {
     );
 }
 
-/// What a template costs against the chain it replaces, on the panel §20.7's
-/// census measured.
-///
-/// Both boards describe the same forty rows with the same four cells and the
-/// same handler; one runs the builder for every one of them, the other grafts
-/// a structure recorded once and writes eighty values into it.
+/// Compares a template with the builder chain for the 40-row watchlist in
+/// §20.7. Both versions build four cells per row and register a click handler.
+/// The template records the row once. Each call supplies the symbol, price,
+/// percentage change, and handler.
 #[gpui::test]
 fn a_templated_panel_against_the_chain_it_replaces(cx: &mut TestAppContext) {
     const ITERATIONS: usize = 50;
@@ -322,8 +313,8 @@ fn a_templated_panel_against_the_chain_it_replaces(cx: &mut TestAppContext) {
         inline.as_secs_f64() / templated.as_secs_f64().max(f64::MIN_POSITIVE),
     );
 
-    // A smoke bound, not the reading: the printed number is release-build
-    // information and this assertion also has to hold in a debug build.
+    // Compare the order of the timings even in debug builds. Use the printed
+    // release timings to measure the speedup.
     assert!(
         templated < inline,
         "grafting a recorded structure should not cost more than describing it: \
@@ -415,7 +406,7 @@ export default class Watchlist extends View {
 }
 "#;
 
-/// A template does not have to be a row. This one is the whole view.
+/// Checks that one template can describe an entire view.
 #[gpui::test]
 fn a_whole_view_can_be_one_template(cx: &mut TestAppContext) {
     let tree = tree(
@@ -446,29 +437,20 @@ export default class Detail extends View {
     );
 }
 
-/// How much of a real panel an *automatic* template cache could reach.
+/// Estimates how much an automatic template cache could save on a quotes
+/// board. The runtime requires explicit templates, so the test compares plain
+/// functions with hand-written templates for just `label` and `muted`.
 ///
-/// Nothing in the runtime templates anything on its own yet, so this measures
-/// the ceiling by hand: the same board built twice, once with its presentation
-/// helpers as plain functions and once with the helpers a rule-following
-/// wrapper could safely template.
+/// The helpers follow the pattern in the Shell story's `ui.js`. A wrapper
+/// would need to distinguish three cases:
 ///
-/// The helper shapes are taken from the Shell story's own `ui.js`, which was
-/// written years before this question and is the closest thing here to code
-/// nobody wrote for the benchmark. Its split is the interesting part:
-///
-/// * `title`, `label`, `muted`, `rule` — one varying value handed straight to
-///   a builder call. A wrapper could template these without the author
-///   knowing.
-/// * `cell(width, options)`, `watchMarker(watched)`, `action(…, {primary})` —
-///   an argument decides *structure*, through a ternary or a `when`. A sentinel
-///   would be read and never land, which is what a wrapper must detect and
-///   fall back on.
-/// * `quoteRow` — templatable in shape, since its handler already arrives as a
-///   parameter, but it calls the helpers above, so it needs templates to nest.
-///
-/// So this measures the first group only, which is the part an automatic
-/// wrapper could take today with no authoring change and no risk.
+/// * `label` and `muted` pass a value straight to a builder method. A wrapper
+///   could use a template without changing the caller.
+/// * `cell` branches on `right`. A sentinel for that argument would control a
+///   branch instead of filling a slot. The wrapper must detect this case and
+///   fall back to the plain function.
+/// * `row` takes its handler as an argument but calls the other helpers.
+///   Templating both the row and its helpers would require nested templates.
 #[gpui::test]
 fn what_automatic_templating_of_the_safe_helpers_would_buy(cx: &mut TestAppContext) {
     const ITERATIONS: usize = 50;
@@ -494,7 +476,7 @@ fn what_automatic_templating_of_the_safe_helpers_would_buy(cx: &mut TestAppConte
     );
 }
 
-/// The story's `ui.js` shape: leaf helpers, a row that composes them, a header.
+/// A board with a header and rows built from plain helper functions.
 const BOARD_PLAIN: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button } from "gpui-base";
@@ -546,7 +528,7 @@ export default class Board extends View {
 }
 "#;
 
-/// The same board, with only the helpers a wrapper could safely take.
+/// The same board with templates for `label` and `muted`.
 const BOARD_TEMPLATED_HELPERS: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button } from "gpui-base";
@@ -602,13 +584,10 @@ export default class Board extends View {
 }
 "#;
 
-/// A state style is a detached node the operation points at by id, so grafting
-/// a template has to move that id along with everything else.
-///
-/// Nothing above catches this: every other test's template is flat, and a
-/// wrongly remapped id would not fail — it would point at whatever node landed
-/// land at that index, and the second instance would style the first one's
-/// interior.
+/// Checks that each copy of a template points to its own state style. The
+/// style lives in a detached node. When the runtime grafts the template, it
+/// must remap the node ID in the style operation. An old ID can still be valid
+/// but point into the first copy.
 #[gpui::test]
 fn a_state_style_survives_being_grafted_twice(cx: &mut TestAppContext) {
     let tree = tree(
@@ -645,7 +624,7 @@ export default class Board extends View {
     );
 }
 
-/// The same for a named slot, which is the other operation carrying a `SpecId`.
+/// Checks that the runtime also remaps the `SpecId` in a named slot.
 #[gpui::test]
 fn a_named_slot_survives_being_grafted_twice(cx: &mut TestAppContext) {
     let tree = tree(
@@ -677,14 +656,10 @@ export default class Board extends View {
     );
 }
 
-/// A body that throws must leave the description it interrupted exactly where
-/// it was.
-///
-/// Discovery swaps the arena the live render is recording into for an empty
-/// one, so a body that throws half-way through has to put the original back.
-/// If it did not, the rest of that render would be recorded into an arena that
-/// is about to be discarded, and the view would draw nothing or the wrong
-/// thing — with no error to say why.
+/// Checks that a template body can throw without disrupting the current render.
+/// Template discovery swaps in an empty arena. If the body throws, the runtime
+/// must restore the original arena or the rest of the render will go into the
+/// temporary one. Discarding it would silently lose part or all of the view.
 #[gpui::test]
 fn a_body_that_throws_leaves_the_render_it_interrupted_intact(cx: &mut TestAppContext) {
     let tree = tree(

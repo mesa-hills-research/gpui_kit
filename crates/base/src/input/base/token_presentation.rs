@@ -54,16 +54,16 @@ impl InlineTokenClickEvent {
     pub fn bounds(&self) -> Bounds<Pixels> {
         self.bounds
     }
-    /// The click that opened the token; keyboard activation reports a
-    /// keyboard click.
+    /// The click that opened the token. Keyboard activation produces a keyboard
+    /// click.
     pub fn click(&self) -> &ClickEvent {
         &self.event
     }
 }
 
-/// Hover snapshot for one atomic inline token. Hover never selects or edits;
-/// it reports pointer presence so the application can show a tooltip or run
-/// custom logic.
+/// A snapshot of pointer presence over an atomic inline token. Hovering lets
+/// the application show a tooltip or run custom logic without selecting or
+/// editing the token.
 #[derive(Clone)]
 pub struct InlineTokenHoverEvent {
     span: InlineTokenSpan,
@@ -94,10 +94,9 @@ impl InlineTokenHoverEvent {
     }
 }
 
-/// The retained hover presence: the entered span, its placed bounds, and its
-/// UTF-16 range as of entry. JavaScript string offsets shift with later edits,
-/// so an exit delivered after a change cannot recompute them from the current
-/// text and reuses these instead.
+/// Snapshot of the token span, bounds, and UTF-16 range when the pointer
+/// entered. Edits can shift JavaScript string offsets. An exit after an edit
+/// uses these saved offsets instead of recomputing them from the current text.
 #[derive(Clone)]
 pub(super) struct HoverSnapshot {
     pub(super) span: InlineTokenSpan,
@@ -184,7 +183,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     pub(crate) fn set_token_presentation(&mut self, presentation: InlineTokenPresentation) {
         self.token_presentation = presentation;
     }
-    /// Install a styled control's renderer, click listener and secrecy without
+    /// Install a styled control's renderer, click listener, and secrecy without
     /// editing or notifying the document. Not part of the supported API.
     #[doc(hidden)]
     pub fn install_token_presentation(
@@ -257,14 +256,13 @@ impl<M: InputModeKind> InputBaseState<M> {
             },
         ))
     }
-    /// The token starting at `start`, paired with the hover listener.
-    /// Disabled tokens never enter; existing hover still receives its exit.
-    /// Readonly tokens report hover.
-    /// Records and clears the retained hover snapshot used for exit
-    /// reconciliation. An exit only clears the snapshot when it belongs to the
-    /// exiting token: GPUI dispatches a newly entered token before the exit of
-    /// the token the pointer left, so an older exit must not drop the newer
-    /// token's snapshot.
+    /// Return the token at `start` and its hover listener. Read-only tokens
+    /// report hover. Disabled tokens can't receive an enter event but still
+    /// receive an exit if already hovered.
+    ///
+    /// Save the hover snapshot on entry. GPUI sends the new token's enter event
+    /// before the old token's exit. Clear the snapshot only if it belongs to
+    /// the exiting token so the old exit can't erase the new entry.
     pub(super) fn token_hover(
         &mut self,
         start: usize,

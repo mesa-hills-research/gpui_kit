@@ -1,30 +1,32 @@
 //! Suggestions for ordinary text.
 //!
-//! A [`TextareaState`] asks an application's [`SuggestionProvider`] what could
-//! complete the text at the caret, and offers the answer as a menu, as ghost
-//! text after the caret, or both. The provider owns what to suggest and in
-//! which order; the textarea owns when to ask, which answers still apply, and
-//! how the keyboard reaches them.
+//! A [`TextareaState`] asks the application's [`SuggestionProvider`] for
+//! completions at the caret. It shows them in a menu, as ghost text after the
+//! caret, or both. The provider chooses and ranks the suggestions. The textarea
+//! decides when to request them, checks whether they still apply, and handles
+//! keyboard input.
 //!
 //! # Stale answers
 //!
-//! Every request gets a fresh id and records the text revision and caret
-//! offset it was made for. An answer is offered only when it answers the
-//! newest request *and* the revision and caret are still the ones it was made
-//! for. Any edit or caret movement closes what is offered and drops the
-//! request in flight, so a slow provider can never offer suggestions for text
-//! the user has since changed.
+//! Each request has a unique id and records the current text revision and caret
+//! offset. The textarea shows only the latest response and only if both the
+//! revision and offset still match. Editing the text or moving the caret
+//! dismisses the suggestions and drops any pending request, so even a slow
+//! provider can't show outdated suggestions.
 //!
 //! # Keys
 //!
-//! While suggestions are offered the input's own keys reach them first:
-//! Up and Down move through the menu, Enter and Tab accept (each can be turned
-//! off with [`SuggestionOptions`]) and Escape dismisses. The actions in this
-//! module ([`ShowSuggestions`], [`AcceptSuggestion`], [`AcceptSuggestionWord`],
-//! [`SelectNextSuggestion`], [`SelectPreviousSuggestion`] and
-//! [`DismissSuggestions`]) have no default bindings. Bind them in the `Input`
-//! context to give suggestions keys of their own: when there is nothing for
-//! one to act on it propagates, so the key falls through to its next binding.
+//! Suggestions take precedence over the input's usual key bindings while
+//! visible. Up and Down move through the menu. Enter and Tab accept the
+//! selection and Escape dismisses the suggestions. Use [`SuggestionOptions`] to
+//! disable acceptance with either Enter or Tab independently.
+//!
+//! The actions [`ShowSuggestions`], [`AcceptSuggestion`],
+//! [`AcceptSuggestionWord`], [`SelectNextSuggestion`],
+//! [`SelectPreviousSuggestion`], and [`DismissSuggestions`] have no default
+//! bindings. Bind them in the `Input` context to assign dedicated shortcuts. If
+//! an action can't apply, it propagates so the key can trigger the next
+//! binding.
 
 use std::{
     any::Any,
@@ -69,9 +71,9 @@ actions!(
 
 /// A suggestion offered for the text at the caret.
 ///
-/// Accepting it replaces [`Self::range`] with [`Self::text`]. The menu shows
-/// [`Self::label`] and [`Self::detail`]; the inline preview shows what
-/// accepting would add after the caret.
+/// Accepting the suggestion replaces [`Self::range`] with [`Self::text`]. The
+/// menu displays [`Self::label`] and [`Self::detail`]. The inline preview shows
+/// what accepting would add after the caret.
 ///
 /// ```
 /// use gpui_base::input::Suggestion;
@@ -105,12 +107,12 @@ impl Suggestion {
         }
     }
 
-    /// The byte range of the requested text this suggestion replaces.
+    /// Sets the byte range to replace in the requested text.
     ///
-    /// It must contain the caret: a range ending at the caret replaces what
-    /// was typed of the word, and an empty range at the caret, the default,
-    /// inserts. A suggestion whose range does not contain the caret, or does
-    /// not fall on character boundaries, is not offered.
+    /// A range ending at the caret can replace the start of a word. The default
+    /// is an empty range at the caret for insertion. The textarea ignores
+    /// suggestions unless the range contains the caret and both ends fall on
+    /// character boundaries.
     pub fn with_range(mut self, range: Range<usize>) -> Self {
         self.range = Some(range);
         self
@@ -136,20 +138,21 @@ impl Suggestion {
         self
     }
 
-    /// The text accepting this suggestion inserts.
+    /// Returns the text inserted on acceptance.
     pub fn text(&self) -> &SharedString {
         &self.text
     }
 
-    /// The byte range this suggestion replaces.
+    /// Returns the byte range the suggestion replaces.
     ///
-    /// `None` until the textarea offers it; from then on it is the range the
-    /// suggestion was offered with, an empty range at the caret by default.
+    /// Returns the range set with `with_range` if supplied. Otherwise the
+    /// range starts as `None` and the textarea sets it to an empty range at
+    /// the caret when it offers the suggestion.
     pub fn range(&self) -> Option<Range<usize>> {
         self.range.clone()
     }
 
-    /// What the menu shows for this suggestion: its label, or its text.
+    /// Returns the menu label or the suggestion text if no label was supplied.
     pub fn label(&self) -> &SharedString {
         self.label.as_ref().unwrap_or(&self.text)
     }
@@ -178,8 +181,8 @@ impl fmt::Debug for Suggestion {
 }
 
 impl PartialEq for Suggestion {
-    /// Equal when they would look and act the same; application data is
-    /// compared by identity.
+    /// Suggestions are equal if they look and act alike and refer to the same
+    /// application data by identity.
     fn eq(&self, other: &Self) -> bool {
         self.text == other.text
             && self.range == other.range
@@ -213,21 +216,22 @@ pub struct SuggestionRequest {
 }
 
 impl SuggestionRequest {
-    /// The text as it stands at [`Self::revision`].
+    /// Returns the text at [`Self::revision`].
     ///
-    /// A rope shares its storage, so holding on to it costs nothing; read
-    /// windows of it rather than converting all of it to a string.
+    /// The rope shares its storage, so you can retain it without copying the
+    /// text. Read the parts you need rather than converting the whole rope to a
+    /// string.
     pub fn text(&self) -> &Rope {
         &self.text
     }
 
-    /// The caret, as a byte offset into [`Self::text`].
+    /// Returns the caret's byte offset in [`Self::text`].
     pub fn offset(&self) -> usize {
         self.offset
     }
 
-    /// The text revision this request was made for: the same count
-    /// [`TextChange::revision`] reports.
+    /// Returns the text revision at the time of the request. This is the same
+    /// count as [`TextChange::revision`].
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -240,10 +244,9 @@ impl SuggestionRequest {
 
 /// Where an edit of the text came from.
 ///
-/// A provider that learns from the text, such as word suggestions learning
-/// what the user writes, tells by this what the user wrote: typing, a
-/// suggestion the user took and a spelling correction the user chose, but not
-/// a paste, an undo or text the program set.
+/// A provider that learns from the user's writing can use the origin to
+/// distinguish typed text, accepted suggestions, and chosen spelling corrections
+/// from pastes, undo, and programmatic changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EditOrigin {
@@ -259,8 +262,8 @@ pub enum EditOrigin {
     Pasted,
     /// Undo or redo.
     History,
-    /// Anything else: text the program set or inserted, such as with
-    /// `set_value`, and editing commands that rewrite text.
+    /// Any other edit, including text the program sets or inserts with methods
+    /// such as `set_value` and editing commands that rewrite text.
     Program,
 }
 
@@ -320,17 +323,17 @@ impl TextChange {
 
 /// Supplies the suggestions a [`TextareaState`] offers.
 ///
-/// The provider decides what to suggest and in which order; the textarea
-/// shows the items in the order given. Every method is called on the main
-/// thread while the textarea is being updated, so a provider must not read or
-/// update the textarea's entity: what it needs arrives as arguments.
+/// The provider chooses the suggestions and the textarea displays them in the
+/// order supplied. All methods run on the main thread during a textarea update.
+/// Use the arguments provided. The provider must not read or update the
+/// textarea's entity.
 pub trait SuggestionProvider {
     /// Returns suggestions for the text at the request's caret.
     ///
-    /// A task that is ready when returned is offered in the same update, so
-    /// a synchronous provider never shows a frame without its answer. A
-    /// pending one is awaited and its answer dropped if the text or caret
-    /// changed meanwhile. An error is logged and offers nothing.
+    /// If the task is ready, the textarea shows the suggestions in the same
+    /// update without an intervening frame. Otherwise it waits for the result
+    /// and discards it if the text or caret changed. On error, it logs the
+    /// error and offers no suggestions.
     fn suggestions(
         &self,
         request: &SuggestionRequest,
@@ -354,12 +357,12 @@ pub trait SuggestionProvider {
         Duration::ZERO
     }
 
-    /// Hears about every change to the text, so the provider can keep its
-    /// own model of it current without copying the whole text.
+    /// Receive each text change so the provider can update its model without
+    /// copying the entire text.
     ///
-    /// Changes made before the provider was installed are not reported: it
-    /// starts from the text the textarea held then. Edits are batched per
-    /// update and always reported before the next request.
+    /// The provider starts with the current text when installed. It receives no
+    /// earlier edits. The textarea batches edits by update and reports them
+    /// before the next request.
     fn did_change(&self, change: &TextChange, cx: &mut App) {
         _ = (change, cx);
     }
@@ -369,17 +372,18 @@ pub trait SuggestionProvider {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum SuggestionEvent {
-    /// A suggestion was inserted. `partial` when only its next word was,
-    /// through [`AcceptSuggestionWord`]; the rest stays offered.
+    /// A suggestion was inserted. `partial` is true when
+    /// [`AcceptSuggestionWord`] inserted only the next word. The rest remains
+    /// available.
     Accepted {
         suggestion: Suggestion,
         partial: bool,
     },
-    /// The user closed the suggestions without accepting one, through Escape
-    /// or [`DismissSuggestions`]. Carries the suggestion that was selected.
+    /// The user pressed Escape or invoked [`DismissSuggestions`] without
+    /// accepting a suggestion. The event carries the selected suggestion.
     ///
-    /// Suggestions that typing, moving the caret or losing focus replace or
-    /// close are not dismissed: the user went on without them.
+    /// Typing, moving the caret, or losing focus can replace or close
+    /// suggestions without emitting a dismissal event.
     Dismissed { suggestion: Suggestion },
 }
 
@@ -412,42 +416,41 @@ impl Default for SuggestionOptions {
 }
 
 impl SuggestionOptions {
-    /// Whether suggestions are listed in a menu under the word being
-    /// completed. Default: `true`.
+    /// Sets whether to list suggestions in a menu below the current word.
+    /// Defaults to `true`.
     pub fn menu(mut self, menu: bool) -> Self {
         self.menu = menu;
         self
     }
 
-    /// Whether the selected suggestion is previewed as ghost text after the
-    /// caret. Default: `false`.
+    /// Sets whether to preview the selection as ghost text after the caret.
+    /// Defaults to `false`.
     ///
-    /// Only a suggestion that continues the text before the caret has a
-    /// preview: one that rewrites what was typed shows in the menu alone.
+    /// The preview appears only for suggestions that continue the text before
+    /// the caret. Suggestions that replace typed text appear only in the menu.
     pub fn inline(mut self, inline: bool) -> Self {
         self.inline = inline;
         self
     }
 
-    /// Whether Enter accepts the selected suggestion while the menu is open.
-    /// Default: `true`.
+    /// Sets whether Enter accepts the selected suggestion while the menu is
+    /// open. Defaults to `true`.
     ///
-    /// Enter never accepts a suggestion offered only inline: it inserts a
-    /// newline, which leaves the suggestion behind.
+    /// For an inline-only suggestion, Enter inserts a newline and dismisses the
+    /// suggestion instead.
     pub fn accept_on_enter(mut self, accept_on_enter: bool) -> Self {
         self.accept_on_enter = accept_on_enter;
         self
     }
 
-    /// Whether Tab accepts the selected suggestion. Default: `true`.
+    /// Sets whether Tab accepts the selected suggestion. Defaults to `true`.
     pub fn accept_on_tab(mut self, accept_on_tab: bool) -> Self {
         self.accept_on_tab = accept_on_tab;
         self
     }
 }
 
-/// A textarea's suggestion session: the provider, what is offered, and the
-/// request in flight.
+/// A textarea's suggestion provider, current offers, and pending request.
 pub(crate) struct Suggestions {
     provider: Option<Rc<dyn SuggestionProvider>>,
     options: SuggestionOptions,
@@ -510,17 +513,18 @@ impl Suggestions {
     }
 }
 
-/// The part of `remainder` that [`AcceptSuggestionWord`] takes: leading
-/// whitespace, then one word, or one other character. `before` is the
-/// character before the caret, the one `remainder` continues from.
+/// [`AcceptSuggestionWord`] takes leading whitespace from `remainder` followed
+/// by one word or one other character. `before` is the character immediately
+/// before the caret.
 ///
-/// A word is letters, digits and `_`, plus an apostrophe (`'` or `’`) between
-/// two letters, so "don't" and "I’m" are one word each, as they are to the
-/// Unicode word boundaries (UAX #29) that Ctrl+Right follows and to most text
-/// fields. UAX #29 also joins two letters across a `.` or a `:`, which would
-/// take `self.value` or `key:value` in one press, and digits across a `.` or
-/// a `,`. Those still split here: contractions come whole, and code comes a
-/// name at a time.
+/// Words consist of letters, digits, and `_`. An apostrophe (`'` or `’`)
+/// between letters stays in the word, so "don't" and "I’m" each count as one
+/// word. This matches most text fields and the Unicode word boundaries (UAX
+/// #29) used by Ctrl+Right.
+///
+/// UAX #29 also joins letters across `.` or `:` and digits across `.` or `,`.
+/// Here those punctuation marks split the text so users can accept `self.value`
+/// or `key:value` one name at a time.
 fn next_word(before: Option<char>, remainder: &str) -> &str {
     let start = remainder.len() - remainder.trim_start().len();
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
@@ -578,15 +582,15 @@ impl TextareaState {
         self.extras.suggestions.options = options;
     }
 
-    /// The text revision: a count that increases with every change to the
-    /// text. [`SuggestionRequest::revision`] and [`TextChange::revision`]
-    /// report the same count.
+    /// Returns the text revision. It increases with every text change.
+    /// [`SuggestionRequest::revision`] and [`TextChange::revision`] report the
+    /// same count.
     pub fn revision(&self) -> u64 {
         self.document_revision
     }
 
-    /// The suggestions offered now, in the provider's order. Empty when none
-    /// are.
+    /// Returns the current suggestions in the provider's order or an empty
+    /// slice if there are none.
     pub fn suggestions(&self) -> &[Suggestion] {
         &self.extras.suggestions.items
     }
@@ -693,9 +697,8 @@ impl TextareaState {
 
     /// Close whatever is offered and drop the request in flight.
     ///
-    /// This is what an edit, a caret movement or losing focus does: the
-    /// suggestions are left behind rather than dismissed, so there is no
-    /// event.
+    /// Editing, moving the caret, or losing focus closes suggestions without a
+    /// dismissal event.
     pub(crate) fn close_suggestions(&mut self, cx: &mut Context<Self>) {
         let suggestions = &mut self.extras.suggestions;
         suggestions.cancel_request();
@@ -728,8 +731,8 @@ impl TextareaState {
             text,
             origin: self.edit_origin,
         });
-        // The edit is still being applied: its revision is counted after this
-        // returns. Report it once the whole update is done.
+        // The revision advances after this call returns. Wait for the update to
+        // finish before reporting the edit.
         if !suggestions.flush_scheduled {
             suggestions.flush_scheduled = true;
             let state = cx.weak_entity();
@@ -784,9 +787,8 @@ impl TextareaState {
         self.request_suggestions(trigger, provider.debounce(), window, cx);
     }
 
-    /// Whether the caret is somewhere suggestions can be offered: one
-    /// collapsed cursor, no IME composition, no tentative text, and text the
-    /// user may change.
+    /// Suggestions require editable text and a single caret with no selection.
+    /// An active IME composition or tentative text prevents suggestions.
     fn accepts_suggestions(&self) -> bool {
         self.is_editable()
             && self.selections.is_single()
@@ -873,7 +875,6 @@ impl TextareaState {
         {
             return;
         }
-        // Answered: nothing is in flight any more.
         self.extras.suggestions.task = Task::ready(());
         let items = answer.unwrap_or_else(|error| {
             tracing::warn!("suggestion provider failed: {error:#}");
@@ -992,8 +993,8 @@ impl TextareaState {
 
         let partial = word.is_some();
         if partial {
-            // The edit closed the suggestion; offer the rest of it again, still
-            // replacing from where it started.
+            // The edit closed the suggestion. Offer the rest again using the
+            // original replacement start.
             let start = suggestion
                 .range
                 .as_ref()
@@ -1060,8 +1061,8 @@ impl TextareaState {
         self.extras.suggestions.ghost.is_some()
     }
 
-    /// Where the menu is anchored: the start of the selected suggestion's
-    /// range, so the menu lines up with the word it completes.
+    /// Anchor the menu at the start of the selected suggestion's range to line
+    /// it up with the word being completed.
     pub(crate) fn suggestion_anchor(&self) -> Option<usize> {
         let suggestions = &self.extras.suggestions;
         if !suggestions.is_menu_open() {
@@ -1457,15 +1458,14 @@ mod tests {
         assert_eq!(presses(Some('<'), "'a>"), ["'", "a", ">"]);
         assert_eq!(presses(None, "'static"), ["'", "static"]);
 
-        // A byte literal has a letter on each side of its first quote, the
-        // same shape as "I'm" or "y'all", and the text's language is unknown
-        // here. So it goes as Ctrl+Right takes it: `b'x`, then the closing
-        // quote.
+        // Like "I'm" or "y'all", a byte literal has letters on either side of
+        // the first quote. Without knowing the language, use the same boundary
+        // as Ctrl+Right. Take `b'x` first and then the closing quote.
         assert_eq!(presses(None, "b'x'"), ["b'x", "'"]);
     }
 
-    /// Typing asks the provider and opens the menu with its answer, in its
-    /// order; Down then Enter inserts the second suggestion, once.
+    /// Typing opens a menu in the order supplied by the provider. Down followed
+    /// by Enter inserts the second suggestion exactly once.
     #[gpui::test]
     fn typing_opens_the_menu_and_enter_accepts_the_selection(cx: &mut TestAppContext) {
         let provider = Rc::new(WordProvider::new(&["help", "hello", "helium"]));
@@ -1498,8 +1498,8 @@ mod tests {
         assert_eq!(test.value(), "hello");
     }
 
-    /// Up and Down wrap around the menu, and Escape dismisses it with the
-    /// selection; a second Escape has nothing to dismiss.
+    /// Up and Down wrap around the menu. Escape dismisses it with the selected
+    /// suggestion. A second Escape has nothing to dismiss.
     #[gpui::test]
     fn escape_dismisses_with_the_selected_suggestion(cx: &mut TestAppContext) {
         let provider = Rc::new(WordProvider::new(&["help", "hello", "helium"]));
@@ -1547,8 +1547,8 @@ mod tests {
         assert!((menu.left() - caret.left()).abs() < px(1.));
     }
 
-    /// An answer for text the user has since changed is never shown: typing on
-    /// drops the request in flight, and only the newest answer is offered.
+    /// Typing again cancels the pending request. Only the latest reply should
+    /// appear.
     #[gpui::test]
     fn an_answer_for_older_text_is_dropped(cx: &mut TestAppContext) {
         let provider = Rc::new(WordProvider {
@@ -1578,9 +1578,8 @@ mod tests {
         assert!(test.take_events().is_empty());
     }
 
-    /// The answer itself is checked as well: one whose request no longer
-    /// matches the text revision or the caret is not offered, whatever
-    /// delivered it.
+    /// Even if a reply arrives, ignore it if the text revision or caret
+    /// position changed after the request.
     #[gpui::test]
     fn an_answer_is_checked_against_revision_and_caret(cx: &mut TestAppContext) {
         let mut test = Test::new(cx, Some(Rc::new(WordProvider::new(&[]))), menu());
@@ -1668,8 +1667,9 @@ mod tests {
         assert_eq!(test.value(), "hey");
     }
 
-    /// Each edit the provider hears says where it came from: typing, a taken
-    /// suggestion, a paste, undo, a spelling correction and the program.
+    /// Each reported edit identifies its source. This can be typing, an
+    /// accepted suggestion, a paste, undo, a spelling correction, or the
+    /// program.
     #[gpui::test]
     fn edits_say_where_they_came_from(cx: &mut TestAppContext) {
         use EditOrigin::{Correction, History, Pasted, Program, Suggestion, Typed};
@@ -1901,8 +1901,8 @@ mod tests {
         assert_eq!(test.take_events().len(), 1);
     }
 
-    /// Clicking a suggestion accepts it; pressing anywhere else closes the menu
-    /// without dismissing it.
+    /// Clicking a suggestion accepts it. Pressing elsewhere closes the menu
+    /// without a dismissal event.
     #[gpui::test]
     fn the_pointer_accepts_and_closes(cx: &mut TestAppContext) {
         let provider = Rc::new(WordProvider::new(&["help", "hello", "helium"]));
@@ -2171,7 +2171,7 @@ mod tests {
         assert_eq!(rows(&mut test), 1);
     }
 
-    /// Several cursors, a selection or a readonly textarea offer nothing.
+    /// Several cursors, a selection, or a readonly textarea offer nothing.
     #[gpui::test]
     fn suggestions_need_one_caret_in_editable_text(cx: &mut TestAppContext) {
         let provider = Rc::new(WordProvider::new(&["hello"]));

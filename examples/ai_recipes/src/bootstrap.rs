@@ -9,7 +9,7 @@ pub fn run() {
         .run(|cx| {
             gpui_kit::init(cx);
             // The window's root view is a `Root` wrapping the view, which
-            // renders dialogs, sheets and notifications above it.
+            // renders dialogs, sheets, and notifications above it.
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
                 cx.new(|_| BootstrapView)
             })

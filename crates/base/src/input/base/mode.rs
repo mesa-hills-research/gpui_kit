@@ -20,11 +20,9 @@ pub(crate) struct HighlighterUpdate<'a> {
     pub(super) force: bool,
 }
 
-/// How the input lays its text out: rows, growth, and the code-editor extras.
-///
-/// This does not say what *kind* of input this is — that is fixed at the type
-/// level by [`crate::input::InputModeKind`], and asking it here is what used to
-/// let the two disagree.
+/// Row count, growth, and editor-specific layout options.
+/// [`crate::input::InputModeKind`] fixes the kind of input at the type level so
+/// layout and input kind can't disagree.
 #[derive(Clone)]
 pub(crate) enum LayoutMode {
     /// A plain text input mode.
@@ -72,7 +70,7 @@ impl LayoutMode {
 
     /// Create a code editor input mode with default settings.
     ///
-    /// Starts with no language; the state sets one through its own builder.
+    /// The state's builder sets the language. Initially there's none.
     pub(super) fn code_editor(language: EditorLanguage) -> Self {
         LayoutMode::CodeEditor {
             rows: 2,
@@ -221,9 +219,9 @@ impl LayoutMode {
 
     /// Grow the row count to fit the content.
     ///
-    /// Callers gate this on the input being multi-line; a single-line field
-    /// keeps its one row. Only auto grow follows the content: in the other
-    /// modes `rows` is the configured height.
+    /// Callers use this only for multiline inputs. A single-line field keeps
+    /// its one row. Only auto-grow mode adjusts `rows` to the content. Other
+    /// modes use the configured height.
     pub(super) fn update_auto_grow(&mut self, display_map: &DisplayMap) {
         if !self.is_auto_grow() {
             return;
@@ -232,7 +230,7 @@ impl LayoutMode {
         self.set_rows(wrapped_lines);
     }
 
-    /// At least 1 row be return.
+    /// Returns at least one row.
     pub(super) fn rows(&self) -> usize {
         match self {
             LayoutMode::PlainText { rows, .. } => *rows,
@@ -242,7 +240,7 @@ impl LayoutMode {
         .max(1)
     }
 
-    /// At least 1 row be return.
+    /// Returns at least one row.
     #[allow(unused)]
     pub(super) fn min_rows(&self) -> usize {
         match self {
@@ -394,8 +392,8 @@ fn ensure_highlighter(
 
 /// Builds the tree-sitter edit for a text replacement.
 ///
-/// Byte offsets and positions for `start`/`old_end` come from `old_text`;
-/// `new_end` byte/position come from the post-edit `text`.
+/// Compute the byte offsets and positions for `start` and `old_end` from
+/// `old_text`. Use the edited `text` for `new_end`.
 pub(super) fn replacement_input_edit(
     old_text: &Rope,
     new_text: &Rope,

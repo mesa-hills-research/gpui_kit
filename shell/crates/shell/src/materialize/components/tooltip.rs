@@ -1,48 +1,31 @@
-//! `tooltip(text)` — the hover label, and the reason the trigger is written
-//! here rather than taken from base.
+//! `tooltip(text)` connects a trigger to the tooltip layer in
+//! [`crate::root::ShellRoot`]. The component crate provides a trigger for its
+//! own `Root`, so the shell needs a separate one.
 //!
-//! Base ships the two ends of a tooltip and nothing that joins them.
-//! [`gpui_base::Tooltip`] is the popup box — `div().role(Role::Tooltip)`, with
-//! no color, no box and no position of its own — and
-//! [`gpui_base::TooltipOverlay`] is the per-window layer that shows one, with
-//! the show delay, the grace period between two triggers, the deferred paint
-//! above every other layer and the window-edge clamping already inside it.
-//! What base has no part of is the *trigger*: `gpui-component` writes that
-//! itself, in `crates/component/src/tooltip.rs`, against its own `Root`.
-//! [`crate::root::ShellRoot`] is a different root, so the shell writes it once
-//! more, here.
+//! [`gpui_base::Tooltip`] provides the tooltip role. The per-window
+//! [`gpui_base::TooltipOverlay`] handles the delay, grace period between
+//! triggers, deferred painting above other layers, and window edges.
 //!
-//! The trigger is three listeners and a [`TooltipTrigger`]. Prepaint records
-//! the box the popup is anchored to — the overlay is a sibling of the whole
-//! content tree and has no other way to learn where the trigger is. Hover asks
-//! the overlay to show or to hide, naming the trigger, because GPUI can report
-//! the pointer entering the next trigger before it leaves this one. A press
-//! dismisses, because a label explaining a button should not still be up
-//! while the button is being used.
+//! Three listeners share a [`TooltipTrigger`]:
 //!
-//! # Why the content is a Rust view rather than a script one
+//! * Prepaint records the bounds. The overlay is a sibling of the content tree
+//!   and cannot find the trigger's position itself.
+//! * Hover requests a show or hide by trigger id. GPUI may report entry into
+//!   the next trigger before exit from this one.
+//! * A press dismisses the tooltip.
 //!
-//! `TooltipRequest`'s builder is `Rc<dyn Fn(&mut Window, &mut App) -> AnyView>`
-//! and the overlay calls it on *every frame the tooltip is up*. A script
-//! closure in that slot would be the first content in the shell to outlive the
-//! render that described it and then be re-entered once a frame — the VM back
-//! on the frame path, which is the one thing the snapshot exists to prevent.
+//! # Content
 //!
-//! So the bound form takes a string, and what it puts on screen is
-//! [`TooltipLabel`]: one small view, built when the pointer arrives and cloned
-//! by every frame after it. That covers what tooltips are actually for — the
-//! name of an icon-only button — for no script cost at all.
-//!
-//! A `tooltip(() => Element)` form is possible over the same overlay and is
-//! deliberately left for later.
+//! The overlay calls the `TooltipRequest` builder on every visible frame. A
+//! script closure would therefore enter the VM on each frame. Instead the
+//! shell creates a [`TooltipLabel`] from the text on pointer entry and clones
+//! the view handle for subsequent frames.
 //!
 //! # Placement
 //!
-//! `TooltipRequest` offers `placement` and nothing else: `TooltipPositioner`
-//! nails the window margin to 4px and never reaches the shared positioner's
-//! `align` or `offset`. Nothing here invents the two base does not have, and
-//! the first bound form does not expose the one it does — a script that needs
-//! to choose a side is the case for adding it, not a reason to guess now.
+//! `TooltipPositioner` uses a 4px window margin. `TooltipRequest` supports
+//! `placement` but not `align` or `offset`. The script API does not expose
+//! placement.
 
 use gpui::{
     AppContext as _, Context, IntoElement, MouseButton, ParentElement, Render, SharedString,
@@ -52,13 +35,9 @@ use gpui_base::{ElementExt as _, Theme, Tooltip, TooltipRequest, TooltipTrigger}
 
 use crate::{materialize::Behavior, root::ShellRoot, spec::Component};
 
-/// The view a string tooltip is shown as.
-///
-/// Base's `Tooltip` carries the role and nothing else, which is the boundary
-/// working as intended: the box, the palette and the spacing are the
-/// application's, and for a script application the shell is the application.
-/// The tokens are read in `render` rather than captured at construction so that
-/// a tooltip left up across a theme switch repaints in the new palette.
+/// The view for a text tooltip. Base supplies the role. The shell sets the
+/// box, colors, and spacing. Read the theme tokens during `render` so a
+/// visible tooltip updates when the theme changes.
 struct TooltipLabel {
     text: SharedString,
 }
@@ -69,9 +48,8 @@ impl Render for TooltipLabel {
         let (colors, radius, spacing) = (tokens.colors, tokens.radius, tokens.spacing);
 
         Tooltip::new("shell-tooltip")
-            // The positioner puts the box against the trigger; this is the gap
-            // between the two, and it belongs to the content because the
-            // positioner has no spacing of its own.
+            // The positioner places the box against the trigger. Add the gap
+            // to the content.
             .m(spacing.xs)
             .px(spacing.sm)
             .py(spacing.xxs)
@@ -85,11 +63,8 @@ impl Render for TooltipLabel {
     }
 }
 
-/// Wires the hover trigger, when the script asked for one.
-///
-/// Takes the whole [`Behavior`] rather than the text so that an element with no
-/// `tooltip` pays nothing, since the listeners, the prepaint canvas and the
-/// trigger are all built only on the branch that has something to show.
+/// Installs the hover trigger if [`Behavior`] includes tooltip text. Otherwise
+/// skip the listeners, prepaint canvas, and trigger.
 pub(in crate::materialize) fn with_tooltip<E>(element: E, behavior: &Behavior) -> E
 where
     E: StatefulInteractiveElement + ParentElement,
@@ -109,9 +84,7 @@ where
         })
         .on_hover(move |hovered, window, cx| {
             let Some(overlay) = ShellRoot::tooltip_overlay(window, cx) else {
-                // No overlay layer means the window's first view is not a
-                // `ShellRoot`, which is a host wiring mistake rather than a
-                // script one — and one the window announces loudly elsewhere.
+                // The host hasn't mounted a `ShellRoot` as the window root.
                 return;
             };
             if !*hovered {
@@ -121,31 +94,26 @@ where
                 return;
             }
 
-            // Built here, not in the builder closure: the overlay calls that
-            // closure once per frame, so constructing the view inside it would
-            // create — and strand — a fresh entity on every frame the tooltip
-            // is up.
+            // Create one label on hover. The overlay calls its builder on
+            // every frame, so creating the view inside it would allocate a new
+            // entity each time.
             let label = cx.new(|_| TooltipLabel { text: text.clone() });
             let request = TooltipRequest::for_trigger(&trigger, move |_, _| label.clone().into());
             overlay.update(cx, |overlay, cx| overlay.request_show(request, window, cx));
         })
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             if let Some(overlay) = ShellRoot::tooltip_overlay(window, cx) {
-                // `hide`, not `request_hide`: the grace period exists so that
-                // moving between two triggers does not flash, and a press is
-                // not that. The label has served its purpose the moment the
-                // control is used.
+                // Hide immediately on press. The grace period in
+                // `request_hide` prevents flicker when moving between
+                // triggers.
                 overlay.update(cx, |overlay, cx| overlay.hide(cx));
             }
         })
 }
 
-/// Reports a `tooltip` on a component that cannot carry the listeners.
-///
-/// Called once from [`materialize_node`](crate::materialize), which is the last
-/// place the component and its behavior are together, rather than from each
-/// component that does not support it — the list of those is every component
-/// there is, and it grows with each one bound.
+/// Warns about unsupported tooltips in
+/// [`materialize_node`](crate::materialize) while the component and its
+/// behavior are both available.
 pub(in crate::materialize) fn warn_unhonoured_tooltip(component: &Component, behavior: &Behavior) {
     if behavior.tooltip.is_none() || honours_tooltip(component) {
         return;
@@ -158,11 +126,8 @@ pub(in crate::materialize) fn warn_unhonoured_tooltip(component: &Component, beh
     );
 }
 
-/// The components [`with_tooltip`] is applied to.
-///
-/// Kept to the two that cover the case: a `Button`, which is what an icon-only
-/// control is, and a plain element, which is how a script gives one to anything
-/// else. Widening this is adding one call per component, not a new mechanism.
+/// Returns whether the shell calls [`with_tooltip`] for this component. Use a
+/// `Button` for an icon-only control or a plain wrapper for other elements.
 fn honours_tooltip(component: &Component) -> bool {
     matches!(
         component,

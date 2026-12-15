@@ -1,15 +1,13 @@
 //! A long fenced code block in a Markdown `TextView`.
 //!
-//! The streaming benchmarks append 40 bytes per iteration, the way a model
-//! streams an answer, let the background Markdown parse land and draw the
-//! frame that shows them, so the window draw times are the UI-thread cost of
-//! highlighting, laying out and painting a chunk. The redraw
-//! benchmark draws the finished block again, as every frame of a window
-//! that shows it does.
+//! Each streaming iteration appends 40 bytes, waits for the background Markdown
+//! parse, and draws the updated frame. The window draw time measures the UI
+//! thread's work to highlight, lay out, and paint a chunk. The redraw benchmark
+//! repaints a finished block instead.
 //!
-//! The code, Rust items with nested bodies and flat Python whose root holds a
-//! node for every line, is generated the same way every time, so the numbers
-//! can be compared across commits.
+//! Each run generates the same code so results are comparable across commits.
+//! Rust items have nested bodies. The Python code is flat, with one node per
+//! line under the root.
 //!
 //! Run with `cargo bench -p mhr-gpui-kit-component --features
 //! tree-sitter-rust,tree-sitter-python --bench code_block_stream`.
@@ -20,7 +18,7 @@ use gpui::{
 };
 use gpui_component::text::{TextView, TextViewState};
 
-/// About 450 KB of code in `lang`, Rust or Python.
+/// Generates about 450 KB of Rust or Python code.
 fn source(lang: &str) -> String {
     let mut code = String::new();
     if lang == "rust" {
@@ -153,7 +151,7 @@ fn stream_rust_block_200kb(cx: &mut BenchAppContext) {
     stream_block("rust", 200, None, cx);
 }
 
-/// The 200 KB block showing its first 40 lines.
+/// Streams a 200 KB block with only its first 40 lines visible.
 #[gpui::bench]
 fn stream_rust_block_200kb_capped(cx: &mut BenchAppContext) {
     stream_block("rust", 200, Some(40), cx);
@@ -164,7 +162,7 @@ fn stream_python_block_200kb(cx: &mut BenchAppContext) {
     stream_block("python", 200, None, cx);
 }
 
-/// The 200 KB block showing its first 40 lines.
+/// Streams a 200 KB block with only its first 40 lines visible.
 #[gpui::bench]
 fn stream_python_block_200kb_capped(cx: &mut BenchAppContext) {
     stream_block("python", 200, Some(40), cx);

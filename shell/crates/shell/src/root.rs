@@ -1,16 +1,14 @@
-//! The window-level overlay host.
+//! Window overlays and their stacking and dismissal order.
 //!
-//! `gpui-base` ships the overlay *parts* — [`Dialog`] and [`Sheet`] each build
-//! their own viewport-sized host, [`ToastManager`] and [`ToastStackState`] own
-//! stacking geometry and lifecycle, [`gpui_base::FocusTrapElement`] owns focus
-//! trapping — but nothing in Base decides what happens when two of them are
-//! open at once. [`ShellRoot`] is that decision, and it is the only reason this
-//! module exists: it is a stacking order plus a dismissal order, with the
-//! smallest presentation that makes them visible.
+//! `gpui-base` provides the overlay components. [`Dialog`] and [`Sheet`] each
+//! create a viewport-sized host. [`ToastManager`] and [`ToastStackState`]
+//! manage the toast stack and its lifecycle. [`gpui_base::FocusTrapElement`]
+//! keeps focus inside an overlay.
 //!
-//! It is deliberately not `gpui_component::Root`. The shell binds to
-//! `gpui-base` only (see `docs/gpui-shell.md` §4.2), so the equivalent
-//! host has to be written here rather than reused.
+//! [`ShellRoot`] determines how these components interact when several are
+//! open and supplies their basic styling. The shell depends only on
+//! `gpui-base`, so it cannot use `gpui_component::Root` (see
+//! `docs/gpui-shell.md` §4.2).
 
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
@@ -34,102 +32,89 @@ use crate::{scope, view::ScriptView};
 
 actions!(shell_root, [Tab, TabPrev, Copy]);
 
-/// The key context the root installs. Overlay hosts add their own contexts
-/// (`Dialog`, `Sheet`) below this one, so a binding declared here is reachable
-/// from inside an overlay while an overlay binding is not reachable outside it.
+/// Overlays nest their key contexts (`Dialog`, `Sheet`) under the root. Root
+/// bindings work in overlays, but overlay bindings apply only inside the
+/// overlay.
 const CONTEXT: &str = "ShellRoot";
 
-/// How often the toast lifecycle clock is advanced.
-///
-/// Toast timeouts are wall-clock, not frame-driven, so they have to be sampled;
-/// 50ms is below the threshold where a dismissal reads as late and far above
-/// the cost of one comparison per mounted toast.
+/// Check toast deadlines against elapsed time every 50 ms, independently of
+/// the frame rate.
 const TOAST_TICK: Duration = Duration::from_millis(50);
 
 /// How many active toasts are mounted at once. Older toasts stay in the manager
 /// and reappear as newer ones leave, so a burst is throttled rather than lost.
 const TOAST_VISIBLE_LIMIT: usize = 3;
 
-/// Paint priority of the toast layer.
-///
-/// Above [`POPUP_PRIORITY`] because a toast reports the outcome of the action
-/// the user just took, and an open dropdown or dialog is exactly the situation
-/// where that outcome matters most. It is the one layer that is never occluded.
+/// Paint priority of the toast layer. Keeping it above [`POPUP_PRIORITY`] lets
+/// the user see the result of an action even with a dropdown open.
 const TOAST_PRIORITY: usize = POPUP_PRIORITY + 1;
 
-/// Width of the toast column. The single geometric constant in this module:
-/// toasts are anchored to a viewport corner, so unlike every other overlay here
-/// they cannot take their measure from their content or from the viewport.
+/// Toasts occupy a fixed-width column in a corner of the viewport.
 const TOAST_WIDTH: gpui::Pixels = px(320.);
 
-/// The window-level overlay host: content, one sheet, a dialog stack, toasts.
+/// The root view of a shell window. It hosts the content, one sheet, a
+/// dialog stack, and toasts.
 ///
-/// The first view of a shell window is always a `ShellRoot`, the same way the
-/// first view of a `gpui-component` window is always a `Root`. Scripts reach it
-/// through [`ShellRoot::update`], never by constructing overlays themselves.
+/// Every shell window starts with a `ShellRoot` just as every `gpui-component`
+/// window starts with a `Root`. Scripts use [`ShellRoot::update`] to access
+/// the root instead of constructing overlays themselves.
 ///
 /// # Stacking order
 ///
-/// Painted back to front, each layer above the one before it:
+/// Overlays paint from back to front:
 ///
-/// 1. **Content** — the script's root view.
-/// 2. **Sheet** — at most one, anchored to a viewport edge. A sheet is a
-///    *place* in the window, so it sits below the dialog stack: a dialog raised
-///    from inside a sheet must be readable, and a sheet raised under a dialog
-///    must not cover it.
-/// 3. **Dialog stack** — in open order, oldest at the bottom. Each dialog is
-///    deferred at `10 + index`, so a later dialog always paints over an earlier
-///    one regardless of the order the elements were built in.
-/// 4. **Toasts** — above the overlay stack, at the root's toast priority.
-/// 5. **Tooltip** — one layer, always topmost. Base defers it above every
-///    priority the root uses, so it is the one layer whose order is not the
-///    root's to choose.
+/// 1. The script's root view provides the window content.
+/// 2. A window has at most one sheet. It attaches to a viewport edge and
+///    stays below every dialog even if opened later. A dialog opened from
+///    the sheet remains visible.
+/// 3. Dialogs stack in the order they opened, oldest first. Each dialog
+///    defers painting at priority `10 + index` so a later dialog always
+///    appears above earlier ones regardless of element construction order.
+/// 4. Toasts appear above the overlay stack at the root's toast priority.
+/// 5. Base defers the single tooltip layer above all the root's priorities.
+///    The root cannot change its position in the stack.
 ///
-/// Only the topmost dialog draws a backdrop. A stack of three dialogs dims the
-/// window once, not three times, and the single backdrop is what separates the
-/// live dialog from the inert ones behind it.
+/// Only the topmost dialog draws a backdrop. Even three dialogs dim the window
+/// just once. The backdrop separates the active dialog from the inactive ones
+/// behind it.
 ///
 /// # Dismissal order
 ///
-/// Dismissal is always *one* layer, never a cascade:
+/// Each dismissal closes one layer:
 ///
-/// - **Escape** closes the topmost dialog only. Lower dialogs render with
-///   keyboard handling disabled, so a repeated Escape unwinds the stack one
-///   dialog per press and never reaches the sheet while a dialog is open.
-///   [`DialogOptions::escape_dismissable`] withdraws the *key binding*, not the
-///   underlying cancel action: a close control the script puts inside the
-///   dialog still works, which is what makes an undismissable dialog a dialog
-///   the user must answer rather than one they cannot leave.
-/// - **Backdrop press** closes the topmost dialog, and only if that dialog was
-///   opened with [`DialogOptions::backdrop_dismissable`]. A dialog that is
-///   asking a question the user must answer keeps its backdrop inert while
-///   still dimming what is behind it.
-/// - **Enter** does nothing at this layer. Base's dialog host treats Enter as
-///   "confirm and close"; that belongs to the dialog's own primary button,
-///   which the script owns, so the root vetoes the built-in confirmation
-///   instead of guessing which content wants it.
-/// - A **sheet** is dismissed by Escape or by its overlay only when no dialog
-///   is open, because a dialog above it holds focus.
-/// - [`ShellRoot::close_all_dialogs`] is the one operation that unwinds the
-///   whole stack, and it leaves the sheet alone.
+/// - Escape closes only the topmost dialog. Lower dialogs ignore keyboard
+///   input, so repeated presses close one dialog at a time. Escape cannot
+///   reach the sheet while a dialog is open.
+/// - Disabling [`DialogOptions::escape_dismissable`] removes the key binding
+///   but keeps the cancel action, so a close control inside the dialog still
+///   works. The user must respond to the dialog but isn't trapped in it.
+/// - Pressing the backdrop closes the topmost dialog only if
+///   [`DialogOptions::backdrop_dismissable`] is enabled. Otherwise the
+///   backdrop still dims the window but ignores presses.
+/// - Enter has no effect at the root. The root suppresses Base's built-in
+///   confirm and close action so the script can handle confirmation through
+///   the dialog's primary button.
+/// - Escape or a press on the sheet's overlay can dismiss the sheet only when
+///   no dialog is open. An open dialog holds focus above the sheet.
+///
+/// Only [`ShellRoot::close_all_dialogs`] closes the whole dialog stack at
+/// once. It leaves the sheet open.
 ///
 /// # Focus
 ///
-/// Opening an overlay records the currently focused handle and focuses the
-/// overlay; closing it restores that handle. Because each open records what was
-/// focused at the time, a stack restores focus through its own history: closing
-/// the second dialog returns focus to the first, and closing the first returns
-/// it to whatever the window was on before either opened.
+/// Opening an overlay saves the current focus handle and moves focus to the
+/// overlay. Closing it restores the saved focus. For example, closing the
+/// second dialog returns focus to the first. Closing the first returns focus
+/// to the control that had it before either dialog opened.
 ///
-/// Tab and Shift-Tab honour the focus trap that Base's dialog and sheet hosts
-/// register, so tabbing inside an overlay cycles within it instead of walking
-/// into the content behind it.
+/// Base's dialog and sheet hosts register focus traps. Tab and Shift-Tab cycle
+/// within the overlay instead of reaching the content behind it.
 ///
 /// # Presentation
 ///
-/// Backdrop, surface, and spacing, drawn from [`gpui_base::Theme`]'s semantic
-/// tokens — nothing else. This type positions and layers; the visual language
-/// of what goes *inside* an overlay belongs to the script.
+/// The root positions and layers the overlays. It uses semantic tokens from
+/// [`gpui_base::Theme`] only for the backdrop, surface, and spacing. The
+/// script styles the contents.
 pub struct ShellRoot {
     content: AnyView,
     application: Option<MountedApplication>,
@@ -137,35 +122,33 @@ pub struct ShellRoot {
     /// window root is dropped. Ordinary Rust content leaves it empty.
     application_policy: Option<Rc<crate::policy::Policy>>,
     application_generation: Option<Rc<crate::runtime::ApplicationGeneration>>,
-    /// Open dialogs, oldest first. The last entry is the topmost and the only
-    /// interactive one.
+    /// The dialog stack. The oldest dialog is at the bottom. Only the top
+    /// dialog accepts input.
     dialogs: Vec<ActiveDialog>,
     sheet: Option<ActiveSheet>,
     toasts: ToastManager<SharedString, ToastRequest>,
     toast_state: ToastStackState,
     toast_focus_handle: FocusHandle,
-    /// Source of ids for toasts pushed without one. Monotonic so that a
-    /// replaced id can never collide with a live toast.
+    /// Counter for assigning consecutive IDs to toasts without an explicit ID.
     next_toast_ordinal: u64,
-    /// The window's one tooltip layer. Base owns the delay, the grace period
-    /// between two triggers and the paint priority; the root owns only the
-    /// decision to have one, and what an appearing tooltip looks like.
+    /// The root provides the window's tooltip layer and draws each tooltip.
+    /// Base controls the delay, grace period between triggers, and paint
+    /// order.
     tooltip_overlay: Entity<TooltipOverlay>,
-    /// The performance HUD, while a script has asked for one. See
-    /// [`ShellRoot::show_fps_monitor`].
+    /// The optional performance HUD. See [`ShellRoot::show_fps_monitor`].
     fps_hud: Option<FpsHudRequest>,
 }
 
-/// Where the performance HUD sits over the window and how it behaves.
+/// The position and behavior of the performance HUD.
 ///
-/// What a script's `show_fps_monitor(options)` names, with the same defaults
-/// `gpui_fps` gives an overlay a Rust host places by hand.
+/// Scripts pass these options to `show_fps_monitor(options)`. The defaults
+/// match those of `gpui_fps` overlays created directly in Rust.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FpsHudRequest {
     /// Corner or edge of the window.
     pub anchor: Anchor,
-    /// The per-frame budget the HUD grades frame cost against. `None` keeps
-    /// the HUD's own default.
+    /// The time budget for each frame. The HUD compares frame times to this
+    /// value. `None` uses the HUD's default.
     pub frame_budget: Option<Duration>,
 }
 
@@ -187,8 +170,8 @@ pub(crate) struct MountedApplication {
 struct ActiveDialog {
     content: AnyView,
     focus_handle: FocusHandle,
-    /// What was focused when this dialog opened, to be restored when it closes.
-    /// Weak, because the view that held it may be gone by then.
+    /// The previous focus target. Keep a weak handle because the view may be
+    /// gone when the dialog closes.
     restore_focus: Option<WeakFocusHandle>,
     options: DialogOptions,
 }
@@ -200,21 +183,18 @@ struct ActiveSheet {
     restore_focus: Option<WeakFocusHandle>,
 }
 
-/// Marks that this `App` already has the root's key bindings.
-///
-/// The root installs its own bindings rather than relying on `gpui_shell::init`
-/// so that adding it to a window is the only step required, and guards on a
-/// global so that opening a second window does not append a duplicate binding.
+/// The first `ShellRoot` installs the key bindings even without
+/// `gpui_shell::init`. This app global keeps later windows from adding
+/// duplicates.
 struct KeyBindingsInstalled;
 
 impl Global for KeyBindingsInstalled {}
 
 impl ShellRoot {
-    /// Wraps a script view as the content of a window.
+    /// Wraps a view as the content of a window.
     ///
-    /// Takes an [`AnyView`] rather than an `Entity<ScriptView>` so the host can
-    /// mount a Rust view too — the error screen a failed script load falls back
-    /// to is not a `ScriptView`, and the root must be able to carry it.
+    /// An [`AnyView`] can hold either a script view or a Rust view. This lets
+    /// the host display a Rust error screen if the script fails to load.
     pub fn new(content: AnyView, window: &mut Window, cx: &mut Context<Self>) -> Self {
         install_key_bindings(cx);
         Self::spawn_toast_clock(window, cx);
@@ -250,13 +230,13 @@ impl ShellRoot {
         shell_root
     }
 
-    /// Reaches the root of the window a call is happening in.
+    /// Updates the root of the current window.
     ///
-    /// This is how a script-facing binding gets from the `&mut Window` its call
-    /// scope carries to the overlay host, without the script ever holding the
-    /// root itself. `None` when the window's first view is not a `ShellRoot`,
-    /// which is a host wiring mistake rather than a script error — hence an
-    /// `Option` and not a panic.
+    /// A binding uses the `&mut Window` from the call scope to reach the
+    /// overlay host without exposing the root to the script. Returns `None` if
+    /// the host installed a different root view. This is a host configuration
+    /// error rather than a script error, so the binding can handle it without
+    /// a panic.
     pub fn update<R>(
         window: &mut Window,
         cx: &mut App,
@@ -266,19 +246,18 @@ impl ShellRoot {
         Some(root.update(cx, |root, cx| f(root, window, cx)))
     }
 
-    /// The tooltip layer of the window a call is happening in.
+    /// Returns the current window's tooltip layer.
     ///
-    /// The counterpart to [`ShellRoot::update`] for the one overlay a script
-    /// never opens by hand: a tooltip trigger is an element, so what reaches it
-    /// is a hover listener holding a `&mut Window`, not a call scope. `None`
-    /// when the window's first view is not a `ShellRoot` — the same host wiring
-    /// mistake `update` reports, and the same reason it is not a panic.
+    /// A script never opens a tooltip directly. The trigger's hover listener
+    /// uses `&mut Window` rather than a script call scope. Like
+    /// [`ShellRoot::update`], this method returns `None` instead of panicking
+    /// if the host installed a different root view.
     pub fn tooltip_overlay(window: &mut Window, cx: &mut App) -> Option<Entity<TooltipOverlay>> {
         let root = window.root::<Self>().flatten()?;
         Some(root.read(cx).tooltip_overlay.clone())
     }
 
-    /// The view this window was opened with, below every overlay.
+    /// Returns the original content view below all overlays.
     pub fn content(&self) -> &AnyView {
         &self.content
     }
@@ -287,37 +266,38 @@ impl ShellRoot {
         self.application.as_ref()
     }
 
-    /// How many dialogs are open. The topmost is the only interactive one.
+    /// Returns the number of open dialogs. Only the topmost accepts input.
     pub fn dialog_count(&self) -> usize {
         self.dialogs.len()
     }
 
-    /// The dialog that owns focus, keyboard dismissal, and the backdrop.
+    /// Returns the dialog that owns focus, keyboard dismissal, and the
+    /// backdrop.
     pub fn topmost_dialog(&self) -> Option<&AnyView> {
         self.dialogs.last().map(|dialog| &dialog.content)
     }
 
-    /// The open sheet, if any. At most one sheet exists at a time: a sheet is a
-    /// region of the window rather than a stack of them.
+    /// Returns the open sheet, if any. A window has room for one sheet at a
+    /// time.
     pub fn sheet(&self) -> Option<&AnyView> {
         self.sheet.as_ref().map(|sheet| &sheet.content)
     }
 
-    /// How many toasts are mounted, including ones playing their exit.
+    /// Returns the number of mounted toasts, including those still closing.
     pub fn toast_count(&self) -> usize {
         self.toasts.len()
     }
 
-    /// Draws the performance HUD over the window, above every other layer,
-    /// until [`hide_fps_monitor`](Self::hide_fps_monitor). Calling it again
-    /// moves or reconfigures the HUD that is already up.
+    /// Shows the performance HUD over the window content until you call
+    /// [`hide_fps_monitor`](Self::hide_fps_monitor). Call again to move or
+    /// reconfigure it.
     ///
-    /// The root owns the HUD rather than the script's tree: the script says
-    /// whether and where, and what it renders can neither move the HUD nor
-    /// rebuild it. The monitor behind the overlay is `gpui_fps`'s own, one per
-    /// window, so a HUD hidden and shown again keeps its history.
+    /// The script chooses whether and where to show the HUD. The root owns it,
+    /// so rendering the script tree cannot move or rebuild it. Each window has
+    /// one `gpui_fps` monitor that retains its history while the HUD is
+    /// hidden.
     ///
-    /// Refused, with `false`, from a render pass; see `overlay_mutation_allowed`.
+    /// Returns `false` during a render pass (see `overlay_mutation_allowed`).
     pub fn show_fps_monitor(&mut self, request: FpsHudRequest, cx: &mut Context<Self>) -> bool {
         if !overlay_mutation_allowed("show_fps_monitor") {
             return false;
@@ -327,7 +307,8 @@ impl ShellRoot {
         true
     }
 
-    /// Takes the performance HUD down. `true` if one was up.
+    /// Hides the performance HUD. Returns `true` if it was visible and this
+    /// call hid it.
     pub fn hide_fps_monitor(&mut self, cx: &mut Context<Self>) -> bool {
         if !overlay_mutation_allowed("hide_fps_monitor") {
             return false;
@@ -339,14 +320,13 @@ impl ShellRoot {
         was_visible
     }
 
-    /// Whether the performance HUD is up.
+    /// Returns whether the performance HUD is visible.
     pub fn fps_monitor_visible(&self) -> bool {
         self.fps_hud.is_some()
     }
 
-    /// The HUD, when a script has asked for one. Above every other layer: it
-    /// is a diagnostic, and a dialog over it would hide the reading the
-    /// dialog's own frames are producing.
+    /// Draw the optional FPS display above all other layers so a dialog can't
+    /// hide the effect it has on frame rate.
     fn fps_layer(
         &self,
         window: &mut Window,
@@ -360,20 +340,19 @@ impl ShellRoot {
         Some(overlay)
     }
 
-    /// Opens a dialog on top of the stack, with default dismissal.
+    /// Opens a dialog on top of the stack with the default dismissal options.
     ///
-    /// The previously topmost dialog stays mounted and visible but becomes
-    /// inert: it keeps its place in the stack so that closing this one returns
-    /// the user exactly where they were.
+    /// The previous dialog stays mounted and visible but stops accepting
+    /// input. Closing the new dialog restores the previous one in place.
     pub fn open_dialog(&mut self, content: AnyView, window: &mut Window, cx: &mut Context<Self>) {
         self.open_dialog_with(content, DialogOptions::default(), window, cx);
     }
 
-    /// Opens a dialog whose dismissal differs from the default.
+    /// Opens a dialog with custom dismissal options.
     ///
-    /// Separate from [`ShellRoot::open_dialog`] because refusing dismissal is a
-    /// deliberate, rare choice: a confirmation the user must answer. Making it
-    /// the longer call keeps the easy path the dismissable one.
+    /// Use [`ShellRoot::open_dialog`] for the usual dismissible dialog. Use
+    /// this method to require an explicit answer, for instance on a
+    /// confirmation prompt.
     pub fn open_dialog_with(
         &mut self,
         content: AnyView,
@@ -398,11 +377,10 @@ impl ShellRoot {
         cx.notify();
     }
 
-    /// Closes the topmost dialog and restores the focus it took.
+    /// Closes the topmost dialog and restores the previous focus.
     ///
-    /// Returns whether a dialog was actually closed, so that a caller unwinding
-    /// a stack — or a script asking "was there anything to close?" — does not
-    /// have to read the stack depth first.
+    /// Returns `true` if a dialog closed. Callers can unwind the stack without
+    /// first checking its depth.
     pub fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !overlay_mutation_allowed("close_dialog") {
             return false;
@@ -416,14 +394,11 @@ impl ShellRoot {
         true
     }
 
-    /// Closes every dialog at once, restoring focus to where the *first* dialog
-    /// took it from.
+    /// Closes all dialogs and restores focus to the control that had it before
+    /// the first dialog opened.
     ///
-    /// Restoring through each dialog in turn would flicker focus across views
-    /// that are about to be dropped; the first dialog's record is the only one
-    /// that describes the window as it was before the stack existed.
-    ///
-    /// Leaves an open sheet alone: a sheet is not part of the dialog stack.
+    /// Restoring focus directly avoids flicker as intermediate dialogs close.
+    /// A sheet is separate from the dialog stack and stays open.
     pub fn close_all_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !overlay_mutation_allowed("close_all_dialogs") {
             return;
@@ -441,10 +416,9 @@ impl ShellRoot {
         cx.notify();
     }
 
-    /// Opens a sheet on the given edge, replacing any sheet already open.
+    /// Opens a sheet on the given edge and replaces any existing sheet.
     ///
-    /// Replacing rather than stacking keeps the focus record honest: the
-    /// incoming sheet inherits the outgoing one's restore target, so closing it
+    /// The new sheet inherits the focus target of the old one. Closing it
     /// returns focus to the window rather than to a sheet that no longer
     /// exists.
     pub fn open_sheet(
@@ -475,7 +449,7 @@ impl ShellRoot {
         cx.notify();
     }
 
-    /// Closes the sheet, returning whether one was open.
+    /// Closes the sheet. Returns `true` if this call closed an open sheet.
     pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !overlay_mutation_allowed("close_sheet") {
             return false;
@@ -489,14 +463,12 @@ impl ShellRoot {
         true
     }
 
-    /// Posts a toast to the stack.
+    /// Adds a toast to the stack. Toasts never take focus because they
+    /// report something that already happened.
     ///
-    /// Toasts never take focus: they report what already happened, so stealing
-    /// focus from the work that caused them would be a regression, not a
-    /// notification. `_window` is unused but kept in the signature because a
-    /// `&mut Window` is what makes this operation legal at all — it can only be
-    /// reached from an `Event` or `Task` call scope (`docs/gpui-shell.md`
-    /// §16.2).
+    /// The method doesn't use `_window`, but requiring a `&mut Window`
+    /// restricts script calls to `Event` or `Task` scopes
+    /// (`docs/gpui-shell.md` §16.2).
     pub fn push_toast(
         &mut self,
         toast: ToastRequest,
@@ -519,11 +491,10 @@ impl ShellRoot {
         cx.notify();
     }
 
-    /// Begins a toast's exit, returning whether it was mounted and active.
+    /// Starts closing a toast and returns whether it was mounted and active.
     ///
-    /// The toast stays mounted until its exit transition finishes, which is why
-    /// this reports "started closing" rather than "removed": a caller that
-    /// wants to know when it is gone should read [`ShellRoot::toast_count`].
+    /// The toast stays mounted until its exit transition finishes. Check
+    /// [`ShellRoot::toast_count`] to see when the count drops.
     pub fn remove_toast(&mut self, id: impl Into<SharedString>, cx: &mut Context<Self>) -> bool {
         let dismissed = self
             .toasts
@@ -534,7 +505,7 @@ impl ShellRoot {
         dismissed
     }
 
-    /// Begins the exit of every active toast, for a script clearing its own
+    /// Starts closing every active toast when a script clears its own
     /// notifications.
     pub fn clear_toasts(&mut self, cx: &mut Context<Self>) {
         if !self
@@ -546,10 +517,8 @@ impl ShellRoot {
         }
     }
 
-    /// Samples the toast lifecycle clock forever, until the root is dropped.
-    ///
-    /// Toast timeouts are the one part of this host that advances without any
-    /// input, so nothing else would wake the view to retire them.
+    /// Checks toast timeouts even when the window receives no input. Stops
+    /// when the root is dropped.
     fn spawn_toast_clock(window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -563,8 +532,8 @@ impl ShellRoot {
     }
 
     fn advance_toasts(&mut self, cx: &mut Context<Self>) {
-        // Timers pause while the user is reading the stack, not while the window
-        // is inactive: a visible side-by-side window would hold its toasts forever.
+        // Pause while the toast stack is expanded. An inactive window may
+        // still be visible alongside another window.
         let paused = self.toast_state.is_expanded();
         if self
             .toasts
@@ -583,12 +552,11 @@ impl ShellRoot {
         cycle_focus(false, window, cx);
     }
 
-    /// Builds the dialog stack, oldest first.
+    /// Builds the dialog stack from oldest to newest.
     ///
-    /// Each dialog gets Base's dialog host, which supplies the focus trap, the
-    /// Escape action, and the backdrop press handling; what this adds is the
-    /// stack semantics — layer index, who is topmost, who draws the backdrop,
-    /// and closing through the root rather than through a per-dialog handle.
+    /// Base handles the focus trap, Escape, and backdrop presses for each
+    /// dialog. The root assigns layer indices, decides which dialog is on top
+    /// and which draws the backdrop, and handles close requests.
     fn dialog_layer(
         &self,
         colors: &ColorTokens,
@@ -614,8 +582,8 @@ impl ShellRoot {
                     // stated here rather than left to focus placement.
                     .close_on_escape(topmost && dialog.options.is_escape_dismissable())
                     .close_on_backdrop_press(dialog.options.is_backdrop_dismissable())
-                    // Veto Base's "Enter confirms and closes": the dialog's
-                    // primary action is script-owned.
+                    // The script handles the primary action. Don't let Base
+                    // confirm and close on Enter.
                     .on_ok(|_, _, _| false)
                     .request_close(move |_, window, cx| {
                         root.update(cx, |root, cx| {
@@ -700,8 +668,8 @@ impl ShellRoot {
         spacing: &SpacingTokens,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        // Cloned out of the manager first: building the items needs `cx`
-        // mutably for the dismissal listeners.
+        // Clone before building dismissal listeners because they need mutable
+        // access to `cx`.
         let items = self
             .toasts
             .visible(TOAST_VISIBLE_LIMIT)
@@ -762,28 +730,16 @@ impl Drop for ShellRoot {
 }
 
 impl ShellRoot {
-    /// Clears the keyboard when a press lands on nothing that wants it.
+    /// Removes focus when a click lands on the background. Otherwise a text
+    /// field keeps its blinking caret until another element takes focus.
     ///
-    /// Neither Base nor GPUI owns this: a text field takes focus when it is
-    /// pressed and keeps it until something else asks, so clicking the page
-    /// beside it leaves a caret blinking in a field the pointer has left. The
-    /// window is the only scope that can answer "nothing here wants the
-    /// keyboard", and in a shell application this element is the window.
+    /// GPUI's `track_focus` handler calls `prevent_default` when it takes
+    /// focus on mouse down. The event bubbles to the root last, so the root
+    /// can check that flag before clearing focus.
     ///
-    /// The test for *did this press land on something focusable* is not a new
-    /// one. GPUI transfers focus to a `track_focus` element from a bubble-phase
-    /// mouse-down listener and calls `prevent_default` when it does, precisely
-    /// so an outer focusable ancestor does not steal it back. The root is the
-    /// outermost element, so its own bubble listener runs after every
-    /// descendant's, and that flag is already the answer.
-    ///
-    /// Two things it deliberately does not do. It does not blur when a focus
-    /// trap is up: a modal owns the keyboard for as long as it is open, and a
-    /// press on its scrim is a dismissal for the modal to interpret, not a
-    /// reason to strand the trap with nothing focused. And it does nothing at
-    /// all when nothing is focused, because `Window::blur` refreshes the window
-    /// whether or not it changed anything, and every background click would
-    /// otherwise cost a frame.
+    /// Leave focus to the modal while a focus trap is active, even on a
+    /// backdrop press. Skip `Window::blur` if nothing has focus because it
+    /// always refreshes the window.
     fn blur_on_background_press(
         _: &mut Self,
         _: &MouseDownEvent,
@@ -810,19 +766,10 @@ impl Render for ShellRoot {
 
         div()
             .id("shell-root")
-            // The window's base text size, from the theme rather than from
-            // GPUI's default rem.
-            //
-            // Everything this root draws itself -- toasts, the sheet, the
-            // dialog scrim's chrome -- states no size of its own and inherits
-            // this one. Without it that chrome sat at GPUI's 16px default
-            // while the components an application builds set their own sizes,
-            // so a dense application drawn at 12px got 16px notifications over
-            // it. `md` is the base by the library's own convention: it is what
-            // `gpui_component::Theme` already takes its `font_size` from.
-            //
-            // The default `md` is that same 16px, so a theme that says nothing
-            // about type is drawn exactly as it was before this existed.
+            // Toasts, sheets, and dialog chrome inherit this size. Use the
+            // theme's `md` size to match `gpui_component::Theme::font_size`
+            // rather than always using GPUI's default of 16 px. The default
+            // theme also sets `md` to 16 px.
             .text_size(tokens.typography.md.size)
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::on_action_tab))
@@ -843,7 +790,7 @@ impl Render for ShellRoot {
             .size_full()
             .bg(colors.background)
             .text_color(colors.foreground)
-            // Painted back to front; see the stacking order on `ShellRoot`.
+            // Paint back to front in the order documented on `ShellRoot`.
             .child(TextSelectionLayer)
             .child(
                 self.content
@@ -870,12 +817,9 @@ const TOOLTIP_SLIDE: Duration = Duration::from_millis(200);
 /// as a stray element rather than as one label following the pointer.
 const TOOLTIP_SAME_ROW: gpui::Pixels = px(10.);
 
-/// What an appearing tooltip does on its way in.
-///
-/// The whole of the root's presentation for the layer: base decides *when* a
-/// tooltip is up and where the box goes, and hands back the transition it is
-/// in. Enter slides up and fades; a switch between two triggers on one row
-/// slides across, because the box that was already up is the same box.
+/// Base chooses when and where to show a tooltip and supplies the transition.
+/// A new tooltip slides up and fades in. When the pointer moves between
+/// triggers in a row, the visible tooltip slides across.
 fn render_tooltip(
     content: AnyView,
     transition: TooltipTransition,
@@ -913,11 +857,10 @@ fn render_tooltip(
     })
 }
 
-/// How a dialog may be dismissed.
+/// Dismissal options for a dialog.
 ///
-/// Both default to `true`. A dialog that refuses dismissal is asking a question
-/// the user has to answer, which is rare enough that it should be spelled out
-/// at the call site.
+/// Escape and backdrop dismissal both default to `true`. Disable them
+/// explicitly when the user must answer a question.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct DialogOptions {
     escape_dismissable: bool,
@@ -946,22 +889,18 @@ impl DialogOptions {
         self
     }
 
-    /// Whether Escape closes this dialog.
+    /// Returns whether Escape closes this dialog.
     pub fn is_escape_dismissable(self) -> bool {
         self.escape_dismissable
     }
 
-    /// Whether a backdrop press closes this dialog.
+    /// Returns whether pressing the backdrop closes this dialog.
     pub fn is_backdrop_dismissable(self) -> bool {
         self.backdrop_dismissable
     }
 }
 
-/// How urgent a toast is.
-///
-/// Kept to four levels because that is the set a script can name in
-/// `cx.toast({ level: "…" })`, and because the base palette has semantic colors
-/// for roughly that many distinctions.
+/// The four urgency levels accepted by `window.push_toast`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ToastLevel {
     #[default]
@@ -972,7 +911,8 @@ pub enum ToastLevel {
 }
 
 impl ToastLevel {
-    /// The name a script uses, in `cx.toast({ level: "success" })`.
+    /// Returns the level name for scripts, as in `window.push_toast({ title:
+    /// "Saved", level: "success" })`.
     pub fn as_str(self) -> &'static str {
         match self {
             ToastLevel::Info => "info",
@@ -982,8 +922,9 @@ impl ToastLevel {
         }
     }
 
-    /// Parses a script-supplied name; `None` for an unknown one, so the binding
-    /// layer reports it instead of quietly downgrading an error to info.
+    /// Parses the level name supplied by a script. Returns `None` for an
+    /// unknown name so the binding can report it rather than downgrade an
+    /// error to an informational toast.
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "info" => Some(ToastLevel::Info),
@@ -995,11 +936,10 @@ impl ToastLevel {
     }
 }
 
-/// One toast to post.
+/// The message and options for one toast.
 ///
-/// A value rather than a view: a toast is a sentence, not a layout, and keeping
-/// it data is what lets the root own the stack's geometry and lifecycle without
-/// asking the script to render anything.
+/// Scripts supply data rather than a view. The root manages the layout and
+/// lifetime of the stack without calling the script to render it.
 #[derive(Clone, Debug)]
 pub struct ToastRequest {
     title: SharedString,
@@ -1007,14 +947,12 @@ pub struct ToastRequest {
     level: ToastLevel,
     /// `None` means the toast stays until it is dismissed.
     timeout: Option<Duration>,
-    /// A caller-chosen identity. Pushing the same id twice replaces the toast
-    /// rather than stacking a duplicate, which is what makes a repeated "Saved"
-    /// read as one event.
+    /// Reusing an ID replaces the existing toast.
     id: Option<SharedString>,
 }
 
 impl ToastRequest {
-    /// A toast with the default level and timeout.
+    /// Creates a toast with the default level and timeout.
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
@@ -1025,8 +963,8 @@ impl ToastRequest {
         }
     }
 
-    /// How long a toast stays before retiring itself, unless overridden. Long
-    /// enough to read one sentence, short enough not to accumulate.
+    /// The default time before dismissal. It leaves time to read a sentence
+    /// without letting toasts accumulate.
     pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 
     /// Sets the secondary line shown under the title.
@@ -1041,7 +979,8 @@ impl ToastRequest {
         self
     }
 
-    /// Sets how long the toast stays; `None` keeps it until dismissed.
+    /// Sets how long the toast stays visible. Use `None` to keep it until
+    /// dismissed.
     pub fn with_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.timeout = timeout;
         self
@@ -1090,36 +1029,22 @@ fn install_key_bindings(cx: &mut App) {
     cx.set_global(KeyBindingsInstalled);
 }
 
-/// Whether an overlay may be opened or closed right now.
+/// Invalidates a script overlay so it rebuilds in the current frame.
 ///
-/// Overlay changes mutate the window, so they are only legal from an `Event` or
-/// `Task` call scope (`crate::scope`). Outside any scope — host Rust code, a
-/// test — there is nothing to check. A `Render` or `Layout` scope is a script
-/// bug: it is reported and ignored rather than panicked on, because a script
-/// error must not take the window down (`docs/gpui-shell.md` §5.8).
-/// Rebuilds a script overlay's description before it draws.
-///
-/// An overlay's content is a function, and what it closes over is somebody
-/// else's state -- that is the contract `open_dialog` and `open_sheet`
-/// document, and the only one they can have: neither answers a view handle, so
-/// there is nothing for a script to notify when the state behind the closure
-/// moves. Without this, an overlay materializes the description it was built
-/// with, once, for as long as it is open: a dialog that looks up what someone
-/// typed shows the answer to nothing.
-///
-/// So the root rebuilds it whenever the root itself draws, which is what
-/// `window.refresh()` -- the call whose whole purpose is "there is no view to
-/// notify" -- now reaches. Marking it dirty schedules no frame of its own: the
-/// overlay is about to render as part of this one, and it renders from the
-/// script rather than from the cache.
-///
-/// A non-script overlay owns its own state and is left alone.
+/// The closures passed to `open_dialog` and `open_sheet` can read state that
+/// changes while an overlay is open. Neither call returns a view handle to
+/// notify. Instead, `window.refresh()` redraws the root, and each time the
+/// root draws, it marks script overlays dirty without scheduling another
+/// frame. Other overlays manage their own state.
 fn rebuild_script_overlay(content: &AnyView, cx: &mut App) {
     if let Ok(view) = content.clone().downcast::<ScriptView>() {
         view.update(cx, |view, _| view.invalidate());
     }
 }
 
+/// Host code outside a script scope can open or close overlays at any time.
+/// Scripts can do so only in an event or task. Log and ignore attempts during
+/// render or layout instead of panicking (`docs/gpui-shell.md` §5.8).
 fn overlay_mutation_allowed(operation: &str) -> bool {
     match scope::current_phase() {
         None => true,
@@ -1141,13 +1066,11 @@ fn restore_focus(handle: Option<WeakFocusHandle>, window: &mut Window, cx: &mut 
     }
 }
 
-/// Moves focus one step, staying inside the active focus trap.
+/// Moves focus one step within the active trap.
 ///
-/// GPUI's `focus_next` walks the whole window, so inside a trapped overlay it
-/// can step past the last focusable child and into the content behind it. When
-/// that happens, keep stepping until focus is back inside the trap — that is
-/// the wrap-around — and give up if a full cycle finds nothing, so a trap with
-/// no focusable child cannot spin.
+/// GPUI's focus order spans the whole window. If focus leaves the overlay,
+/// keep stepping until it wraps back inside. Stop after a full cycle or at the
+/// step limit in case the trap has no focusable children.
 fn cycle_focus(forward: bool, window: &mut Window, cx: &mut App) {
     let step = |window: &mut Window, cx: &mut App| {
         if forward {
@@ -1165,8 +1088,7 @@ fn cycle_focus(forward: bool, window: &mut Window, cx: &mut App) {
     let before = window.focused(cx);
     step(window, cx);
 
-    // A generous bound on the focusable elements in one window; reaching it
-    // means the trap has none, not that the window is unusually deep.
+    // Bound the search in case no element inside the trap can take focus.
     const MAX_STEPS: usize = 100;
     let mut steps = 0;
     while !trap.contains_focused(window, cx) && steps < MAX_STEPS {
@@ -1178,22 +1100,16 @@ fn cycle_focus(forward: bool, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// The scrim behind a dialog or sheet.
-///
-/// A fixed translucent black rather than a token: `gpui_base`'s [`ColorTokens`]
-/// has no overlay color, and every candidate token inverts with the palette —
-/// `foreground` would veil a dark window in white. A scrim is a dimming, not a
-/// palette entry.
+/// Dims the window behind a sheet or dialog with translucent black.
+/// [`ColorTokens`] has no overlay color, and `foreground` would turn the
+/// backdrop white in a dark theme.
 fn backdrop_color() -> Hsla {
     hsla(0., 0., 0., 0.5)
 }
 
-/// The border color that carries a toast's level.
-///
-/// Border rather than fill: the toast surface stays a surface, and the level is
-/// an accent on it. `Warning` borrows the accent pair because the base palette
-/// has no warning token — `destructive` is the only semantic status color it
-/// defines.
+/// The toast's border indicates urgency without changing the fill. Base has a
+/// `destructive` color for errors but no warning color, so warnings use the
+/// accent foreground.
 fn level_color(level: ToastLevel, colors: &ColorTokens) -> Hsla {
     match level {
         ToastLevel::Info => colors.border,
@@ -1234,8 +1150,7 @@ mod tests {
 
     impl Render for Field {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            // A focusable box in the top-left corner; everything else in the
-            // window is background that wants nothing.
+            // Only the box in the top-left corner can take focus.
             div().size_full().child(
                 div()
                     .id("field")
@@ -1275,7 +1190,7 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.update(|window, _| field.is_focused(window)));
 
-        // Well clear of the field, on nothing that tracks focus.
+        // Click outside the field.
         cx.simulate_click(gpui::point(px(400.), px(400.)), gpui::Modifiers::default());
 
         assert!(
@@ -1288,9 +1203,8 @@ mod tests {
     fn a_press_on_a_focusable_element_does_not_clear_it(cx: &mut TestAppContext) {
         let (field, cx) = shell_root_with_field(cx);
 
-        // Pressing the field focuses it, and pressing it again while it is
-        // already focused must not blur and refocus it: that churn is what
-        // would interrupt an IME composition and fire a spurious blur.
+        // Clicking a focused field must not blur and refocus it. The extra
+        // blur event could interrupt IME composition.
         cx.simulate_click(gpui::point(px(10.), px(10.)), gpui::Modifiers::default());
         assert!(cx.update(|window, _| field.is_focused(window)));
 
@@ -1321,7 +1235,6 @@ mod tests {
             Some(first.entity_id())
         );
 
-        // The stack empties one dialog per close, and reports when it is done.
         assert!(root.update_in(cx, |root, window, cx| root.close_dialog(window, cx)));
         assert!(!root.update_in(cx, |root, window, cx| root.close_dialog(window, cx)));
     }
@@ -1440,15 +1353,15 @@ mod tests {
             Some(second.entity_id())
         );
 
-        // The replacement inherited the first sheet's restore target, so one
-        // close returns to the window rather than to the sheet it replaced.
+        // The replacement inherits the original sheet's focus target. Closing
+        // it should restore focus to the window.
         assert!(root.update_in(cx, |root, window, cx| root.close_sheet(window, cx)));
         assert_eq!(cx.update(|window, cx| window.focused(cx)), Some(before));
         assert!(!root.update_in(cx, |root, window, cx| root.close_sheet(window, cx)));
     }
 
-    /// Every layer painting at once is the case the stacking order exists for,
-    /// and the one where a duplicated element id or a missing hitbox shows up.
+    /// Drawing the layers together can reveal duplicate element IDs or missing
+    /// hitboxes.
     #[gpui::test]
     fn every_layer_draws_together(cx: &mut TestAppContext) {
         let (root, cx) = shell_root(cx);
@@ -1477,7 +1390,7 @@ mod tests {
         assert_eq!(root.read_with(cx, |root, _| root.toast_count()), 1);
 
         assert!(root.update(cx, |root, cx| root.remove_toast("saved", cx)));
-        // Still mounted: dismissal starts the exit transition.
+        // Keep the toast mounted during its exit transition.
         assert_eq!(root.read_with(cx, |root, _| root.toast_count()), 1);
 
         cx.executor().advance_clock(Duration::from_secs(1));

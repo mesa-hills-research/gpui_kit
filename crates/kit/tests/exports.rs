@@ -1,8 +1,5 @@
-//! Every path `gpui-kit` promises resolves, under every feature set.
-//!
-//! These are compile-time checks: each `use` or type alias fails to build if
-//! a re-export goes missing or moves, which is the regression that matters
-//! for an umbrella crate.
+//! Checks the public paths in `gpui_kit` under each feature set. If a re-export
+//! moves or disappears, the corresponding `use` or type alias fails to compile.
 
 #![allow(unused_imports, dead_code)]
 

@@ -43,11 +43,10 @@ pub enum DatePickerEvent {
     Change(DateTime),
 }
 
-/// The value of a [`DatePicker`]: the selected date or dates combined with
-/// their times of day.
+/// The date or dates selected in a [`DatePicker`] and their times of day.
 ///
-/// When the picker has no time precision, every time is the picker's
-/// [`DatePickerState::default_time`], `00:00` unless configured.
+/// When the picker has no time precision, each date uses
+/// [`DatePickerState::default_time`]. This defaults to `00:00`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DateTime {
     Single(Option<NaiveDateTime>),
@@ -251,8 +250,9 @@ impl DatePickerState {
 
     /// Set the format of the value displayed in the picker.
     ///
-    /// Default: `%Y/%m/%d`, followed by the time in the configured precision
-    /// and hour cycle when the picker edits times, e.g. `%H:%M` or `%I:%M %p`.
+    /// The default format is `%Y/%m/%d`. If the picker edits times, it appends
+    /// a time in the configured precision and hour cycle (for example, `%H:%M`
+    /// or `%I:%M %p`).
     pub fn date_format(mut self, format: impl Into<SharedString>) -> Self {
         self.date_format = Some(format.into());
         self
@@ -264,7 +264,7 @@ impl DatePickerState {
     /// date or time is reported as it happens. Clicking the selected date
     /// again closes the popup.
     ///
-    /// A range picker edits dates only; for a range with times, place two
+    /// A range picker edits dates only. For a range with times, place two
     /// single pickers side by side.
     pub fn time_precision(mut self, precision: TimePrecision) -> Self {
         self.time_precision = Some(precision);
@@ -275,14 +275,14 @@ impl DatePickerState {
         self
     }
 
-    /// Set how the time field counts hours, default: [`HourCycle::H23`].
+    /// Set how the time field counts hours. Defaults to [`HourCycle::H23`].
     pub fn hour_cycle(mut self, hour_cycle: HourCycle) -> Self {
         self.hour_cycle = hour_cycle;
         self.time_field_pushed = false;
         self
     }
 
-    /// Set the time given to a date before the user edits it, default: `00:00`.
+    /// Set the time a date gets before the user edits it. Defaults to `00:00`.
     pub fn default_time(mut self, time: NaiveTime) -> Self {
         let time = self.truncate_time(time);
         self.default_time = time;
@@ -460,13 +460,10 @@ impl DatePickerState {
         self.clean(&ClickEvent::default(), window, cx);
     }
 
-    // To focus the Picker Input, if current focus in is on the container, or
-    // inside the popup (e.g.: the time field).
-    //
-    // This is because mouse down out the Calendar, GPUI will move focus to the container.
-    // So we need to move focus back to the Picker Input.
-    //
-    // But if mouse down target is some other focusable element (e.g.: [`crate::Input`]), we should not move focus.
+    // A mouse press outside the calendar can move focus to the container.
+    // If focus is there or inside the popup (for example, on the time field),
+    // return it to the picker input on close. Leave focus alone if the user
+    // clicked another focusable element like [`crate::Input`].
     fn focus_back_if_need(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.open {
             return;
@@ -613,7 +610,7 @@ impl DatePicker {
         }
     }
 
-    /// Set the placeholder of the date picker, default: "".
+    /// Set the date picker's placeholder. Defaults to `""`.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = Some(placeholder.into());
         self

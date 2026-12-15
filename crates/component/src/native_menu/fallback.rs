@@ -1,5 +1,6 @@
-//! The drawn popup menu: the fallback for platforms without an OS-native popup
-//! (e.g. Linux), and what [`super::NativeMenu::show_drawn`] shows everywhere.
+//! A popup menu drawn by GPUI. Platforms without native popups (including
+//! Linux) use it as a fallback. [`super::NativeMenu::show_drawn`] uses it on
+//! every platform.
 //!
 //! It renders gpui-component's drawn [`PopupMenu`] through an overlay held by
 //! [`crate::Root`]. Unlike a real native menu it is clipped to the window, but it keeps

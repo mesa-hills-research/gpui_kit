@@ -8,14 +8,15 @@ pub(crate) enum CharType {
     Whitespace,
     /// \n, \r
     Newline,
-    /// . , ; : ( ) [ ] { } ... or CJK characters: `汉`, `🎉` etc.
+    /// Other characters, including punctuation, CJK characters such as `汉`, and
+    /// emoji such as `🎉`.
     Other,
 }
 
 /// Implementation based on <https://github.com/zed-industries/zed/blob/main/crates/gpui/src/text_system/line_wrapper.rs>
 fn is_word_char(c: char) -> bool {
     matches!(c, '_')
-        // ASCII alphanumeric characters, for English, numbers: `Hello123`, etc.
+        // ASCII letters and digits, as in `Hello123`.
         || c.is_ascii_alphanumeric()
         // Latin script in Unicode for French, German, Spanish, etc.
         || matches!(c, '\u{00C0}'..='\u{00FF}')

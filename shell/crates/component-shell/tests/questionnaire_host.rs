@@ -30,9 +30,8 @@ impl Drop for TempApp {
     }
 }
 
-/// The script declares the questions; the answers, validation and navigation
-/// are the native flow's. This drives it the way a person would — click a
-/// choice, then Next — and reads the questionnaire's own progress back.
+/// The script supplies the questions. The native questionnaire handles answers,
+/// validation, and navigation. Choose an answer and press Enter to advance.
 #[gpui::test]
 fn questionnaire_answers_and_advances_from_script_declared_questions(cx: &mut TestAppContext) {
     cx.update(gpui_component_shell::init);
@@ -77,10 +76,8 @@ export default class QuestionnaireHost extends View {
         })
     };
 
-    // Letter shortcuts are the native flow's, so a badge per enabled choice is
-    // proof that the script's questions and `shortcuts` reached it. The first
-    // question has two choices and the second three, which is what tells the
-    // two apart on screen.
+    // Native shortcuts add a badge to each enabled choice. Two badges identify
+    // the first question and three identify the second.
     draw(&mut context);
     let shortcut = |context: &mut VisualTestContext, key: &str| {
         context.debug_bounds(Box::leak(format!("kbd:{key}").into_boxed_str()))
@@ -92,9 +89,7 @@ export default class QuestionnaireHost extends View {
         "the second question must not be in the tree yet"
     );
 
-    // Clicking the first choice answers it and takes focus, then Enter confirms
-    // it — the whole navigation contract running inside a script-declared
-    // questionnaire.
+    // Clicking a choice gives it focus so Enter can confirm the answer.
     let first_choice = shortcut(&mut context, "a").expect("first choice shortcut");
     context.simulate_click(first_choice.center(), gpui::Modifiers::default());
     draw(&mut context);

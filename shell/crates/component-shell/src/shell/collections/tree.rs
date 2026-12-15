@@ -39,7 +39,7 @@ struct ItemFingerprint {
     disabled: bool,
     children: Vec<ItemFingerprint>,
 }
-/// The shared check, plus the probe this module's tests read the message from.
+/// Checks for a TreeItem and records any error for the module's tests.
 fn require_tree_item(parent: &str, actual: Option<&'static str>) -> anyhow::Result<()> {
     if let Err(error) = require_child(parent, actual, &["TreeItem"]) {
         #[cfg(test)]

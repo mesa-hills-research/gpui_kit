@@ -14,19 +14,18 @@ version = "0.7.1"
 doctest = false
 
 [dependencies]
-# `gpui/profiler` belongs here, not on the workspace dependency: this is the
-# only crate that uses it, and cargo unifies features across the graph.
+# Only this crate needs `gpui/profiler`. Cargo unifies features across the
+# graph, so enable it here rather than in the workspace dependency.
 gpui = { workspace = true, features = ["profiler"] }
 web-time = "1"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 sysinfo = "0.37"
 
-# This process' GPU usage is read straight from the platform, since `sysinfo`
-# does not report it, and so is its private memory, which `sysinfo` reports only
-# as a resident set that counts every shared library page. Each backend is the
-# counter the platform's own activity monitor attributes per process with, so no
-# vendor SDK or elevated privilege is involved.
+# `sysinfo` omits GPU usage and reports the resident set for memory, including
+# shared library pages. Each backend reads the per-process GPU and private
+# memory counters from the same platform APIs as the system activity monitor.
+# Neither requires a vendor SDK or elevated privileges.
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.24"
 libc = "0.2"

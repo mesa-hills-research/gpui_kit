@@ -143,8 +143,8 @@ pub struct SettingField<T> {
     /// Function to set the value for this field.
     pub(crate) set_value: Rc<dyn Fn(T, &mut App)>,
     pub(crate) default_value: Option<T>,
-    /// Optional custom reset behavior, used by `element`/`render` fields whose
-    /// state is not expressed through the typed `default_value` mechanism.
+    /// Optional reset behavior for `element` and `render` fields that store
+    /// their state outside the typed `default_value` mechanism.
     ///
     /// The first closure reports whether the field is "dirty" (controls the
     /// reset button visibility), the second performs the reset.
@@ -297,9 +297,9 @@ impl<T> SettingField<T> {
 
     /// Provide custom reset behavior for this field.
     ///
-    /// This is intended for [`SettingField::element`] / [`SettingField::render`]
-    /// fields, whose state is managed externally and therefore not covered by
-    /// the typed [`SettingField::default_value`] reset mechanism.
+    /// Use this for fields created with [`SettingField::element`] or
+    /// [`SettingField::render`]. Their state lives outside the field, so the
+    /// typed reset through [`SettingField::default_value`] does not apply.
     ///
     /// - `is_dirty` reports whether the field differs from its default and thus
     ///   whether the reset button should appear.

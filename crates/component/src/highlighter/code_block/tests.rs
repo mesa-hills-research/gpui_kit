@@ -389,8 +389,8 @@ index 1234567..89abcde 100644
 "#;
 
 #[cfg(feature = "tree-sitter-languages")]
-/// Text in several scripts and an emoji, where a char boundary is not a
-/// byte boundary.
+/// Text in several scripts and emoji. Byte offsets can fall inside a multibyte
+/// character.
 const MULTIBYTE: &str = r#"// 你好，世界 — ünïcödé 🎉
 fn main() {
     let s = "日本語のテキスト 🚀 and more";
@@ -650,8 +650,8 @@ fn an_append_under_an_error_root_keeps_the_complete_items_before_it() {
     parser
         .set_language(&tree_sitter_rust::LANGUAGE.into())
         .unwrap();
-    // An unfinished prefix whose whole tree is one ERROR node, which stays
-    // one after the append.
+    // The unfinished prefix parses as a single ERROR node and still does after
+    // the append.
     let mut reparse = |old_len: usize| {
         let mut old = parser.parse(&code[..old_len], None).unwrap();
         let new_len = old_len + 20;
@@ -1070,8 +1070,8 @@ fn a_streamed_block_leaves_a_complete_block_it_passes_alone(cx: &mut gpui::TestA
     assert_eq!(again.to_vec(), made.to_vec());
 }
 
-/// A capped block shown whole, whose first lines were highlighted complete
-/// and whose whole code extends them.
+/// Expands a truncated block to show all its code. The highlighter already
+/// treated the first few lines as complete.
 #[gpui::test]
 fn a_complete_block_that_grows_is_parsed_once_more(cx: &mut gpui::TestAppContext) {
     use crate::highlighter::compiled::Waiter;
@@ -1138,8 +1138,7 @@ fn a_theme_switch_recolors_a_block_at_once(cx: &mut gpui::TestAppContext) {
     assert_eq!(job.lock().unwrap().highlighter.as_ref().unwrap().parses, 1);
 }
 
-/// An application can register a language at any time, such as when it
-/// loads a grammar the first time a block needs it.
+/// Tests registering a language on demand when a block first needs its grammar.
 #[gpui::test]
 fn a_block_keeps_its_highlights_while_another_language_is_registered(
     cx: &mut gpui::TestAppContext,
@@ -1162,9 +1161,8 @@ fn a_block_keeps_its_highlights_while_another_language_is_registered(
     assert_eq!(shown.to_vec(), made.to_vec());
 }
 
-/// A pattern can capture a node by what a later line looks like, which a
-/// chunk can miss. A block that streamed in is highlighted from scratch
-/// once more when it is complete.
+/// Checks that the highlighter starts over when a streamed block is complete. A
+/// capture can depend on a later line missing from the current chunk.
 #[cfg(feature = "tree-sitter-languages")]
 #[gpui::test]
 fn a_complete_block_is_highlighted_as_if_it_arrived_whole(cx: &mut gpui::TestAppContext) {
@@ -1228,9 +1226,9 @@ fn a_complete_block_is_highlighted_as_if_it_arrived_whole(cx: &mut gpui::TestApp
     }
 }
 
-/// Markdown's inline text over a long block is parsed in groups in the
-/// background, where it used to be parsed again as a whole with every chunk
-/// and dropped when that took too long.
+/// Tests background highlighting of a long Markdown block. Parse inline text in
+/// groups because reparsing the whole block for each chunk can time out and
+/// lose the inline highlights.
 #[cfg(feature = "tree-sitter-languages")]
 #[gpui::test]
 fn a_long_markdown_block_keeps_its_inline_highlights_in_the_background(

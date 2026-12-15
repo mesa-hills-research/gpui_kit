@@ -1,7 +1,7 @@
 //! Creates a GPUI app from the template in `template/`.
 //!
 //! Text files go through placeholder substitution (`{{crate_name}}`,
-//! `{{display_name}}`, `{{app_id}}`, `{{year}}` and `{{kit_version}}`). Binary
+//! `{{display_name}}`, `{{app_id}}`, `{{year}}`, and `{{kit_version}}`). Binary
 //! files are copied as they are.
 
 use std::fmt;
@@ -18,7 +18,7 @@ pub const KIT_VERSION: &str = env!("GPUI_NEW_KIT_VERSION");
 pub struct TemplateFile {
     /// Path under `template/`.
     pub source: &'static str,
-    /// Path in the new app, which may contain placeholders.
+    /// A path in the new app. It may contain placeholders.
     pub output: &'static str,
     pub contents: Contents,
 }
@@ -72,18 +72,18 @@ pub const FILES: &[TemplateFile] = &[
 /// The names a new app is created with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
-    /// The package and binary name, such as `my-app`.
+    /// The package and binary name (for example, `my-app`).
     pub crate_name: String,
-    /// The name people see, such as `My App`.
+    /// The display name (for example, `My App`).
     pub display_name: String,
-    /// The reverse-DNS application id, such as `com.example.MyApp`.
+    /// The reverse-DNS application id (for example, `com.example.MyApp`).
     pub app_id: String,
     pub year: i64,
 }
 
 impl Project {
-    /// Names a project after its directory, with optional overrides for the
-    /// display name and the app id.
+    /// Names a project after its directory. You can override the display name
+    /// and app id.
     pub fn new(
         path: &Path,
         display_name: Option<&str>,
@@ -120,7 +120,7 @@ impl Project {
     }
 }
 
-/// Writes the template into `target`, which must be missing or empty.
+/// Writes the template into `target`. The directory must be missing or empty.
 pub fn generate(target: &Path, project: &Project) -> Result<Vec<PathBuf>, Error> {
     if target.exists() {
         if !target.is_dir() {
@@ -151,8 +151,10 @@ pub fn generate(target: &Path, project: &Project) -> Result<Vec<PathBuf>, Error>
     Ok(written)
 }
 
-/// Turns a directory name into a Cargo package name: ASCII letters and
-/// digits in lower case, with `-` and `_` kept and anything else becoming `-`.
+/// Converts a directory name to a Cargo package name. It lowercases ASCII
+/// letters, keeps digits, `-`, and `_`, and replaces other characters with `-`.
+/// It collapses consecutive hyphens and trims hyphens and underscores from both
+/// ends.
 pub fn crate_name(dir_name: &str) -> Result<String, Error> {
     let mut name = String::with_capacity(dir_name.len());
     for c in dir_name.chars() {
@@ -191,13 +193,14 @@ pub fn crate_name(dir_name: &str) -> Result<String, Error> {
     Ok(name)
 }
 
-/// `my-app` becomes `My App`.
+/// Converts a crate name like `my-app` to a display name like `My App`.
 pub fn default_display_name(crate_name: &str) -> String {
     words(crate_name).collect::<Vec<_>>().join(" ")
 }
 
-/// `My App` becomes `com.example.MyApp`. A display name that doesn't fit an
-/// app id, such as one with accents, gives way to the crate name.
+/// Builds an app id from the display name. For example, `My App` becomes
+/// `com.example.MyApp`. If the display name can't form a valid id (for example,
+/// if it contains accents), the crate name is used instead.
 pub fn default_app_id(display_name: &str, crate_name: &str) -> String {
     let fits = display_name
         .chars()
@@ -220,7 +223,7 @@ fn words(name: &str) -> impl Iterator<Item = String> + '_ {
         })
 }
 
-/// The display name ends up in Rust and TOML strings, the desktop entry and
+/// The display name ends up in Rust and TOML strings, the desktop entry, and
 /// the README, so it stays on one line without quotes or backslashes.
 pub fn validate_display_name(name: &str) -> Result<String, Error> {
     let name = name.trim();
@@ -238,10 +241,10 @@ pub fn validate_display_name(name: &str) -> Result<String, Error> {
     Ok(name.to_string())
 }
 
-/// App ids are reverse-DNS names that work as a macOS bundle id, a Windows
-/// AppUserModelID and a Linux desktop file name: two or more parts separated
-/// by dots, each starting with a letter and holding ASCII letters, digits and
-/// hyphens.
+/// Checks that a reverse-DNS app id can serve as a macOS bundle id, a Windows
+/// AppUserModelID, and a Linux desktop file name. The id must have at least two
+/// dot-separated parts. Each must start with an ASCII letter and contain only
+/// ASCII letters, digits, and hyphens.
 pub fn validate_app_id(id: &str) -> Result<String, Error> {
     let parts: Vec<&str> = id.split('.').collect();
     let valid_part = |part: &&str| {
@@ -304,7 +307,7 @@ const RESERVED: &[&str] = &[
     "winresource",
 ];
 
-/// A generator error, printed for the user.
+/// A generator error for display to the user.
 #[derive(Debug)]
 pub struct Error(String);
 

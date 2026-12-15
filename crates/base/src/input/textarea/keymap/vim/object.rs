@@ -1,4 +1,4 @@
-//! Text objects: `iw`, `a(`, `it` and the rest, for operators and visual
+//! Text objects like `iw`, `a(`, and `it` work with operators and in visual
 //! mode.
 
 use std::ops::Range;
@@ -12,7 +12,7 @@ use super::text;
 pub(crate) enum Object {
     /// `w`, `W`
     Word { big: bool },
-    /// `"`, `'` and `` ` ``
+    /// `"`, `'`, and `` ` ``
     Quote(char),
     /// `(` `)` `b`, `[` `]`, `{` `}` `B`, `<` `>`
     Bracket { open: char, close: char },
@@ -26,8 +26,8 @@ pub(crate) enum Object {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ObjectRange {
     pub(super) range: Range<usize>,
-    /// Whole lines: `ip`, `ap`, and `i{` when the braces are on lines of
-    /// their own.
+    /// `ip` and `ap` select whole lines. So does `i{` when the braces are on
+    /// lines of their own.
     pub(super) linewise: bool,
 }
 
@@ -60,8 +60,8 @@ impl Object {
     }
 }
 
-/// `iw`, `aw`, `iW`, `aW`. Within a line: a run of word characters, of
-/// other characters, or of blanks.
+/// `iw`, `aw`, `iW`, and `aW` select runs within a line. Each run consists of
+/// word characters, other characters, or blanks.
 fn word(text: &Rope, offset: usize, around: bool, count: usize, big: bool) -> Option<Range<usize>> {
     let row = text::row(text, offset);
     let line_start = text::line_start(text, row);
@@ -89,7 +89,8 @@ fn word(text: &Rope, offset: usize, around: bool, count: usize, big: bool) -> Op
     let mut range = first.clone();
     let on_blank = class_at(offset) == 0;
     if !around {
-        // Each count adds the next run: word, blanks, word…
+        // Each extra count adds the next run, alternating between words and
+        // blanks.
         for _ in 1..count {
             if range.end >= line_end {
                 break;
@@ -137,7 +138,7 @@ fn word(text: &Rope, offset: usize, around: bool, count: usize, big: bool) -> Op
     Some(range)
 }
 
-/// `i"`, `a"` and the other quotes, within one line. The pair around the
+/// `i"`, `a"`, and the other quotes, within one line. The pair around the
 /// caret, or the first pair after it.
 fn quoted(text: &Rope, offset: usize, quote: char, around: bool) -> Option<Range<usize>> {
     let row = text::row(text, offset);
@@ -183,8 +184,8 @@ fn quoted(text: &Rope, offset: usize, quote: char, around: bool) -> Option<Range
     Some(start..end)
 }
 
-/// `i(`, `a(` and the other brackets: the `count`-th pair enclosing
-/// `offset`, nesting counted, across lines.
+/// For `i(`, `a(`, and other bracket objects, find the `count`-th enclosing
+/// pair around `offset`. Count nested pairs even across lines.
 fn bracket(
     text: &Rope,
     offset: usize,
@@ -235,8 +236,8 @@ fn bracket_range(
     let mut inner_end = end;
     let start_row = text::row(text, start);
     let end_row = text::row(text, end);
-    // A bracket ending its line, and a closing bracket with only blanks
-    // before it: the lines between them, whole.
+    // Take whole lines between brackets if the opening bracket ends its line
+    // and only blanks precede the closing bracket.
     let opens_line = inner_start == text::line_end(text, start_row) && end_row > start_row;
     let closes_line = end_row > start_row && text::first_non_blank(text, end_row) == end;
     if opens_line {
@@ -252,8 +253,9 @@ fn bracket_range(
     }
 }
 
-/// The `levels`-th pair of `open` and `close` around `offset`: its opening
-/// and closing bracket. A caret on a bracket uses that bracket's pair.
+/// Find the opening and closing brackets of the `levels`-th enclosing pair of
+/// `open` and `close` around `offset`. A caret on a bracket uses that bracket's
+/// pair.
 fn enclosing_pair(
     text: &Rope,
     offset: usize,
@@ -262,7 +264,8 @@ fn enclosing_pair(
     levels: usize,
 ) -> Option<(usize, usize)> {
     let at = text::char_at(text, offset);
-    // The opening bracket: back from the caret, skipping nested pairs.
+    // Search backward from the caret for the opening bracket, skipping nested
+    // pairs.
     let mut start = None;
     let mut depth = 0usize;
     let mut found = 0;
@@ -317,7 +320,7 @@ fn tag(
 ) -> Option<Range<usize>> {
     let source = text.to_string();
     let pattern = regex::Regex::new(r"<(/?)([A-Za-z][A-Za-z0-9:._-]*)[^<>]*?(/?)>").ok()?;
-    // Pair the tags: (open start, open end, close start, close end).
+    // Pair the tags and record (open start, open end, close start, close end).
     let mut stack: Vec<(String, usize, usize)> = Vec::new();
     let mut elements: Vec<(usize, usize, usize, usize)> = Vec::new();
     for captures in pattern.captures_iter(&source) {
@@ -390,7 +393,7 @@ fn paragraph(text: &Rope, offset: usize, around: bool, count: usize) -> Option<O
         runs -= 1;
     }
     if around && !kind && !blank(end) {
-        // No blank lines follow the paragraph: take the ones before it.
+        // If no blank lines follow the paragraph, take the preceding ones.
         let mut before = start;
         while before > 0 && blank(before - 1) {
             before -= 1;

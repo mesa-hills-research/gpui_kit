@@ -10,9 +10,9 @@ use crate::{
     oklch,
 };
 
-/// User avatar element.
+/// An avatar for a user.
 ///
-/// We can use [`Sizable`] trait to set the size of the avatar (see also: [`avatar_size`] about the size in pixels).
+/// Set the avatar size with [`Sizable`]. See [`avatar_size`] for the size in pixels.
 #[derive(IntoElement)]
 pub struct Avatar {
     base: BaseAvatar,
@@ -37,13 +37,13 @@ impl Avatar {
         }
     }
 
-    /// Set to use image source for the avatar.
+    /// Set the image source for the avatar.
     pub fn src(mut self, source: impl Into<ImageSource>) -> Self {
         self.src = Some(source.into());
         self
     }
 
-    /// Set name of the avatar user, if `src` is none, will use this name as placeholder.
+    /// Set the user's name. If `src` is unset, the avatar shows the user's initials.
     pub fn name(mut self, name: impl Into<SharedString>) -> Self {
         let name: SharedString = name.into();
         let short: SharedString = extract_text_initials(&name).into();
@@ -53,7 +53,7 @@ impl Avatar {
         self
     }
 
-    /// Set placeholder icon, default: [`IconName::User`]
+    /// Set the placeholder icon. Defaults to [`IconName::User`].
     pub fn placeholder(mut self, icon: impl Into<Icon>) -> Self {
         self.placeholder = icon.into();
         self
@@ -137,12 +137,13 @@ impl RenderOnce for Avatar {
     }
 }
 
-/// The colors a name-based fallback draws itself in, picked from the initials so
-/// the same person always gets the same ones.
+/// The initials determine the fallback colors so the same person always gets
+/// the same colors.
 ///
-/// The ring is 12 evenly spaced OkLCH hues at a fixed lightness and chroma.
-/// Unlike an HSL rotation, which changes perceived brightness as it turns, that
-/// keeps every avatar at one visual weight and its text legible on every hue.
+/// The palette uses 12 evenly spaced OkLCH hues at a fixed lightness and
+/// chroma. Rotating the hue in HSL changes the perceived brightness. OkLCH
+/// gives the avatars a consistent visual weight and keeps the text legible on
+/// every hue.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct IdentityColor {
     background: Hsla,
@@ -246,10 +247,11 @@ mod tests {
         }
     }
 
-    /// A color pushed past what sRGB holds at its lightness comes back clamped
-    /// to the gamut edge, which HSL reports as full saturation. The border
-    /// carries the most chroma that clears this on every hue; raising it would
-    /// silently flatten a third of the ring.
+    /// Checks that the identity border stays in the sRGB gamut at every hue.
+    /// When a color exceeds the gamut at its lightness, clipping brings it to
+    /// the edge and HSL reports full saturation. The border uses the highest
+    /// chroma that avoids this across hues. Increasing it would flatten a third
+    /// of the ring.
     #[test]
     fn identity_borders_stay_inside_the_srgb_gamut() {
         for is_dark in [false, true] {

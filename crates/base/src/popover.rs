@@ -102,9 +102,9 @@ impl PopoverState {
         self.set_open(opening, cx);
 
         if self.open {
-            // Weak: the subscription is stored on this state, so a strong
-            // handle would keep the state, and its deferred-popover
-            // registration, alive after its trigger is gone.
+            // The state owns the subscription. A strong handle would keep both
+            // the state and its deferred popover registered after the trigger
+            // disappears.
             let state = cx.entity().downgrade();
             self.tracked_focus_handle
                 .clone()
@@ -290,8 +290,8 @@ impl Popover {
     }
 }
 
-/// Styles the trigger container: the element that takes part in the parent
-/// layout and whose bounds the popup is anchored to.
+/// Styles the trigger container. Its bounds anchor the popup and determine the
+/// trigger's place in the parent layout.
 impl Styled for Popover {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -350,9 +350,8 @@ impl RenderOnce for Popover {
 
         let content = div()
             .id("content")
-            // A popover surface is a non-modal dialog: it takes focus and is
-            // dismissed with Escape, which is what this role tells assistive
-            // technology to expect.
+            // Use the non-modal dialog role so assistive technology expects the
+            // popover to take focus and close on Escape.
             .role(Role::Dialog)
             .occlude()
             .tab_group()
@@ -490,9 +489,8 @@ mod tests {
         assert!(cx.debug_bounds("base-popover-content").is_some());
     }
 
-    /// A trigger that keeps "open" and "selected" apart, the way a downstream
-    /// sidebar row does: it is selected when it is the current view, and open
-    /// only while its popover is showing.
+    /// A sidebar trigger with separate open and selected states. It's selected
+    /// for the current view and open only when its popover is visible.
     #[derive(IntoElement)]
     struct RecordingTrigger {
         calls: Rc<RefCell<Vec<(&'static str, bool)>>>,

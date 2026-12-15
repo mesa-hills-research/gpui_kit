@@ -17,21 +17,20 @@ use crate::{
     style::FpsStyle,
 };
 
-/// One frame at 60Hz, the default budget a frame is judged against.
+/// Default frame budget for a 60 Hz display.
 const DEFAULT_FRAME_BUDGET: Duration = Duration::from_nanos(16_666_667);
 const DEFAULT_CAPACITY: usize = 120;
 const DEFAULT_RESOURCE_INTERVAL: Duration = Duration::from_millis(500);
 
-/// How far back CPU, memory and GPU are averaged over. At the default interval
-/// that is six readings: long enough to settle the churn between one sample and
-/// the next, short enough that a real change reaches the HUD while the reader
-/// is still looking at what caused it.
+/// Averaging window for CPU, memory, and GPU usage. At the default interval it
+/// covers six readings, enough to smooth out fluctuations while keeping changes
+/// visible soon after they happen.
 #[cfg(not(target_family = "wasm"))]
 const RESOURCE_WINDOW: Duration = Duration::from_secs(3);
 
-/// Which frame the `P95` row reports. The 95th rather than the 99th: the chart
-/// keeps 120 frames by default, so the 99th is the second slowest of them — one
-/// frame, which moves the row on its own and reads as noise.
+/// The chart keeps 120 frames by default. The 99th percentile would be the
+/// second slowest frame and could change sharply on one sample. The 95th gives
+/// a steadier reading.
 const FRAME_PERCENTILE: f32 = 0.95;
 
 /// How fast the chart's y axis relaxes back down after a spike. Growth is
@@ -55,10 +54,8 @@ const TRACE_OPACITY: f32 = 0.35;
 /// Tall enough to give the trace room to show its shape around the figure.
 const HEADLINE_HEIGHT: Pixels = px(35.);
 
-/// The headline figure. Its box has to fit four digits at [`FIGURE_SIZE`] —
-/// a monospace digit runs about 0.6em, and an uncapped frame rate on a small
-/// window reaches four figures — or the reading is clipped instead of merely
-/// looking cramped.
+/// An uncapped rate can reach four digits on a small window. To avoid clipping,
+/// allow about 0.6 em per monospace digit at [`FIGURE_SIZE`].
 const FIGURE_SIZE: Pixels = px(28.);
 const FIGURE_WIDTH: Pixels = px(70.);
 
@@ -66,18 +63,12 @@ const FIGURE_WIDTH: Pixels = px(70.);
 /// of the figure so the figure lands on the HUD's true center.
 const UNIT_WIDTH: Pixels = px(28.);
 
-/// Ticks of the clock the HUD may go unrendered before it is taken to be
-/// hidden and the clock stops. One tick is ambiguous — the frame the previous
-/// tick asked for may not have landed yet — so two: a second in which nothing
-/// drew the HUD.
+/// The clock stops when the HUD has missed two ticks (one second at the default
+/// interval). After only one tick the previous frame might still be pending.
 const HIDDEN_TICKS: u32 = 2;
 
-/// How often the numbers are recomputed.
-///
-/// The trace keeps up with every frame, but the readings do not: recomputed
-/// per frame they flicker through digits too fast to read, and the eye tracks
-/// the churn rather than the value. Twice a second is slow enough to read and
-/// fast enough to feel live.
+/// The trace updates every frame. Recomputing the figures twice a second keeps
+/// them current without making the digits flicker too fast to read.
 const READOUT_INTERVAL: Duration = Duration::from_millis(500);
 
 /// A monospace family that ships with the platform, so the value column stays
@@ -91,8 +82,9 @@ const DEFAULT_FONT: &str = "Consolas";
 // The iOS backend resolves this native family but not the generic monospace alias.
 #[cfg(target_os = "ios")]
 const DEFAULT_FONT: &str = ".SystemUIFont";
-// Android's cosmic-text backend has no `monospace` alias either (GPUI panics when
-// neither it nor its desktop fallbacks resolve); every Android ships this family.
+// Android's cosmic-text backend has no `monospace` alias. Use a family every
+// Android device ships to avoid a GPUI panic when the desktop fallbacks also
+// fail.
 #[cfg(target_os = "android")]
 const DEFAULT_FONT: &str = "Droid Sans Mono";
 #[cfg(not(any(
@@ -103,76 +95,33 @@ const DEFAULT_FONT: &str = "Droid Sans Mono";
 )))]
 const DEFAULT_FONT: &str = "monospace";
 
-/// A realtime performance HUD: frames per second, a rolling frame time chart,
-/// and this process' GPU, CPU and memory usage.
-///
-/// This is a view rather than a stateless component on purpose: driving
-/// redraws goes through [`Window::request_animation_frame`], which notifies the
-/// *current* view, and from inside a stateless component that would be whoever
-/// rendered the HUD — dirtying the host's own state to move a frame counter.
-///
-/// The HUD never asks for a frame of its own. A dirty view schedules a *window*
-/// draw and GPUI re-renders every view outside an [`Entity::cached`] boundary,
-/// so a HUD that drove the frame loop to keep its counter moving would be
-/// paying a full layout and paint per frame — and reporting that cost in the
-/// resource row as if it were the application's. The headline is derived from
-/// what a frame costs instead, which answers the same question for free and
-/// leaves the readings measuring the application alone.
-///
-/// The one frame the HUD does cause — the readout clock dirtying the window to
-/// move the digits — announces itself to the sampler and is left out of the
-/// readings, unless the application asked for that frame as well.
-///
-/// ```no_run
-/// # use gpui::*;
-/// # use gpui_fps::FpsMonitor;
-/// # fn example(window: &mut Window, cx: &mut App) {
-/// let monitor = cx.new(|cx| FpsMonitor::new(window, cx).capacity(240));
-/// # }
-/// ```
-/// The numbers as last published to the screen.
+/// The last figures shown on screen.
 #[derive(Clone, Copy, Default)]
 struct Readout {
-    /// The rate a full redraw of this window could sustain: the reciprocal of
-    /// `frame_millis`.
-    ///
-    /// Derived rather than counted, because counting it would mean causing it.
-    /// A frame rate measured from presents is only the rate the application
-    /// happens to be drawing at, and the only way to make that number mean
-    /// "as fast as this UI can go" is to keep the window drawing back to back
-    /// — which costs a full layout and paint per frame and lands in the
-    /// resource row right underneath. The frame cost answers the same question
-    /// without being paid for.
-    ///
-    /// A ceiling the frame cost can prove, not one the display can show: a
-    /// window whose frames cost 3ms could redraw 333 times a second, on a
-    /// panel that would scan out sixty of them.
+    /// Estimated full redraws per second, capped at the display rate when
+    /// known. A 3 ms draw implies 333 redraws per second, but a 60 Hz panel can
+    /// display only 60 of them.
     max_fps: f32,
-    /// Frames presented per second: the rate the window is actually drawing
-    /// at, which an idle application drives to zero. The reciprocal of
-    /// `interval_millis`.
+    /// Frames actually presented per second. This is the reciprocal of the
+    /// interval in seconds and falls to zero when the application is idle.
     fps: f32,
-    /// Mean time between presents, in milliseconds: the platform overlay's
-    /// "frame interval".
+    /// Mean time between presentations in milliseconds. Platform overlays call
+    /// this the frame interval.
     interval_millis: f32,
     /// Mean `Window::draw` cost of the retained frames, in milliseconds.
     frame_millis: f32,
-    /// The slow tail of the same frames `frame_millis` is the mean of.
+    /// High percentile of the same draw times used for `frame_millis`.
     percentile_millis: f32,
     dropped_percent: f32,
-    /// Mean invalidations coalesced into one frame; one means none were wasted.
+    /// Mean invalidations per frame. One means none went to waste.
     invalidations: f32,
 }
 
-/// The rate a full redraw could sustain: what a frame's cost implies, held to
-/// what the panel can scan out.
-///
-/// The cap is the half the derivation loses. Counting presents could never
-/// exceed the refresh rate — frames go to the compositor on vsync, so the
-/// bound came for free — while a frame drawn in 3ms reads as 333, a rate
-/// nobody could ever see. `display` is `None` where the platform would not say
-/// what the panel runs at, and an uncapped reading is better than one held to
-/// a guess: see [`crate::refresh`] for why guessing was tried and abandoned.
+/// Estimate the sustainable redraw rate from the mean draw time. Counting
+/// frames sent to the compositor on vsync would limit the rate to the display
+/// refresh rate automatically. For an estimate based on cost, we apply that
+/// limit explicitly. If the platform returns `None` for `display`, leave the
+/// result uncapped rather than guessing. See [`crate::refresh`].
 fn sustainable_rate(mean_draw: Duration, display: Option<Duration>) -> f32 {
     let mean_draw = mean_draw.as_secs_f32();
     if mean_draw <= 0. {
@@ -185,12 +134,9 @@ fn sustainable_rate(mean_draw: Duration, display: Option<Duration>) -> f32 {
     }
 }
 
-/// Which question the headline answers.
-///
-/// Both readings come out of the same samples, so switching is free — which is
-/// the whole point. The rate a UI can hold and the rate it is holding are
-/// different questions, and the only expensive way to answer the first is to
-/// stop the second from being answerable.
+/// The headline can show how fast the window could redraw or how often it
+/// actually does. Both rates use the same samples, so switching requires no
+/// extra draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Headline {
     /// The rate a full redraw could sustain, from what one costs.
@@ -199,6 +145,29 @@ enum Headline {
     Observed,
 }
 
+/// A real-time performance HUD. It shows frames per second, a rolling frame
+/// time chart, and the GPU, CPU, and memory usage of this process.
+///
+/// The HUD needs its own view because [`Window::request_animation_frame`]
+/// notifies the current view. A stateless component would invalidate its host
+/// just to update the counter.
+///
+/// The HUD estimates the rate from draw times instead of driving the frame
+/// loop. Invalidating a view schedules a window draw. GPUI then renders every
+/// view outside an [`Entity::cached`] boundary. Continuous redraws would add a
+/// full layout and paint per frame to the application's reported resource
+/// usage.
+///
+/// The clock tells the sampler when it requests a redraw to update the figures.
+/// The sampler excludes that frame unless the application also requested it.
+///
+/// ```no_run
+/// # use gpui::*;
+/// # use gpui_fps::FpsMonitor;
+/// # fn example(window: &mut Window, cx: &mut App) {
+/// let monitor = cx.new(|cx| FpsMonitor::new(window, cx).capacity(240));
+/// # }
+/// ```
 pub struct FpsMonitor {
     sampler: FrameSampler,
     readout: Readout,
@@ -219,12 +188,11 @@ pub struct FpsMonitor {
     compact: bool,
     /// Upper bound of the chart's y axis, in seconds.
     axis_max: f32,
-    /// Renders so far, which is how the clock tells a shown HUD from a hidden
-    /// one: a shown HUD is rendered at least once per tick, by the frame the
-    /// tick itself asks for.
+    /// Render count. Each tick requests a frame, so the clock expects this
+    /// count to advance while the HUD is visible.
     frames_rendered: u64,
-    /// Running while the HUD is shown; `None` before the first render and
-    /// again once the HUD has gone unrendered for [`HIDDEN_TICKS`].
+    /// The clock runs while the HUD is visible. It's `None` before the first
+    /// render and after [`HIDDEN_TICKS`] ticks without a render.
     clock: Option<Task<()>>,
     /// Held while the HUD is shown, so a hidden HUD does not keep GPUI
     /// recording every frame into the trace buffer.
@@ -281,11 +249,10 @@ impl FpsMonitor {
         }
     }
 
-    /// Counts a render, which is what keeps the clock running, and brings a HUD
-    /// back from [`Self::sleep`]: tracing on again, and the sampler started
-    /// over — turning the trace off cleared its buffer and the counter the
-    /// collector's cursor is measured against, so the old cursor would skip
-    /// every frame until that counter caught up.
+    /// Count a render to keep the clock running. When waking from
+    /// [`Self::sleep`], restart tracing and reset the sampler. Disabling the
+    /// trace clears the buffer and resets its counter. Reusing the old cursor
+    /// would skip frames until the counter caught up.
     fn wake(&mut self) {
         self.frames_rendered = self.frames_rendered.wrapping_add(1);
         if self.frame_trace.is_none() {
@@ -294,9 +261,8 @@ impl FpsMonitor {
         }
     }
 
-    /// What a hidden HUD does: nothing. The clock ends, the frame trace is let
-    /// go of unless something else holds it, and the resource readings are
-    /// dropped rather than shown stale when the HUD next appears.
+    /// Stop the clock and release the trace unless another user holds it.
+    /// Discard the resource readings so they won't reappear when the HUD wakes.
     fn sleep(&mut self) {
         self.clock = None;
         self.frame_trace = None;
@@ -309,7 +275,7 @@ impl FpsMonitor {
         self
     }
 
-    /// The per-frame budget `FRAME`, `P95` and `DROP` are graded against, and
+    /// The per-frame budget `FRAME`, `P95`, and `DROP` are graded against, and
     /// the chart's baseline.
     ///
     /// Left alone, the budget is one refresh of the display the window is on,
@@ -320,7 +286,7 @@ impl FpsMonitor {
         self
     }
 
-    /// Pins the budget: the display's refresh period no longer replaces it.
+    /// Keep this budget even if the display's refresh period changes.
     pub(crate) fn set_frame_budget(&mut self, budget: Duration) {
         self.budget_explicit = true;
         self.apply_budget(budget);
@@ -337,10 +303,9 @@ impl FpsMonitor {
         self.axis_max = budget.as_secs_f32() * 2.;
     }
 
-    /// Takes the panel's refresh period as the budget, unless the caller chose
-    /// one. A frame that misses a refresh is what the graded rows are about,
-    /// and the period is what a refresh is: a 60Hz default on a 120Hz panel
-    /// grades a frame that missed its slot as healthy.
+    /// Use the display's refresh period as the budget unless the caller set
+    /// one. A 60 Hz budget on a 120 Hz panel could mark a late frame as on
+    /// time.
     fn adopt_display_budget(&mut self, refresh_rate: Option<Duration>) {
         if self.budget_explicit {
             return;
@@ -348,7 +313,7 @@ impl FpsMonitor {
         self.apply_budget(refresh_rate.unwrap_or(DEFAULT_FRAME_BUDGET));
     }
 
-    /// Whether to sample and show CPU, memory and GPU usage. Defaults to
+    /// Whether to sample and show CPU, memory, and GPU usage. Defaults to
     /// `true`, and is always off on the web.
     ///
     /// The GPU reading is left out on its own where the platform publishes no
@@ -358,7 +323,7 @@ impl FpsMonitor {
         self
     }
 
-    /// How often CPU, memory and GPU are resampled. Defaults to 500ms, and is
+    /// How often CPU, memory, and GPU are resampled. Defaults to 500ms, and is
     /// clamped up to the shortest interval that yields a meaningful CPU delta.
     pub fn resource_interval(mut self, interval: Duration) -> Self {
         self.resource_interval = interval;
@@ -370,11 +335,9 @@ impl FpsMonitor {
     /// that the builder methods have already been applied by the time its
     /// interval is read.
     ///
-    /// Nothing else wakes the HUD. It does not drive the frame loop, and a
-    /// window that has stopped drawing produces no renders to refresh it from,
-    /// so without this the figures would freeze at whatever the application
-    /// last drew — exactly when a frozen `137` is most likely to be read as
-    /// the truth.
+    /// The HUD doesn't drive the frame loop. Without the clock, an idle window
+    /// would keep showing the last reading, for example 137 FPS long after it
+    /// stopped drawing.
     #[cfg(not(target_family = "wasm"))]
     fn start_clock(&mut self, cx: &mut Context<Self>) {
         use crate::sampler::ResourceProbe;
@@ -392,10 +355,10 @@ impl FpsMonitor {
         let frames_rendered = self.frames_rendered;
         self.clock = Some(cx.spawn(async move |this, cx| {
             let executor = cx.background_executor().clone();
-            // Probing walks the process table, so it never runs on the render
-            // thread. The probe moves in and out of each background task rather
-            // than living behind a lock. A platform that cannot provide one
-            // still gets the clock; it just has no resource row to fill.
+            // Probing walks the process table, so it runs off the render
+            // thread. Each background task takes ownership of the probe and
+            // returns it without locking. The clock runs even on platforms
+            // without a probe or resource row.
             let mut probe = if show_resources {
                 executor
                     .spawn(async { ResourceProbe::new(RESOURCE_WINDOW) })
@@ -430,8 +393,8 @@ impl FpsMonitor {
                     if sample.is_some() {
                         this.resources = sample;
                     }
-                    // The frame this notify buys is the HUD's, not the
-                    // application's; say so before it is drawn.
+                    // Tell the sampler before `notify` requests the HUD's own
+                    // frame.
                     this.sampler.expect_own_frame(Instant::now());
                     cx.notify();
                     true
@@ -472,9 +435,8 @@ impl FpsMonitor {
         }));
     }
 
-    /// Re-asks the platform for the refresh rate when the window has moved to
-    /// another display, and not otherwise: the answer is a property of the
-    /// panel, and on some platforms asking is a round trip.
+    /// Query the refresh rate only when the window changes displays. The rate
+    /// belongs to the panel and some platforms require a round trip.
     fn update_display(&mut self, window: &Window, cx: &App) {
         let Some(display) = window.display(cx) else {
             return;
@@ -550,9 +512,8 @@ impl FpsMonitor {
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, _, window, _| {
                 let slot = bounds.size.width / capacity as f32;
-                // Fewer samples than the capacity means the chart is still
-                // filling up; keep the newest frame pinned to the right edge so
-                // the history scrolls instead of stretching.
+                // Keep the newest frame at the right edge while the chart fills
+                // so the history scrolls left as frames arrive.
                 let leading = capacity.saturating_sub(samples.len());
                 let points: Vec<(Point<Pixels>, Hsla)> = samples
                     .iter()
@@ -568,10 +529,9 @@ impl FpsMonitor {
                     })
                     .collect();
 
-                // The line is drawn as runs of equal color rather than one
-                // segment per frame: a single path can only carry one color,
-                // and in the common case where nothing is dropped the whole
-                // chart collapses into one path.
+                // A path can have only one color. Draw one path per run of the
+                // same color rather than one per frame. With no dropped frames
+                // the whole chart usually fits in one path.
                 let mut start = 0;
                 while start + 1 < points.len() {
                     // A segment is as slow as the frame it ends on, so the
@@ -601,13 +561,11 @@ impl FpsMonitor {
 
     /// The headline reading, with the frame time trace painted behind it.
     ///
-    /// The trace lives in this row rather than spanning the whole HUD because
-    /// this is its emptiest part — the figure is centered and short, leaving
-    /// both flanks open — so the trace stays readable instead of being cut up
-    /// by the denser rows below.
+    /// Draw the trace behind the short, centered headline. The space on either
+    /// side keeps the line visible. The denser rows below would obscure it.
     ///
-    /// The figure is centered in a fixed box so neither the unit nor the group
-    /// shifts as the count gains or loses a digit; the two share a bottom edge.
+    /// A fixed box keeps the figure and its unit from shifting as the digit
+    /// count changes. Align them along the bottom.
     fn render_headline(&self, rate: f32, color: Hsla) -> Div {
         let style = self.style;
 
@@ -624,11 +582,10 @@ impl FpsMonitor {
                     .items_end()
                     .justify_center()
                     .gap_1()
-                    // The box that balances the unit on the right. Without it
-                    // the unit's own width pushes the figure off center by half
-                    // of it, which reads as misalignment — so the mode marker
-                    // goes here, where it costs no layout and lands where it
-                    // is read: immediately before the figure it qualifies.
+                    // The mode marker balances the unit on the right. Without
+                    // this box, the figure would sit half a unit width off
+                    // center. The marker fits just before the figure without
+                    // extra space.
                     .child(
                         div()
                             .w(UNIT_WIDTH)
@@ -707,10 +664,8 @@ impl Render for FpsMonitor {
             )
             .map(|this| {
                 if compact {
-                    // Collapsed, the HUD is one small tag: the figure drops to
-                    // the same size as its unit, the box shrinks to the text,
-                    // and everything else is dropped, so it sits over the
-                    // interface without competing with it.
+                    // In compact mode only the figure and unit remain. They use
+                    // the same type size and the box shrinks to fit.
                     this.items_center()
                         .gap_1()
                         .px_1p5()
@@ -733,11 +688,9 @@ impl Render for FpsMonitor {
                         .rounded(px(4.))
                         .child(self.render_headline(rate, fps_color))
                         .child(reading(
-                            // The same figure the platform overlay calls its
-                            // frame interval: time between presents. Where the
-                            // headline says how fast this UI could go, this
-                            // says how often it actually went — a wide gap
-                            // between them is an idle window, not a slow one.
+                            // A long interval between presentations alongside a
+                            // fast potential redraw rate indicates an idle
+                            // window rather than a slow one.
                             "INTERVAL",
                             format!("{interval_millis:.1} ms"),
                             style.foreground,
@@ -746,18 +699,15 @@ impl Render for FpsMonitor {
                         .child(reading(
                             "FRAME",
                             format!("{frame_millis:.1} ms"),
-                            // Graded against the budget, and the first reading
-                            // in the HUD that is: the rate above says how often
-                            // frames happened, this says whether they were
-                            // affordable. It is the one to read when something
-                            // feels slow.
+                            // This is the first reading compared with the
+                            // budget. It shows whether the frame took too long,
+                            // not how often the window drew.
                             style.level_color(frame_millis / 1000., budget.as_secs_f32()),
                             style,
                         ))
                         .child(reading(
-                            // Graded the same way, so the two millisecond rows
-                            // read as one measurement seen twice: what a frame
-                            // usually costs, and what its slow tail costs.
+                            // Grade slow frames against the same budget as the
+                            // mean draw time.
                             "P95",
                             format!("{percentile_millis:.1} ms"),
                             style.level_color(percentile_millis / 1000., budget.as_secs_f32()),
@@ -765,9 +715,8 @@ impl Render for FpsMonitor {
                         ))
                         .child(
                             // Dropped frames and wasted invalidations share a
-                            // row: both count redundant work rather than
-                            // measuring a duration, so neither belongs in the
-                            // millisecond column above.
+                            // row because both measure redundant work rather
+                            // than duration.
                             row()
                                 .child(pair(
                                     "DROP",
@@ -778,16 +727,12 @@ impl Render for FpsMonitor {
                                 .child(pair(
                                     "INV",
                                     format!("{invalidations:.1}"),
-                                    // Ungraded. One per frame is the ideal,
-                                    // but it is not the floor here: the
-                                    // baseline depends on how the application
-                                    // drives its own redraws — an animation
-                                    // asking for a frame per tick and a data
-                                    // stream invalidating on every message both
-                                    // read above one legitimately — which is
-                                    // not something the HUD can grade. So the
-                                    // number is reported and the reading is
-                                    // left to whoever knows what to expect.
+                                    // One invalidation per frame is ideal, but
+                                    // the baseline varies. An animation can
+                                    // request a frame every tick and a data
+                                    // stream can invalidate on every message.
+                                    // Both can legitimately exceed one, so
+                                    // leave this reading ungraded.
                                     style.foreground,
                                     style,
                                 )),
@@ -805,9 +750,8 @@ impl Render for FpsMonitor {
                         )
                         .when_some(resources, |this, resources| {
                             this.child(
-                                // CPU and memory share a row: both are coarse
-                                // background samples, unlike the per-frame
-                                // numbers.
+                                // CPU and memory share a row because both use
+                                // background samples rather than frame timings.
                                 row()
                                     .child(pair(
                                         "CPU",
@@ -857,14 +801,10 @@ fn reading(label: &'static str, value: String, value_color: Hsla, style: FpsStyl
         .child(div().text_color(value_color).child(value))
 }
 
-/// A CPU reading on the single core scale, which passes 100 as soon as the
-/// process spreads over more than one core and reaches the core count times a
-/// hundred when it saturates the machine.
-///
-/// A tenth is worth showing while the reading is small, where it is the
-/// difference between idle and a busy timer; past ten the extra digit only
-/// churns, and dropping it also keeps the reading inside the row's share of the
-/// HUD on a machine with enough cores to reach four figures.
+/// Format CPU usage at 100% per fully occupied logical core. At full load the
+/// percentage is 100 times the core count. Below 10%, a decimal place
+/// distinguishes a busy timer from an idle process. At 10% and above, whole
+/// percentages flicker less and leave room for four digits.
 fn format_cpu(percent: f32) -> String {
     if percent < 10. {
         format!("{percent:.1}%")

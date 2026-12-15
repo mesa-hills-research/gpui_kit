@@ -338,10 +338,10 @@ mod tests {
         });
     }
 
-    /// A right-click on selectable text asks the application's handler for
-    /// its menu when it is let go, with the selection as it was, and a press
-    /// on a menu that registered its bounds keeps the selection. A control
-    /// that takes the press opens no menu.
+    /// Checks that releasing the right mouse button over selectable text
+    /// requests the application's menu with the selection intact. Pressing
+    /// inside registered menu bounds preserves the selection. A control that
+    /// handles the press opens no menu.
     #[gpui::test]
     fn a_right_click_asks_for_the_menu_and_keeps_the_selection(cx: &mut TestAppContext) {
         let requests: Rc<RefCell<Vec<crate::TextSelectionMenuRequest>>> = Rc::default();
@@ -573,7 +573,7 @@ mod tests {
         layout.position_for_index(offset).unwrap() + point(px(0.), px(8.))
     }
 
-    /// Presses at `from`, drags to `to` and lets go there.
+    /// Presses at `from`, drags to `to`, and lets go there.
     fn drag_across(
         cx: &mut gpui::VisualTestContext,
         from: gpui::Point<gpui::Pixels>,

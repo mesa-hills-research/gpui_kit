@@ -31,9 +31,9 @@ struct ThumbInteraction {
 }
 
 impl ThumbInteraction {
-    /// The ring shows while the pointer is over the thumb, and stays while the
-    /// thumb is dragged: dragging moves the thumb under the pointer, so hover
-    /// alone drops out for a frame on every move and the ring would flicker.
+    /// Keep the ring visible while hovering or dragging. Dragging moves the
+    /// thumb under the pointer, so hover alone can drop out for a frame on
+    /// every move and make the ring flicker.
     fn is_active(&self) -> bool {
         self.hovered || self.pressed
     }
@@ -115,21 +115,20 @@ impl Slider {
         self
     }
 
-    /// Set the disabled state of the slider, default: false
+    /// Set whether the slider is disabled. Defaults to `false`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
-    /// Reverse the filled (highlighted) side of the track, default: false.
+    /// Reverse the filled part of the track. Defaults to `false`.
     ///
-    /// By default the track is filled from the min end to the thumb. With
-    /// `reverse`, the fill goes from the thumb to the max end instead — useful
-    /// when the slider represents a remaining amount (e.g. time left).
+    /// By default, the fill extends from the minimum to the thumb. With
+    /// `reverse`, it extends from the thumb to the maximum. Use this to show
+    /// how much remains, for example on a countdown timer.
     ///
-    /// This only changes the visual fill; values, events and interactions are
-    /// unaffected. It applies to single-value sliders and is ignored for
-    /// range sliders.
+    /// This changes only the fill on single-value sliders. Values, events, and
+    /// interactions stay the same. Range sliders ignore this setting.
     pub fn reverse(mut self) -> Self {
         self.reverse = true;
         self
@@ -234,8 +233,8 @@ impl RenderOnce for Slider {
                         .capture_any_mouse_down(ring.press_listener(true))
                         .capture_any_mouse_up(ring.press_listener(false))
                         .on_mouse_up_out(MouseButton::Left, ring.press_listener(false))
-                        // The ring grows outward from the thumb's edge: inset by
-                        // its own width so its inner edge sits flush against it.
+                        // Offset the ring outward by its width so the inner
+                        // edge sits flush against the thumb.
                         .child(
                             div()
                                 .flex_none()

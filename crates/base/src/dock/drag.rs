@@ -1,8 +1,7 @@
 //! Drag hit-testing and drop geometry for the dock.
 //!
-//! This module decides *where* a drop would land and what shape a hovering
-//! drag session occupies. It draws nothing: the styled drag preview and the
-//! rendered drop indicator are appearance and live in `crates/component`.
+//! This module computes the drop location and the bounds of a hovering drag.
+//! `crates/component` draws the drag preview and drop indicator.
 
 use std::{
     any::Any,
@@ -24,12 +23,10 @@ use super::layout::{NodeId, PanelId};
 
 /// A panel being dragged out of a tab group.
 ///
-/// The panel is carried as a [`PanelId`] rather than a view handle: the base
-/// layer has no `PanelView` trait or `TabPanel` entity of its own (those are
-/// layered above), and the layout algebra already addresses panels this way
-/// (see `insert_panel`/`remove_panel`/`move_panel` in `layout::edit`). A
-/// consumer resolves the id back to a view through the dock area's panel
-/// map.
+/// The drag carries a [`PanelId`] rather than a `PanelView` handle or a
+/// `TabPanel` entity. The layout operations `insert_panel`, `remove_panel`, and
+/// `move_panel` in `layout::edit` already use ids. Look up the view in the dock
+/// area's panel map.
 #[derive(Clone)]
 pub struct DragPanel {
     panel: PanelId,
@@ -76,13 +73,12 @@ impl DragPanel {
         self.drag_offset.set(offset);
     }
 
-    /// How large the drag preview is on screen.
+    /// Returns the on-screen size of the drag preview.
     ///
-    /// The dock reads it to decide where a drop placeholder flies in from,
-    /// which is hit geometry rather than styling; the preview's own size is a
-    /// visual decision, so the skin that draws the preview reports it here.
-    /// Defaults to zero, which degrades to a placeholder that grows out of the
-    /// cursor rather than out of the preview.
+    /// The skin draws the preview and reports its size. The dock uses that size
+    /// to determine where the drop placeholder starts moving. At the default
+    /// size of zero the placeholder grows from the cursor rather than from the
+    /// preview.
     pub fn preview_size(&self) -> Size<Pixels> {
         self.preview_size.get()
     }
@@ -97,8 +93,8 @@ impl DragPanel {
 }
 
 impl Render for DragPanel {
-    /// Base draws nothing: the styled drag preview is appearance and belongs
-    /// to `crates/component`, which reintroduces it as a separate render type.
+    /// Base draws nothing here. `crates/component` provides the styled preview
+    /// as a separate render type.
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         Empty
     }
@@ -122,7 +118,7 @@ impl AnyDrag {
     }
 }
 
-/// Where a host-owned drag landed: a tab group, and the edge it resolved.
+/// The tab group and target edge for a drop from a host-managed drag.
 ///
 /// A split layout has no free coordinates, so the container reports the group
 /// and the placement instead of a position. `placement` is `None` for the

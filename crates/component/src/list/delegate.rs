@@ -10,8 +10,7 @@ use crate::{
 pub trait ListDelegate: Sized + 'static {
     type Item: Selectable + IntoElement;
 
-    /// When Query Input change, this method will be called.
-    /// You can perform search here.
+    /// Run a search when the query changes.
     fn perform_search(
         &mut self,
         query: &str,
@@ -21,24 +20,23 @@ pub trait ListDelegate: Sized + 'static {
         Task::ready(())
     }
 
-    /// Return the number of sections in the list, default is 1.
+    /// Return the number of sections in the list. Defaults to 1.
     ///
-    /// Min value is 1.
+    /// The minimum is 1.
     fn sections_count(&self, cx: &App) -> usize {
         1
     }
 
     /// Return the number of items in the section at the given index.
     ///
-    /// NOTE: Only the sections with items_count > 0 will be rendered. If the section has 0 items,
-    /// the section header and footer will also be skipped.
+    /// The list skips empty sections, including their headers and footers.
     fn items_count(&self, section: usize, cx: &App) -> usize;
 
     /// Render the item at the given index.
     ///
-    /// Return None will skip the item.
+    /// Return `None` to skip the item.
     ///
-    /// NOTE: Every item should have same height.
+    /// All items should have the same height.
     fn render_item(
         &mut self,
         ix: IndexPath,
@@ -46,9 +44,9 @@ pub trait ListDelegate: Sized + 'static {
         cx: &mut Context<ListState<Self>>,
     ) -> Option<Self::Item>;
 
-    /// Render the section header at the given index, default is None.
+    /// Render the header for the given section. Defaults to `None`.
     ///
-    /// NOTE: Every header should have same height.
+    /// All headers should have the same height.
     fn render_section_header(
         &mut self,
         section: usize,
@@ -58,9 +56,9 @@ pub trait ListDelegate: Sized + 'static {
         None::<AnyElement>
     }
 
-    /// Render the section footer at the given index, default is None.
+    /// Render the footer for the given section. Defaults to `None`.
     ///
-    /// NOTE: Every footer should have same height.
+    /// All footers should have the same height.
     fn render_section_footer(
         &mut self,
         section: usize,
@@ -70,7 +68,7 @@ pub trait ListDelegate: Sized + 'static {
         None::<AnyElement>
     }
 
-    /// Return a Element to show when list is empty.
+    /// Return an element to show when the list is empty.
     fn render_empty(
         &mut self,
         window: &mut Window,
@@ -84,14 +82,14 @@ pub trait ListDelegate: Sized + 'static {
             .into_any_element()
     }
 
-    /// Returns Some(AnyElement) to render the initial state of the list.
+    /// Return `Some(AnyElement)` to show an initial view of the list.
     ///
-    /// This can be used to show a view for the list before the user has
-    /// interacted with it.
+    /// The list can show this view before the user interacts with it.
     ///
-    /// For example: The last search results, or the last selected item.
+    /// For example, you can show the last search results or the last selected
+    /// item.
     ///
-    /// Default is None, that means no initial state.
+    /// The default (`None`) skips the initial view.
     fn render_initial(
         &mut self,
         window: &mut Window,
@@ -100,13 +98,13 @@ pub trait ListDelegate: Sized + 'static {
         None
     }
 
-    /// Returns the loading state to show the loading view.
+    /// Return whether to show the loading view.
     fn loading(&self, cx: &App) -> bool {
         false
     }
 
-    /// Returns a Element to show when loading, default is built-in Skeleton
-    /// loading view.
+    /// Return an element to show while loading. Defaults to the built-in
+    /// `Skeleton` view.
     fn render_loading(
         &mut self,
         window: &mut Window,
@@ -115,7 +113,7 @@ pub trait ListDelegate: Sized + 'static {
         Loading
     }
 
-    /// Set the selected index, just store the ix, don't confirm.
+    /// Store the selected index without confirming the selection.
     fn set_selected_index(
         &mut self,
         ix: Option<IndexPath>,
@@ -123,7 +121,7 @@ pub trait ListDelegate: Sized + 'static {
         cx: &mut Context<ListState<Self>>,
     );
 
-    /// Set the index of the item that has been right clicked.
+    /// Store the index of the item the user right-clicked.
     fn set_right_clicked_index(
         &mut self,
         ix: Option<IndexPath>,
@@ -132,40 +130,37 @@ pub trait ListDelegate: Sized + 'static {
     ) {
     }
 
-    /// Set the confirm and give the selected index,
-    /// this is means user have clicked the item or pressed Enter.
+    /// Confirm the selection when the user clicks an item or presses Enter.
     ///
-    /// This will always to `set_selected_index` before confirm.
+    /// The list always calls `set_selected_index` before `confirm`.
     fn confirm(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
     }
 
-    /// Cancel the selection, e.g.: Pressed ESC.
+    /// Cancel the selection, for example when the user presses Esc.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<ListState<Self>>) {}
 
-    /// Return true to enable load more data when scrolling to the bottom.
+    /// Return `true` to load more data as the user scrolls toward the bottom.
     ///
-    /// Default: false
+    /// Defaults to `false`.
     fn has_more(&self, cx: &App) -> bool {
         false
     }
 
-    /// Returns a threshold value (n entities), of course,
-    /// when scrolling to the bottom, the remaining number of rows
-    /// triggers `load_more`.
+    /// Return the number of entries that can remain below the visible range
+    /// before the list calls `load_more`.
     ///
-    /// This should smaller than the total number of first load rows.
+    /// Use a threshold smaller than the number of rows in the first batch.
     ///
-    /// Default: 20 entities (section header, footer and row)
+    /// The default is 20 entries. Section headers, footers, and rows all count.
     fn load_more_threshold(&self) -> usize {
         20
     }
 
-    /// Load more data when the table is scrolled to the bottom.
+    /// Load more data as the list scrolls toward the bottom.
     ///
-    /// This will performed in a background task.
+    /// The list calls this method from an async task.
     ///
-    /// This is always called when the table is near the bottom,
-    /// so you must check if there is more data to load or lock
-    /// the loading state.
+    /// The list can call this method repeatedly near the bottom. Check for more
+    /// data or guard against overlapping loads.
     fn load_more(&mut self, window: &mut Window, cx: &mut Context<ListState<Self>>) {}
 }

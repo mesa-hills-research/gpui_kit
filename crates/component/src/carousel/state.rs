@@ -56,12 +56,12 @@ struct LoopLayout {
 
 /// Shared behavior state for every part of a [`super::Carousel`].
 ///
-/// `CarouselState` intentionally owns behavior only.  The content and its
-/// items provide presentation and layout, while this state owns selection,
-/// orientation, looping, the shared scroll handle, and the input snapshots
-/// used to settle gestures.  Programmatic setters are silent; user-facing
-/// selection methods emit one [`CarouselEvent::Change`] for a successful
-/// selection.
+/// The content and items control layout and appearance. `CarouselState` tracks
+/// the selection, orientation, and looping behavior. It also stores the shared
+/// scroll handle and the input snapshots used to settle gestures.
+///
+/// Programmatic setters emit no events. Each successful selection through a
+/// user-facing method emits one [`CarouselEvent::Change`].
 pub struct CarouselState {
     item_count: usize,
     selected_index: Option<usize>,
@@ -337,9 +337,9 @@ impl CarouselState {
 
     /// Returns whether a cross-axis move cancelled this pointer sequence.
     ///
-    /// The event surface uses this to stop the release during its bubble phase.
-    /// Capture-phase handlers still run first, so descendant controls clear
-    /// their pending press and ancestor gesture surfaces can finish.
+    /// Stop the release as it bubbles through the event surface. Capture
+    /// handlers still run first, so descendant controls can clear pending
+    /// presses and ancestor gesture handlers can finish.
     pub(super) fn should_suppress_pointer_click(&self) -> bool {
         self.suppress_pointer_click
     }
@@ -645,10 +645,10 @@ impl CarouselState {
         self.schedule_ignored_scroll_recovery(cx);
     }
 
-    /// Applies one mouse-wheel notch.  Line deltas carry no touch phases, so
-    /// the events within one quiet period form a burst that the first event
-    /// assigns: a step keeps the whole burst here, while a burst that cannot
-    /// step belongs to an ancestor scroller.
+    /// Apply one wheel notch. Line deltas lack touch phases, so group events
+    /// within a quiet period into a burst. The first event determines who
+    /// handles the whole burst. Keep it here if the carousel can step.
+    /// Otherwise leave it to an ancestor scroller.
     pub(super) fn handle_wheel_step(
         &mut self,
         axis: Axis,
@@ -732,13 +732,11 @@ impl CarouselState {
 
     /// Returns the next logical item that has a distinct physical snap point.
     ///
-    /// When layout has not populated the geometry yet, navigation falls back
-    /// to logical item indices.  Once geometry is available, adjacent items
-    /// that clamp to the same physical endpoint are treated as one snap
-    /// point.  Keeping the first item in a duplicate group as the canonical
-    /// index preserves the existing nearest-index tie break at the end of the
-    /// track, while allowing navigation from a controlled duplicate index to
-    /// skip back over that group.
+    /// Before layout supplies geometry, navigate by logical item index. After
+    /// layout, treat adjacent items that clamp to the same endpoint as one snap
+    /// point. Use the first item in each group to break nearest-index ties at
+    /// the end of the track. Navigation from a controlled duplicate index can
+    /// then skip back over the entire group.
     fn navigation_index(&self, current: usize, next: bool) -> Option<usize> {
         if self.runtime_looping() || !self.geometry_is_ready() {
             return self.logical_navigation_index(current, next);
@@ -1261,8 +1259,8 @@ impl CarouselState {
 impl EventEmitter<CarouselEvent> for CarouselState {}
 
 impl Focusable for CarouselState {
-    /// The keyboard focus shared by every part: the root tracks it, and a
-    /// clicked control moves focus here so the arrow keys keep working.
+    /// All parts share the focus handle that the root tracks. Clicking a
+    /// control moves focus here so the arrow keys keep working.
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.focus_handle.get_or_init(|| cx.focus_handle()).clone()
     }

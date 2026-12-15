@@ -1,12 +1,12 @@
-//! Insert and replace modes: the ways in, the keys they add, and the way
-//! out, which repeats the inserted text for a count, makes the whole insert
-//! one undo step and keeps it for `.`.
+//! Entry, key bindings, and exit for insert and replace modes. On exit, Vim
+//! repeats the inserted text according to the count, groups the insertion
+//! into one undo step, and saves it for `.`.
 //!
-//! The text typed in a session is read back from the undo history when it
-//! ends: the edits since it began, followed from where typing started.
-//! Whatever produced them, typing, an input method, a suggestion or a
-//! closing bracket inserted for an opening one, the result is what `.`
-//! types again.
+//! At the end of the session, Vim reconstructs the inserted text from the
+//! undo history. It follows edits since the session began from the initial
+//! insertion point. The `.` command repeats the result whether it came from
+//! typing, an input method, a suggestion, or an automatically inserted closing
+//! bracket.
 
 use gpui::{Context, Window};
 
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::input::TextareaState;
 
-/// Where `i`, `a` and the other insert commands start typing.
+/// Where `i`, `a`, and the other insert commands start typing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InsertAt {
     /// `i`
@@ -57,7 +57,7 @@ pub(super) struct InsertSession {
     start: usize,
     count: usize,
     repeat: InsertRepeat,
-    /// Several carets, as in visual block mode: not repeated with `.`.
+    /// `.` can't repeat typing at multiple carets, as in visual block mode.
     block: bool,
     /// The command opened the line with indentation, which goes again if
     /// nothing is typed.
@@ -94,7 +94,7 @@ impl VimState {
     }
 
     /// Start insert mode with a caret at each of `carets`, typing into all
-    /// of them, as visual block's `I`, `A` and `c` do.
+    /// of them, as visual block's `I`, `A`, and `c` do.
     pub(super) fn start_block_insert(
         &mut self,
         carets: Vec<usize>,
@@ -119,7 +119,7 @@ impl VimState {
         cx.notify();
     }
 
-    /// `i`, `a`, `I`, `A`, `gI`, `o` and `O`.
+    /// `i`, `a`, `I`, `A`, `gI`, `o`, and `O`.
     pub(super) fn insert(
         &mut self,
         at: InsertAt,
@@ -222,8 +222,8 @@ impl VimState {
         }
     }
 
-    /// Text typed in replace mode: each character replaces the one under
-    /// the caret, or is added at a line's end.
+    /// Replace the character under the caret in replace mode. At the end of a
+    /// line, append the new character instead.
     pub(super) fn replace_typed(
         &mut self,
         typed: &str,
@@ -252,8 +252,8 @@ impl VimState {
         }
     }
 
-    /// Backspace in replace mode: put back what the last typed character
-    /// replaced.
+    /// In replace mode, Backspace restores the character that the last
+    /// keystroke replaced.
     pub(super) fn replace_backspace(
         &mut self,
         state: &mut TextareaState,
@@ -304,7 +304,7 @@ impl VimState {
         let typed = (!session.block).then(|| typed_text(&session, state));
         if let Some(typed) = &typed {
             if typed.is_empty() && session.indented {
-                // Nothing typed on an indented new line: drop the indentation.
+                // Remove the indentation if nothing was typed on the new line.
                 let row = text::row(&state.text, state.cursor());
                 if text::is_blank_line(&state.text, row) {
                     let range =
@@ -358,8 +358,9 @@ impl VimState {
         self.enter_normal_at(caret, state, cx);
     }
 
-    /// Ctrl-U in insert mode: delete back to the line's text, or to its start
-    /// from there, or join with the line before from the start.
+    /// In insert mode, Ctrl-U deletes back to the first nonblank character.
+    /// From there it deletes back to the line start. At the line start it joins
+    /// the previous line.
     pub(super) fn delete_to_line_start(
         &mut self,
         state: &mut TextareaState,
@@ -384,8 +385,8 @@ impl VimState {
         state.move_to(start, None, cx);
     }
 
-    /// Ctrl-T and Ctrl-D in insert mode: shift the caret's line, keeping the
-    /// caret on the same character.
+    /// In insert mode, Ctrl-T and Ctrl-D shift the line without moving the
+    /// caret off its character.
     pub(super) fn shift_insert_line(
         &mut self,
         right: bool,
@@ -423,8 +424,8 @@ impl VimState {
     }
 }
 
-/// Insert `typed` at the caret without the help typing gets: no closing
-/// brackets and no suggestions.
+/// Insert `typed` at the caret without adding closing brackets or offering
+/// suggestions.
 pub(super) fn type_text(
     typed: &str,
     state: &mut TextareaState,
@@ -437,9 +438,9 @@ pub(super) fn type_text(
     state.replace_text_in_range_silent(None, typed, window, cx);
 }
 
-/// The text typed in `session`: its edits followed from where typing began.
-/// Replace mode types from left to right, and Backspace takes back, so what
-/// it typed runs up to the caret.
+/// Recover the text typed in `session` by following edits from the point where
+/// typing began. In replace mode, typing moves right and Backspace undoes
+/// replacements, so the typed text ends at the caret.
 fn typed_text(session: &InsertSession, state: &TextareaState) -> String {
     if session.replaced.is_some() {
         let start = text::clip(&state.text, session.start);

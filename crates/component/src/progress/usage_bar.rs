@@ -6,8 +6,8 @@ use gpui::{
 use super::{Progress, ProgressSegment, segment::drawn_values};
 use crate::{ActiveTheme as _, Sizable, Size, StyledExt as _, h_flex, v_flex};
 
-/// A labelled usage meter: what is measured and how much, a bar, and for a
-/// segmented bar a legend that names each segment in text.
+/// A usage meter with a label, amount, and bar. A segmented bar also has a
+/// legend naming each segment.
 ///
 /// ```text
 /// Context                     142k / 1M
@@ -17,9 +17,9 @@ use crate::{ActiveTheme as _, Sizable, Size, StyledExt as _, h_flex, v_flex};
 /// Compacts at 950k
 /// ```
 ///
-/// The bar is a [`Progress`] named after the label, whose accessible value
-/// is the value text, so the amount never rests on the bar's length or the
-/// legend's colors alone.
+/// The label gives the [`Progress`] bar its accessible name and the value text
+/// gives it an accessible value. Readers can tell the amount without relying on
+/// the length of the bar or the colors in the legend.
 #[derive(IntoElement)]
 pub struct UsageBar {
     id: ElementId,
@@ -77,7 +77,7 @@ impl UsageBar {
     }
 
     /// Fill the bar with segments and list them in a legend under it, each
-    /// with its color, label and value text.
+    /// with its color, label, and value text.
     pub fn segments(mut self, segments: impl IntoIterator<Item = ProgressSegment>) -> Self {
         self.segments = segments.into_iter().collect();
         self

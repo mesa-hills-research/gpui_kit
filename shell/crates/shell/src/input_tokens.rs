@@ -143,7 +143,8 @@ fn rope_range_data(text: &Rope, range: std::ops::Range<usize>) -> Data {
     ])
 }
 
-/// Plain JS renderer context. Range coordinates follow JavaScript strings.
+/// Returns the renderer context as JavaScript data. Ranges use UTF-16 offsets
+/// to match JavaScript strings.
 pub fn inline_token_context_data(token: &InlineTokenContext, text: &Rope) -> Data {
     object([
         ("token", token_data(token.token())),
@@ -161,7 +162,8 @@ pub fn inline_token_context_data(token: &InlineTokenContext, text: &Rope) -> Dat
         ),
     ])
 }
-/// Plain JS activation event, with current token identity and pointer modifiers.
+/// Returns the activation event as JavaScript data with the current token
+/// identity and pointer modifiers.
 pub fn inline_token_click_data(event: &InlineTokenClickEvent, text: &Rope) -> Data {
     let modifiers = event.click().modifiers();
     let bounds = event.bounds();
@@ -189,9 +191,10 @@ pub fn inline_token_click_data(event: &InlineTokenClickEvent, text: &Rope) -> Da
     ])
 }
 
-/// Plain JS hover event, with current token identity and presence. Entry
-/// coordinates come from the current text; an exit delivered after the text
-/// changed reuses the UTF-16 coordinates captured at entry.
+/// Returns the current token identity and hover state as JavaScript data.
+///
+/// On entry the range comes from the current text. On exit it uses the UTF-16
+/// offsets captured at entry even if the text has since changed.
 pub fn inline_token_hover_data(event: &InlineTokenHoverEvent, text: &Rope) -> Data {
     let range = if event.is_hovered() {
         rope_range_data(text, event.range())
@@ -283,7 +286,8 @@ macro_rules! state_binding {
                 _ => bail!("invalid arguments for input state operation `{name}`"),
             }
         }
-        /// Retained input operations for component adapters. All ranges use UTF-16.
+        /// Returns the retained input operations for component adapters.
+        /// All ranges use UTF-16 offsets.
         pub fn $methods() -> Vec<StateMethodDescriptor> {
             METHODS
                 .iter()
@@ -302,18 +306,20 @@ macro_rules! state_binding {
 state_binding!(InputState, invoke_input, input_token_state_methods);
 state_binding!(TextareaState, invoke_textarea, textarea_token_state_methods);
 
-/// Script callbacks for one input's tokens, adapted to the native
-/// `token` / `on_token_click` builders of any Input or Textarea element.
-/// Hover uses the separate [`Self::with_hover`] / [`Self::apply_hover`] pair
-/// so the original signatures keep compiling for existing callers.
+/// Script callbacks for the inline tokens in one input.
+///
+/// These callbacks work with the native `token` and `on_token_click` builders
+/// on Input and Textarea elements. Hover uses [`Self::with_hover`] and
+/// [`Self::apply_hover`] separately to preserve the original signatures for
+/// existing callers.
 pub struct InlineTokenCallbacks {
     renderer: Option<gpui_base::input::InlineTokenRenderer>,
     listener: Option<gpui_base::input::InlineTokenClickListener>,
     hover_listener: Option<gpui_base::input::InlineTokenHoverListener>,
 }
 impl InlineTokenCallbacks {
-    /// Bind generation-scoped script callbacks to the text of `state`, whose
-    /// UTF-16 offsets the payloads carry.
+    /// Binds generation-scoped callbacks to the text in `state`. Event
+    /// payloads use UTF-16 offsets into that text.
     pub fn new<M: gpui_base::input::InputModeKind>(
         state: &Entity<gpui_base::input::InputBaseState<M>>,
         renderer: Option<crate::ComponentElementCallback>,
@@ -356,10 +362,11 @@ impl InlineTokenCallbacks {
             hover_listener: None,
         }
     }
-    /// Bind a hover listener without changing [`Self::new`]. The closure keeps
-    /// only a weak handle to the state: removing a script input that uses just
-    /// `on_token_hover` must still release its state, and a missing entity is
-    /// a normal lifecycle outcome.
+    /// Binds a hover listener without changing [`Self::new`].
+    ///
+    /// The closure keeps a weak handle so removing an input releases its state
+    /// even if `on_token_hover` is its only callback. The entity may already
+    /// be gone when the listener runs.
     pub fn with_hover<M: gpui_base::input::InputModeKind>(
         mut self,
         state: &Entity<gpui_base::input::InputBaseState<M>>,
@@ -381,7 +388,7 @@ impl InlineTokenCallbacks {
         });
         self
     }
-    /// Install the callbacks on an element through its own builders.
+    /// Installs the callbacks through the element's builders.
     pub fn apply<E>(
         &self,
         element: E,
@@ -397,8 +404,8 @@ impl InlineTokenCallbacks {
             None => element,
         }
     }
-    /// Install the hover listener from [`Self::with_hover`] on an element
-    /// through its own builder.
+    /// Installs the listener from [`Self::with_hover`] through the element's
+    /// hover builder.
     pub fn apply_hover<E>(
         &self,
         element: E,

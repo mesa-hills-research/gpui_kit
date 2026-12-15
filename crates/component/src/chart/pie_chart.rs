@@ -93,12 +93,10 @@ impl<T> PieChart<T> {
         }
     }
 
-    /// Name this chart's [`ElementId`], replacing the default taken from the
-    /// construction site.
+    /// Sets the chart's [`ElementId`] instead of deriving it from the call site.
     ///
-    /// Pass one where a single construction site renders several of these
-    /// charts as siblings: they share the default id, and with it one hover
-    /// state and one path cache. The id must be unique among those siblings.
+    /// Give sibling charts created at the same call site unique IDs. Otherwise
+    /// they share the default ID, hover state, and path cache.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -106,31 +104,32 @@ impl<T> PieChart<T> {
 
     /// Turn this chart's interactive layer on or off. On by default.
     ///
-    /// The layer is the hitbox under the cursor and what it drives: the hovered
-    /// slice lifts out of the ring, and a tooltip shows its value and share. Turn
-    /// it off for a chart that only decorates, or one an element above it wants
-    /// the cursor for: without a hitbox it neither answers the mouse nor takes
-    /// the hover from what sits over it.
+    /// The hovered slice lifts out of the ring. The tooltip shows the value and
+    /// share.
+    ///
+    /// Disable this layer for decorative charts or when an element above the
+    /// chart needs the pointer. This removes the hitbox so the chart ignores
+    /// the mouse and leaves hover to the element above it.
     pub fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
         self
     }
 
-    /// Draw the data in the first time this chart is painted. On by default.
+    /// Animates the data on first paint. Enabled by default.
     ///
-    /// The theme sets how long it takes, and the system's reduced-motion
-    /// setting skips it. Turn it off for a chart that is painted again and
-    /// again as it scrolls in and out of view, such as one in each row of a
-    /// long list, where it would draw in every time.
+    /// The theme sets the animation duration. The system's reduced-motion
+    /// setting skips the animation. Consider disabling it for charts in long
+    /// lists. Otherwise the animation starts again each time a chart scrolls
+    /// back into view.
     pub fn appear(mut self, appear: bool) -> Self {
         self.appear.set_enabled(appear);
         self
     }
 
-    /// Draw the data in again whenever `key` changes, such as the symbol or
-    /// period a chart shows.
+    /// Replays the animation when `key` changes. For example, use the symbol or
+    /// period shown in the chart as the key.
     ///
-    /// Without one the data draws in once, and later data paints in place.
+    /// Without a key, only the initial data animates. Later data appears in place.
     pub fn appear_key(mut self, key: impl Hash) -> Self {
         self.appear.set_key(key);
         self
@@ -180,9 +179,9 @@ impl<T> PieChart<T> {
         self
     }
 
-    /// The outer radius of `arc`'s slice: the per-slice one, or `default`.
-    /// `self.outer_radius` is zero until a caller sets it, so the radius the
-    /// ring is laid out with comes from [`Self::resolve_outer_radius`].
+    /// Return the outer radius for this `arc` or use `default`. Since
+    /// `self.outer_radius` starts at zero, use [`Self::resolve_outer_radius`]
+    /// to get the radius for ring layout.
     fn get_outer_radius(&self, arc: &ArcData<T>, default: f32) -> f32 {
         if let Some(outer_radius_fn) = self.outer_radius_fn.as_ref() {
             outer_radius_fn(arc)
@@ -239,34 +238,32 @@ impl<T> PieChart<T> {
         self
     }
 
-    /// Name the slice under the cursor in the hover tooltip's row, beside its
-    /// value. Falls back to `name`, the one name the whole series carries.
+    /// Sets the slice name beside its value in the tooltip. By default, all
+    /// slices use the series name from `name`.
     ///
-    /// A pie shows one number per slice, so the slice's own name is what the
-    /// row wants; a single series name leaves the row reading as a swatch and a
-    /// number with a gap between them. The alternative was to title the tooltip
-    /// from `label`, but that also draws the leader lines around the ring.
+    /// Use `tooltip_name` to identify each slice between the swatch and the
+    /// number. `label` draws leader lines around the ring and doesn't set a
+    /// tooltip title.
     pub fn tooltip_name(mut self, name: impl Fn(&T) -> SharedString + 'static) -> Self {
         self.tooltip_name = Some(Rc::new(name));
         self
     }
 
-    /// Set the text of the hover tooltip's row, the value the slice is worth.
-    /// Defaults to the raw value followed by its share in parentheses.
+    /// Sets the value text in the tooltip row. The default shows the raw value
+    /// followed by its percentage in parentheses.
     ///
-    /// The closure receives the datum, the value `value` returned for it, and
-    /// that value's share of the total as a percentage. Set it wherever the raw
-    /// number is not what a reader should see: a value that is already a ratio
-    /// reads as `0.35 (35.0%)` by default, and a chart drawn from adjusted
-    /// values — a floor that keeps a hairline slice visible, say — would report
-    /// the adjustment as though it were the datum.
+    /// The closure receives the datum, the result of `value`, and its
+    /// percentage of the total. For example, a ratio might appear as
+    /// `0.35 (35.0%)` by default. If you raise small values to keep thin slices
+    /// visible, the tooltip shows those adjusted values unless you supply your
+    /// own text.
     pub fn tooltip_value(mut self, value: impl Fn(&T, f32, f32) -> SharedString + 'static) -> Self {
         self.tooltip_value = Some(Rc::new(value));
         self
     }
 
-    /// The outer radius the ring is laid out with: the set one, or 40% of the
-    /// bounds height.
+    /// Use the configured outer radius for the ring. If it's zero, use 40% of
+    /// the bounds height.
     fn resolve_outer_radius(&self, bounds: &Bounds<Pixels>) -> f32 {
         if self.outer_radius.is_zero() {
             bounds.size.height.as_f32() * 0.4
@@ -275,8 +272,8 @@ impl<T> PieChart<T> {
         }
     }
 
-    /// The slices, in ring order. Shared by `paint` and `tooltip_state` so the
-    /// two stay in sync; empty without a value accessor.
+    /// Return slices in ring order for both `paint` and `tooltip_state` so the
+    /// two agree. Without a value accessor, return an empty list.
     fn arcs(&self) -> Vec<ArcData<'_, T>> {
         let Some(value_fn) = self.value.clone() else {
             return vec![];
@@ -287,7 +284,7 @@ impl<T> PieChart<T> {
             .arcs(&self.data)
     }
 
-    /// The fill of a slice: the per-datum color, or the theme's.
+    /// Return the slice's per-datum fill color or the theme color.
     fn slice_color(&self, datum: &T, cx: &App) -> Hsla {
         match self.color.as_ref() {
             Some(color_fn) => color_fn(datum),
@@ -374,9 +371,8 @@ impl<T> Plot for PieChart<T> {
             .opacity(label_opacity);
         let default_line_color = cx.theme().border;
 
-        // First pass: collect a layout candidate per visible slice, split by
-        // side. `y` is the target vertical position relative to the center and
-        // gets adjusted later to remove overlaps.
+        // Group the visible slices by side. Each label starts at its target `y`
+        // relative to the center. We'll adjust it to avoid overlaps.
         let mut right: Vec<LabelLayout> = vec![];
         let mut left: Vec<LabelLayout> = vec![];
         for a in &arcs {
@@ -414,18 +410,18 @@ impl<T> Plot for PieChart<T> {
             if is_right { &mut right } else { &mut left }.push(layout);
         }
 
-        // Second pass: spread labels on each side so neighbors keep at least one
-        // text height apart, clamped within the vertical bounds.
+        // On each side, try to fit the labels between the top and bottom edges
+        // with at least one line of text between their centers.
         let top = -center_y + TEXT_HEIGHT / 2.;
         let bottom = center_y - TEXT_HEIGHT / 2.;
         spread_labels(&mut right, top, bottom);
         spread_labels(&mut left, top, bottom);
 
-        // Third pass: paint leader lines first, then the text on top.
+        // Paint the leader lines first so the text appears on top.
         let mut labels = vec![];
         for (side, items) in [(1., &right), (-1., &left)] {
             for item in items {
-                // Leader line: ring edge -> label anchor -> horizontal pull to
+                // Draw from the ring to the label anchor, then horizontally to
                 // ±label_radius.
                 let pts = [
                     point(item.arc_x + center_x, item.arc_y + center_y),
@@ -436,7 +432,7 @@ impl<T> Plot for PieChart<T> {
                     window.paint_path(p, item.line_color);
                 }
 
-                // Text sits 4px further out, aligned by side.
+                // Align the text with the end of the line and leave a 4px gap.
                 let origin = point(
                     side * (label_radius + 4.) + center_x,
                     item.y - TEXT_SIZE / 2. + center_y,
@@ -539,10 +535,10 @@ impl<T> Plot for PieChart<T> {
         };
 
         Some(
-            // Follow the cursor; the lifted slice marks the datum. One number
-            // per slice fits one row, so there is no title: `label` used to
-            // supply one, but it is the ring's leader-line text, which is as
-            // often a percentage as a name.
+            // The tooltip follows the cursor and the lifted slice marks the
+            // data point. Its value fits in one row. Don't use `label` as a
+            // title because the text on the leader line may be a percentage
+            // rather than a name.
             Tooltip::new(cursor, bounds.size)
                 .gap(px(8.))
                 .row(
@@ -571,12 +567,12 @@ struct LabelLayout {
     line_color: Hsla,
 }
 
-/// Spread `items` vertically so that adjacent labels keep at least
-/// [`TEXT_HEIGHT`] apart, clamped within `[top, bottom]`.
+/// Spread `items` vertically. Aim for at least [`TEXT_HEIGHT`] between
+/// adjacent labels within `[top, bottom]`.
 ///
-/// Uses a two-direction relaxation: a top-down pass pushes crowded labels down,
-/// then a bottom-up pass (anchored at `bottom`) pushes them back up. This
-/// resolves cascading overlaps that a single-neighbor nudge cannot.
+/// Resolve cascading label overlaps in two passes. Push crowded labels down
+/// from the top, then start at `bottom` and push them back up. Moving just one
+/// neighbor can't resolve a chain of overlaps.
 fn spread_labels(items: &mut [LabelLayout], top: f32, bottom: f32) {
     let n = items.len();
     if n == 0 {
@@ -586,7 +582,7 @@ fn spread_labels(items: &mut [LabelLayout], top: f32, bottom: f32) {
     // Sort by target position so neighbors in the slice are neighbors in y.
     items.sort_by(|a, b| a.y.total_cmp(&b.y));
 
-    // Top-down: enforce the minimum gap by pushing labels down.
+    // Push labels down to maintain the minimum gap.
     for i in 1..n {
         let min_y = items[i - 1].y + TEXT_HEIGHT;
         if items[i].y < min_y {
@@ -594,7 +590,8 @@ fn spread_labels(items: &mut [LabelLayout], top: f32, bottom: f32) {
         }
     }
 
-    // Bottom-up: clamp the bottom-most label, then pull overflowing labels up.
+    // Move the last label up to the bottom edge if needed, then work back up
+    // the list to restore the gaps.
     if items[n - 1].y > bottom {
         items[n - 1].y = bottom;
     }
@@ -617,10 +614,10 @@ mod tests {
 
     use super::*;
 
-    /// A chart left without an `outer_radius` lays its ring out at 40% of the
-    /// height. Slices and hit-testing have to use that radius: reading the
-    /// unset `outer_radius` field instead leaves every slice at zero, which
-    /// paints nothing and matches no cursor.
+    /// Checks that slices and hit testing use the ring radius when
+    /// `outer_radius` is unset. The default radius is 40% of the chart height.
+    /// Reading the unset field directly would give each slice a zero radius, so
+    /// it would neither draw nor respond to the cursor.
     #[test]
     fn test_pie_chart_slice_radius_falls_back_to_the_ring() {
         let bounds = Bounds {
@@ -650,16 +647,15 @@ mod tests {
         assert_eq!(chart.get_outer_radius(&arcs[1], ring), 11.);
     }
 
-    /// The row's name is the slice's own, and reaching it must not put labels
-    /// on the ring: `label` is the only other per-slice text a pie has, and it
-    /// draws the leader lines.
+    /// Checks that naming a slice in the tooltip doesn't turn on leader lines.
+    /// Only `label` adds text around the ring.
     #[test]
     fn test_tooltip_name_does_not_turn_on_leader_lines() {
         let titled = PieChart::new(vec![1f32]).tooltip_name(|_| "Tech".into());
         assert!(titled.tooltip_name.is_some());
         assert!(titled.label.is_none());
 
-        // `label` still titles the tooltip when no title is set.
+        // Setting `label` alone leaves the tooltip name unset.
         let labelled = PieChart::new(vec![1f32]).label(|_| "Tech".into());
         assert!(labelled.tooltip_name.is_none());
         assert!(labelled.label.is_some());

@@ -1,25 +1,23 @@
-//! Host context that is valid only for the duration of one Rust → script call.
+//! A host context for one call from Rust into a script. GPUI lends the host a
+//! `&mut Window` and an `&mut App` only for the duration of the call. Script
+//! objects can outlive those borrows.
 //!
-//! GPUI hands out `&mut Window` and `&mut App` as borrows. Script userdata outlives
-//! any borrow, so a `cx` captured during one call and used from a later timer
-//! would point at a dead stack frame. [`CallScope`] turns "am I inside a legal
-//! host call?" into a runtime-checkable fact: every entry point pushes a frame
-//! with a fresh generation, and the script-side `cx` only carries that generation.
-//! A frame may additionally [`adopt`] one earlier call's generation, which widens
-//! the set of `cx` values it answers for without changing where their pointers
-//! come from.
+//! Each entry point pushes a [`Frame`] with a fresh generation. The script's
+//! `cx` holds the generation instead of pointers to the stack frame. A frame
+//! can [`adopt`] one earlier generation to accept its `cx` while still using
+//! the current borrows.
 //!
 //! # Safety
 //!
-//! The raw pointers below are sound because:
+//! The raw pointers rely on these conditions:
 //!
-//! - the script VM and GPUI's `App` are both main-thread only, so no other thread
-//!   can observe the stack;
-//! - frames are strictly last-in-first-out, enforced by [`CallScopeGuard`];
-//! - a frame's pointers are only reachable while its guard is alive;
-//! - [`with_current_app`], [`with_current`] and [`with_context`] share one
-//!   runtime borrow guard, so a host callback cannot re-enter one of them while
-//!   another `&mut App` / `&mut Window` reconstructed from the frame is live.
+//! - The VM and GPUI's `App` run only on the main thread. Other threads cannot
+//!   observe the stack.
+//! - [`CallScopeGuard`] enforces last-in, first-out access. Pointers are
+//!   reachable only while the frame's guard is alive.
+//! - [`with_current_app`], [`with_current`], and [`with_context`] share a
+//!   runtime borrow guard. A host callback cannot reenter any of them while a
+//!   mutable reference to the `App` or `Window` from the frame is live.
 
 use std::{
     cell::{Cell, RefCell},
@@ -32,16 +30,19 @@ use crate::{
     engine::ShellRuntime, policy::Policy, runtime::ApplicationGeneration, view::ScriptView,
 };
 
-/// What the current host call is allowed to do.
+/// The current phase of a host call and the operations it permits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ScopePhase {
-    /// Building an element tree. May read state and register callbacks.
+    /// Element tree construction. Scripts can read state and register
+    /// callbacks.
     Render,
-    /// Handling an event. May mutate state, notify, spawn.
+    /// Event handling. Scripts can change state, send notifications, and spawn
+    /// tasks.
     Event,
-    /// Resuming an async task. Same powers as [`ScopePhase::Event`].
+    /// An asynchronous task resuming with the same permissions as
+    /// [`ScopePhase::Event`].
     Task,
-    /// Inside GPUI layout/prepaint, rendering one virtualized item.
+    /// Rendering a virtualized item during GPUI layout or prepaint.
     Layout,
 }
 
@@ -55,7 +56,7 @@ impl ScopePhase {
         }
     }
 
-    /// Whether this phase may request a re-render.
+    /// Returns whether this phase permits a render request.
     pub fn allows_notify(self) -> bool {
         matches!(self, ScopePhase::Event | ScopePhase::Task)
     }
@@ -66,18 +67,14 @@ struct Frame {
     app: *mut App,
     phase: ScopePhase,
     generation: u64,
-    /// An earlier call this frame also answers for, if any. See [`adopt`].
+    /// An earlier generation accepted by this frame. See [`adopt`].
     adopted: Option<u64>,
     view: Option<Entity<ScriptView>>,
-    /// Whose authority this code runs under.
-    ///
-    /// On the frame rather than on the thread or the runtime, because that is
-    /// the only place that survives an `await`: a continuation resuming later
-    /// brings its own frame back, and nothing can have been swapped underneath
-    /// it. See [`crate::policy`] for why the alternatives cannot be made
-    /// correct.
+    /// The policy for this call. A continuation restores its own policy on a
+    /// fresh frame after `await`. Neither the thread nor the runtime alone
+    /// identifies the caller. See [`crate::policy`].
     policy: Rc<Policy>,
-    /// Which evaluated incarnation of the application owns this call.
+    /// The application generation that owns this call.
     application: Option<Rc<ApplicationGeneration>>,
     /// The VM this call entered. Async work inherits this exact runtime.
     runtime: Weak<ShellRuntime>,
@@ -125,17 +122,16 @@ impl Drop for CallScopeGuard {
     }
 }
 
-/// Opens a scope. The returned generation is what the script-side `cx` carries.
+/// Opens a scope and returns its guard and the generation for the script's
+/// `cx`.
 pub fn enter(
     window: &mut Window,
     app: &mut App,
     phase: ScopePhase,
     view: Option<Entity<ScriptView>>,
 ) -> (CallScopeGuard, u64) {
-    // A view carries the policy its script runs under; without one — loading a
-    // module, constructing a view — the call inherits whatever the enclosing
-    // frame was running under, and the outermost such call falls back to the
-    // host's default.
+    // Use the view's policy when available. Otherwise inherit the enclosing
+    // frame's policy or, at the outermost call, the host's default.
     let policy = view
         .as_ref()
         .and_then(|view| with_current_app(|cx| view.read(cx).policy()))
@@ -181,10 +177,8 @@ pub fn enter_runtime(
     enter_with_runtime(runtime, window, app, phase, view, policy)
 }
 
-/// Opens a scope under a policy the caller names.
-///
-/// The entry points with no view yet use this: "under whose authority is this
-/// code being loaded" is a question the caller answers rather than inherits.
+/// Opens a scope with the caller's chosen policy. Entry points that run before
+/// a view exists must select the policy for the code they load.
 pub fn enter_with_runtime(
     runtime: &Rc<ShellRuntime>,
     window: &mut Window,
@@ -200,7 +194,7 @@ pub fn enter_with_runtime(
     enter_with_runtime_opt(window, app, phase, view, policy, Some(runtime), application)
 }
 
-/// Opens a scope owned by an explicitly selected application incarnation.
+/// Opens a scope with the specified application generation.
 pub(crate) fn enter_with_application(
     runtime: &Rc<ShellRuntime>,
     window: &mut Window,
@@ -213,11 +207,10 @@ pub(crate) fn enter_with_application(
     enter_with_runtime_opt(window, app, phase, view, policy, Some(runtime), application)
 }
 
-/// Rebinds the current host call to a newly evaluated application.
-///
-/// Module evaluation happens below an already-open host scope but before a
-/// view exists. Duplicating the frame with no view prevents new top-level work
-/// from inheriting the old view during reload.
+/// Binds the current call to a newly evaluated application. Module evaluation
+/// runs inside an existing host scope before the new view exists. Copy the
+/// frame without its view so top-level work cannot inherit the old view during
+/// reload.
 pub(crate) fn enter_application(
     application: Rc<ApplicationGeneration>,
 ) -> Option<(CallScopeGuard, u64)> {
@@ -285,18 +278,14 @@ fn enter_with_runtime_opt(
     (CallScopeGuard { _private: () }, generation)
 }
 
-/// Lets the innermost frame answer for an earlier call's `cx` as well as its own.
+/// Lets the innermost frame accept a `cx` from one earlier call. For example,
+/// an item renderer captures `cx` in `render(cx)` but GPUI calls it during
+/// layout after the render frame has gone. Adopt that generation so row
+/// helpers can still use the captured `cx`.
 ///
-/// One caller: the frame a virtualized list's item renderer runs in. That
-/// renderer is a closure the script wrote inside `render(cx)`, and the `cx` it
-/// closed over is the render's — but GPUI calls it from inside layout, long
-/// after the render frame was popped, so every helper the rows call would
-/// otherwise have to be re-plumbed for lists alone. Naming the render's
-/// generation here keeps that one `cx` working and leaves every other stale one
-/// refused; the pointers a member reaches are still the live frame's.
-///
-/// `None` is a no-op, which is what a callback registered outside any host call
-/// deserves.
+/// The pointers always come from the live frame. Other expired generations
+/// remain invalid. `None` leaves the frame unchanged for callbacks registered
+/// outside a host call.
 pub(crate) fn adopt(generation: Option<u64>) {
     let Some(generation) = generation else {
         return;
@@ -317,20 +306,19 @@ pub fn current_runtime() -> Option<Rc<ShellRuntime>> {
     })
 }
 
-/// The generation of the innermost scope, if any.
+/// Returns the generation of the innermost scope, if any.
 pub fn current_generation() -> Option<u64> {
     STACK.with(|stack| stack.borrow().last().map(|frame| frame.generation))
 }
 
-/// The phase of the innermost scope, if any.
+/// Returns the phase of the innermost scope, if any.
 pub fn current_phase() -> Option<ScopePhase> {
     STACK.with(|stack| stack.borrow().last().map(|frame| frame.phase))
 }
 
-/// Runs `f` with the innermost scope's `App`, whatever its generation.
-///
-/// Used by conversions that need to read globals (theme tokens) while a script
-/// call is in progress. Returns `None` outside any scope.
+/// Runs `f` with the innermost `App` regardless of generation. Conversions use
+/// this to read globals like theme tokens during a script call. Returns `None`
+/// outside a scope or while the context is borrowed.
 pub fn with_current_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     let app = STACK.with(|stack| stack.borrow().last().map(|frame| frame.app))?;
     let _borrow = HostContextBorrow::acquire()?;
@@ -338,13 +326,9 @@ pub fn with_current_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     Some(f(unsafe { &mut *app }))
 }
 
-/// Runs `f` with the innermost scope's `Window` and `App`.
-///
-/// Creating a retained entity — an input's state, a tree's state — needs both,
-/// and it happens while script code is running rather than at a known point in
-/// the host, so the context comes from the scope stack rather than being
-/// threaded through. Returns `None` outside any scope, which is the honest
-/// answer for "the script asked for this from nowhere".
+/// Runs `f` with the innermost `Window` and `App`. Use this to create a
+/// retained entity that needs both. Returns `None` outside a scope or while
+/// the context is borrowed.
 pub fn with_current<R>(f: impl FnOnce(&mut Window, &mut App) -> R) -> Option<R> {
     let pointers =
         STACK.with(|stack| stack.borrow().last().map(|frame| (frame.window, frame.app)))?;
@@ -353,26 +337,23 @@ pub fn with_current<R>(f: impl FnOnce(&mut Window, &mut App) -> R) -> Option<R> 
     Some(f(unsafe { &mut *pointers.0 }, unsafe { &mut *pointers.1 }))
 }
 
-/// The policy the innermost scope runs under, if there is one.
-///
-/// Every read of a grant goes through here rather than through a thread-local,
-/// which is what makes two plugins in one runtime hold two different grants at
-/// the same time.
+/// Returns the policy of the innermost scope, if any. Reading grants from the
+/// call frame lets plugins in one runtime use different grants.
 pub fn current_policy() -> Option<Rc<Policy>> {
     STACK.with(|stack| stack.borrow().last().map(|frame| frame.policy.clone()))
 }
 
-/// The policy in force, falling back to the host's default outside any call.
+/// Returns the current policy or the host's default outside a call.
 pub fn policy() -> Rc<Policy> {
     current_policy().unwrap_or_else(crate::policy::default)
 }
 
-/// The view the innermost scope belongs to, if any.
+/// Returns the view in the innermost scope, if any.
 pub fn current_view() -> Option<Entity<ScriptView>> {
     STACK.with(|stack| stack.borrow().last().and_then(|frame| frame.view.clone()))
 }
 
-/// The evaluated application incarnation the innermost call belongs to.
+/// Returns the application generation of the innermost call, if any.
 pub(crate) fn current_application_generation() -> Option<Rc<ApplicationGeneration>> {
     STACK.with(|stack| {
         stack
@@ -382,11 +363,9 @@ pub(crate) fn current_application_generation() -> Option<Rc<ApplicationGeneratio
     })
 }
 
-/// Runs `f` with the innermost scope's context, if `generation` still names a
-/// live call — the innermost frame's own, or one that frame [`adopt`]ed.
-///
-/// A stale generation is a programming error in the script, not a host bug, so
-/// it produces a descriptive error rather than a panic.
+/// Runs `f` with the innermost context if `generation` belongs to the frame or
+/// was accepted through [`adopt`]. A stale generation produces a script error
+/// rather than a panic.
 pub fn with_context<R>(
     generation: u64,
     f: impl FnOnce(&mut Window, &mut App) -> R,
@@ -400,9 +379,9 @@ pub fn with_context<R>(
     });
 
     match (pointers, HostContextBorrow::acquire()) {
-        // SAFETY: see the module header. The frame is the innermost one, its
-        // guard is therefore still alive, and nothing else can be holding these
-        // borrows on this thread while the script is running.
+        // SAFETY: See the module header. The innermost frame's guard is still
+        // live. Nothing else on this thread can hold these borrows while the
+        // script runs.
         (Some((window, app)), Some(_borrow)) => {
             Ok(f(unsafe { &mut *window }, unsafe { &mut *app }))
         }
@@ -410,7 +389,8 @@ pub fn with_context<R>(
     }
 }
 
-/// The script used a `cx` that belongs to a call which has already returned.
+/// The script's `cx` is invalid for the current call or the host context is
+/// already borrowed.
 #[derive(Debug)]
 pub struct StaleContext;
 

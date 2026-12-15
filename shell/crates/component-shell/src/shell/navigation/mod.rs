@@ -1,4 +1,4 @@
-//! Remaining stateless component bindings that fit the shell's typed-child seam.
+//! Stateless navigation components with typed children.
 
 pub(super) use super::support::Empty;
 

@@ -47,8 +47,8 @@ impl InputBaseState<EditorMode> {
         let mut symbol_range = self.text.word_range(offset).unwrap_or(offset..offset);
         let editor = cx.entity();
         let should_delay = self.extras.hover_popover.is_none();
-        // Ask the provider only after the delay: every mouse move replaces this
-        // task, so positions the pointer merely passes over never reach it.
+        // Each mouse move replaces this task. Wait for the delay before calling
+        // the provider so it can skip positions the pointer passes over.
         self.extras.lsp._hover_task = cx.spawn_in(window, async move |this, cx| {
             if should_delay {
                 cx.background_executor()
@@ -99,8 +99,8 @@ impl InputBaseState<EditorMode> {
         if event.modifiers.secondary() {
             self.handle_hover_definition(offset, window, cx);
         } else {
-            // Repaint only when the definition underline goes away; the hover
-            // and definition results notify when they arrive.
+            // Repaint here only when the definition underline disappears. Hover
+            // and definition results trigger their own updates.
             if !self.extras.hover_definition.is_empty() {
                 self.extras.hover_definition.clear();
                 cx.notify();

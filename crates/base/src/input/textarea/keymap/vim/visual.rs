@@ -1,5 +1,5 @@
-//! Visual modes: characterwise, linewise and blockwise selections that
-//! motions extend and operators act on.
+//! Visual modes support characterwise, linewise, and blockwise selections.
+//! Motions extend the selection and operators act on it.
 //!
 //! Vim's selection includes the character under the caret. The textarea's
 //! selection holds that character too, and the caret is drawn on it through
@@ -50,8 +50,8 @@ impl VisualKind {
     }
 }
 
-/// A visual selection: where it started and where the caret is. Both are on
-/// a character, or on a line's end.
+/// A visual selection records its anchor and the current caret position. Either
+/// can be on a character or at the end of a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Visual {
     pub(super) kind: VisualKind,
@@ -67,8 +67,8 @@ pub(crate) struct VisualExtent {
     kind: VisualKind,
     /// Rows, at least one.
     rows: usize,
-    /// Characters: on the one row, or on the last of several. Columns for a
-    /// block.
+    /// Character count on the only row or the last of several rows. For a
+    /// block, the width in columns.
     columns: usize,
     to_line_end: bool,
 }
@@ -89,8 +89,8 @@ impl Visual {
         a.min(b)..a.max(b) + 1
     }
 
-    /// The block's columns: from the left one up to past the right one, or
-    /// to each line's end.
+    /// Columns from the leftmost to just past the rightmost, or to each line's
+    /// end.
     fn columns(&self, text: &Rope) -> (usize, Option<usize>) {
         let (a, b) = (
             text::column(text, self.anchor),
@@ -120,8 +120,8 @@ impl Visual {
         }
     }
 
-    /// The textarea's selections: the head's first. And whether the first is
-    /// reversed.
+    /// Return the textarea selections with the head's selection first and
+    /// indicate whether that first selection is reversed.
     fn selections(&self, text: &Rope) -> (Vec<Range<usize>>, bool) {
         let reversed = self.head < self.anchor;
         match self.region(text) {
@@ -201,8 +201,8 @@ impl VisualExtent {
 }
 
 impl VimState {
-    /// `v`, `V` and Ctrl-V: start the visual mode, switch to it from another,
-    /// or leave it when already in it.
+    /// `v`, `V`, and Ctrl-V enter their respective visual modes or switch from
+    /// another visual mode. Repeating the active mode's key leaves it.
     pub(super) fn toggle_visual(
         &mut self,
         kind: VisualKind,
@@ -287,8 +287,8 @@ impl VimState {
         }
     }
 
-    /// `o`: the caret to the other end of the selection. `O` in a block: to
-    /// the other end of the same row.
+    /// `o` moves the caret to the other end of the selection. In a block, `O`
+    /// moves to the opposite end of the same row.
     pub(super) fn swap_visual_ends(
         &mut self,
         same_row: bool,
@@ -314,8 +314,8 @@ impl VimState {
         self.set_visual(visual, state, cx);
     }
 
-    /// `gv`: select what was last selected, swapping with the current
-    /// selection in visual mode.
+    /// `gv` restores the previous visual selection. In visual mode it swaps
+    /// that selection with the current one.
     pub(super) fn reselect_visual(
         &mut self,
         state: &mut TextareaState,
@@ -408,8 +408,8 @@ impl VimState {
         })
     }
 
-    /// `X`, `D`, `Y`, `S`, `R` and `C` in visual mode: whole lines. In a
-    /// block, `D` and `C` act to the ends of its lines instead.
+    /// In visual mode, `X`, `D`, `Y`, `S`, `R`, and `C` act on whole lines. In
+    /// a block, `D` and `C` act to the end of each line instead.
     pub(super) fn visual_line_operator(
         &mut self,
         operator: Operator,
@@ -434,8 +434,8 @@ impl VimState {
         self.visual_operator(operator, state, window, cx);
     }
 
-    /// `p` and `P` in visual mode: replace the selection with a register.
-    /// `p` keeps what it replaced in the unnamed register, `P` does not.
+    /// In visual mode, `p` and `P` replace the selection with the contents of a
+    /// register. Only `p` saves the replaced text in the unnamed register.
     pub(super) fn visual_put(
         &mut self,
         keep_replaced: bool,

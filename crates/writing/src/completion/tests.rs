@@ -15,8 +15,8 @@ use gpui_base::input::{Keymap, Rope, SuggestionOptions, TextareaState};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// A vocabulary that knows `hello` well, `help` and `helium` less, and that
-/// `world` follows `hello`.
+/// Builds a vocabulary in which `hello` is more common than `help` or `helium`
+/// and `world` follows `hello`.
 fn vocabulary() -> Vocabulary {
     let mut vocabulary = words(&[
         ("hello", 40),
@@ -45,12 +45,13 @@ fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
-/// Writing aids on `vocabulary`, without a dictionary.
+/// Creates writing aids with the supplied vocabulary and no dictionary.
 fn writing(vocabulary: Vocabulary) -> Writing {
     Writing::from_parts(Rc::new(Dictionary::empty()), vocabulary)
 }
 
-/// Keys that differ on macOS, where Home and End scroll.
+/// Returns the shortcut for the end of the line. On macOS, Home and End scroll
+/// the view instead of moving the caret.
 fn line_end() -> &'static str {
     if cfg!(target_os = "macos") {
         "cmd-right"
@@ -87,8 +88,7 @@ impl Render for Root {
     }
 }
 
-/// A text editor in a window, with word suggestions shown as ghost text and
-/// the focus in it.
+/// A focused text editor in a window. Suggestions appear as ghost text.
 struct Typist {
     cx: VisualTestContext,
     textarea: Entity<TextareaState>,
@@ -213,8 +213,8 @@ impl Typist {
         self.cx.run_until_parked();
     }
 
-    /// Waits until a suggestion shows, and returns how long that took, or
-    /// `None` when none does within twice the longest pause.
+    /// Returns how long it takes a suggestion to appear, or `None` if none
+    /// appears within twice the longest pause.
     fn pause_before_a_suggestion(&mut self) -> Option<Duration> {
         let step = ms(50);
         let mut waited = Duration::ZERO;
@@ -243,9 +243,9 @@ fn ghosts(expected: &[Option<&str>]) -> Vec<Option<String>> {
         .collect()
 }
 
-/// In Eager, every keystroke brings the model's suggestion up at once, again
-/// after Escape and after typing past it. A suggestion of one letter, which
-/// Tab would save nothing on, doesn't show.
+/// Tests Eager mode after each keystroke, even after Escape or typing past a
+/// suggestion. Suggestions appear immediately unless only one letter remains.
+/// Pressing Tab then saves no keystrokes.
 #[gpui::test]
 fn eager_suggests_after_every_keystroke(cx: &mut TestAppContext) {
     let mut typist = Typist::new(cx, SuggestionMode::Eager);
@@ -299,8 +299,8 @@ fn off_offers_nothing(cx: &mut TestAppContext) {
     assert_eq!(typist.pause_before_a_suggestion(), None);
 }
 
-/// What is typed while suggestions are off is never learned, not even once
-/// they are on again and the next key would learn the sentence before it.
+/// Checks that the model skips text typed with suggestions off even if the next
+/// keystroke after reactivation would normally teach it the preceding sentence.
 #[gpui::test]
 fn what_is_typed_while_off_is_never_learned(cx: &mut TestAppContext) {
     let mut typist = Typist::with_vocabulary(cx, SuggestionMode::Off, Vocabulary::new());
@@ -320,8 +320,8 @@ fn what_is_typed_while_off_is_never_learned(cx: &mut TestAppContext) {
     );
 }
 
-/// Quiet shows nothing while keys come 60 ms apart, and the suggestion once
-/// typing has paused for the pause.
+/// Types at 60 ms intervals in Quiet mode. The suggestion should appear only
+/// after the configured pause.
 #[gpui::test]
 fn quiet_waits_for_typing_to_pause(cx: &mut TestAppContext) {
     let mut typist = Typist::new(cx, SuggestionMode::Quiet);
@@ -337,8 +337,8 @@ fn quiet_waits_for_typing_to_pause(cx: &mut TestAppContext) {
     assert_eq!(typist.ghost().as_deref(), Some("ld"));
 }
 
-/// A suggestion on screen stays there, without a pause, while the user types
-/// the letters it has next.
+/// Checks that a visible suggestion stays on screen without another pause as
+/// the user types matching letters.
 #[gpui::test]
 fn quiet_keeps_a_suggestion_typed_along(cx: &mut TestAppContext) {
     let mut typist = Typist::new(cx, SuggestionMode::Quiet);
@@ -348,8 +348,8 @@ fn quiet_keeps_a_suggestion_typed_along(cx: &mut TestAppContext) {
     assert_eq!(typist.value(), "hello world");
 }
 
-/// A word typed past is not offered again after the same prefix, or a longer
-/// one, until the suppression time is over. A shorter prefix still offers it.
+/// Tests suppression after typing past a word. The same prefix and longer ones
+/// suppress the word until the timeout. A shorter prefix can still suggest it.
 #[gpui::test]
 fn a_word_typed_past_comes_back_after_the_suppression_time(cx: &mut TestAppContext) {
     let mut typist = Typist::new(cx, SuggestionMode::Quiet);
@@ -367,8 +367,9 @@ fn a_word_typed_past_comes_back_after_the_suppression_time(cx: &mut TestAppConte
     assert_eq!(typist.type_and_wait(" hel").as_deref(), Some("lo world"));
 }
 
-/// Typing the rest of the word, Enter and Escape all leave the suggestion
-/// behind: each suppresses it and lengthens the next pause, Escape by more.
+/// Compares finishing the word manually with pressing Enter or Escape. All
+/// three suppress the suggestion and extend the next pause. Escape extends it
+/// more.
 #[gpui::test]
 fn finishing_the_word_enter_and_escape_ignore_the_suggestion(cx: &mut TestAppContext) {
     let mut typist = Typist::new(cx, SuggestionMode::Quiet);
@@ -403,8 +404,8 @@ fn finishing_the_word_enter_and_escape_ignore_the_suggestion(cx: &mut TestAppCon
     );
 }
 
-/// Deleting, or moving the caret and typing elsewhere, leaves a suggestion
-/// without counting it as ignored.
+/// Checks that deleting text or moving the caret to type elsewhere dismisses a
+/// suggestion without counting it as ignored.
 #[gpui::test]
 fn deleting_or_typing_elsewhere_ignores_nothing(cx: &mut TestAppContext) {
     let mut typist = Typist::new(cx, SuggestionMode::Quiet);
@@ -423,8 +424,8 @@ fn deleting_or_typing_elsewhere_ignores_nothing(cx: &mut TestAppContext) {
     assert_eq!(typist.ghost().as_deref(), Some("lo world"));
 }
 
-/// Each suggestion ignored in a row lengthens the pause, up to the cap, and
-/// accepting one brings the plain pause back.
+/// Tests consecutive dismissals. Each one extends the pause up to the limit.
+/// Accepting a suggestion restores the normal pause.
 #[gpui::test]
 fn ignored_suggestions_lengthen_the_pause_until_one_is_accepted(cx: &mut TestAppContext) {
     let names = [
@@ -461,9 +462,9 @@ fn ignored_suggestions_lengthen_the_pause_until_one_is_accepted(cx: &mut TestApp
     assert_eq!(typist.pause_before_a_suggestion(), Some(QUIET_PAUSE));
 }
 
-/// Suggestions typed past lengthen the pause only for a stretch of writing,
-/// so someone whose pauses are shorter than the longest pause still finds
-/// suggestions once they have typed on for a while.
+/// Checks that typing past suggestions extends the pause only temporarily. Even
+/// users who rarely pause that long should see suggestions again as they
+/// continue typing.
 #[gpui::test]
 fn the_pause_shortens_again_once_the_user_types_on(cx: &mut TestAppContext) {
     let names = ["alpha", "bravo", "charlie", "delta", "echoes", "foxtrot"];
@@ -486,10 +487,10 @@ fn the_pause_shortens_again_once_the_user_types_on(cx: &mut TestAppContext) {
     assert_eq!(typist.pause_before_a_suggestion(), Some(QUIET_PAUSE));
 }
 
-/// A suggestion turned down by Escape, or by a typo fixed at once, whose
-/// word the user then writes anyway was wanted after all. Turning it down
-/// counts for nothing, so the pause stays plain and the word is offered
-/// again. A different word written in its place keeps it turned down.
+/// Tests typing a suggested word after pressing Escape or immediately
+/// correcting a typo. Typing the word cancels the rejection. The pause stays
+/// the same and the word can appear again. Typing a different word leaves the
+/// rejection in effect.
 #[gpui::test]
 fn writing_a_turned_down_word_anyway_undoes_turning_it_down(cx: &mut TestAppContext) {
     let mut typist = Typist::new(cx, SuggestionMode::Quiet);
@@ -520,10 +521,9 @@ fn writing_a_turned_down_word_anyway_undoes_turning_it_down(cx: &mut TestAppCont
     assert_eq!(typist.ghost().as_deref(), Some("world"));
 }
 
-/// Quiet holds back a completion a young vocabulary has seen once, which is
-/// as likely a word it hasn't seen, until the word has been written a few
-/// times. Eager offers it at once, and so does Quiet after the words it
-/// followed before.
+/// Compares Quiet and Eager with a small vocabulary. A word seen only once may
+/// be no more likely than a new word. Eager offers it immediately. Quiet waits
+/// for more occurrences unless the preceding words match the earlier context.
 #[gpui::test]
 fn quiet_waits_for_a_young_vocabulary_to_know_a_word(cx: &mut TestAppContext) {
     let once = || {
@@ -556,10 +556,9 @@ fn quiet_waits_for_a_young_vocabulary_to_know_a_word(cx: &mut TestAppContext) {
     );
 }
 
-/// Quiet holds back a long completion of a word the document doesn't hold
-/// until more of it is typed, since the more is left to type, the likelier
-/// the user means another word. Eager offers it at once, and so does Quiet
-/// once the document holds the word.
+/// Tests long completions of words missing from the document. With more letters
+/// left to type, the user may mean another word. Quiet waits for a longer
+/// prefix unless the word is in the document. Eager offers it immediately.
 #[gpui::test]
 fn quiet_waits_for_more_of_a_long_word_the_document_lacks(cx: &mut TestAppContext) {
     let vocabulary = || words(&[("photosynthesis", 5)]);
@@ -582,9 +581,9 @@ fn quiet_waits_for_more_of_a_long_word_the_document_lacks(cx: &mut TestAppContex
     );
 }
 
-/// Quiet holds back a next word the document doesn't have unless the model
-/// is surer of it, since it may come from writing on another subject. Eager
-/// offers it, and so does Quiet once the document has the word.
+/// Tests a next-word prediction that may come from writing on a different
+/// subject. Quiet requires more confidence if the word is absent from the
+/// document. Eager offers it, and Quiet does too once the document contains it.
 #[gpui::test]
 fn quiet_holds_back_a_next_word_the_document_lacks(cx: &mut TestAppContext) {
     let vocabulary = || {
@@ -614,8 +613,8 @@ fn quiet_holds_back_a_next_word_the_document_lacks(cx: &mut TestAppContext) {
     );
 }
 
-/// A completion Quiet showed stays while the user types along it, though
-/// Quiet would hold back the word after the narrower prefix.
+/// Checks that Quiet keeps a visible completion as the user types matching
+/// letters even if it wouldn't offer the word for the longer prefix alone.
 #[gpui::test]
 fn quiet_keeps_a_completion_typed_along_that_it_would_hold_back(cx: &mut TestAppContext) {
     let mut vocabulary = Vocabulary::new();
@@ -691,8 +690,8 @@ fn paste(typist: &mut Typist, text: &str) {
     typist.cx.simulate_keystrokes("secondary-v");
 }
 
-/// Each sentence is learned when its terminator is typed, though Quiet asks
-/// for suggestions only once typing pauses.
+/// Checks that typing a terminator teaches the sentence immediately even though
+/// Quiet waits for a pause before requesting suggestions.
 #[gpui::test]
 fn typing_sentences_learns_them(cx: &mut TestAppContext) {
     let learned = learned_in_both_modes(cx, |typist| {
@@ -710,8 +709,8 @@ fn typing_sentences_learns_them(cx: &mut TestAppContext) {
     );
 }
 
-/// A paste teaches nothing, neither when the user types after it nor when
-/// they finish a pasted sentence. What they type below it is learned.
+/// Tests typing after a paste and finishing a pasted sentence. Neither teaches
+/// the pasted text, but the model learns text typed below it.
 #[gpui::test]
 fn a_paste_learns_nothing(cx: &mut TestAppContext) {
     let learned = learned_in_both_modes(cx, |typist| {
@@ -750,9 +749,8 @@ fn a_paste_learns_nothing(cx: &mut TestAppContext) {
     assert_eq!(learned, []);
 }
 
-/// A message sent without a terminator still teaches its last sentence when
-/// the composer learns the rest of it as it sends, once, and under the same
-/// rules: pasted text teaches nothing.
+/// Checks that sending a message teaches its last sentence once even without a
+/// terminator. The usual rules still exclude pasted text.
 #[gpui::test]
 fn the_rest_of_a_sent_message_is_learned(cx: &mut TestAppContext) {
     let send = |typist: &mut Typist| {
@@ -796,9 +794,8 @@ fn the_rest_of_a_sent_message_is_learned(cx: &mut TestAppContext) {
     assert_eq!(learned, []);
 }
 
-/// A long message without a terminator teaches what the same message ended
-/// with a period would: only its last kilobyte or so, as a sentence is
-/// never read further back than that.
+/// Compares learning a long message with and without a final period. Both scans
+/// cover only the last kilobyte or so.
 #[gpui::test]
 fn a_long_unfinished_message_learns_what_a_finished_one_would(cx: &mut TestAppContext) {
     let message = format!("Alpha {}omega", "lorem ipsum dolor ".repeat(70));
@@ -818,8 +815,8 @@ fn a_long_unfinished_message_learns_what_a_finished_one_would(cx: &mut TestAppCo
     assert!(!rest.iter().any(|(word, _)| word == "Alpha"), "{rest:?}");
 }
 
-/// A composer is cleared at every send, so a message or a sentence the user
-/// sends again is learned again, each time.
+/// Tests repeated messages. Sending clears the composer, so the model learns
+/// each sentence again every time the user writes and sends it.
 #[gpui::test]
 fn a_message_sent_again_is_learned_again(cx: &mut TestAppContext) {
     let send = |typist: &mut Typist| {
@@ -865,10 +862,10 @@ fn a_message_sent_again_is_learned_again(cx: &mut TestAppContext) {
     );
 }
 
-/// Edits made while the textarea had no suggestions, or other ones, never
-/// reach these, so they can't tell where a paste moved: the text from
-/// before is treated as not typed, and the paste is still never learned.
-/// So is text a textarea held before its suggestions were installed.
+/// Tests edits while the suggestion provider is absent or another provider is
+/// active. The original provider can't track where pasted text moved, so it
+/// treats existing text as untyped. This also excludes text present before
+/// installation.
 #[gpui::test]
 fn text_changed_while_the_suggestions_were_out_is_not_learned(cx: &mut TestAppContext) {
     let provide = |typist: &mut Typist, on: bool| {
@@ -909,8 +906,8 @@ fn text_changed_while_the_suggestions_were_out_is_not_learned(cx: &mut TestAppCo
     assert_eq!(learned, counts(&[("Next", 1), ("words", 1)]));
 }
 
-/// One word pasted over a selected word looks like a spelling correction,
-/// but the user didn't write it: its sentence teaches nothing.
+/// Checks that pasting one word over a selection excludes the sentence from
+/// learning even though the edit looks like a spelling correction.
 #[gpui::test]
 fn a_word_pasted_over_a_selection_learns_nothing(cx: &mut TestAppContext) {
     let word_left = if cfg!(target_os = "macos") {
@@ -928,8 +925,8 @@ fn a_word_pasted_over_a_selection_learns_nothing(cx: &mut TestAppContext) {
     assert_eq!(learned, []);
 }
 
-/// A line is learned once the user moves on from it, after a blank line
-/// too, as is the last item of a list before one.
+/// Tests learning the preceding line when the user moves on after a blank line.
+/// This includes the last item in a list.
 #[gpui::test]
 fn a_line_before_a_blank_line_is_learned(cx: &mut TestAppContext) {
     let learned = learned_in_both_modes(cx, |typist| {
@@ -968,7 +965,7 @@ fn a_line_before_a_blank_line_is_learned(cx: &mut TestAppContext) {
     );
 }
 
-/// Undo and redo teach nothing: a sentence typed once is learned once.
+/// Checks that undo and redo don't teach a sentence twice.
 #[gpui::test]
 fn undo_and_redo_learn_nothing(cx: &mut TestAppContext) {
     let learned = learned_in_both_modes(cx, |typist| {
@@ -1009,9 +1006,8 @@ fn count(typist: &Typist, word: &str) -> u32 {
         .map_or(0, |(_, count)| count)
 }
 
-/// A sentence is learned once, whatever happens around it: an edit above it
-/// doesn't make it new again, and reopening the document doesn't either. A
-/// second copy the user types is learned.
+/// Tests edits above a sentence and reopening the document. Neither should
+/// count the sentence again. Typing another copy should.
 #[gpui::test]
 fn a_sentence_is_learned_once(cx: &mut TestAppContext) {
     let learned = learned_in_both_modes(cx, |typist| {
@@ -1041,8 +1037,8 @@ fn a_sentence_is_learned_once(cx: &mut TestAppContext) {
     }
 }
 
-/// A contraction is one word, with either apostrophe: "don't" is learned
-/// whole, completed whole, and predicts what follows it.
+/// Tests contractions with straight and curly apostrophes. The model learns and
+/// completes "don't" as one word and predicts the following word.
 #[gpui::test]
 fn contractions_are_one_word(cx: &mut TestAppContext) {
     let mut typist = Typist::with_vocabulary(cx, SuggestionMode::Eager, Vocabulary::new());
@@ -1058,8 +1054,8 @@ fn contractions_are_one_word(cx: &mut TestAppContext) {
     assert_eq!(typist.ghost().as_deref(), Some("on't know what"));
 }
 
-/// "Thanks" opening a sentence and "thanks" inside one are one word, so
-/// what follows both is offered after either.
+/// Checks that "Thanks" at the start of a sentence and "thanks" in the middle
+/// share predictions.
 #[gpui::test]
 fn a_word_in_another_case_is_the_same_word(cx: &mut TestAppContext) {
     let mut typist = Typist::with_vocabulary(cx, SuggestionMode::Eager, Vocabulary::new());
@@ -1075,9 +1071,8 @@ fn a_word_in_another_case_is_the_same_word(cx: &mut TestAppContext) {
     assert_eq!(typist.ghost().as_deref(), Some("nks for the"));
 }
 
-/// The vocabulary and the document's own words don't count the same text
-/// twice: a document reopened with sentences it taught the vocabulary
-/// suggests what a new document does.
+/// Compares suggestions in a reopened document and a new one. The local index
+/// and shared vocabulary shouldn't count previously learned sentences twice.
 #[gpui::test]
 fn a_document_and_the_vocabulary_count_its_sentences_once(cx: &mut TestAppContext) {
     let writing = writing(Vocabulary::new());
@@ -1094,8 +1089,8 @@ fn a_document_and_the_vocabulary_count_its_sentences_once(cx: &mut TestAppContex
     assert_eq!(new.ghost().as_deref(), Some("cle back on"));
 }
 
-/// The ghost text the textarea shows: what taking the suggestion would add
-/// after the caret.
+/// Returns the ghost text that accepting the suggestion would insert after the
+/// caret.
 fn shown_ghost(typist: &Typist) -> Option<String> {
     typist.textarea.read_with(&typist.cx, |state, _| {
         let suggestion = state.suggestions().first()?;
@@ -1106,12 +1101,9 @@ fn shown_ghost(typist: &Typist) -> Option<String> {
     })
 }
 
-/// The next-word key takes the next word of a suggestion and leaves the
-/// rest of it offered, in every keymap. With nothing offered it does what
-/// the keymap binds it to. Ctrl+Right moves by a word in the standard
-/// keymap and Emacs. Cmd+Right, on macOS, goes to the end of the line in the
-/// standard keymap, while Emacs and Vim keep Cmd for the clipboard and
-/// history. Vim's insert mode binds neither.
+/// Checks that the next-word shortcut accepts one word and keeps the rest of
+/// the suggestion visible in every keymap. With no suggestion, the normal key
+/// binding applies.
 #[gpui::test]
 fn the_next_word_key_takes_one_word(cx: &mut TestAppContext) {
     let key = if cfg!(target_os = "macos") {
@@ -1146,12 +1138,12 @@ fn the_next_word_key_takes_one_word(cx: &mut TestAppContext) {
         typist.cx.simulate_keystrokes(key);
         assert_eq!(typist.value(), "hello world", "{keymap:?}");
         assert_eq!(shown_ghost(&typist), None, "{keymap:?}");
-        // What it took counts as typed, so the sentence is learned.
+        // Accepted words count as typed, so the model learns the sentence.
         typist.type_text(". So");
         assert_eq!(count(&typist, "hello"), 41, "{keymap:?}");
 
-        // At the start of the line, where nothing is offered. The keys to
-        // get there differ from keymap to keymap.
+        // Move directly to the line start because the shortcut varies by
+        // keymap. No suggestion should appear there.
         typist.cx.update(|_, cx| {
             typist
                 .textarea
@@ -1162,9 +1154,9 @@ fn the_next_word_key_takes_one_word(cx: &mut TestAppContext) {
         let caret = typist
             .textarea
             .read_with(&typist.cx, |state, _| state.cursor());
-        // On macOS, Cmd-Right goes to the line's end in every keymap.
-        // Elsewhere Ctrl-Right moves a word in CUA and Emacs, and Vim
-        // leaves it unbound.
+        // On macOS, Cmd+Right moves to the line end in all three keymaps.
+        // Elsewhere Ctrl+Right moves one word in CUA and Emacs. Vim leaves it
+        // unbound in insert mode.
         let moves = match keymap {
             Keymap::Cua | Keymap::Emacs => true,
             _ => cfg!(target_os = "macos"),
@@ -1174,8 +1166,8 @@ fn the_next_word_key_takes_one_word(cx: &mut TestAppContext) {
     }
 }
 
-/// "UI/UX design" was typed before, and "UI/UX, " offers nothing after the
-/// comma, where it offered "design". After "UI/UX " it does.
+/// Tests the comma after "UI/UX" once the model has learned "UI/UX design". It
+/// suggests "design" after a space but not after a comma and a space.
 #[gpui::test]
 fn a_comma_ends_what_a_suggestion_follows(cx: &mut TestAppContext) {
     let mut typist = Typist::with_vocabulary(cx, SuggestionMode::Eager, Vocabulary::new());
@@ -1188,14 +1180,14 @@ fn a_comma_ends_what_a_suggestion_follows(cx: &mut TestAppContext) {
     assert_eq!(typist.ghost().as_deref(), Some("design"));
 }
 
-/// How often the document's words, as counted, hold `word`.
+/// Returns the local count of `word` in the document.
 fn counted(suggestions: &WordSuggestions, word: &str) -> u32 {
     suggestions.local_index.borrow().counts().word_count(word)
 }
 
-/// A large document's words are counted on another thread, and join the
-/// suggestions once that is done, with the edits made meanwhile. A small
-/// one's are counted at once.
+/// Compares counting a small document immediately with counting a large one on
+/// another thread. When the background count finishes, suggestions should
+/// reflect any edits made in the meantime.
 #[gpui::test]
 fn a_large_document_is_counted_on_another_thread(cx: &mut TestAppContext) {
     let mut content = "Ferns grow slowly in the shade.\n".repeat(2500);
@@ -1223,10 +1215,9 @@ fn a_large_document_is_counted_on_another_thread(cx: &mut TestAppContext) {
     assert_eq!(counted(&small, "wojciech"), 1);
 }
 
-/// On a line too long to copy at each keystroke, such as minified code
-/// pasted in, the excerpt holds only the part around the caret, cut on
-/// character boundaries, and the suggestion and the sentence to learn come
-/// out as from all of the text.
+/// Tests lines too long to copy on each keystroke, as can happen with pasted
+/// minified code. The excerpt around the caret must end on character boundaries
+/// and yield the same suggestion and sentence to learn as the full text.
 #[test]
 fn a_very_long_line_is_cut_around_the_caret() {
     use super::model::generate_suggestion;
@@ -1267,9 +1258,9 @@ fn a_very_long_line_is_cut_around_the_caret() {
     }
 }
 
-/// What a suggestion reads of the text, the excerpt around the caret holds:
-/// the suggestion, the sentence to learn and whether it is prose come out
-/// the same from it as from all of the text, wherever the caret is.
+/// Compares the excerpt around the caret with the full text at different caret
+/// positions. Both should yield the same suggestion, sentence to learn, and
+/// prose classification.
 #[test]
 fn the_text_around_the_caret_is_enough() {
     use super::model::generate_suggestion;
@@ -1322,9 +1313,9 @@ fn the_text_around_the_caret_is_enough() {
     }
 }
 
-/// Made-up writing for the replay tests, sentences built from a few
-/// phrases so that suggestions come up, with greetings, lists, code, pastes,
-/// numbers, brackets and contractions among them.
+/// A generator for replay input. It repeats phrases to trigger suggestions and
+/// includes greetings, lists, code, pastes, numbers, brackets, and
+/// contractions.
 struct MadeUp {
     state: u64,
 }
@@ -1404,7 +1395,7 @@ impl MadeUp {
         }
     }
 
-    /// About `sentences` sentences, with line breaks, code and pastes.
+    /// About `sentences` sentences, with line breaks, code, and pastes.
     fn segments(&mut self, sentences: usize) -> Vec<Segment> {
         let mut segments = Vec::new();
         let mut typed = String::new();
@@ -1448,8 +1439,8 @@ enum Key {
     Escape,
 }
 
-/// Whether `ghost` is right where `rest` is what the writer means to type
-/// next, all of it, case included, up to the end of a word.
+/// Returns whether `ghost` matches the start of `rest` exactly, including case,
+/// and ends at a word boundary.
 fn is_right(ghost: &str, rest: &str) -> bool {
     rest.starts_with(ghost)
         && rest[ghost.len()..]
@@ -1458,10 +1449,10 @@ fn is_right(ghost: &str, rest: &str) -> bool {
             .is_none_or(|next| !super::is_word_char_at(rest, ghost.len(), next))
 }
 
-/// The key a typist presses next, at step `step`, with `ghost` on screen
-/// and `rest` left to type. It takes a right suggestion with Tab, or now
-/// and then with the next-word key, closes a wrong one with Escape now and
-/// then, and now and then makes a typo it fixes at once.
+/// Picks the next key at `step` given the current `ghost` and the text left in
+/// `rest`. Accept correct suggestions with Tab or occasionally the next-word
+/// key. Sometimes dismiss an incorrect suggestion with Escape or make a typo
+/// and fix it immediately.
 fn next_key(ghost: Option<&str>, rest: &str, step: u64, typo: &mut bool) -> Key {
     if *typo {
         *typo = false;
@@ -1486,9 +1477,9 @@ fn next_key(ghost: Option<&str>, rest: &str, step: u64, typo: &mut bool) -> Key 
     }
 }
 
-/// The pause before the key at `offset` of `text`. It is short within
-/// words, and longer at some word starts and at sentence starts, so that
-/// Quiet has pauses to show suggestions in.
+/// Returns the pause before the key at `offset` in `text`. Pauses are short
+/// within words and longer at sentence starts and some word starts to give
+/// Quiet time to show suggestions.
 fn gap_before(text: &str, offset: usize, step: u64) -> Duration {
     let before = text[..offset].chars().next_back();
     match before {
@@ -1499,8 +1490,8 @@ fn gap_before(text: &str, offset: usize, step: u64) -> Duration {
     }
 }
 
-/// Types `segments` into a replay field, as [`next_key`] decides, and calls
-/// `seen` after every key with the key and the field.
+/// Types `segments` into a replay field using [`next_key`]. Calls `seen` after
+/// each key with the key and the field.
 fn type_segments(
     field: &mut crate::replay::Field,
     segments: &[Segment],
@@ -1549,10 +1540,9 @@ fn type_segments(
     }
 }
 
-/// The replay offers what a real textarea offers, key for key. The text,
-/// the suggestion after every key, in Eager and in Quiet with
-/// pauses, and the words learned are the same, through Tab, the next-word
-/// key, Escape, typos, Enter and pastes.
+/// Compares the replay with a real textarea in Eager mode and in Quiet mode
+/// with pauses. Compare text, suggestions after each key, and learned words
+/// across Tab, the next-word shortcut, Escape, typos, Enter, and pastes.
 #[gpui::test]
 fn the_replay_offers_what_a_textarea_offers(cx: &mut TestAppContext) {
     for mode in [SuggestionMode::Eager, SuggestionMode::Quiet] {
@@ -1604,10 +1594,9 @@ fn fnv(hash: &mut u64, bytes: &[u8]) {
     }
 }
 
-/// The offers a fixed stretch of made-up writing gets, replayed in Eager
-/// and in Quiet, stay what they were, so a change meant to leave behaviour
-/// alone must leave this hash alone. A change meant to alter the offers
-/// updates it, and says what changed in its message.
+/// Hashes the suggestions for a fixed replay in Eager and Quiet modes. Update
+/// the hash only for intentional changes to suggestions and describe the change
+/// in the commit message.
 #[test]
 fn offers_on_fixed_writing_stay_the_same() {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;

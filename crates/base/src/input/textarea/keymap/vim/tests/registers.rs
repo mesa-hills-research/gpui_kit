@@ -1,5 +1,5 @@
 //! Registers: named, appended, the yank and delete registers, the black
-//! hole and the clipboard.
+//! hole, and the clipboard.
 
 use gpui::{ClipboardItem, TestAppContext};
 

@@ -18,10 +18,10 @@ pub struct SearchMatcher {
     replacing: bool,
 }
 
-/// One search over an input: the query, how the built-in panel shows it, and
-/// its matches. Read it through [`InputBaseState::search_session`]; it is
-/// written only through the input state's search methods, and it grows, so
-/// build it with `Default` and do not destructure it exhaustively.
+/// The query, panel state, and matches for one search. Read the session through
+/// [`InputBaseState::search_session`] and change it only through the input
+/// state's search methods. Use `Default` to construct a session and avoid
+/// exhaustive destructuring because new fields may be added.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct SearchSession {
@@ -33,8 +33,8 @@ pub struct SearchSession {
     pub replacement: String,
     pub anchor_offset: Option<usize>,
     pub matcher: SearchMatcher,
-    /// A search is in progress and its matches are highlighted: the panel is
-    /// open, or a query was set without it and not closed since.
+    /// A search is in progress and matches are highlighted while the panel is
+    /// open or a query was set without it and `close_search` hasn't run since.
     active: bool,
 }
 
@@ -72,9 +72,9 @@ impl SearchSession {
         self.active = false;
     }
 
-    /// Whether a search is in progress: the built-in panel is open, or a
-    /// query was set without it and [`InputBaseState::close_search`] has not
-    /// run since. Matches are highlighted while this holds.
+    /// Returns whether a search is active. Matches stay highlighted while the
+    /// panel is open or until [`InputBaseState::close_search`] ends a search
+    /// started without the panel.
     pub fn is_active(&self) -> bool {
         self.active
     }
@@ -92,15 +92,15 @@ impl SearchSession {
 }
 
 impl<M: InputModeKind> InputBaseState<M> {
-    /// Open the search session, or re-invoke it if it is already open.
+    /// Opens or reactivates the search panel if search is enabled.
     ///
-    /// This is not idempotent: every call advances
-    /// [`InputBaseState::search_activation_revision`], and the presentation
-    /// layer answers that by re-focusing the search field and selecting its
-    /// contents, the same as pressing the shortcut a second time. Call it from
-    /// an action or another user gesture, never from a render pass or an
-    /// observer that runs every frame — that would re-select the field under
-    /// the user on every frame and make it impossible to type.
+    /// Each activation advances [`InputBaseState::search_activation_revision`].
+    /// The presentation layer refocuses the search field and selects its
+    /// contents, just as it does when you press the shortcut again.
+    ///
+    /// Call this in response to an action or another user gesture. Calling it
+    /// during rendering or from an observer that runs every frame would keep
+    /// selecting the text and prevent typing.
     pub fn open_search(&mut self, replace_mode: bool, cx: &mut Context<Self>) {
         if !self.searchable {
             return;
@@ -163,12 +163,12 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Set the search query and highlight its matches.
     ///
-    /// This is the entry point for a custom search UI: it needs neither
-    /// `searchable` nor the built-in panel. Navigate the matches with
+    /// Use this method for a custom search UI even if `searchable` is off. You
+    /// don't need the built-in panel. Move between matches with
     /// [`InputBaseState::next_search_match`] and
-    /// [`InputBaseState::previous_search_match`], read the count and the
-    /// current index from [`InputBaseState::search_session`], and end the
-    /// search with [`InputBaseState::close_search`].
+    /// [`InputBaseState::previous_search_match`]. Read the count and current
+    /// index from [`InputBaseState::search_session`] and end the search with
+    /// [`InputBaseState::close_search`].
     pub fn set_search_query(
         &mut self,
         query: impl Into<String>,
@@ -181,8 +181,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
-    /// End the search: hide the built-in panel and the match highlights. The
-    /// query is kept so the next [`InputBaseState::open_search`] resumes it.
+    /// Ends the search and hides the built-in panel and match highlights. The
+    /// next [`InputBaseState::open_search`] can reuse the query.
     pub fn close_search(&mut self, cx: &mut Context<Self>) {
         self.search_session.close();
         cx.notify();
@@ -266,9 +266,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         count
     }
 
-    /// Keep the matches in step with an edit. A closed search skips the scan:
-    /// it copies and searches the whole document, and nothing reads the
-    /// matches until the search is resumed or navigated, which sync first.
+    /// Keep matches in sync with edits. A scan copies and searches the whole
+    /// document, so skip it while search is closed. Resuming or navigating the
+    /// search updates matches before reading them.
     pub(super) fn update_search(&mut self, _cx: &mut gpui::App) {
         if !self.search_session.is_active() {
             return;
@@ -364,7 +364,8 @@ impl SearchMatcher {
         self.matched_ranges.is_empty()
     }
 
-    /// `2/5`: the current match and the total, `0/0` without matches.
+    /// Returns the current match number and total (for example, `2/5`) or `0/0`
+    /// if nothing matches.
     pub fn label(&self) -> String {
         match self.current() {
             Some(ix) => format!("{}/{}", ix + 1, self.len()),

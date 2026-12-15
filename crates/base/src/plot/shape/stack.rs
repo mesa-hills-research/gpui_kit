@@ -83,7 +83,7 @@ impl<T: Clone> Stack<T> {
         let n = self.data.len(); // number of data points
         let m = self.keys.len(); // number of series
 
-        // Extract values into a 2D matrix: series x data points
+        // Build a matrix with one row per series and one column per data point.
         let mut matrix: Vec<Vec<f32>> = Vec::with_capacity(m);
         for key in &self.keys {
             let mut series_values = Vec::with_capacity(n);

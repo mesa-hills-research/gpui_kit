@@ -61,7 +61,7 @@ impl Placement {
 
 /// A enum for defining the side of the element.
 ///
-/// See also: [`Placement`] if you need to define the 4 edges.
+/// Use [`Placement`] to choose among all four edges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Side {
     #[serde(rename = "left")]

@@ -16,7 +16,7 @@ use super::{NativeMenuItem, resolve_icon_image};
 /// the row, so a large file would otherwise overflow it.
 const MENU_IMAGE_SIZE: f64 = 16.0;
 
-/// Ivars for [`MenuTarget`]: the tag of the selected item, or `-1` if none.
+/// [`MenuTarget`] stores the selected item's tag or `-1` for no selection.
 struct MenuTargetIvars {
     selected: Cell<isize>,
 }

@@ -1,44 +1,34 @@
-//! Script access to a dockable layout.
+//! JavaScript bindings for [`crate::dock`]. The engine-independent code hosts
+//! a script view in a [`Panel`], forwards appearance hooks to [`DockChrome`],
+//! and encodes their arguments as JSON.
 //!
-//! [`crate::dock`] is the engine-independent half: a [`Panel`] whose body is a
-//! script view, a skin that forwards every appearance hook to a
-//! [`DockChrome`], and the JSON form of what each hook is handed. This module
-//! is the JavaScript face of it — the half the design doc left open — and it is
-//! three things.
+//! `DockArea.new(id)` creates a [`gpui_base::dock::DockArea`] in the entity
+//! store and returns a handle. Retaining the layout preserves user changes
+//! between script renders, including drags, resizes, closed tabs, and
+//! collapsed docks.
 //!
-//! **A retained area.** `DockArea.new(id)` creates a
-//! [`gpui_base::dock::DockArea`] in the entity store and hands back a handle,
-//! for the reason an input's text is retained rather than described: the layout
-//! is what the *user* changed. A drag, a resize, a closed tab and a collapsed
-//! dock all happen without a script render, and an area rebuilt from a
-//! description would put every one of them back the way the last render
-//! described it.
+//! # Chrome and commands
 //!
-//! **The chrome, requested from layout.** The six handlers a script hangs on
-//! `dock_area(...)` are first requested from inside GPUI's layout pass, exactly
-//! as a virtual list's item renderer is, and with the same three protections —
-//! a [`ScopePhase::Layout`] scope, an arena of its own, and no job drain on the
-//! way out. Their descriptions are then cached by callback and resolved native
-//! state, so an unchanged frame replays Rust data rather than entering the VM.
+//! GPUI first requests the four `dock_area(...)` handlers during layout. Each
+//! runs in [`ScopePhase::Layout`] with a temporary arena. The runtime leaves
+//! pending jobs for later and caches descriptions by callback and native
+//! state. An unchanged frame reuses the description without entering the VM.
 //! See [`ShellRuntime::describe_dock_chrome`].
 //!
-//! **Commands, not callbacks.** A tab's click does not carry a script function.
-//! A chrome handler may rerun whenever its native state changes, so a handler
-//! registered inside one would outlive the temporary description unpredictably.
-//! Instead a chrome element carries a
-//! [`DockCommand`](crate::dock::DockCommand) — `select_tab(group, i)`,
-//! `close_panel(group, id)`, `toggle_dock(dock)` — which names a container and
-//! what to ask it, and is resolved against the contexts the last drawn frame
-//! recorded. Nothing about it is a script value, so there is nothing to retire.
+//! A handler can rerun whenever native state changes. Callbacks registered
+//! inside it could outlive the temporary description. Use a
+//! [`DockCommand`](crate::dock::DockCommand) instead. Commands like
+//! `select_tab(group, i)`, `close_panel(group, id)`, and `toggle_dock(dock)`
+//! identify the container and action. They use contexts from the last drawn
+//! frame and retain no script values.
 //!
-//! # Panels come back after a restart
+//! # Restoring panels
 //!
-//! `DockArea.register_panel(name, Class)` teaches
-//! [`PanelRegistry`](gpui_base::dock::PanelRegistry) to rebuild the panel from
-//! a persisted layout: it constructs `Class`, then hands the payload the last
-//! save wrote to the instance's own `deserialize(data)`. Its `serialize()` is
-//! read on the way out. Both are ordinary methods on the view class, because a
-//! panel *is* a view — there is no second object to introduce.
+//! `DockArea.register_panel(name, Class)` registers a builder with
+//! [`PanelRegistry`](gpui_base::dock::PanelRegistry). A panel can supply
+//! `serialize()` to save its state. When restoring the layout, the builder
+//! constructs `Class` and passes non-null saved data to the instance's
+//! `deserialize(data)` method.
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -67,7 +57,7 @@ use crate::{
 use super::{ShellRuntime, ViewType};
 
 /// Installs the host half of the dock API. The prelude wraps these into
-/// `DockArea`, `dock_area(...)` and `dock_content()`.
+/// `DockArea`, `dock_area(...)`, and `dock_content()`.
 pub fn install(
     ctx: &Ctx<'_>,
     module: &Object<'_>,
@@ -121,12 +111,10 @@ pub fn install(
         ),
     )?;
 
-    // Every edit to the layout is queued and applied once this call has
-    // returned to Rust. Two of the three have to be: `add_panel` is handed the
-    // token `cx.new(Class)` returned, and the view behind it is itself still
-    // queued; `load` rebuilds every panel through the registry, which
-    // constructs views. Removal is queued with them so that the calls take
-    // effect in the order they were made.
+    // Apply edits in order after the script returns. `add_panel` can refer to
+    // a view still waiting for `cx.new(Class)` to finish, and `load`
+    // constructs views. Queue removals too so they can't run ahead of either
+    // operation.
     let add = runtime.clone();
     globals.set(
         "__dock_add_panel",
@@ -182,9 +170,7 @@ pub fn install(
         ),
     )?;
 
-    // Reads. Each answers a JSON document the prelude hands over unchanged,
-    // because the shapes here are documents rather than scalars: a layout, a
-    // panel list, a dock's four properties.
+    // Pass the panel list and saved layout to the prelude as JSON.
     let panels = runtime.clone();
     globals.set(
         "__dock_panels",
@@ -198,10 +184,9 @@ pub fn install(
                         let Some(tree) = area.layout(placement) else {
                             continue;
                         };
-                        // Walked node by node rather than through `tree.panels()`,
-                        // because where a panel sits is half of what a script asks
-                        // this for: which container holds it, where in that
-                        // container it is, and whether it is the one on screen.
+                        // Walk the nodes instead of using `tree.panels()` so
+                        // the script can tell which group holds the panel,
+                        // where it sits, and whether it's active.
                         tree.root().walk(&mut |node| {
                             let (panels, active_ix) = match node.kind() {
                                 gpui_base::dock::PaneRef::Tabs { panels, active_ix } => {
@@ -250,11 +235,8 @@ pub fn install(
         ),
     )?;
 
-    // The one deferred operation in this module. `load` rebuilds every panel
-    // through the registry, and rebuilding a script panel constructs a view —
-    // which cannot happen while QuickJS holds its runtime lock, because that is
-    // where this call is running from. So the request is queued and applied at
-    // the same unlocked boundary a `cx.new(Class)` is.
+    // Loading a layout builds views through the panel registry. Wait until
+    // QuickJS releases the runtime lock, as for `cx.new(Class)`.
     let load = runtime.clone();
     globals.set(
         "__dock_load",
@@ -277,9 +259,8 @@ pub fn install(
         ),
     )?;
 
-    // The dock-by-dock properties. One entry point per verb rather than one
-    // taking a name, because that is how the prelude spells them and a combined
-    // call would make every reader pay for the others.
+    // Expose a separate getter for each dock property so a script reads only
+    // the value it needs.
     let is_open = runtime.clone();
     globals.set(
         "__dock_is_open",
@@ -502,10 +483,8 @@ fn placement_word(placement: DockPlacement) -> &'static str {
     }
 }
 
-/// What `add_panel(view, options)` was told about the panel.
-///
-/// Plain data, because it waits in the pending queue until a boundary where the
-/// view it names can be resolved.
+/// The options for `add_panel(view, options)`. Keep plain data in the queue
+/// until the runtime can resolve the view.
 pub(in crate::engine) struct PanelOptions {
     name: String,
     placement: String,
@@ -544,13 +523,8 @@ impl<'js> rquickjs::FromJs<'js> for PanelOptions {
     }
 }
 
-/// A view class captured by a host function without leaking the active QuickJS
-/// lifetime into the Rust callback type.
-///
-/// The same shape `NestedViewClass` has, and for the same reason: a closure
-/// cannot both take `Ctx<'js>` and touch a `Value<'js>`, because the two elided
-/// lifetimes will not unify. Saving inside `FromJs` is where they are still the
-/// same one.
+/// A view class retained by a host function. Save it in `FromJs` while `Ctx`
+/// and `Value` share a lifetime. A closure infers separate lifetimes for them.
 struct PanelClass(Persistent<Object<'static>>);
 
 impl<'js> rquickjs::FromJs<'js> for PanelClass {
@@ -574,13 +548,10 @@ impl<'js> rquickjs::FromJs<'js> for JsonArgument {
     }
 }
 
-/// The chrome a script draws, as a [`DockChrome`].
-///
-/// It holds no handlers of its own: which script function draws each piece is
-/// written by [`crate::materialize`] into the slots it shares with the skin,
-/// whenever a snapshot is replayed. The skin outlives every snapshot, while
-/// callback ids and cached descriptions remain tied to the snapshot that
-/// registered them.
+/// The script implementation of [`DockChrome`]. Each time a snapshot is
+/// replayed, [`crate::materialize`] writes its handlers to slots shared with
+/// the skin. The skin outlives snapshots, but callback ids and cached
+/// descriptions belong to the snapshot that registered them.
 pub(super) struct ScriptChrome {
     runtime: std::rc::Weak<ShellRuntime>,
     slots: Rc<crate::dock::DockChromeSlots>,
@@ -589,17 +560,15 @@ pub(super) struct ScriptChrome {
 
 const MAX_CHROME_CACHE_ENTRIES: usize = 4_096;
 
-/// Which piece of chrome a cached description belongs to, named so that the
-/// same container asking again lands on the same entry.
+/// The cache key for a piece of dock chrome. A container uses the same key
+/// each time it requests that piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ChromeSlotKey {
     TabBar(u64),
     EmptyGroup(u64),
-    /// The one hook with no container in its key, because an area never draws
-    /// two at once: a group raises its indicator only while its own bounds hold
-    /// the pointer, and clears it on the same drag move when they do not, so
-    /// the group under the pointer is the only one with an indicator to draw.
-    /// [`DropIndicator`] carries no node id to key on either.
+    /// The only cache key without a container. Only the group under the
+    /// pointer draws an indicator. Other groups clear theirs on the same drag
+    /// event. [`DropIndicator`] has no node id.
     DropIndicator,
     Dock(DockPlacement),
 }
@@ -624,14 +593,10 @@ impl ScriptChrome {
         self.slots.clone()
     }
 
-    /// Answers one hook: the description this callback and this state produced,
-    /// materialized into an element for the frame being drawn.
-    ///
-    /// The handler runs only when there is no description for that pair yet. A
-    /// description that threw is not one — it is retried on the next frame,
-    /// after the entry that stood before it is left alone, because the state it
-    /// answers is the state that just failed. A description that answered
-    /// `null` is one: the hook is optional, and nothing is a valid answer.
+    /// Builds an element from the cached description for this callback and
+    /// state. On a miss, run the handler and cache the result, including
+    /// `null` for empty chrome. If the handler throws, keep the previous entry
+    /// and retry on the next frame.
     fn draw(
         &self,
         key: ChromeSlotKey,
@@ -650,10 +615,8 @@ impl ScriptChrome {
         if stale {
             let (arena, root) = runtime.describe_dock_chrome(handler, &payload, window, cx)?;
             let mut cache = self.cache.borrow_mut();
-            // Past the bound the whole cache goes rather than one entry: which
-            // container is worth keeping is not a question this has an answer
-            // to, and an area with thousands of live containers is describing
-            // each of them again anyway.
+            // Clear the cache when a new entry would exceed the limit. There's
+            // no reliable way to predict which containers will be reused.
             if cache.len() >= MAX_CHROME_CACHE_ENTRIES && !cache.contains_key(&key) {
                 cache.clear();
             }
@@ -668,10 +631,9 @@ impl ScriptChrome {
             );
         }
 
-        // Taken out for the length of the materialization rather than borrowed
-        // across it: materializing reaches back into the runtime with the same
-        // `cx`, and a borrow held over that is a panic waiting for the first
-        // description that draws a dock inside a dock.
+        // Take the description out of the cache before building it. A nested
+        // dock can access the same cache and would panic if this borrow were
+        // still active.
         let spec = self.cache.borrow_mut().remove(&key)?;
         let element = spec.root.map(|root| {
             crate::materialize::materialize_subtree(&runtime, &spec.arena, root, window, cx)
@@ -729,13 +691,10 @@ impl DockChrome for ScriptChrome {
         )
     }
 
-    /// The one hook that is handed an element rather than only state.
-    ///
-    /// An `AnyElement` cannot cross into script, so the content is installed in
-    /// a slot for the length of the call and the script's `dock_content()`
-    /// takes it. A chrome that never placed it is not a chrome that wanted the
-    /// content gone — it is one that forgot — so whatever is left over is drawn
-    /// after what the script returned.
+    /// Builds dock chrome around an `AnyElement`. The element cannot cross
+    /// into JavaScript, so a temporary slot holds it for `dock_content()` to
+    /// consume. If the script omits the placeholder, draw the content after
+    /// the returned chrome.
     fn dock(
         &self,
         dock: &DockContext,
@@ -778,25 +737,19 @@ impl DockChrome for ScriptChrome {
     }
 }
 
-/// The script side of one registered panel: a view class, and the two methods
-/// on it that carry state across a restart.
+/// A registered panel's view class and its persistence hooks.
 pub(super) struct ScriptPanelClass {
     runtime: std::rc::Weak<ShellRuntime>,
-    /// Behind an `Option` so it can be dropped while the registration that
-    /// holds this is still alive.
-    ///
-    /// [`register_panel`](gpui_base::dock::register_panel) files the builder in
-    /// an `App` global, which outlives the runtime — and the class is a
-    /// `Persistent` QuickJS value, which must be released while its context
-    /// still exists or QuickJS aborts the process at shutdown. Clearing this
-    /// from the runtime's own `Drop` is what makes the two lifetimes agree.
+    /// The view class while the runtime is alive.
+    /// [`register_panel`](gpui_base::dock::register_panel) stores the builder
+    /// in an `App` global that can outlive the runtime. Clear the `Option`
+    /// during runtime drop to release the `Persistent` class before its
+    /// context. Otherwise QuickJS aborts at shutdown.
     view_type: RefCell<Option<ViewType>>,
     policy: Rc<crate::policy::Policy>,
-    /// The store handles this builder created, keyed by the view they name.
-    ///
-    /// A panel built from a persisted layout has no script holding it, so its
-    /// handle would live until the application unloaded. Recorded here, it is
-    /// released when base tells the panel it left the layout.
+    /// Handles indexed by the views this builder created. No script owns a
+    /// restored panel's handle. Release it when Base reports that the panel
+    /// left the layout rather than waiting for application unload.
     built: RefCell<HashMap<EntityId, EntityHandle>>,
 }
 
@@ -814,12 +767,9 @@ impl ScriptPanelClass {
         }
     }
 
-    /// Releases the class this rebuilds panels from.
-    ///
-    /// After this the registration is still in place and still answers, with a
-    /// draw-nothing placeholder that carries the panel's persisted state
-    /// forward — which is exactly what an *unloaded* application's panels get,
-    /// and the right answer for a runtime that has gone away.
+    /// Releases the view class but keeps the registration. As for an unloaded
+    /// application, the builder returns a placeholder that draws nothing and
+    /// preserves the panel's saved state.
     pub(super) fn retire(&self) {
         self.view_type.borrow_mut().take();
         self.built.borrow_mut().clear();
@@ -839,12 +789,9 @@ impl PanelScript for ScriptPanelClass {
         Some(view)
     }
 
-    /// The instance's own `serialize()`, if it has one.
-    ///
-    /// No call scope is opened, and none can be: `Panel::dump` is a read, so
-    /// there is no `&mut Window` here. A `serialize()` that calls back into the
-    /// host therefore fails the way any host call outside a scope does, which
-    /// is the documented contract.
+    /// Calls `serialize()` if the instance provides it. `Panel::dump` has no
+    /// `&mut Window` to open a call scope. A host call from the serializer
+    /// therefore fails as it would outside any scope.
     fn serialize(&self, view: &Entity<ScriptView>, cx: &App) -> Option<Json> {
         let runtime = self.runtime.upgrade()?;
         let object = view.read(cx).object().clone();
@@ -872,7 +819,7 @@ impl PanelScript for ScriptPanelClass {
     }
 }
 
-/// The element descriptions: the area itself, and where a dock's content goes.
+/// Registers the dock area and content placeholder constructors.
 fn install_elements(globals: &Object<'_>, runtime: std::rc::Weak<ShellRuntime>) -> JsResult<()> {
     let area = runtime.clone();
     globals.set(
@@ -945,7 +892,7 @@ fn subscribe_dock(
     Ok(true)
 }
 
-/// `shell:<application>/<panel>`, which is what the layout file holds.
+/// Returns the layout key `shell:<application>/<panel>`.
 fn qualified_name(panel: &str) -> String {
     crate::dock::panel_name(scope::policy().application(), panel).to_owned()
 }
@@ -1024,13 +971,10 @@ fn non_negative_integer(ctx: &Ctx<'_>, value: f64, api: &str) -> JsResult<u64> {
     Ok(value as u64)
 }
 
-/// Mutations are refused during a render pass for the reason every other one
-/// is: a frame that changed the layout it was describing would describe one
-/// layout and draw another. It holds for the queued edits too — the queue only
-/// moves *when* the change lands, not whose decision it was.
-///
-/// Layout is refused during a chrome callback for the same reason twice over:
-/// that runs inside GPUI's layout pass, on the frame being laid out.
+/// Rejects layout changes during rendering and layout, including chrome
+/// callbacks. Changing the layout while describing it could make the
+/// description differ from what GPUI draws. Queued edits have the same
+/// restriction even though they take effect later.
 fn refuse_in_render(ctx: &Ctx<'_>, api: &str) -> JsResult<()> {
     if matches!(
         scope::current_phase(),
@@ -1047,11 +991,9 @@ fn refuse_in_render(ctx: &Ctx<'_>, api: &str) -> JsResult<()> {
     Ok(())
 }
 
-/// A JSON document as a JavaScript value.
-///
-/// Written out rather than routed through `JSON.parse`: a chrome payload crosses
-/// on every cache miss, and a string built and reparsed there would be an
-/// otherwise unnecessary allocation.
+/// Converts JSON directly to a JavaScript value. Chrome callbacks receive a
+/// payload on each cache miss, so avoid allocating a string just to parse it
+/// again with `JSON.parse`.
 pub(super) fn to_js<'js>(ctx: &Ctx<'js>, value: &Json) -> JsResult<Value<'js>> {
     Ok(match value {
         Json::Null => Value::new_null(ctx.clone()),
@@ -1082,15 +1024,15 @@ pub(in crate::engine) enum DockEdit {
     /// Dock the view one `cx.new(Class)` token names, under `name`.
     AddPanel {
         view: u32,
-        /// Already namespaced: `shell:<application>/<panel>`.
+        /// The qualified panel name `shell:<application>/<panel>`.
         name: String,
         options: PanelOptions,
     },
-    /// Remove the panel with this id, wherever it sits.
+    /// Removal by panel id regardless of position.
     RemovePanel(u64),
 }
 
-/// Applies one queued edit, at a boundary where constructing a view is legal.
+/// Applies a queued edit once the runtime can construct views.
 pub(super) fn apply_edit(
     runtime: &Rc<ShellRuntime>,
     dock: EntityHandle,

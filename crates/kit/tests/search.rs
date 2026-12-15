@@ -1,4 +1,5 @@
-//! Real searchable controls: native input, filtering, selection and owner callbacks.
+//! Tests native input, filtering, selection, and callbacks in searchable
+//! controls.
 mod common;
 use gpui_kit::component::{
     Disableable, IndexPath, Root,

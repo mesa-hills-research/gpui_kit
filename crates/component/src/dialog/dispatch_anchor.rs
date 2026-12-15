@@ -4,12 +4,12 @@ use gpui::{Action, App, FocusHandle, InteractiveElement as _, IntoElement, Style
 /// action on the dialog it sits in rather than on whatever holds focus when
 /// it is clicked.
 ///
-/// [`Window::dispatch_action`] routes along the focused element. A surface
-/// that keeps taking focus back — a native web view, an always-on-top window
-/// — leaves every dialog button inert that way: the click lands, the action
-/// is dispatched, and no dialog is on the focus path to handle it. Dispatching
-/// from a node inside the control instead walks the control's own ancestors,
-/// which end at exactly the dialog it belongs to, stacked dialogs included.
+/// [`Window::dispatch_action`] follows the focused element's path. A native web
+/// view or an always-on-top window can keep reclaiming focus. Button clicks
+/// then dispatch actions along a path that misses the dialog.
+///
+/// Dispatch from a node inside the control instead. Its ancestors lead to the
+/// correct dialog even when several dialogs are stacked.
 ///
 /// Create it where the control renders, so the keyed state lives in that
 /// control's scope, and place [`Self::element`] inside the control.
@@ -27,9 +27,9 @@ impl DialogDispatchAnchor {
         Self { handle }
     }
 
-    /// A zero-size, out-of-flow node that tracks the handle. It is never
-    /// hovered, so it takes no focus of its own and does not enter the Tab
-    /// order; it only gives the handle a place in the dispatch tree.
+    /// A zero-size node outside the layout tracks the handle so it has a place
+    /// in the dispatch tree. The node never receives hover or focus and stays
+    /// out of the Tab order.
     pub(crate) fn element(&self) -> impl IntoElement {
         div().absolute().size_0().track_focus(&self.handle)
     }
@@ -45,8 +45,8 @@ impl DialogDispatchAnchor {
     }
 
     fn is_rendered(&self, window: &Window) -> bool {
-        // `FocusHandle::dispatch_action` is a no-op for a handle the rendered
-        // frame does not contain; `contains` answers from that same frame.
+        // `FocusHandle::dispatch_action` ignores handles outside the rendered
+        // frame. `contains` checks that same frame.
         self.handle.contains(&self.handle, window)
     }
 }

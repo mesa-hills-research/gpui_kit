@@ -31,10 +31,12 @@ impl Frontmatter {
 /// Renders top-level YAML frontmatter mappings as a description list.
 ///
 /// Enable frontmatter parsing with [`super::MarkdownExtensions::frontmatter`]
-/// before registering this plugin. Values are rendered as plain text; YAML
-/// block scalars with `|-` and `>-` are supported. Quoted/compound values,
-/// comments after values, other block headers, and more-indented folded lines
-/// use TextView's YAML code block fallback.
+/// before registering this plugin. The plugin shows values as plain text and
+/// supports YAML block scalars with `|-` and `>-`.
+///
+/// `TextView` falls back to a YAML code block for quoted or compound values and
+/// for comments after values. It also does so for other block headers and more
+/// deeply indented folded lines.
 #[derive(Default)]
 pub struct FrontmatterPlugin;
 

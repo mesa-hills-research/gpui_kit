@@ -5,9 +5,10 @@ use gpui::{App, Global, SharedString};
 
 /// Supplies language identities, editing defaults, and syntax providers to Base.
 ///
-/// Implementations normalize aliases consistently with their highlighter. Syntax
-/// providers belong to individual editors; configuration values can be shared.
-/// Base does not require a parser. Component installs its implementation at init.
+/// Each implementation normalizes aliases the same way as its highlighter.
+/// Editors can share configuration values but each needs its own syntax
+/// provider. Base requires no parser. Component installs its implementation
+/// during initialization.
 pub trait LanguageProvider {
     /// Resolve a name or alias to its canonical identifier. Resolving an
     /// already canonical identifier must return the same identifier.
@@ -15,8 +16,8 @@ pub trait LanguageProvider {
         name.to_lowercase().into()
     }
 
-    /// Editing defaults for a canonical identifier; application registrations
-    /// take precedence over these defaults.
+    /// Editing defaults for a canonical identifier. Application registrations
+    /// override them.
     fn config(&self, _name: &str) -> Rc<LanguageConfig> {
         Rc::new(LanguageConfig::default())
     }
@@ -72,10 +73,10 @@ pub fn set_language_provider(provider: Rc<dyn LanguageProvider>, cx: &mut App) {
     Languages::global(cx).0.borrow_mut().provider = provider;
 }
 
-/// Replace a language's editing configuration for this application.
-/// Existing editors read the replacement on their next edit. Aliases follow the
-/// installed language provider; Base alone treats names case-insensitively.
-/// This does not change `auto_close` or `smart_indent` preferences.
+/// Replaces the application's editing configuration for a language. Existing
+/// editors use the new configuration on their next edit. The installed language
+/// provider resolves aliases. Base alone treats names case-insensitively. The
+/// `auto_close` and `smart_indent` preferences stay unchanged.
 pub fn set_language_config(language: impl AsRef<str>, config: LanguageConfig, cx: &mut App) {
     let languages = Languages::global(cx);
     let name: SharedString = language.as_ref().to_string().into();
@@ -91,8 +92,9 @@ struct LanguageSyntax {
     provider: Option<Rc<dyn SyntaxContextProvider>>,
 }
 
-/// One editor's language selection. Configurations are read from shared settings;
-/// only the syntax provider is retained, because it owns a document parse cache.
+/// Language selection for one editor. The editor reads configurations from
+/// shared settings and retains only the syntax provider because it caches the
+/// parsed document.
 #[derive(Clone, Default)]
 pub(crate) struct EditorLanguage {
     name: SharedString,

@@ -1,16 +1,9 @@
-//! `Tabs` and `Tab` — a tab list, and the tabs in it.
+//! `Tabs` supplies the tab list role. The script stores the selected index and
+//! sets `selected(...)` on each `Tab` every render. Each tab reports
+//! activation through `on_click`.
 //!
-//! Neither holds a selection. `Tabs` supplies the list role and nothing else;
-//! each `Tab` is *told* whether it is selected and reports activation back
-//! through `on_click`. That is base's own arrangement — the root deliberately
-//! has no builder at all — and it is why a script keeps the selected index in
-//! its own state and re-reads it every render, exactly as it does for a
-//! `Checkbox`.
-//!
-//! `set_position` is the one method here with no counterpart on an ordinary
-//! element: it carries "tab 2 of 5" to a screen reader. It changes nothing on
-//! screen, so a tab list that omits it looks identical and announces nothing
-//! about where the reader is in the set.
+//! `set_position` lets a screen reader announce a position like “tab 2 of 5”.
+//! Omitting it removes the announcement without changing the appearance.
 
 use std::rc::Rc;
 
@@ -25,7 +18,7 @@ use crate::{
     },
 };
 
-/// The tab list. Its identity comes from `new(id)`, so `id()` is ignored.
+/// Builds the list with the id from `new(id)`. Ignores `id()`.
 pub(in crate::materialize) fn tab_list(
     runtime: &Rc<ShellRuntime>,
     id: String,
@@ -43,7 +36,7 @@ pub(in crate::materialize) fn tab_list(
     finish(tabs, refinement, children)
 }
 
-/// One tab. Controlled: `selected(...)` in, `on_click(...)` out.
+/// Builds a tab with the selection and click handler supplied by the script.
 pub(in crate::materialize) fn tab(
     runtime: &Rc<ShellRuntime>,
     id: String,

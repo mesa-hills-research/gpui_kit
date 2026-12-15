@@ -1,17 +1,15 @@
-//! Which sentences of a textarea's text the vocabulary has learned.
+//! Tracks which sentences in a textarea the vocabulary has learned.
 //!
-//! A sentence is known by its content: a hash of its trimmed text, counted
-//! once for each time it was learned. Content survives edits elsewhere in the
-//! document, where a position would move, so an edit above a learned
-//! sentence doesn't make it new again. A sentence typed twice is learned
-//! twice: at a learning moment, a sentence learned *n* times is learned again
-//! only when the document holds more than *n* typed copies of it.
+//! Identify a sentence by the hash of its trimmed text and count how often the
+//! vocabulary learned it. Editing earlier text can move a sentence without
+//! making it new. If the vocabulary has learned a sentence *n* times, it learns
+//! it again only when the document contains more than *n* typed copies.
 //!
-//! The text a textarea opens with is counted as learned, whether or not it
-//! ever was, so reopening a document teaches nothing. Changing a sentence
-//! makes it a different one, which is learned when the user next finishes it.
-//! A text emptied, such as a chat composer's after a send, starts a new
-//! record, so a message sent again is learned again.
+//! Treat the initial text as learned even if the vocabulary has never seen it.
+//! Reopening a document then teaches nothing. Editing a sentence changes its
+//! identity, so the vocabulary learns it when the user finishes it. Clearing
+//! the text resets this record. For example, sending the same chat message
+//! again teaches it again.
 
 use super::is_sentence_terminator;
 use super::typed::TypedText;
@@ -28,8 +26,8 @@ pub(super) struct LearnedSentences {
 }
 
 impl LearnedSentences {
-    /// Counts every sentence of `text`, which the textarea opened with, as
-    /// learned. The last one counts even without a terminator after it.
+    /// Mark every sentence in the initial `text` as learned. Include the last
+    /// sentence even if it lacks a terminator.
     pub fn opened_with(&mut self, text: &str) {
         for sentence in text.split(is_sentence_terminator) {
             let sentence = sentence.trim();
@@ -39,10 +37,10 @@ impl LearnedSentences {
         }
     }
 
-    /// Whether `sentence`, which ends at byte `end` of the text, counts as
-    /// learned already. `copies` counts its finished, typed copies in the
-    /// text, up to a limit, as [`typed_copies`] does. It is called only when
-    /// the sentence was learned before but last seen elsewhere.
+    /// Check whether the vocabulary has already learned `sentence` ending at
+    /// byte `end`. Call `copies` only for a previously learned sentence last
+    /// seen at another position. Like [`typed_copies`], it counts finished
+    /// copies the user typed, up to a limit.
     pub fn is_learned(
         &mut self,
         sentence: &str,
@@ -64,8 +62,7 @@ impl LearnedSentences {
         true
     }
 
-    /// Records that `sentence`, which ends at byte `end` of the text, was
-    /// learned.
+    /// Record that the vocabulary learned `sentence` ending at byte `end`.
     pub fn learned(&mut self, sentence: &str, end: usize) {
         let hash = hash_str(sentence);
         *self.counts.entry(hash).or_default() += 1;
@@ -100,8 +97,7 @@ fn starts_sentence(before: &str) -> bool {
     true
 }
 
-/// Whether `after` begins with the end of a sentence: spaces, then a
-/// terminator.
+/// Check whether `after` begins with spaces followed by a sentence terminator.
 fn ends_sentence(after: &str) -> bool {
     after
         .chars()

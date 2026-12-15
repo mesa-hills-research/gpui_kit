@@ -2,48 +2,47 @@
 //!
 //! # Design
 //!
-//! Suggestions come from an n-gram model learned online from the text the
-//! user has typed, kept on their computer:
+//! An n-gram model learns from the user's typing as they write. The model stays
+//! on their computer. It makes suggestions as follows:
 //!
-//! 1. **A calibrated probability.** For the word being typed, or the next
-//!    word after a space, the model estimates the probability that a word is
-//!    the one coming, from the one or two words before it in the sentence and
-//!    whether the sentence starts there. A suggestion shows when that
-//!    probability is at least one half, so it is right more often than not.
-//!    See [`model`]. In Quiet, a suggestion's first word must also be right
-//!    more often than not by a chance that weighs what the probability
-//!    leaves out, such as a word the vocabulary has never seen, whether the
-//!    document holds the word and how much of it is left to type. See
-//!    [`policy`].
+//! 1. The model estimates a calibrated probability for each completion or,
+//!    after a space, each possible next word. It uses the preceding one or two
+//!    words in the sentence and accounts for sentence starts. A suggestion
+//!    needs a probability of at least one half so it is right more often than
+//!    not. See [`model`]. In Quiet, a second estimate must also rate the first
+//!    word as more likely right than wrong. It accounts for unseen words,
+//!    whether the word appears in the document, and how much remains to type.
+//!    See [`policy`].
 //!
-//! 2. **Words past the current one when they are likely too.** Words are
-//!    added after the first while the chance that the whole suggestion is
-//!    right stays high, and the length offered is the one that saves the
-//!    most keystrokes on average. Tab takes it all, and the key
-//!    [`accept_word_bindings`] binds takes its next word.
+//! 2. A suggestion can include more words as long as the probability of
+//!    getting the whole suggestion right stays high. The model chooses the
+//!    length that saves the most keystrokes on average. Tab accepts the
+//!    entire suggestion. The shortcut set by [`accept_word_bindings`]
+//!    accepts just the next word.
 //!
-//! 3. **Words in any case.** "Thanks" and "thanks" are one word. A
-//!    suggestion keeps the letters typed and finishes the word in the form
-//!    the user usually writes it. See [`vocabulary`].
+//! 3. "Thanks" and "thanks" count as one word. A completion
+//!    keeps the letters already typed and finishes the word in the form the
+//!    user usually writes. See [`vocabulary`].
 //!
-//! 4. **Context awareness.** In prose, code-shaped candidates are filtered
-//!    out. In code, suggestions come from the local document only and are
-//!    never extended. See [`crate::classify`].
+//! 4. In prose the model filters out words that look like code. In code it
+//!    suggests only words in the current document and stops after one word.
+//!    See [`crate::classify`].
 //!
-//! The local per-document index adds the document's own words, such as
-//! pasted names and code identifiers. It follows each edit by counting the
-//! lines the edit touched again, and counts only what the shared vocabulary
-//! doesn't already hold, so no text counts twice (see [`local`]).
+//! The local index adds words from the current document, including pasted names
+//! and code identifiers. After each edit it recounts the affected sentences. To
+//! avoid counting text twice, it adds only occurrences the shared vocabulary
+//! doesn't already include (see [`local`]).
 //!
 //! # Learning
 //!
-//! The persistent vocabulary learns only from typed text. A sentence is
-//! learned at the first typed key after its terminator, a line break
-//! included, so a line ended by a blank line counts. It is skipped when any
-//! of it was pasted, undone or redone, or inserted by the program rather than
-//! typed (see [`typed`]), and when its context classifies as code. Each
-//! sentence is learned once, however the text around it changes, and the
-//! text a textarea opens with isn't learned again (see [`learned`]).
+//! The persistent vocabulary learns a sentence on the first keystroke after its
+//! terminator. Line breaks count as terminators, so a blank line is enough to
+//! learn the line before it. The sentence must be typed prose. Sentences
+//! containing pasted, undone, redone, or programmatically inserted text are
+//! skipped (see [`typed`]).
+//!
+//! Each sentence is learned once even if the surrounding text changes. The
+//! initial text of a textarea is not learned again (see [`learned`]).
 //!
 //! An apostrophe between two letters stays inside a word, so contractions
 //! such as "don't" are one word. One-character English words `a`, `A`, and
@@ -52,15 +51,16 @@
 //!
 //! # Spelling hygiene
 //!
-//! When a dictionary is available, words that are not dictionary-correct are
-//! only suggested after repeated committed use, so one-off typos do not
-//! surface while genuine jargon can earn trust.
+//! With a dictionary loaded, the model requires repeated use before suggesting
+//! an unrecognized word in prose. It counts committed occurrences and
+//! occurrences in the document. This keeps one-off typos out while allowing
+//! jargon.
 //!
 //! # Pacing
 //!
-//! When a suggestion shows, as opposed to which one, follows the user's
-//! [`SuggestionMode`]: in Quiet, the default, after a pause in typing, and
-//! less often for words the user types past. See [`pacing`].
+//! The user's [`SuggestionMode`] controls when suggestions appear. Quiet is the
+//! default. It waits for a pause in typing and offers words less often if the
+//! user keeps typing past them. See [`pacing`].
 
 mod learned;
 pub(crate) mod local;
@@ -139,13 +139,13 @@ const CONTEXT_BYTES: usize = 512;
 /// words join the suggestions when that is done.
 const LOCAL_COUNT_ON_UI_BYTES: usize = 64 * 1024;
 
-/// The key that takes the next word of a suggestion, as in VS Code:
-/// Cmd+Right on macOS and Ctrl+Right elsewhere, in every text input.
+/// Returns the VS Code shortcuts for accepting the next word of a suggestion in
+/// any text input. Use Cmd+Right on macOS and Ctrl+Right elsewhere.
 ///
-/// With no suggestion offered, [`AcceptSuggestionWord`] passes the key on to
-/// the next binding, so it moves as the keymap has it move, such as to the
-/// end of the word. Bind these after `gpui_kit::init`, so they are tried
-/// first.
+/// Register these bindings after `gpui_kit::init` so they run first. When there
+/// is no suggestion, [`AcceptSuggestionWord`] passes the key to the next
+/// binding. The keymap then controls how the caret moves (for example, to the
+/// end of the word).
 pub fn accept_word_bindings() -> Vec<KeyBinding> {
     let key = if cfg!(target_os = "macos") {
         "cmd-right"
@@ -174,8 +174,8 @@ impl<'a> From<&'a TextEdit> for Edit<'a> {
     }
 }
 
-/// What a request for suggestions found, the model's suggestion and what
-/// pacing lets show of it now.
+/// The model's suggestion and the portion the pacing rules allow the user to
+/// see now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Answer {
     pub model: Option<String>,
@@ -197,10 +197,9 @@ fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_' || ch == '-'
 }
 
-/// Whether the character `ch` at byte `index` of `text` belongs to a word: a
-/// word character, or an apostrophe between two letters, so contractions and
-/// possessives ("don't", "I'm", "Sam's") stay one word. The typographic
-/// apostrophe counts too.
+/// Check whether `ch` at byte `index` of `text` belongs to a word. Besides word
+/// characters, count straight and typographic apostrophes between letters. This
+/// keeps contractions and possessives like "don't", "I'm", and "Sam's" intact.
 fn is_word_char_at(text: &str, index: usize, ch: char) -> bool {
     if is_word_char(ch) {
         return true;
@@ -326,9 +325,9 @@ fn word_tokens(text: &str) -> Vec<Range<usize>> {
     tokens
 }
 
-/// Whether the text between two words, or after the last word of a
-/// sentence, ends a clause: anything but whitespace, such as a comma, a
-/// colon, a dash, a bracket, a quote or a slash.
+/// Check for a clause break between words or after the last word of a sentence.
+/// Any non-whitespace character breaks a clause. Examples include commas,
+/// colons, dashes, brackets, quotes, and slashes.
 fn is_clause_break(gap: &str) -> bool {
     gap.chars().any(|character| !character.is_whitespace())
 }
@@ -339,14 +338,13 @@ struct Run<'a> {
     /// Whether the run opens the sentence.
     opens: bool,
     words: Vec<&'a str>,
-    /// Whether punctuation follows the run's last word, such as a comma.
+    /// Whether punctuation such as a comma follows the last word of the run.
     clause_end: bool,
 }
 
-/// The learnable words of a sentence, in runs. A token that isn't
-/// learnable, such as a number, ends a run, and so does punctuation between
-/// two words: "Apples, oranges" never teaches that "oranges" follows
-/// "apples".
+/// Group a sentence's learnable words into runs. An unlearnable token like a
+/// number ends the run. So does punctuation between words. For example,
+/// "Apples, oranges" never teaches the model that "oranges" follows "apples".
 fn sentence_runs(sentence: &str) -> Vec<Run<'_>> {
     let tokens = word_tokens(sentence);
     let mut runs = Vec::new();
@@ -490,12 +488,13 @@ fn has_closing_punctuation_before(text: &str, prefix_start: usize) -> bool {
     false
 }
 
-/// Word suggestions for one textarea, from the vocabulary its [`crate::Writing`]
-/// shares, offered as ghost text after the caret.
+/// A word suggestion provider for one textarea. Suggestions use the vocabulary
+/// shared through [`crate::Writing`] and appear as ghost text after the caret.
 ///
-/// Make one per textarea with [`crate::Writing::word_suggestions`], install
-/// it with `TextareaState::suggestion_provider`, and keep the subscription
-/// [`Self::follow`] returns, so Tab and Escape pace what comes next:
+/// Create one per textarea with [`crate::Writing::word_suggestions`] and
+/// install it with `TextareaState::suggestion_provider`. Keep the subscription
+/// returned by [`Self::follow`] so Tab and Escape affect the timing of later
+/// suggestions:
 ///
 /// ```ignore
 /// let suggestions = writing.word_suggestions();
@@ -524,8 +523,8 @@ pub struct WordSuggestions {
     /// opened with.
     known_len: Cell<Option<usize>>,
     pacer: Pacer,
-    /// The policy a replay chose, or none for the crate's own, which
-    /// depends on the mode.
+    /// The replay's policy. `None` uses the crate's default policy for the
+    /// current mode.
     policy: Option<Rc<dyn SuggestionPolicy>>,
 }
 
@@ -534,8 +533,8 @@ impl WordSuggestions {
         Self::with_policy(vocabulary, pacing, None)
     }
 
-    /// Suggestions that decide what shows by `policy`, or by the crate's
-    /// own rules for the mode without one.
+    /// Create suggestions using `policy` or the default policy for the current
+    /// mode.
     pub(crate) fn with_policy(
         vocabulary: Rc<RefCell<Vocabulary>>,
         pacing: Rc<SuggestionPacing>,
@@ -556,9 +555,9 @@ impl WordSuggestions {
         }
     }
 
-    /// Notes the text the textarea opened with, such as a document read from
-    /// disk. It isn't the user's typing in this session, so none of it is
-    /// learned.
+    /// Records the initial text of the textarea (for example, a document read
+    /// from disk). Suggestions don't learn from this text because the user
+    /// didn't type it in this session.
     pub fn opened_with(&self, text: &str) {
         self.known_len.set(Some(text.len()));
         self.learned.borrow_mut().opened_with(text);
@@ -566,11 +565,10 @@ impl WordSuggestions {
         self.with_held(|held| self.local_index.borrow_mut().update_all_extra(held));
     }
 
-    /// Treats the text before a change as not typed, when the change shows
-    /// edits these suggestions never heard of: made while another provider
-    /// was installed, or before these were. With `before` unknown, the
-    /// change didn't fit the text at all, and all of it is treated so once
-    /// the change is applied.
+    /// Mark existing text as untyped after missing edits, for example while
+    /// another provider was active or before this one was installed. If
+    /// `before` is unknown, the change didn't fit the text. The caller marks
+    /// all text as untyped after applying the change.
     fn missed_edits(&self, before: Option<usize>) {
         if let Some(before) = before {
             self.typed.borrow_mut().untyped_all(before);
@@ -578,18 +576,19 @@ impl WordSuggestions {
         *self.learned.borrow_mut() = LearnedSentences::default();
     }
 
-    /// Forgets what the text taught and opened with once it is empty, as a
-    /// chat composer's is after each send. A sentence learned from it before
-    /// is learned again when the user writes it again.
+    /// Reset the document's learning history when the user clears it. For
+    /// example, after sending a chat message, typing the same sentence again
+    /// will teach it again.
     fn forget_cleared_text(&self) {
         *self.learned.borrow_mut() = LearnedSentences::default();
         *self.taught.borrow_mut() = WordTally::new();
         *self.opened.borrow_mut() = WordTally::new();
     }
 
-    /// Calls `f` with how many occurrences of a folded word the shared
-    /// vocabulary may hold already: those this document taught it, and those
-    /// the document opened with, up to the vocabulary's count of the word.
+    /// Pass `f` a function that estimates how many occurrences of a folded word
+    /// the shared vocabulary already contains. Count all occurrences this
+    /// document taught it. Add the occurrences present when the document
+    /// opened, capped at the vocabulary's count of the word.
     fn with_held<R>(&self, f: impl FnOnce(Held) -> R) -> R {
         let vocabulary = self.vocabulary.borrow();
         let taught = self.taught.borrow();
@@ -643,14 +642,14 @@ impl WordSuggestions {
         }
     }
 
-    /// Hears that the user took a suggestion with Tab or closed it with
-    /// Escape. [`Self::follow`] forwards a textarea's events here.
+    /// Handles a suggestion accepted with Tab or dismissed with Escape.
+    /// [`Self::follow`] forwards events from the textarea to this method.
     pub fn suggestion_event(&self, event: &SuggestionEvent, cx: &App) {
         self.pacer.event(event, cx.background_executor().now());
     }
 
-    /// Forwards `textarea`'s [`SuggestionEvent`]s to
-    /// [`Self::suggestion_event`] for as long as the subscription is kept.
+    /// Forwards [`SuggestionEvent`]s from `textarea` to
+    /// [`Self::suggestion_event`] for the lifetime of the subscription.
     pub fn follow(self: &Rc<Self>, textarea: &Entity<TextareaState>, cx: &mut App) -> Subscription {
         let this = self.clone();
         cx.subscribe(textarea, move |_, event: &SuggestionEvent, cx| {
@@ -702,7 +701,7 @@ impl WordSuggestions {
         triggers
     }
 
-    /// Follows `edits`, which made `text`. What [`Self::did_change`] does.
+    /// Process the `edits` that produced `text`, as in [`Self::did_change`].
     pub(crate) fn heard(&self, edits: &[Edit], text: &Rope, now: Instant) {
         // What is written while suggestions are off is never learned.
         let learning = self.pacer.mode() != SuggestionMode::Off;
@@ -779,7 +778,7 @@ impl WordSuggestions {
                 index.edit(range, text, held);
             }
         });
-        // An edit it didn't hear of: count again at the next request.
+        // An edit went unreported. Recount on the next request.
         if index.text().map(Rope::len) != Some(len) {
             index.clear();
         }
@@ -791,9 +790,9 @@ impl WordSuggestions {
         self.learn_preceding_sentence(text, &excerpt, excerpt.offset_in(caret));
     }
 
-    /// The suggestion to offer at `offset` in `excerpt` of `whole`, if any:
-    /// learns the sentence the caret just left, asks the model, and lets
-    /// pacing decide whether it shows now.
+    /// Find a suggestion for `offset` in the `excerpt` of `whole`, if any.
+    /// Learn the sentence the caret just left, ask the model for a suggestion,
+    /// and use pacing to decide whether to show it now.
     fn suggest(&self, whole: &Rope, excerpt: &Excerpt, offset: usize, now: Instant) -> Answer {
         self.learn_preceding_sentence(whole, excerpt, offset);
 
@@ -819,14 +818,15 @@ impl WordSuggestions {
         self.learn_sentence_in(whole, excerpt, range, terminator_offset);
     }
 
-    /// Learns the last sentence of `text` as if a terminator followed it,
-    /// under the same rules as a sentence the user finished: all of it
-    /// written by the user, prose rather than code, and not learned already.
+    /// Learns the last sentence of `text` as if it ended with a terminator. The
+    /// usual rules apply. The user must have written the entire sentence, it
+    /// must be prose rather than code and it must not have been learned
+    /// already.
     ///
-    /// A sentence is learned once the user types on after its terminator,
-    /// so the last sentence of a message sent with Enter, which often has no
-    /// terminator, would never be. A chat composer calls this as it sends,
-    /// before it clears the text.
+    /// Normally the user must type past the terminator for a sentence to be
+    /// learned. A message sent with Enter often has no final terminator, so the
+    /// last sentence would be missed. In a chat composer, call this method when
+    /// sending the message before clearing the text.
     pub fn learn_rest(&self, text: &Rope) {
         if self.pacer.mode() == SuggestionMode::Off {
             return;
@@ -840,7 +840,7 @@ impl WordSuggestions {
             .map_or(floor, |terminator| floor + terminator + 1);
         let unfinished = rest[start..].trim();
         if unfinished.is_empty() {
-            // The text ends with a terminator: its last sentence is finished.
+            // A trailing terminator completes the last sentence.
             self.learn_preceding_sentence(text, &excerpt, rest.len());
             return;
         }
@@ -849,9 +849,9 @@ impl WordSuggestions {
         self.learn_sentence_in(text, &excerpt, range.clone(), range.end);
     }
 
-    /// Learns the sentence at `range` of `excerpt` of `whole`, which ends at
-    /// `end`, if the user wrote all of it, it is prose, and it isn't learned
-    /// already.
+    /// Learn the sentence at `range` in this `excerpt` of `whole`. Use
+    /// `terminator_offset` to classify it. Learn only prose the user wrote in
+    /// full and the vocabulary hasn't learned yet.
     fn learn_sentence_in(
         &self,
         whole: &Rope,
@@ -870,8 +870,8 @@ impl WordSuggestions {
                     .learned
                     .borrow_mut()
                     .is_learned(sentence, in_whole.end, |limit| {
-                        // Only when a sentence learned before turns up
-                        // somewhere else, which needs all of the text.
+                        // Only scan the entire text when a known sentence
+                        // appears at a different position.
                         typed_copies(&whole.to_string(), sentence, &typed, limit)
                     })
             {
@@ -904,11 +904,10 @@ impl WordSuggestions {
     }
 }
 
-/// How much of the text before the caret's line an [`Excerpt`] holds: more
-/// than anything a suggestion reads back from the caret, which is at most
-/// [`TERMINATOR_SEARCH_BYTES`] and [`SENTENCE_SCAN_BYTES`] to the start of the
-/// sentence learned, and a few kilobytes above a line to classify it as
-/// prose or code.
+/// Bytes to keep before the caret's line in an [`Excerpt`]. This covers all
+/// lookback for a suggestion. Finding the start of the sentence to learn takes
+/// at most [`TERMINATOR_SEARCH_BYTES`] plus [`SENTENCE_SCAN_BYTES`].
+/// Classifying code and prose uses a few kilobytes above a line.
 const EXCERPT_BEFORE_BYTES: usize = 16 * 1024;
 
 /// How much of the text after the caret's line an [`Excerpt`] holds.
@@ -920,17 +919,16 @@ const EXCERPT_MAX_BEFORE_BYTES: usize = 2 * EXCERPT_BEFORE_BYTES;
 /// The most an [`Excerpt`] holds after the caret, however long its lines.
 const EXCERPT_MAX_AFTER_BYTES: usize = 4 * EXCERPT_AFTER_BYTES;
 
-/// The text around the caret, copied out of the textarea's rope: whole
-/// lines from [`EXCERPT_BEFORE_BYTES`] before the caret's line to
-/// [`EXCERPT_AFTER_BYTES`] after it. A suggestion reads no further, and
-/// starting at a line keeps the start of the excerpt the start of a
-/// sentence, as the line break before it ends one.
+/// Text around the caret copied from the textarea's rope. Copy whole lines from
+/// [`EXCERPT_BEFORE_BYTES`] before the caret's line to [`EXCERPT_AFTER_BYTES`]
+/// after it. Suggestions read only this excerpt. Starting at a line boundary
+/// also starts a sentence because the preceding line break ends one.
 ///
-/// A line too long for that, such as minified code pasted in, is cut
+/// For very long lines like pasted minified code, keep at most
 /// [`EXCERPT_MAX_BEFORE_BYTES`] before the caret and
-/// [`EXCERPT_MAX_AFTER_BYTES`] after it, so a keystroke never copies it
-/// whole. A suggestion and the sentence to learn read less than that back
-/// from the caret. Telling prose from code then reads only the part kept.
+/// [`EXCERPT_MAX_AFTER_BYTES`] after it. A keystroke then avoids copying the
+/// entire line. Suggestions and sentence learning look back less than this. The
+/// classifier uses only the retained text.
 struct Excerpt {
     text: String,
     /// Where `text` starts in the whole text.
@@ -1011,7 +1009,8 @@ impl Counting {
         }
     }
 
-    /// Takes `counts`, its result, into `index`, and the edits made since.
+    /// Install the computed `counts` in `index`, then replay the edits made
+    /// since counting began.
     fn install(self, counts: Counts, index: &mut LocalIndex, suggestions: &WordSuggestions) {
         suggestions.with_held(|held| {
             index.install(counts, self.text, self.caret, held);
@@ -1025,9 +1024,8 @@ impl Counting {
 /// The last finished sentence before `offset`, as its trimmed byte range and
 /// the offset of the terminator after it.
 ///
-/// A sentence ends at a terminator: `.`, `!`, `?` or a line break. Empty
-/// stretches between terminators are passed over, so the line before a blank
-/// line counts as finished.
+/// A sentence ends at `.`, `!`, `?`, or a line break. Skip empty spans between
+/// terminators so a line followed by a blank line still counts as finished.
 fn preceding_sentence(text: &str, offset: usize) -> Option<(Range<usize>, usize)> {
     let search_floor = floor_char_boundary(text, offset.saturating_sub(TERMINATOR_SEARCH_BYTES));
     let mut end = offset;
@@ -1079,11 +1077,11 @@ impl SuggestionProvider for WordSuggestions {
 
     /// Notes which inserted text the user didn't type, in every mode.
     ///
-    /// A request learns the sentence before the caret, and Eager makes one
-    /// after every keystroke that triggers. Quiet makes one only once typing
-    /// pauses, so it learns after those keystrokes here instead. It learns
-    /// what Eager would, and at the same moments: after a typed key, never
-    /// at a paste, an undo or another edit the user didn't type.
+    /// A suggestion request learns the preceding sentence. Eager requests a
+    /// suggestion after each triggering keystroke. Quiet waits for a pause, so
+    /// it learns here after the same keystrokes instead. Both modes learn after
+    /// typing but never after a paste, an undo, or another edit the user didn't
+    /// type.
     fn did_change(&self, change: &TextChange, cx: &mut App) {
         let edits: Vec<Edit> = change.edits().iter().map(Edit::from).collect();
         self.heard(&edits, change.text(), cx.background_executor().now());

@@ -93,9 +93,9 @@ fn tentative_text_keeps_its_contrast_in_every_theme() {
     });
 }
 
-/// " and send" settles. Its colour fills in from the left on the smooth caret's glide, 0, 30, 60
-/// and 120 ms in, pushing the hairline's left end along with the caret on its edge. Nothing
-/// else moves, and once the fill is done the composer is drawn as one that had the words typed.
+/// Captures " and send" at 0, 30, 60, and 120 ms. Color fills in from the left as the smooth caret
+/// glides along the leading edge of the hairline. Only the caret, fill, and start of the hairline
+/// move. Once the fill finishes, the composer looks as if the words had been typed.
 #[test]
 fn tentative_text_fills_in_as_it_settles() {
     let mut app = app(ThemeMode::Light);

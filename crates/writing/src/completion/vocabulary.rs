@@ -1,73 +1,76 @@
-//! What autocomplete knows: words, and the words that follow one or two
-//! others, each with how often it was seen.
+//! Counts words and how often each follows one or two other words.
 //!
-//! [`Vocabulary`] holds what the user typed across textareas and saves it to
-//! the vocabulary file (`vocabulary.json` by default). [`LocalIndex`] counts
-//! the words of one textarea, for words and identifiers the vocabulary
-//! hasn't learned.
+//! [`Vocabulary`] learns from typing across textareas and saves the counts to a
+//! file (`vocabulary.json` by default). [`LocalIndex`] counts words in one
+//! textarea, including words and identifiers the vocabulary hasn't learned.
 //!
 //! # Case
 //!
-//! Words are kept case-folded: "Thanks" opening a sentence and "thanks"
-//! inside one are one word, followed by the same words, and the typographic
-//! apostrophe folds to the plain one. Each word keeps the forms it was
-//! written in, with their counts, so a suggestion shows "iPhone" as typed,
-//! and a word predicted after another shows the form it took after that one.
+//! Case folding gives "Thanks" at the start of a sentence and "thanks" in the
+//! middle the same entry and the same successors. It also converts typographic
+//! apostrophes to straight ones. Each entry counts the original forms
+//! separately so suggestions can reproduce spellings like "iPhone". Predictions
+//! use the form the word took after the preceding word.
 //!
 //! # File
 //!
-//! `vocabulary.json` holds a `version`, `words` (each form with its count),
-//! `bigrams` (each folded word with the forms that followed it), `trigrams`
-//! (the same for two folded words joined by a tab) and `clause_ends` (how
-//! often punctuation such as a comma followed a bigram or trigram context,
-//! by the same keys). `<s>` stands for the start of a sentence.
+//! `vocabulary.json` stores the following fields. The marker `<s>` stands for
+//! the start of a sentence.
 //!
-//! Versions before 3 have no `clause_ends` and ignore them, so a file from
-//! them loads as it is, and one they save loses its clause ends. Files from
-//! before keys were folded load with the keys that differ only in case
-//! merged and their counts summed, and the halves of contractions they split
-//! ("doesn" from "doesn't") joined again. Files without a version keep their
-//! word counts and drop their n-grams, which an older tokenizer produced.
+//! - `version` identifies the file format.
+//! - `words` maps each written form to its count.
+//! - `bigrams` maps each folded word to the forms that followed it.
+//! - `trigrams` does the same for pairs of folded words joined by a tab.
+//! - `clause_ends` uses the same bigram and trigram keys to count how often
+//!   punctuation like a comma followed each context.
+//!
+//! Versions before 3 omit `clause_ends` and ignore the field when reading.
+//! Their files still load, but saving with an older version loses the clause
+//! counts.
+//!
+//! When loading files that predate case folding, merge keys that differ only in
+//! case and sum their counts. Rejoin contractions that older versions split,
+//! like "doesn" from "doesn't". For unversioned files, keep the word counts but
+//! discard the n-grams from the older tokenizer.
 //!
 //! # Saving
 //!
-//! The application decides when to save, such as when a document is saved,
-//! a window closes and the application quits, and every few minutes while it
-//! has learned something new. The file is written whole beside the old one,
-//! which it then replaces, so
-//! a crash leaves one or the other. Near its size cap the vocabulary drops
-//! the entries it has seen least, and goes on learning. A file that doesn't
-//! parse is kept aside rather than written over.
+//! The application decides when to save. Typical times include saving a
+//! document, closing a window, and quitting. Applications can also save every
+//! few minutes if the vocabulary has learned something new.
 //!
-//! Saves run on a background thread, so typing never waits for one
-//! ([`Vocabulary::save_in_background`]). A save that has to finish, such as
-//! at quitting, runs on the calling thread ([`Vocabulary::save`]), after
-//! waiting for a background save under way. Learning while a background save
-//! runs stays for the next save.
+//! Write a complete file beside the old one and replace it in one step so a
+//! crash leaves one or the other intact. Near the size cap, discard the least
+//! frequent entries to keep learning. Set aside a file that fails to parse
+//! rather than overwriting it.
+//!
+//! Use [`Vocabulary::save_in_background`] to save without delaying typing.
+//! Anything learned during that save goes into the next one. When a save must
+//! finish before quitting, use [`Vocabulary::save`]. It waits for any
+//! background save to finish and then runs on the calling thread.
 //!
 //! # Several processes at once
 //!
-//! Each running process loads the file once, at startup, and learns on its
-//! own. A save adds what this process learned since its last save to what
-//! the file holds now, so every process's learning adds up, whatever the
-//! order of saves. A save takes the lock on `vocabulary.lock` beside the
-//! file, reads the file, adds its counts, writes the file whole and goes on
-//! from the result. So another process's learning reaches this one when this
-//! one next saves. A save that can't get the lock in time keeps its
-//! learning for the next one: [`LOCK_WAIT`] for a background save, and
-//! [`BLOCKING_LOCK_WAIT`] for one on the calling thread, which the user may
-//! be waiting for.
+//! Each process loads the file at startup and learns independently. When
+//! saving, it locks `vocabulary.lock` beside the file and reads the latest
+//! counts. It adds what it learned since its last save, replaces the file, and
+//! adopts the merged counts. This combines contributions in any save order. A
+//! process sees other processes' changes the next time it saves.
 //!
-//! Loading takes no lock, since a save replaces the file in one step. A
-//! crash loses only what that process learned since its last save. A file
-//! gone or damaged by the time of a save gives way to this process's own
-//! vocabulary, learning included, and a damaged one is kept aside as at
-//! loading.
+//! A background save waits up to [`LOCK_WAIT`] for the lock. A save on the
+//! calling thread uses [`BLOCKING_LOCK_WAIT`] because the user may be waiting.
+//! If either times out, the unsaved counts carry over to the next save. On
+//! other lock errors, the process logs a warning and saves without the lock.
+//! Concurrent saves can then overwrite each other's changes.
 //!
-//! Pruning applies to the file's counts with the new learning added. An
-//! entry pruned from the file comes back at the next save of a process that
-//! has seen it since, counted from what that process saw since its last
-//! save.
+//! Loading needs no lock because a save replaces the file in one step. A crash
+//! loses only what that process learned since its last save. If the file has
+//! disappeared or become damaged, save the process's own vocabulary including
+//! its new counts. Set aside damaged files as at load time.
+//!
+//! Prune the merged counts. If a process sees a pruned entry again, its next
+//! save restores that entry with only the occurrences the process has seen
+//! since its last save.
 
 use super::{
     FIRST_NGRAM_VERSION, MODEL_VERSION, NON_DICTIONARY_MIN_LOCAL_FREQ,
@@ -97,8 +100,8 @@ pub(crate) const SENTENCE_START: &str = "<s>";
 /// Saving a vocabulary at its size cap takes a second or two.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 
-/// How long a save on the calling thread, which the user may be waiting
-/// for, waits for another process to finish saving.
+/// How long a save on the calling thread waits for another process to finish
+/// saving. The user may be waiting too.
 const BLOCKING_LOCK_WAIT: Duration = Duration::from_millis(500);
 
 /// How long a save on the calling thread waits for a background save under
@@ -108,9 +111,8 @@ const BLOCKING_SAVE_WAIT: Duration = Duration::from_secs(1);
 /// How often a save waiting for the lock tries it again.
 const LOCK_RETRY: Duration = Duration::from_millis(20);
 
-/// Halves of contractions that earlier versions learned as words of their
-/// own, which only ever come from "n't". "don" also stands alone in its
-/// lowercase form.
+/// Fragments of "n't" contractions that earlier versions learned as separate
+/// words. The lowercase form "don" can also stand alone.
 const CONTRACTION_HALVES: &[&str] = &[
     "ain", "aren", "couldn", "didn", "doesn", "hadn", "hasn", "isn", "mightn", "mustn", "needn",
     "shan", "shouldn", "wasn", "weren", "wouldn",
@@ -138,8 +140,8 @@ pub(crate) fn fold(word: &str) -> Cow<'_, str> {
     )
 }
 
-/// A word, as saved by a version that split contractions, with its halves
-/// joined: "doesn" becomes "doesn't".
+/// Restore a contraction split by an older version. For example, "doesn"
+/// becomes "doesn't".
 fn joined(word: &str) -> Cow<'_, str> {
     let lower = fold(word);
     if CONTRACTION_HALVES.contains(&lower.as_ref()) || word == "don" {
@@ -244,9 +246,9 @@ pub(crate) struct Successors {
     counts: HashMap<Box<str>, u32>,
     /// Forms other than the folded word, with their counts.
     cased: HashMap<Box<str>, u32>,
-    /// How many times punctuation that ends a clause, such as a comma,
-    /// followed the context. It counts as one more kind of successor, which
-    /// is never offered.
+    /// Count of clause-ending punctuation after this context. A comma, for
+    /// example, counts as another kind of successor but never appears as a
+    /// suggestion.
     clause_ends: u32,
 }
 
@@ -326,11 +328,10 @@ impl Successors {
         }
     }
 
-    /// The form the folded word most often took after this context. Of
-    /// forms taken as often, the folded one wins, then the one the word's
-    /// own `forms` saw first, as [`Forms::best`] has it, then the first in
-    /// byte order. So the choice never depends on the order the map keeps
-    /// them in.
+    /// Return the most frequent form of the folded word after this context.
+    /// Break ties in favor of the folded form, then the earliest entry in
+    /// `forms` as in [`Forms::best`], then the first in byte order. Map
+    /// iteration order has no effect.
     pub fn form<'a>(&'a self, folded: &'a str, forms: Option<&Forms>) -> &'a str {
         let order = |form: &str| forms.map_or(usize::MAX, |forms| forms.position(form));
         let mut plain = self.count(folded);
@@ -363,7 +364,8 @@ pub(crate) struct Counts {
     total: u64,
     /// What followed each folded word, or the start of a sentence.
     bigrams: HashMap<Box<str>, Successors>,
-    /// What followed each pair of folded words, joined by a tab.
+    /// Successors of each pair of folded words. A tab separates the words in
+    /// the key.
     trigrams: HashMap<Box<str>, Successors>,
 }
 
@@ -399,7 +401,7 @@ impl Counts {
             .map(|(word, forms)| (&**word, forms))
     }
 
-    /// What followed `context`: one folded word, or two.
+    /// Return the successors of `context` (one or two folded words).
     pub fn successors(&self, context: &[String]) -> Option<&Successors> {
         match context {
             [word] => self.bigrams.get(word.as_str()),
@@ -485,8 +487,9 @@ impl Counts {
         }
     }
 
-    /// Counts a clause end, such as a comma, after a run counted with
-    /// [`Self::add_run`]: after its last word, and after its last two.
+    /// Count a clause break such as a comma after a run recorded by
+    /// [`Self::add_run`]. Record it after the final word and after the final
+    /// pair of words.
     pub fn add_clause_end(&mut self, starts_sentence: bool, run: &[&str]) {
         let mut sequence: Vec<Cow<'_, str>> = Vec::with_capacity(2);
         if starts_sentence && run.len() == 1 {
@@ -532,10 +535,9 @@ impl Counts {
         }
     }
 
-    /// Drops entries of `level` seen `floor` times or fewer until about
-    /// `bytes` of the file are gone, in an order that favours no word.
-    /// Returns about how many bytes it dropped: none once no such entry is
-    /// left.
+    /// Drop entries of `level` seen at most `floor` times until the file
+    /// shrinks by about `bytes`. The order favors no particular word. Return
+    /// the estimated bytes removed, or zero if no entries qualify.
     fn prune(&mut self, level: Level, floor: u32, bytes: usize) -> usize {
         match level {
             Level::Words => {
@@ -566,7 +568,7 @@ impl Counts {
         }
     }
 
-    /// Counts loaded from a file: keys folded and contraction halves joined.
+    /// Load counts with folded keys and rejoined contractions.
     fn from_saved(saved: SavedVocabulary) -> Self {
         let mut counts = Self::default();
         for (form, count) in saved.words {
@@ -681,8 +683,8 @@ fn prune_successors(map: &mut HashMap<Box<str>, Successors>, floor: u32, bytes: 
     dropped
 }
 
-/// Moves a file that couldn't be read to an unused name beside it:
-/// `vocabulary.damaged.json`, then `vocabulary.damaged-2.json` and on.
+/// Move the unreadable file to the first unused name in the same directory. Try
+/// `vocabulary.damaged.json`, then `vocabulary.damaged-2.json`, and so on.
 fn set_aside(path: &Path) -> io::Result<PathBuf> {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     for number in 1.. {
@@ -702,8 +704,8 @@ fn set_aside(path: &Path) -> io::Result<PathBuf> {
     unreachable!()
 }
 
-/// Writes `data` to `path` whole: to a temporary file beside it first, which
-/// then takes its place.
+/// Write `data` to a temporary file beside `path`, then replace `path` with the
+/// complete file.
 fn write_whole(path: &Path, data: &[u8]) -> io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(format!(".{}.tmp", std::process::id()));
@@ -727,13 +729,13 @@ fn write_whole(path: &Path, data: &[u8]) -> io::Result<()> {
     written
 }
 
-/// Renames `from` over `to`. On Windows, as elsewhere, the rename replaces a
-/// file that exists, even one another process has open as it loads: the
-/// standard library opens files with read, write and delete sharing, and
-/// falls back to a POSIX-style replace when the plain one is refused.
-/// Another program, such as a virus scanner, a backup or a sync client, can
-/// hold either file open without delete sharing for a moment, so a refusal
-/// is tried again, for about 600 ms in all.
+/// Rename `from` over `to`. On Windows as elsewhere, this replaces an existing
+/// file even while another process loads it. The standard library opens files
+/// with read, write, and delete sharing. If a normal replacement fails, it
+/// falls back to a POSIX-style replacement.
+///
+/// A virus scanner, backup tool, or sync client can briefly hold either file
+/// open without delete sharing. Retry these failures for about 600 ms in total.
 fn replace(from: &Path, to: &Path) -> io::Result<()> {
     let mut waits = REPLACE_WAITS.iter();
     loop {
@@ -757,10 +759,9 @@ const REPLACE_WAITS: [Duration; 6] = [
     Duration::from_millis(320),
 ];
 
-/// Whether `error` refused a rename because another program has a file
-/// open, which passes once it lets go: on Windows, access denied, a sharing
-/// violation or a lock violation. Elsewhere an open file never stops a
-/// rename.
+/// Check for temporary rename failures caused by another program holding a file
+/// open. On Windows these include access denied, sharing violations, and lock
+/// violations. Elsewhere an open file does not prevent a rename.
 fn is_held_elsewhere(error: &io::Error) -> bool {
     const ACCESS_DENIED: i32 = 5;
     const SHARING_VIOLATION: i32 = 32;
@@ -772,16 +773,15 @@ fn is_held_elsewhere(error: &io::Error) -> bool {
         )
 }
 
-/// The lock file beside the vocabulary at `path`: `vocabulary.lock`. It stays
-/// there between saves.
+/// Return the path to `vocabulary.lock` beside the vocabulary at `path`. The
+/// lock file stays in place between saves.
 fn lock_path(path: &Path) -> PathBuf {
     path.with_extension("lock")
 }
 
-/// The lock on the vocabulary file, which a save holds while it reads and
-/// writes the file. Dropping it releases the lock at once. Closing the file
-/// would too, but Windows may take a while to release a lock whose handle
-/// is closed rather than unlocked.
+/// A save holds this lock while reading and writing the vocabulary. Drop it to
+/// unlock immediately. Closing the file also releases the lock, but Windows can
+/// take longer to release it that way.
 struct FileLock(File);
 
 impl Drop for FileLock {
@@ -825,11 +825,11 @@ fn lock(path: &Path, wait: Duration) -> io::Result<FileLock> {
 enum ReadError {
     /// It couldn't be opened or read.
     Unreadable(io::Error),
-    /// It doesn't parse, such as a file cut short.
+    /// The file failed to parse, for example because it was truncated.
     Damaged(serde_json::Error),
 }
 
-/// Reads the vocabulary file at `path`: `None` when there is none.
+/// Read the vocabulary file at `path`. Return `None` if it doesn't exist.
 fn read_file(path: &Path) -> Result<Option<(SavedVocabulary, u64)>, ReadError> {
     let data = match std::fs::read(path) {
         Ok(data) => data,
@@ -849,7 +849,7 @@ fn file_hash(path: &Path) -> Option<u64> {
     std::fs::read(path).ok().map(|data| hash_bytes(&data))
 }
 
-/// A hash of a file's bytes, which tells whether it changed since.
+/// Hash the file's bytes to detect later changes.
 fn hash_bytes(data: &[u8]) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
     let mut hasher = DefaultHasher::new();
@@ -882,8 +882,9 @@ struct SavedVocabulary {
 }
 
 impl SavedVocabulary {
-    /// Drops the n-grams of a file saved before version 2, which an older
-    /// tokenizer made, and keeps its words. Returns whether it did.
+    /// For files from before version 2, keep the words but drop the n-grams
+    /// produced by the older tokenizer. Return whether the file needed this
+    /// migration.
     fn migrate(&mut self) -> bool {
         let migrated = self.version < FIRST_NGRAM_VERSION;
         if migrated {
@@ -939,8 +940,8 @@ impl Serialize for SavingWords<'_> {
     }
 }
 
-/// The n-grams by context. A context only clause ends followed is left
-/// out: [`SavingClauseEnds`] holds it.
+/// N-grams by context. Omit contexts followed only by clause breaks because
+/// [`SavingClauseEnds`] stores them.
 struct SavingNgrams<'a>(&'a HashMap<Box<str>, Successors>);
 
 impl Serialize for SavingNgrams<'_> {
@@ -985,14 +986,15 @@ fn to_json(counts: &Counts) -> serde_json::Result<Vec<u8>> {
     serde_json::to_vec(&Saving(counts))
 }
 
-/// `counts` as `vocabulary.json` holds them, in at most `cap` bytes. Larger
-/// counts drop their rarest entries until they fit in seven eighths of
-/// `cap`, so they have room to grow before they prune again: trigrams seen
-/// once, then bigrams and then words, then those seen twice, and so on. Each
-/// step drops just enough of them, by an estimate of their bytes, in an
-/// order that favours no word, so a file just over the cap stays close to
-/// the seven eighths. The counts are written out again only once the
-/// estimate says they fit.
+/// Serialize `counts` as `vocabulary.json` within `cap` bytes. If the file
+/// exceeds the cap, prune the rarest entries until the file fits in seven
+/// eighths of the cap. This leaves room to grow.
+///
+/// Start with trigrams seen once, then bigrams seen once, then words seen once.
+/// Repeat for entries seen twice and so on. Use estimated byte sizes to remove
+/// only as many entries as needed at each step without favoring any word. This
+/// keeps a file just over the cap close to the target size. Serialize again
+/// only when the estimate says the counts fit.
 fn pruned_json(counts: &mut Counts, cap: u64) -> serde_json::Result<Vec<u8>> {
     let mut data = to_json(counts)?;
     if data.len() as u64 <= cap {
@@ -1014,7 +1016,7 @@ fn pruned_json(counts: &mut Counts, cap: u64) -> serde_json::Result<Vec<u8>> {
             }
             over = over.saturating_sub(counts.prune(level, floor, over + over / 32));
         }
-        // Everything seen `floor` times or fewer is gone: on to the next.
+        // All entries seen at most `floor` times are gone. Raise the threshold.
         if over > 0 && floor < highest {
             floor += 1;
             continue;
@@ -1033,8 +1035,8 @@ fn pruned_json(counts: &mut Counts, cap: u64) -> serde_json::Result<Vec<u8>> {
     Ok(data)
 }
 
-/// A save's work, which can run off the UI thread: adding what was learned
-/// to the file under its lock.
+/// Merges new counts into the vocabulary file under lock. This can run off the
+/// UI thread.
 struct SaveJob {
     path: PathBuf,
     cap: u64,
@@ -1053,16 +1055,16 @@ struct SaveJob {
 enum Saved {
     /// It wrote the file. These are its counts and the hash of its bytes.
     Written(Counts, u64),
-    /// Nothing: the file is gone or damaged, and the job had no whole
-    /// vocabulary to write in its place.
+    /// The file is missing or damaged and the job lacks a complete vocabulary
+    /// to replace it.
     NeedsWhole,
 }
 
 impl SaveJob {
-    /// Takes the lock, reads the file, adds the learning, prunes to the cap
-    /// and writes the file whole: beside the old one first, which it then
-    /// replaces, so a crash leaves one or the other whole. On an error the
-    /// job keeps its learning and whole vocabulary.
+    /// Lock the file, read the counts, and merge newly learned entries. Prune
+    /// to the cap and write the result beside the old file before replacing it.
+    /// A crash leaves one complete file. On error, the job keeps both the new
+    /// counts and the full vocabulary.
     fn run(&mut self) -> io::Result<Saved> {
         let path = &self.path;
         if let Some(parent) = path.parent() {
@@ -1082,9 +1084,10 @@ impl SaveJob {
                 None
             }
         };
-        // The file as this process last read or wrote it: the whole
-        // vocabulary is the file with the learning since, so it is written
-        // without reading the file again or holding a second copy.
+        // The file hasn't changed since this process last read or wrote it. Its
+        // in-memory vocabulary already includes the file's counts and
+        // everything learned since. Write it directly to avoid another read and
+        // a second copy.
         if let Some(whole) = self.whole.as_mut()
             && self.known.is_some()
             && file_hash(path) == self.known
@@ -1102,8 +1105,8 @@ impl SaveJob {
                 counts.add(&self.learned);
                 Some(counts)
             }
-            // Gone or damaged, the file has nothing to add to this process's
-            // vocabulary, which takes its place.
+            // The file is missing or damaged. Replace it with this process's
+            // vocabulary because there's nothing to merge.
             Ok(None) if self.whole.is_some() => None,
             Err(ReadError::Damaged(error)) if self.whole.is_some() => {
                 match set_aside(path) {
@@ -1158,15 +1161,15 @@ impl BackgroundSave {
 
 /// A save running in the background.
 struct InFlight {
-    /// The learning it took, which goes back to the unsaved learning if the
-    /// save fails.
+    /// The counts taken for this save. Restore them to the unsaved counts on
+    /// failure.
     learned: Counts,
     /// Where its result arrives.
     result: mpsc::Receiver<io::Result<Saved>>,
 }
 
-/// Frees `counts` on `executor`, off the UI thread: freeing a vocabulary at
-/// its size cap takes a fifth of a second.
+/// Free `counts` on `executor`. At the vocabulary size cap this takes a fifth
+/// of a second, so keep it off the UI thread.
 fn drop_in_background(counts: Option<Counts>, executor: &BackgroundExecutor) {
     if let Some(counts) = counts {
         executor.spawn(async move { drop(counts) }).detach();
@@ -1185,8 +1188,7 @@ fn log_failed_save(path: &Path, error: &io::Error) {
 /// A vocabulary file as read, on any thread, for [`Vocabulary::install`].
 pub(crate) struct LoadedVocabulary {
     counts: Counts,
-    /// The file to save to: none when it couldn't be read and mustn't be
-    /// written over.
+    /// Save path. Use `None` to avoid overwriting a file we couldn't read.
     file: Option<PathBuf>,
     /// Whether the file is from an earlier version, to write again.
     dirty: bool,
@@ -1197,10 +1199,10 @@ pub(crate) struct LoadedVocabulary {
 impl LoadedVocabulary {
     /// Reads the vocabulary saved at `path`, to save there from then on.
     ///
-    /// A file that doesn't parse, such as one cut short, is never written
-    /// over: it is moved aside to a name beside it, and learning starts
-    /// afresh. One that can't be read or moved is left alone, and nothing is
-    /// saved this session.
+    /// If the file fails to parse, for example because it was truncated, rename
+    /// it in the same directory and start learning from scratch. If the file
+    /// can't be read or moved, leave it untouched and skip saving for the rest
+    /// of the session.
     pub fn read(path: PathBuf) -> Self {
         let mut loaded = Self {
             counts: Counts::default(),
@@ -1247,19 +1249,18 @@ impl LoadedVocabulary {
     }
 }
 
-/// The persistent vocabulary learned from typed text, shared by every
-/// textarea of the application.
+/// All textareas in the application share this persistent vocabulary of words
+/// learned from typing.
 pub(crate) struct Vocabulary {
     counts: Counts,
-    /// What it learned since it last saved, or since a background save
-    /// began, which the next save adds to the file.
+    /// Counts learned since the last save or since a background save began. The
+    /// next save adds them to the file.
     unsaved: Counts,
     dictionary: Rc<Dictionary>,
-    /// Whether there is anything to save: learning, or a file from an
-    /// earlier version to write again.
+    /// Whether to save new counts or rewrite an older file format.
     dirty: bool,
-    /// The file it saves to: none in tests, or when the file there couldn't
-    /// be read and mustn't be written over.
+    /// Save path. `None` in tests or to avoid overwriting a file we couldn't
+    /// read.
     file: Option<PathBuf>,
     /// How long a save waits for another process to finish saving.
     lock_wait: Duration,
@@ -1338,8 +1339,8 @@ impl Vocabulary {
         self.cap = cap;
     }
 
-    /// A number that changes whenever counts it didn't learn itself arrive:
-    /// from its file, at loading or saving.
+    /// Return a generation number that changes when loading or saving brings in
+    /// counts from outside this process.
     pub(crate) fn generation(&self) -> u64 {
         self.generation
     }
@@ -1359,10 +1360,9 @@ impl Vocabulary {
         to_json(&self.counts)
     }
 
-    /// Adds what it learned since its last save to the file, if anything,
-    /// on this thread. A background save under way is waited for first, so
-    /// its learning counts once. For quitting, where the save has to finish
-    /// and nothing else can wait for it.
+    /// Save new counts on this thread. Wait for any background save first so
+    /// its counts apply only once. Use this when quitting to ensure the save
+    /// finishes.
     ///
     /// It waits at most [`BLOCKING_SAVE_WAIT`] for a background save and
     /// [`BLOCKING_LOCK_WAIT`] for another process's save. Past either, what
@@ -1425,8 +1425,8 @@ impl Vocabulary {
     /// runs follows it, once however often it was asked for. A save that
     /// fails puts its learning back, so the next save adds it.
     ///
-    /// Detach the task, or keep it. Dropping it is safe too: a save already
-    /// running finishes, and the next save takes in its result.
+    /// Keep, detach, or drop the task. A save already in progress finishes even
+    /// if you drop the task. The next save then picks up the result.
     pub fn save_in_background(vocabulary: &Rc<RefCell<Self>>, cx: &App) -> Task<()> {
         let Some(running) = Self::start_background_save(vocabulary, cx.background_executor())
         else {
@@ -1584,8 +1584,8 @@ impl Vocabulary {
         learned
     }
 
-    /// Whether `word` may be offered in prose: a dictionary word, or one the
-    /// user wrote often enough not to be a one-off typo.
+    /// Check whether to offer `word` in prose. It must be in the dictionary or
+    /// occur often enough to rule out a one-off typo.
     pub(crate) fn is_trusted(&self, word: &str, shared_count: u32, local_count: u32) -> bool {
         !self.dictionary.is_loaded()
             || self.dictionary.is_correct(word)
@@ -1654,9 +1654,9 @@ mod tests {
             .map_or(0, |successors| successors.count(third))
     }
 
-    /// Forms written as often after a context give the one the word was
-    /// first written in, as the word on its own does, whatever order each
-    /// map keeps them in.
+    /// Checks how ties between capitalized forms are resolved when the folded
+    /// form is absent. The first spelling recorded for the word wins both on
+    /// its own and after a context, regardless of map order.
     #[test]
     fn forms_written_as_often_give_the_one_written_first() {
         let mut word = Forms::default();
@@ -1687,9 +1687,9 @@ mod tests {
         assert_eq!(fold("ÉCOLE"), "école");
     }
 
-    /// Punctuation between two words keeps the second from counting as
-    /// following the first. It counts as a clause end after the first,
-    /// which is saved and loaded back.
+    /// Counts punctuation between two words as a clause ending after the first
+    /// word, not a transition to the second. Saving and reloading should
+    /// preserve the count.
     #[test]
     fn punctuation_ends_a_run_and_counts_as_a_clause_end() {
         let mut vocabulary = Vocabulary::new();
@@ -1740,8 +1740,8 @@ mod tests {
         );
     }
 
-    /// A context only a clause end followed is saved among the clause ends
-    /// alone, not with an empty map of successors too, and loads back.
+    /// Checks that a context followed only by a clause ending survives a round
+    /// trip. Save its clause count without an empty map of successors.
     #[test]
     fn a_context_only_clause_ends_followed_saves_no_successors() {
         let mut vocabulary = Vocabulary::new();
@@ -1758,9 +1758,8 @@ mod tests {
         assert_eq!(bigram(&reloaded, "<s>", "thanks"), 1);
     }
 
-    /// A file saved before keys were folded, with keys that differ only in
-    /// case and contractions split in two, loads with its counts merged and
-    /// none lost.
+    /// Loads a file from before case folding. Counts should merge without loss
+    /// even for keys that differ only in case and contractions split in two.
     #[test]
     fn an_earlier_vocabulary_loads_with_its_counts_merged() {
         let vocabulary = load(
@@ -1815,8 +1814,8 @@ mod tests {
         );
     }
 
-    /// A file without a version keeps its word counts and drops its n-grams,
-    /// which an earlier tokenizer made, and is saved again in this version.
+    /// Loads an unversioned file. Keep the word counts but discard n-grams from
+    /// the old tokenizer. The next save should use the current format.
     #[test]
     fn a_file_without_a_version_keeps_only_its_words() {
         let vocabulary = load(
@@ -1886,8 +1885,8 @@ mod tests {
         assert!(!reloaded.dirty);
     }
 
-    /// A damaged file, such as one a crash cut short, isn't written over: it
-    /// is kept beside the new one.
+    /// Checks that a damaged file survives beside its replacement. A crash can
+    /// leave a partial file.
     #[test]
     fn a_damaged_file_is_kept() {
         let scratch = Scratch::new("damaged");
@@ -1935,9 +1934,9 @@ mod tests {
         assert_eq!(scratch.names(), ["vocabulary.json"]);
     }
 
-    /// The vocabulary comes out readable by the user alone over a temporary
-    /// file a crashed process left with another mode, and so does a damaged
-    /// file it moves aside.
+    /// Checks that only the user can read the saved vocabulary even if a crash
+    /// left a temporary file with different permissions. The same restriction
+    /// applies to a damaged file moved aside.
     #[cfg(unix)]
     #[test]
     fn files_left_by_others_become_the_users_alone() {
@@ -1962,8 +1961,8 @@ mod tests {
         assert_eq!(mode(&scratch.0.join("vocabulary.damaged.json")), 0o600);
     }
 
-    /// Past its cap, a vocabulary drops its rarest entries, trigrams first,
-    /// and goes on learning.
+    /// Tests pruning at the size limit. The vocabulary should drop the rarest
+    /// entries first, starting with trigrams, and keep learning.
     #[test]
     fn a_vocabulary_past_its_cap_drops_its_rarest_entries() {
         let scratch = Scratch::new("cap");
@@ -1996,9 +1995,9 @@ mod tests {
         assert_eq!(scratch.load().counts.word_count("mosses"), 1);
     }
 
-    /// A vocabulary just over its cap drops just enough to fit in seven
-    /// eighths of it, not every entry seen once, and every entry it keeps has
-    /// its count.
+    /// Checks that a vocabulary just over the limit shrinks to seven eighths of
+    /// the limit without dropping every entry seen only once. Each surviving
+    /// entry keeps its count.
     #[test]
     fn a_vocabulary_just_over_its_cap_keeps_most_of_itself() {
         let scratch = Scratch::new("just-over");
@@ -2027,9 +2026,9 @@ mod tests {
         pub(super) static WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
-    /// A save at quit writes over a file as this process last left it
-    /// without parsing it again, and adds to one another process saved
-    /// since.
+    /// Tests saving at quit. Skip parsing if the file hasn't changed since this
+    /// process last saved it. If another process saved in the meantime, merge
+    /// the new counts.
     #[test]
     fn a_blocking_save_parses_the_file_only_after_another_process_saved() {
         let parses = || PARSES.with(std::cell::Cell::get);
@@ -2065,9 +2064,9 @@ mod tests {
         assert_eq!(worked_from, learned_from(all));
     }
 
-    /// A vocabulary far over its cap drops entries from several levels and
-    /// counts, and is written out once more to check the estimate, not once
-    /// for each.
+    /// Exercises pruning far over the size limit. Even when several levels and
+    /// counts need pruning, one extra serialization should suffice to check the
+    /// size estimate.
     #[test]
     fn a_deep_prune_writes_the_counts_out_once() {
         let mut vocabulary = Vocabulary::new();
@@ -2112,8 +2111,8 @@ mod tests {
         serde_json::from_slice(&vocabulary.to_json().unwrap()).unwrap()
     }
 
-    /// Two vocabularies on one file each add what they learned to what the
-    /// file holds, so every count is the sum, whichever saves first.
+    /// Compares both save orders for two vocabularies sharing a file. Their
+    /// counts should add up either way.
     #[test]
     fn vocabularies_on_one_file_add_up_their_learning() {
         let first_learns = [
@@ -2165,8 +2164,8 @@ mod tests {
         }
     }
 
-    /// A save that can't get the lock in time keeps its learning, and a
-    /// later one adds it.
+    /// Retries a save after a lock timeout. The next save should include all
+    /// pending changes.
     #[test]
     fn a_save_kept_from_the_lock_keeps_its_learning() {
         let scratch = Scratch::new("locked");
@@ -2200,8 +2199,8 @@ mod tests {
         assert!(lock(&scratch.file(), Duration::ZERO).is_ok());
     }
 
-    /// On Windows a replace refused because another program has a file
-    /// open is tried again. Elsewhere nothing refuses it that way.
+    /// Checks which errors trigger another attempt to replace a file. Only on
+    /// Windows can an open file block replacement this way.
     #[test]
     fn a_replace_tries_again_only_while_another_program_holds_a_file() {
         for code in [5, 32, 33] {
@@ -2217,8 +2216,8 @@ mod tests {
         assert!(!is_held_elsewhere(&io::Error::from_raw_os_error(2)));
     }
 
-    /// A save on the calling thread waits only briefly for another process's
-    /// lock, as the user may be waiting for it.
+    /// Checks that a synchronous save waits only briefly for another process's
+    /// lock because it can block the user interface.
     #[test]
     fn a_blocking_save_waits_briefly_for_the_lock() {
         let scratch = Scratch::new("brief");
@@ -2236,9 +2235,9 @@ mod tests {
         drop(held);
     }
 
-    /// A save on the calling thread waits only briefly for a background save
-    /// under way, and saves nothing if that one is still running. Once it
-    /// ends, the next save adds everything.
+    /// Starts a synchronous save while a background save is still running. If
+    /// the background save outlasts the short wait, write nothing. The next
+    /// save should include all pending changes.
     #[test]
     fn a_blocking_save_waits_briefly_for_a_background_save() {
         let scratch = Scratch::new("in-flight");
@@ -2265,8 +2264,7 @@ mod tests {
         assert_eq!(saved(&scratch), learned_from(["Ferns grow slowly"]));
     }
 
-    /// A process that ends without saving, as in a crash, loses only what it
-    /// learned since its last save.
+    /// Checks that a crash loses only the words learned since the last save.
     #[test]
     fn a_crash_loses_only_what_that_process_learned_since_its_last_save() {
         let scratch = Scratch::new("crash");
@@ -2290,9 +2288,8 @@ mod tests {
         );
     }
 
-    /// A file damaged by the time of a save is kept aside, as at loading,
-    /// and one gone is written again. Either way this vocabulary takes
-    /// its place.
+    /// Tests saving to a missing or damaged file. Set a damaged file aside as
+    /// on load. In both cases, write the current vocabulary in its place.
     #[test]
     fn a_file_damaged_or_gone_by_a_save_gives_way_to_this_vocabulary() {
         let scratch = Scratch::new("damaged-at-save");
@@ -2332,8 +2329,8 @@ mod tests {
         );
     }
 
-    /// A file an earlier version wrote meanwhile keeps its words and drops
-    /// its n-grams, as at loading.
+    /// Checks that saving preserves word counts but drops n-grams if an earlier
+    /// version wrote the file in the meantime. Loading uses the same rule.
     #[test]
     fn a_file_from_an_earlier_version_is_migrated_as_it_merges() {
         let scratch = Scratch::new("migrate-at-save");
@@ -2351,8 +2348,8 @@ mod tests {
         assert!(!reloaded.dirty);
     }
 
-    /// An entry one process pruned comes back when another saves after seeing
-    /// it, with only what that one saw since its last save.
+    /// Tests saving an entry another process pruned. The entry should return
+    /// with only the count added since the saving process last wrote the file.
     #[test]
     fn a_pruned_entry_comes_back_with_the_new_count() {
         let scratch = Scratch::new("prune-and-merge");
@@ -2376,24 +2373,25 @@ mod tests {
         assert_eq!(bigram(&reloaded, "notes", "on"), 201);
     }
 
-    /// A vocabulary on `scratch`'s file, shared as `Writing` shares it.
+    /// Loads a vocabulary from the scratch file and shares it the way `Writing`
+    /// does.
     fn shared(scratch: &Scratch) -> Rc<RefCell<Vocabulary>> {
         Rc::new(RefCell::new(scratch.load()))
     }
 
-    /// Starts a background save, as an application does when it saves a file.
+    /// Starts a background save as an application would when saving a file.
     fn save_in_background(vocabulary: &Rc<RefCell<Vocabulary>>, cx: &mut TestAppContext) {
         cx.update(|cx| Vocabulary::save_in_background(vocabulary, cx).detach());
     }
 
-    /// What `vocabulary` holds, as it would save it whole.
+    /// Returns the JSON that a full save of `vocabulary` would produce.
     fn held(vocabulary: &Rc<RefCell<Vocabulary>>) -> serde_json::Value {
         serde_json::from_slice(&vocabulary.borrow().to_json().unwrap()).unwrap()
     }
 
-    /// Learning while a background save runs is saved once, by the next
-    /// save. Meanwhile the vocabulary is the file as written, another process's
-    /// learning included, plus that learning.
+    /// Checks that the next save writes words learned during a background save
+    /// exactly once. Until then the vocabulary combines those words with the
+    /// saved file, including changes from other processes.
     #[gpui::test]
     fn learning_during_a_background_save_counts_once(cx: &mut TestAppContext) {
         let scratch = Scratch::new("background");
@@ -2474,8 +2472,8 @@ mod tests {
         assert!(!vocabulary.borrow().dirty);
     }
 
-    /// A background save that finds the file gone asks for the whole
-    /// vocabulary, and the save after it writes it.
+    /// Tests recovery when a background save finds the file missing. The next
+    /// save should rewrite the whole file.
     #[gpui::test]
     fn a_background_save_writes_the_whole_vocabulary_over_a_gone_file(cx: &mut TestAppContext) {
         let scratch = Scratch::new("background-gone");
@@ -2494,8 +2492,8 @@ mod tests {
         assert!(!vocabulary.borrow().needs_whole);
     }
 
-    /// A save on the UI thread, as at quitting, waits for a background save
-    /// under way, so its learning counts once.
+    /// Checks that saving on the UI thread at quit waits for a background save
+    /// to avoid counting its changes twice.
     #[test]
     fn a_save_at_quit_waits_for_a_background_save() {
         let scratch = Scratch::new("quit-during-save");
@@ -2514,8 +2512,8 @@ mod tests {
         assert!(!vocabulary.dirty);
     }
 
-    /// A background save that never ran, its task dropped before it started,
-    /// puts its learning back.
+    /// Drops a background save before it runs. Its pending changes should
+    /// return to the vocabulary.
     #[test]
     fn a_background_save_that_never_ran_keeps_its_learning() {
         let scratch = Scratch::new("never-ran");
@@ -2528,15 +2526,15 @@ mod tests {
         assert_eq!(saved(&scratch), learned_from(both));
     }
 
-    /// The environment variable that makes [`other_process`] run: the file,
-    /// then on the next line what to do.
+    /// The environment variable that gives [`other_process`] its task. The
+    /// first line contains the file path and the second contains the command.
     const PROCESS_TASK: &str = "GPUI_KIT_WRITING_VOCABULARY_TEST_PROCESS";
 
     /// What [`other_process`] prints once it holds the lock.
     const LOCKED: &str = "the other process holds the lock";
 
-    /// Another process, running [`other_process`] in a process of its own. It is
-    /// killed if the test ends first.
+    /// A child process running [`other_process`]. If the test ends first, it
+    /// kills the child.
     struct OtherProcess(Option<std::process::Child>);
 
     impl OtherProcess {
@@ -2574,10 +2572,9 @@ mod tests {
         }
     }
 
-    /// Saves until a save gets the file. A save on the calling thread waits
-    /// only half a second for another process's lock, which a busy
-    /// machine's saves can take longer to hand on, and what it couldn't
-    /// write stays for the next save.
+    /// Retries saves for up to a minute. A synchronous save waits half a second
+    /// for another process's lock. On a busy machine the lock may stay held
+    /// longer, so each retry includes any unwritten changes.
     fn save_until_saved(vocabulary: &mut Vocabulary) {
         let deadline = Instant::now() + Duration::from_secs(60);
         vocabulary.save();
@@ -2591,10 +2588,10 @@ mod tests {
         }
     }
 
-    /// Another process, for the tests that run several processes. `learn N
-    /// sentence` learns the sentence and saves, N times, and then saves
-    /// until a save gets the file. `crash` learns and saves a sentence,
-    /// learns another, then holds the lock until it is killed.
+    /// Runs the child process for tests that share a vocabulary file.
+    /// `learn N sentence` learns the sentence and saves it N times, then
+    /// retries until the changes are on disk. `crash` learns and saves one
+    /// sentence, learns another, and holds the lock until killed.
     #[test]
     #[ignore = "run as a process of its own by the tests with several processes"]
     fn other_process() {
@@ -2623,8 +2620,8 @@ mod tests {
         }
     }
 
-    /// Processes saving one file at the same time as each other add up their
-    /// learning, saves kept from the lock by the others' included.
+    /// Checks that concurrent saves to one file add up the counts from all
+    /// processes, including changes delayed by lock contention.
     #[test]
     fn processes_on_one_file_add_up_their_learning() {
         let scratch = Scratch::new("processes");
@@ -2647,8 +2644,8 @@ mod tests {
         assert_eq!(saved(&scratch), learned_from(all.repeat(50)));
     }
 
-    /// A process killed while it holds the lock leaves it free, and loses only
-    /// what it learned since its last save.
+    /// Kills a process while it holds the lock. The lock should be available
+    /// again and only changes since the last save should be lost.
     #[test]
     fn a_process_killed_holding_the_lock_leaves_it_free() {
         let scratch = Scratch::new("killed");

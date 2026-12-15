@@ -1,12 +1,13 @@
 //! UI integration testing for GPUI Kit components and application views.
 //!
-//! Render real components in a headless window, simulate clicks, keyboard input
-//! and scrolling, then verify state, focus, layout and application callbacks.
-//! For example, test that clicking a Checkbox changes the owner's value while
-//! a disabled Checkbox rejects the same interaction.
+//! Render real components in a headless window and simulate clicks, keystrokes,
+//! and scrolling. Check the resulting state, focus, layout, and application
+//! callbacks. For example, clicking a Checkbox should change the owner's value
+//! unless the Checkbox is disabled.
 //!
 //! `#[gpui_kit::test]` runs the test and provides its GPUI context. This module
-//! supplies UI interactions and snapshots; it does not inspect rendered pixels.
+//! simulates UI interactions and takes snapshots without inspecting rendered
+//! pixels.
 //!
 //! [`ElementSnapshot`] is immutable. Call [`TestWindowExt::render_frame`] after
 //! external changes, or use [`TestAppContextExt::wait_for`] for asynchronous UI.
@@ -23,11 +24,14 @@ pub use gpui_base::test_support::ElementSnapshot;
 
 /// Testing operations on GPUI's existing window.
 pub trait TestWindowExt {
-    /// Requires a target from the last completed frame, with registered paths in errors.
+    /// Returns the target from the last completed frame. Panics if the target
+    /// is missing. The panic message lists the registered paths.
     fn find(&self, id: impl Into<ElementId>) -> ElementSnapshot;
-    /// Returns None for an absent target; ambiguous IDs still require a scope.
+    /// Returns `None` if the target is missing. Ambiguous IDs still require a
+    /// scope.
     fn try_find(&self, id: impl Into<ElementId>) -> Option<ElementSnapshot>;
-    /// Restricts queries to a GPUI identity scope; no additional layout wrapper is needed.
+    /// Restricts queries to a GPUI identity scope without adding a layout
+    /// wrapper.
     fn within(&mut self, id: impl Into<ElementId>) -> ScopedWindow<'_>;
     /// Invalidates cached facts and completes a frame.
     fn render_frame(&mut self, cx: &mut App);
@@ -37,16 +41,18 @@ pub trait TestWindowExt {
     fn right_click(&mut self, id: impl Into<ElementId>, cx: &mut App);
     fn double_click(&mut self, id: impl Into<ElementId>, cx: &mut App);
     fn hover(&mut self, id: impl Into<ElementId>, cx: &mut App);
-    /// Dispatches a wheel event, preserving GPUI's delta sign and units.
+    /// Dispatches a wheel event using GPUI's delta sign and units.
     fn scroll(&mut self, id: impl Into<ElementId>, delta: ScrollDelta, cx: &mut App);
     /// Drags between window-local positions through native pointer dispatch.
     fn drag(&mut self, from: Point<Pixels>, to: Point<Pixels>, cx: &mut App);
-    /// Drags between two observed element centers, with native hit testing.
+    /// Drags between the centers of two observed elements using native hit
+    /// testing.
     fn drag_to(&mut self, from: impl Into<ElementId>, to: impl Into<ElementId>, cx: &mut App);
-    /// Sends key-down and key-up for a parsed GPUI key, such as "backspace" or "cmd-a".
-    /// Enter and Tab run key bindings without additionally inserting text.
+    /// Sends key-down and key-up events for a parsed GPUI key like "backspace"
+    /// or "cmd-a". Enter and Tab run key bindings without inserting text.
     fn press(&mut self, key: &str, cx: &mut App);
-    /// Sends text to the current focus; does not focus a target or replace its whole value.
+    /// Sends text to the focused element without moving focus or replacing the
+    /// whole value.
     fn input(&mut self, text: &str, cx: &mut App);
 }
 
@@ -340,12 +346,14 @@ impl ScopedWindow<'_> {
     pub fn scroll(&mut self, id: impl Into<ElementId>, delta: ScrollDelta, cx: &mut App) {
         scroll_target(self.window, &self.scope, id.into(), delta, cx);
     }
-    /// Both IDs resolve within this scope. Use Window::drag for cross-scope coordinates.
+    /// Resolves both IDs within this scope. Use `Window::drag` for coordinates
+    /// across scopes.
     pub fn drag_to(&mut self, from: impl Into<ElementId>, to: impl Into<ElementId>, cx: &mut App) {
         drag_targets(self.window, &self.scope, from.into(), to.into(), cx);
     }
-    /// Dispatches to current focus, requiring an observed focus binding inside this scope.
-    /// Does not move focus; click a scoped input first.
+    /// Sends a key to the focused element. The focus binding must be observed
+    /// in this scope. Click a scoped input first because `press` doesn't move
+    /// focus.
     pub fn press(&mut self, key: &str, cx: &mut App) {
         let key =
             Keystroke::parse(key).unwrap_or_else(|error| panic!("invalid test keystroke: {error}"));
@@ -354,7 +362,8 @@ impl ScopedWindow<'_> {
         press_key(self.window, key, cx);
         self.window.render_frame(cx);
     }
-    /// Checks scope membership before every character, including after focus-changing handlers.
+    /// Checks that focus is in scope before each character, even after a
+    /// handler moves focus.
     pub fn input(&mut self, text: &str, cx: &mut App) {
         input_text(self.window, text, Some(&self.scope), cx);
     }

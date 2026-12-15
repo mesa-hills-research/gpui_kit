@@ -1,18 +1,16 @@
-//! `list` and `uniform_list`: GPUI's own lazy lists, driven from script.
+//! GPUI measures `list` and `uniform_list` items during layout. With a Base
+//! [`VirtualList`](crate::spec::Component::VirtualList) the script supplies
+//! each item's extent instead.
 //!
-//! A [`VirtualList`](crate::spec::Component::VirtualList) is base's: the script
-//! states every item's extent and base places the items by the table. These
-//! two are GPUI's, and the difference is who measures. `uniform_list` measures
-//! one item and places every row by it; `list` measures each item it draws and
-//! keeps the sizes, so rows of unequal, unstated height still scroll as one
-//! collection. Both draw only what is on screen, and both reach the script the
-//! way the virtual list does — one renderer, called with the visible range from
-//! inside layout — so the confinement recorded in [`crate::materialize`] holds
-//! for them unchanged.
+//! `uniform_list` measures one item and positions every row using that size.
+//! It requests a range from the script. A `list` requests individual rows,
+//! measures each one it draws, and retains those measurements so rows can
+//! differ in height. Both follow the layout restrictions in
+//! [`crate::materialize`].
 //!
-//! Neither takes a `VirtualListScrollHandle`: the position is GPUI's own state,
-//! kept under the id the list was built with. That id is also the name a
-//! `Scrollbar` pairs with, through the same shared slot a scroll area uses.
+//! GPUI stores the scroll position under the list id. Neither list takes a
+//! `VirtualListScrollHandle`. A `Scrollbar` uses the same id to find the
+//! shared slot as it would for a scroll area.
 
 use std::rc::Rc;
 
@@ -35,21 +33,17 @@ use crate::{
     spec::{ListKind, ListSpec},
 };
 
-/// How far past the viewport a `list` draws and measures, in pixels.
+/// The distance in pixels to draw and measure beyond the viewport.
 ///
-/// GPUI's list can only scroll into what it has measured, and it measures by
-/// drawing: with nothing drawn past the viewport, a list whose last drawn row
-/// ends exactly at the bottom edge has nowhere to scroll to and never asks
-/// for more. A band below the fold keeps a wheel notch or a bar drag inside
-/// measured ground, and each frame it moves measures the next band. Kept to
-/// a few rows rather than the screenful GPUI's own callers use: every item in
-/// the band is a script render per frame, and the whole point of the list is
-/// to leave an item a screen away undrawn.
+/// GPUI measures rows by drawing them and can scroll only into measured space.
+/// If the last measured row ends at the viewport edge, the list cannot scroll
+/// far enough to request another row. A small band of extra rows lets the
+/// wheel or scrollbar advance the list. Keep it to a few rows rather than a
+/// whole screen because each one costs a script call per frame.
 const LIST_OVERDRAW: gpui::Pixels = px(160.);
 
-/// The retained side of a `list`: GPUI's measurements, and the count they were
-/// taken for, so a collection that grew or shrank is spliced rather than
-/// re-measured from nothing.
+/// The measurements and item count retained by `list`. When the count changes,
+/// GPUI can splice the collection instead of measuring everything again.
 struct MeasuredItems {
     state: ListState,
     item_count: usize,
@@ -106,10 +100,8 @@ pub(in crate::materialize) fn list(
                 render_range(&weak, get_key, render_items, handlers, range, window, cx)
             })
             .track_scroll(&scroll)
-            // Base's virtual list fills its box unless told otherwise; the
-            // same default here, so a list dropped into a sized column shows
-            // rows rather than a zero-height strip. The refinement may say
-            // otherwise.
+            // Fill the parent by default, as Base's virtual list does.
+            // Otherwise a list in a sized column can end up with zero height.
             .size_full();
             if let Some(index) = behavior.item_to_measure_index {
                 list = list.with_width_from_item(Some(index));
@@ -133,9 +125,8 @@ pub(in crate::materialize) fn list(
             });
             let state = retained.update(cx, |retained, _| {
                 if retained.item_count != item_count {
-                    // Every item is a new one as far as the measurements go;
-                    // what survives is the scroll position, which `reset`
-                    // would throw away.
+                    // `splice` discards the old measurements but keeps the
+                    // scroll position. `reset` would discard both.
                     retained.state.splice(0..retained.item_count, item_count);
                     retained.item_count = item_count;
                 }

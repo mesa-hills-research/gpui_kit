@@ -1,16 +1,10 @@
-//! `Radio` — one controlled option in a group.
+//! `Radio` represents one controlled option. The script sets `checked` on each
+//! render. Base omits the click handler for checked or disabled radios.
+//! `on_change` fires only for a newly selected option and always receives
+//! `true`. The script must clear the selection itself.
 //!
-//! Like `Checkbox`, it holds nothing: the script says which option is checked
-//! and re-reads its own state every render. Unlike `Checkbox`, the two
-//! directions are not symmetric. Base drops `on_click` entirely once the radio
-//! is checked or disabled, because a radio cannot deselect itself, so the
-//! callback only ever fires for a *newly* chosen option and only ever carries
-//! `true`. A script that expects a `false` to clear the selection would wait
-//! forever; clearing is the group's business, and the group is the script's.
-//!
-//! `set_position` carries "option 2 of 5" to a screen reader. It draws nothing,
-//! so a group that omits it looks identical and announces nothing about where
-//! the reader is in the set.
+//! `set_position` lets a screen reader announce a position like “option 2 of
+//! 5”. Omitting it removes that announcement without changing the appearance.
 
 use std::rc::Rc;
 
@@ -25,7 +19,7 @@ use crate::{
     },
 };
 
-/// One radio. Controlled: `checked(...)` in, `on_change(...)` out.
+/// Builds the option and connects `on_change` to the script.
 pub(in crate::materialize) fn radio(
     runtime: &Rc<ShellRuntime>,
     id: String,

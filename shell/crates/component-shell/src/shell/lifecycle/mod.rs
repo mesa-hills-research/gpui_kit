@@ -1,4 +1,4 @@
-//! Concrete lifecycle-adjacent surfaces that can be mounted as ordinary elements.
+//! Bindings for tooltips and application menus.
 
 pub(super) use super::support::{bool_method, reject_style};
 

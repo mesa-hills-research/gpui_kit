@@ -167,9 +167,9 @@ impl Size {
 
     /// Returns the horizontal padding of a row in an input's dropdown list.
     ///
-    /// The trigger insets its text by a 1px border plus [`Self::input_px`]; the
-    /// popup insets a row by [`POPUP_ITEM_INSET`]. The row pads the
-    /// difference, so the chosen item's text lines up with the trigger's.
+    /// The trigger's text inset is a 1px border plus [`Self::input_px`]. The
+    /// popup insets each row by [`POPUP_ITEM_INSET`]. Pad the row by the
+    /// difference to align the selected text with the trigger.
     pub(crate) fn list_px(&self) -> Pixels {
         self.input_px() + px(1.) - POPUP_ITEM_INSET
     }
@@ -186,19 +186,18 @@ impl From<Pixels> for Size {
     }
 }
 
-/// A trait for setting the size of an element.
-/// Size::Medium is use by default.
+/// Element sizing. The default size is `Size::Medium`.
 #[allow(patterns_in_fns_without_body)]
 pub trait Sizable: Sized {
-    /// Set the ui::Size of this element.
+    /// Sets the size of this element.
     ///
-    /// Also can receive a `ButtonSize` to convert to `IconSize`,
-    /// Or a `Pixels` to set a custom size: `px(30.)`
+    /// Buttons and icons both accept `Size`. Pass a `Pixels` value like
+    /// `px(30.)` for a custom size.
     fn with_size(mut self, size: impl Into<Size>) -> Self;
 
-    /// Apply control-specific presentation when this element is hosted by a
-    /// toolbar. Most controls keep their normal presentation; command buttons
-    /// override this hook to use the toolbar's quiet, compact treatment.
+    /// Applies the toolbar style for this control. Most controls keep their
+    /// usual appearance. Command buttons override this hook for a compact,
+    /// understated toolbar style.
     #[doc(hidden)]
     fn prepare_for_toolbar(self) -> Self {
         self

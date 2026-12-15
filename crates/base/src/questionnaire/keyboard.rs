@@ -2,10 +2,10 @@ use gpui::{App, Entity, KeyDownEvent, Window};
 
 use super::QuestionnaireState;
 
-/// Routes a key press to the questionnaire's behavior and reports whether it
-/// was consumed. The skin installs it on the root; the contract — arrows move
-/// between answers and items, Enter confirms a filled answer, a bare letter or
-/// digit activates a shortcut — lives here so a different skin keeps it.
+/// Handles a key press and reports whether the questionnaire consumed it. Every
+/// skin installs this handler on the root to keep the same keyboard behavior.
+/// The arrow keys move between answers and items. Enter confirms a filled
+/// answer. A letter or digit without modifiers activates a shortcut.
 pub fn handle_key_down(
     state: &Entity<QuestionnaireState>,
     event: &KeyDownEvent,

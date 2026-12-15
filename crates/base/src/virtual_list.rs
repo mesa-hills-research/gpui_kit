@@ -1,15 +1,11 @@
-//! Virtual List for render a large number of differently sized rows/columns.
-//!
-//! > NOTE: This must ensure each column width or row height.
-//!
-//! Only visible range are rendered for performance reasons.
+//! Virtual list for large collections of rows or columns of different sizes.
+//! Only the visible range is rendered. Supply the height of each row or the
+//! width of each column.
 //!
 //! Inspired by `gpui::uniform_list`.
 //! https://github.com/zed-industries/zed/blob/0ae1603610ab6b265bdfbee7b8dbc23c5ab06edc/crates/gpui/src/elements/uniform_list.rs
 //!
-//! Unlike the `uniform_list`, the each item can have different size.
-//!
-//! This is useful for more complex layout, for example, a table with different row height.
+//! For example, a table can have rows of different heights.
 use std::{
     cell::RefCell,
     ops::{Deref, Range},
@@ -130,9 +126,9 @@ impl VirtualListScrollHandle {
 ///
 /// This is like `uniform_list` in GPUI, but support two axis.
 ///
-/// The `item_sizes` is the size of each row. Only the `height` is used; `width` is inferred
-/// by measuring the item selected with [`VirtualList::with_item_to_measure_index`], defaulting
-/// to the first item.
+/// Only the `height` of each entry in `item_sizes` is used. The list measures
+/// the row chosen by [`VirtualList::with_item_to_measure_index`] to determine
+/// the width. By default it measures the first row.
 ///
 /// See also [`h_virtual_list`]
 #[inline]
@@ -151,9 +147,9 @@ where
 
 /// Create a [`VirtualList`] in horizontal direction.
 ///
-/// The `item_sizes` is the size of each column. Only the `width` is used; `height` is inferred
-/// by measuring the item selected with [`VirtualList::with_item_to_measure_index`], defaulting
-/// to the first item.
+/// Only the `width` of each entry in `item_sizes` is used. The list measures
+/// the column chosen by [`VirtualList::with_item_to_measure_index`] to
+/// determine the height. By default it measures the first column.
 ///
 /// See also [`v_virtual_list`]
 #[inline]
@@ -357,8 +353,8 @@ pub struct ItemSizeLayout {
 }
 
 impl ItemSizeLayout {
-    /// The bounds of item `ix` in the list's content space: offset from the
-    /// content origin along the list axis, filling it on the other.
+    /// Returns the bounds of item `ix` in content coordinates. The item starts
+    /// at its offset along the list axis and fills the cross axis.
     fn item_bounds(
         &self,
         ix: usize,
@@ -442,9 +438,9 @@ impl Element for VirtualList {
         let font_size = window.text_style().font_size.to_pixels(rem_size);
         let mut size_layout = ItemSizeLayout::default();
         // Measure vertical lists at the last known content width so relative
-        // widths and text truncation resolve like the visible rows; an
-        // unconstrained measure would turn one long non-wrapping text into a
-        // phantom horizontal scroll range.
+        // widths and truncation match the visible rows. Without a width
+        // constraint, one long unwrapped line could create a spurious
+        // horizontal scroll range.
         let list_width = if self.axis.is_vertical() {
             self.scroll_handle
                 .state
@@ -684,9 +680,9 @@ impl Element for VirtualList {
                         }
                     }
 
-                    // The viewport in content space: the scroll offset is
-                    // negative, and the leading padding is admitted at the
-                    // start so an item under it is still drawn.
+                    // Compute the viewport in content coordinates using the
+                    // negative scroll offset. Include leading padding at the
+                    // start so an item under it still draws.
                     let viewport = match self.axis {
                         Axis::Horizontal => {
                             -(scroll_offset.x + paddings.left)

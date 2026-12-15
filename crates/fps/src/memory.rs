@@ -1,22 +1,18 @@
-//! How much memory this process is responsible for, as opposed to how many
-//! pages it happens to have mapped.
+//! Measures the memory this process owns rather than all the pages it maps.
 //!
-//! `sysinfo` reports the resident set, and on every platform that counts the
-//! read-only pages of every shared library the process maps. The graphics stack
-//! alone is most of it: a window on a machine with a proprietary driver *and*
-//! Mesa loaded maps a shader compiler, a GL core and a handful of driver
-//! libraries, which is a few hundred megabytes of code the process neither
-//! allocated nor can release, and which every other window on the machine is
-//! mapping at the same time. A HUD that reports the sum tells the reader
-//! almost nothing about their own application — the number moves when a
-//! *different* program starts.
+//! On every platform the resident set that `sysinfo` reports includes read-only
+//! pages from shared libraries. The graphics stack alone can account for most
+//! of it. For example, with a proprietary driver and Mesa both loaded, a window
+//! maps a shader compiler, a GL core, and several driver libraries.
 //!
-//! So each platform reads the counter its own activity monitor shows: the
-//! private, dirty memory that exists because this process is running and would
-//! come back if it exited. The three are not byte-identical — they cannot be,
-//! since the platforms do not account for memory the same way — but they answer
-//! the same question, and each matches what the reader would see if they went
-//! looking in Activity Monitor, Task Manager or `top`.
+//! That can add a few hundred megabytes of code to the total. The process
+//! didn't allocate this memory and can't release it. Other windows map the same
+//! pages, so even starting another program can change the reading.
+//!
+//! Instead, each backend uses the counter you'd see in Activity Monitor, Task
+//! Manager, or `top`. These estimate how much memory the system would reclaim if
+//! this process exited. The platforms account for private and dirty memory
+//! differently, so their results won't agree byte for byte.
 
 #[cfg_attr(target_os = "macos", path = "memory/macos.rs")]
 #[cfg_attr(target_os = "windows", path = "memory/windows.rs")]
@@ -29,8 +25,8 @@ mod platform;
 
 /// Samples this process' private memory.
 ///
-/// [`new`] returns `None` on a platform with no such counter, and the caller
-/// then falls back to the resident set — a worse number, but a present one.
+/// If the platform has no such counter, [`new`] returns `None` and the caller
+/// falls back to the less precise resident set.
 ///
 /// [`new`]: MemoryProbe::new
 pub(crate) struct MemoryProbe(platform::Probe);
@@ -54,17 +50,13 @@ mod tests {
     /// How much anonymous memory the reading has to move by to prove its unit.
     const BALLAST: usize = 64 * 1024 * 1024;
 
-    /// Whether a probe exists is the platform's answer; what must hold is that
-    /// one which does exist reports *bytes*, since the counters behind it are
-    /// published in different units — kibibytes on Linux, bytes through the
-    /// other two — and the conversion is the one thing every backend has to get
-    /// right.
+    /// The probe may be unavailable, but when present it must report bytes.
+    /// Linux supplies kibibytes while the other two platforms supply bytes.
     ///
-    /// Asserted as growth rather than as an absolute floor: what a process
-    /// happens to own says nothing, and a lean test binary owns well under a
-    /// megabyte. Allocating a known amount and watching the reading follow is
-    /// what separates the units — a backend reporting unconverted kibibytes
-    /// would move by a thousandth of the ballast, and one reporting pages by a
+    /// A small test binary can use well under a megabyte, so a fixed minimum
+    /// would tell us little. Instead we allocate a known amount and check how
+    /// much the reading grows. A reading in kibibytes would grow by about a
+    /// thousandth of the allocation and one in pages by about a
     /// four-thousandth.
     #[test]
     fn a_reading_follows_what_the_process_allocates_in_bytes() {
@@ -86,9 +78,8 @@ mod tests {
         // Held live across the reading, so nothing can free or elide it first.
         std::hint::black_box(&ballast);
 
-        // Half the ballast, not all of it: this only has to be the right order
-        // of magnitude to settle the unit, and the process is free to release
-        // other memory between the two readings.
+        // Half the allocation is enough to distinguish the units and leaves
+        // room for the process to free other memory between readings.
         assert!(
             after.saturating_sub(before) > BALLAST as u64 / 2,
             "{before} -> {after} did not follow {BALLAST} bytes of ballast"

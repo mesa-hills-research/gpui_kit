@@ -17,12 +17,10 @@ pub(super) enum CommonOp {
     Change(ComponentArgument),
 }
 
-/// A `on_change(checked, cx)` method for a two-state control.
+/// Builds the `on_change(checked, cx)` method for two-state controls.
 ///
-/// Without one the control is set-only: the script owns `checked`, and a click
-/// has nowhere to report to, so the control looks interactive and never
-/// changes. Every two-state control in this family needs it, so it is written
-/// once.
+/// The script owns `checked`. Without the callback, a click can't tell the
+/// script to update it.
 pub(super) fn change_method(component: &'static str) -> MethodDescriptor {
     MethodDescriptor::new(
         "on_change",

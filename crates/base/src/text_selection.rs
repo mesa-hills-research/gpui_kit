@@ -28,8 +28,8 @@ pub struct TextSelectionScopeId(u64);
 impl TextSelectionScopeId {
     /// Allocates a process-unique scope identifier.
     ///
-    /// Keep the returned identifier for the semantic lifetime of the scope;
-    /// do not allocate a new identifier on every frame.
+    /// Keep the returned identifier for the lifetime of the logical scope
+    /// rather than allocating a new one every frame.
     pub fn new() -> Self {
         static NEXT_SCOPE_ID: AtomicU64 = AtomicU64::new(1);
         let value = NEXT_SCOPE_ID
@@ -62,16 +62,18 @@ impl TextSelectionContentKey {
     }
 }
 
-/// Participants whose copied texts are parts of one text, such as the rows of
-/// one document shown as several views.
+/// A group of participants that copy as one text. For example, the rows of a
+/// document can share a group across several views.
 ///
-/// The copied texts of participants join with a line break. Two that follow
-/// each other in document order and belong to the same group join with the
-/// group's separator instead, after the trailing line breaks of the first.
-/// A text of a group and the text next to it, of another group or of none,
-/// join with the longer of their separators when it's longer than a line
-/// break, so the Markdown source of one document's rows stays apart from
-/// the text around them.
+/// Copy normally joins text from different participants with a line break.
+/// Consecutive participants in document order that share a group use the
+/// group's separator instead. It follows any trailing line breaks in the first
+/// participant's text.
+///
+/// When the next participant belongs to a different group or none at all, Copy
+/// uses the longer of the two separators if it's longer than a line break. This
+/// keeps the Markdown source of one document's rows separate from surrounding
+/// text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextSelectionCopyGroup {
     id: u64,
@@ -79,7 +81,8 @@ pub struct TextSelectionCopyGroup {
 }
 
 impl TextSelectionCopyGroup {
-    /// The group `id`, whose participants' texts join with `separator`.
+    /// Creates a group with the given `id` and joins its participants' text
+    /// with `separator` on copy.
     pub fn new(id: u64, separator: impl Into<SharedString>) -> Self {
         Self {
             id,
@@ -233,11 +236,10 @@ impl TextSelectionSnapshot {
 
 /// Retained element state proving a participant is still in the window.
 ///
-/// A participant reports its geometry from `paint`, which a cached view
-/// (`Entity::cached`) skips: GPUI replays the recorded frame instead. The
-/// element's retained state is replayed with it, so this marker outlives the
-/// frames whose paint never ran, and dies with the frame that drops the
-/// element for good.
+/// Participants report their geometry during `paint`. For an `Entity::cached`
+/// view, GPUI replays the recorded frame and retained element state instead of
+/// painting again. This marker survives those frames until the frame that drops
+/// the element.
 struct RenderedMarker;
 
 /// Per-frame geometry reported by a [`TextSelectionHandle`] participant.
@@ -353,9 +355,9 @@ impl TextSelectionRegistration {
         self
     }
 
-    /// Sets where the participant painted the two ends of its selection: the
-    /// caret line box before its first selected character and the one after
-    /// its last, in window coordinates. The touch handles are drawn there.
+    /// Sets the positions of the touch handles in window coordinates. Pass the
+    /// caret line boxes painted before the first selected character and after
+    /// the last.
     pub fn with_selection_edges(mut self, start: Bounds<Pixels>, end: Bounds<Pixels>) -> Self {
         self.selection_edges = Some((start, end));
         self
@@ -482,9 +484,9 @@ impl TextSelectionProjection {
 
 /// Projects a participant selection snapshot onto laid-out plain-text runs.
 ///
-/// The returned states retain the input order so callers can pair every state
-/// with its run. The ranges are always character boundaries; `order` is used
-/// only when a participant caches selected text for copying.
+/// The states follow input order so callers can match each state to its run.
+/// Every range starts and ends at character boundaries. Only participants that
+/// cache selected text for copying use `order`.
 fn project_ranges(
     snapshot: Option<TextSelectionSnapshot>,
     runs: &[TextSelectionRun],
@@ -525,10 +527,10 @@ fn selection_range_for_run(
     }
 
     let line_height = run.layout.line_height();
-    // Each character is tested with its row's top and height, so a run whose
-    // rows all miss the band, or all lie strictly inside it with no endpoint
-    // on any row, has the same answer for every character. Decide those
-    // without the walk below, which scans the layout twice per character.
+    // Selection tests use each character's row top and height. If every row
+    // misses the band, or all rows lie strictly inside it without either
+    // endpoint, every character has the same result. Handle those cases before
+    // the loop that scans the layout twice per character.
     let (rows_top, rows_bottom) = text_rows_extent(&run.layout, line_height);
     let band_top = selection_start.y.min(selection_end.y);
     let band_bottom = selection_start.y.max(selection_end.y);
@@ -568,11 +570,10 @@ fn selection_range_for_run(
 /// The top of the first laid-out row of `text_layout` and the bottom of its
 /// last one, each row `line_height` tall as a selection band test sees it.
 ///
-/// Both ends are accumulated the way [`TextLayout::position_for_index`] places
-/// rows, so comparisons against them agree with a per-character walk to the
-/// bit. The last laid-out row may hold no character such a walk tests (a
-/// trailing empty line, or a row whose only character is placed at the end of
-/// the row before it); callers treat the extent as covering, never as exact.
+/// Accumulate both endpoints exactly as [`TextLayout::position_for_index`]
+/// places rows so comparisons match the character-by-character walk bit for
+/// bit. This extent is an upper bound. The last row may be empty or contain
+/// only a character positioned at the previous row's end.
 pub(crate) fn text_rows_extent(text_layout: &TextLayout, line_height: Pixels) -> (Pixels, Pixels) {
     let top = text_layout.bounds().top();
     let layout_line_height = text_layout.line_height();
@@ -663,10 +664,10 @@ pub enum TextSelectionEvent {
     AutoScroll(Option<Pixels>),
     /// Window selection cleared the participant's participant-local state.
     Cleared,
-    /// The touch selection the participant takes part in changed: it
-    /// appeared, its ends moved, a handle drag began or ended, or it went
-    /// away. The participant paints the handles and lays their hitboxes out
-    /// from the ends it painted last frame, so it renders once more.
+    /// The participant's touch selection appeared, moved, or disappeared, or a
+    /// handle drag started or ended. Render the participant again because it
+    /// paints the handles and computes hitboxes from the endpoints painted in
+    /// the previous frame.
     TouchSelectionChanged,
 }
 
@@ -972,7 +973,8 @@ impl TextSelectionHandle {
         self.0.update(cx, |state, _| state.update_runs(runs))
     }
 
-    // Rich text renders its own selection; retain geometry only for word hit testing.
+    // Rich text paints its own selection. Keep geometry only for word hit
+    // testing.
     pub(crate) fn set_hit_test_runs(&self, runs: &[TextSelectionRun], cx: &mut App) {
         self.0.update(cx, |state, _| state.runs = runs.to_vec());
     }
@@ -1059,10 +1061,10 @@ impl TextSelectionHandle {
             .update(cx, |state, _| state.copy_group_with(callback));
     }
 
-    /// Lays out the touch handles at the ends of this participant's
-    /// selection, as they were painted last frame, and gives each a hitbox
-    /// where the finger takes it. Call during the participant's prepaint;
-    /// hand the result to [`Self::paint_touch_handles`].
+    /// Lays out the touch handles at the selection endpoints painted in the
+    /// previous frame. Each handle gets a hitbox at its grip. Call this during
+    /// the participant's prepaint and pass the result to
+    /// [`Self::paint_touch_handles`].
     pub fn prepaint_touch_handles(&self, window: &mut Window, cx: &App) -> TouchHandleLayout {
         let Some(state) = WindowSelectionState::existing(window, cx) else {
             return TouchHandleLayout::default();
@@ -1082,13 +1084,12 @@ impl TextSelectionHandle {
         TouchHandleLayout { hitboxes }
     }
 
-    /// Paints the touch handles at the ends of this participant's selection,
-    /// in `color`, where the participant is in the paint order — so whatever
-    /// is drawn over the text is drawn over its handles too. Call at the end
-    /// of the participant's paint, after [`Self::register`] for the frame.
+    /// Paints the handles at the selection endpoints in `color`. Call this at
+    /// the end of the participant's paint pass after [`Self::register`] for the
+    /// frame. This keeps the handles with the participant in paint order so
+    /// anything drawn over the text also covers its handles.
     ///
-    /// The handles take the finger's drag from there; Base moves the
-    /// selection with it.
+    /// When a finger drags a handle, Base moves the selection with it.
     pub fn paint_touch_handles(
         &self,
         layout: &TouchHandleLayout,
@@ -1105,8 +1106,8 @@ impl TextSelectionHandle {
         for (edge, hitbox) in &layout.hitboxes {
             let edge = *edge;
             state.update(cx, |state, _| state.register_touch_ui(hitbox.bounds));
-            // Touch: the drag is offered on the first touch, before it can
-            // become a tap, a long press or a pan.
+            // Offer the drag at first contact before it becomes a tap, a long
+            // press, or a pan.
             window.on_mouse_event({
                 let hitbox = hitbox.clone();
                 let state = state.downgrade();
@@ -1129,7 +1130,7 @@ impl TextSelectionHandle {
                     WindowSelectionState::resolve_content_keys(&state, cx);
                 }
             });
-            // Mouse: the same drag for a pointer.
+            // Offer the same drag for a mouse pointer.
             window.on_mouse_event({
                 let hitbox = hitbox.clone();
                 let state = state.downgrade();
@@ -1226,10 +1227,9 @@ const BEYOND_DRAWN: Pixels = px(1_000_000.);
 
 /// Where a selection end is, for the rows that paint the selection.
 ///
-/// A row of a long document is told apart from the others by its position,
-/// which can be larger than a pixel coordinate can hold exactly, so an end
-/// in a row no longer drawn is kept as a side of the drawn text and never as
-/// a distance from it.
+/// In long documents a row position can exceed the precision of a pixel
+/// coordinate. For an endpoint outside the drawn rows, record which side of the
+/// drawn text it lies on rather than its distance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum EndPlacement {
     /// At a point in window coordinates.
@@ -1254,26 +1254,25 @@ impl EndPlacement {
     }
 }
 
-/// What a long press left behind: the handles and the edit menu.
+/// Touch handles and edit menu left by a long press.
 ///
-/// The presentation layer draws both and reports their bounds each frame, so
-/// that a press on a handle or a menu item is not taken for a press on the
-/// text underneath, which would clear the very selection they belong to.
+/// The presentation layer draws both and reports their bounds every frame. A
+/// press on a handle or menu item mustn't also reach the text underneath and
+/// clear the selection.
 #[derive(Default)]
 struct TouchSelection {
     /// The current selection was made by touch and carries handles.
     active: bool,
     menu_open: bool,
     drag: Option<EdgeDrag>,
-    /// Where the handles and the menu were painted this frame, and the frame
-    /// before: a press arrives between frames, and the surfaces may have
-    /// moved in the one that has not painted yet.
+    /// Handle and menu bounds for the current and previous frames. A press can
+    /// arrive between frames before the new positions have been painted.
     ui_bounds: Vec<Bounds<Pixels>>,
     previous_ui_bounds: Vec<Bounds<Pixels>>,
-    /// The ends as last laid out: `(start, end, start_visible, end_visible)`.
-    /// A frame in which no participant paints a selection — the cursor sits
-    /// between two characters mid-drag — would otherwise lose the handle the
-    /// finger holds, and with it the rest of the drag.
+    /// Last known endpoints `(start, end, start_visible, end_visible)`. During
+    /// a drag the cursor may fall between characters and no participant may
+    /// paint a selection that frame. Keep the endpoints so the handle under the
+    /// finger and the drag survive.
     last_edges: std::cell::Cell<Option<(Bounds<Pixels>, Bounds<Pixels>, bool, bool)>>,
 }
 
@@ -1287,12 +1286,12 @@ impl TouchSelection {
                 .any(|bounds| bounds.contains(&position))
     }
 
-    /// A new frame begins: what was painted last frame is kept one frame more.
+    /// Keep the previous frame's painted bounds for one more frame.
     fn begin_frame(&mut self) {
         self.previous_ui_bounds = std::mem::take(&mut self.ui_bounds);
     }
 
-    /// Drops the handles and the menu; returns whether there were any.
+    /// Clear the handles and menu and report whether any were present.
     fn reset(&mut self) -> bool {
         let had = self.active;
         self.active = false;
@@ -1318,10 +1317,10 @@ struct WindowSelectionState {
     refresh_held_cursor: bool,
     mouse_down_prepared: bool,
     auto_scroll: AutoScroll,
-    /// Where the anchor's text was when the last synthetic wheel went out,
-    /// and how many went out without moving it. A container at its end
-    /// cannot scroll further; pushing it on would only make one that
-    /// bounces stretch and snap back on every tick.
+    /// Record the anchor text's position at the last synthetic wheel event and
+    /// count the events that failed to move it. Continuing to scroll a
+    /// container at its limit could make it stretch and snap back on every
+    /// tick.
     auto_scroll_stall: (Option<(Bounds<Pixels>, Point<Pixels>)>, u8),
     touch: TouchSelection,
     /// This entity, so that touch changes can notify observers from paths that
@@ -1460,11 +1459,10 @@ impl WindowSelectionState {
     /// is painting. Sweeping only after paint makes registration independent of
     /// whether a participant or the lifecycle element paints first.
     ///
-    /// A missed generation alone does not mean the participant left the window:
-    /// a cached view replays its recorded frame, painting the same text at the
-    /// same place without running any of its elements. Such a participant keeps
-    /// the registration it last reported, which still describes what is on
-    /// screen; only one whose element GPUI has dropped is swept.
+    /// A participant can miss a generation and still be visible. A cached view
+    /// replays its frame without running its elements, so the text stays in
+    /// place and its last registration remains valid. Only registrations for
+    /// elements that GPUI has dropped are removed.
     pub fn finish_frame(&mut self, cx: &mut App) -> Vec<ClearHandler> {
         self.finish_frame_scheduled = false;
         let stale = self
@@ -1556,8 +1554,8 @@ impl WindowSelectionState {
         {
             self.refresh_held_cursor = true;
         }
-        // The handles sit on the painted ends; when those moved — a scroll, a
-        // reflow, a select-all — whoever draws the handles needs to know.
+        // Notify the handle renderer if scrolling, reflow, or Select All moved
+        // the painted endpoints.
         let edges_moved = self.touch.active
             && self
                 .participants
@@ -1636,16 +1634,14 @@ impl WindowSelectionState {
 
     /// Tells whoever draws the handles and the menu that they changed.
     ///
-    /// Deferred, because the change may come from a participant painting its
-    /// selection ends: a notification raised inside a draw marks the view
-    /// dirty but starts no frame, and the handles would sit where they were
+    /// Defer the notification because a participant can change the endpoints
+    /// while painting. Notifying during a draw marks the view dirty without
+    /// starting another frame. The handles could stay in their old positions
     /// until something else redrew the window.
     ///
-    /// The participants in the selection hear it too: they paint the
-    /// handles, and lay the handles' hitboxes out from the ends they painted
-    /// last frame, so they render once more. A participant under a cached
-    /// view would otherwise not, and the next frame would replay this one,
-    /// with no hitbox where a handle is.
+    /// Notify the participants too. They paint the handles and lay out hitboxes
+    /// using the endpoints painted last frame. Without another render a cached
+    /// view could replay a frame that lacks a hitbox at the handle.
     fn touch_changed(&self, cx: &mut App) {
         let participants = self
             .participants
@@ -1810,16 +1806,16 @@ impl WindowSelectionState {
 
     /// The touch selection laid out for its handles and edit menu.
     ///
-    /// The ends come from the participants: the first selected character of
-    /// the earliest participant in document order and the last of the latest.
-    /// A participant whose selection is entirely scrolled away paints no ends,
-    /// so the handles disappear with the text they mark.
+    /// Use the first selected character of the earliest participant in document
+    /// order and the last selected character of the latest. A participant with
+    /// a selection entirely outside its viewport paints no endpoints, so its
+    /// handles disappear with the text.
     fn touch_selection(&self) -> Option<TouchSelectionSnapshot> {
         if !self.touch.active {
             return None;
         }
-        // Each end with its owner's viewport: an end scrolled out of its
-        // participant gets no handle.
+        // Check each endpoint against its owner's viewport. Hide the handle if
+        // the endpoint has scrolled out.
         let mut start: Option<(u64, Bounds<Pixels>, bool)> = None;
         let mut end: Option<(u64, Bounds<Pixels>, bool)> = None;
         for registration in self.participants.values() {
@@ -1861,10 +1857,10 @@ impl WindowSelectionState {
         )
     }
 
-    /// The handles `participant` paints: the start when no participant
-    /// earlier in document order has a selection end, the end when none
-    /// later has. Participants paint in document order, so a later one that
-    /// takes the end over has registered its ends by the time it asks.
+    /// `participant` paints the start handle if no earlier participant has a
+    /// selection endpoint and the end handle if none later does. Participants
+    /// paint in document order, so a later participant registers its endpoints
+    /// before asking which handles it owns.
     fn touch_handles_of(&self, participant: EntityId) -> Vec<(SelectionEdge, Bounds<Pixels>)> {
         if !self.touch.active {
             return Vec::new();
@@ -1942,9 +1938,9 @@ impl WindowSelectionState {
         self.touch_changed(cx);
     }
 
-    /// The handles follow the text, but the menu would sit over whatever
-    /// scrolls underneath it: it steps aside while a finger scrolls and comes
-    /// back over the handles once the finger lifts.
+    /// Handles follow the text. Hide the menu while the finger scrolls to avoid
+    /// covering the moving text. Show it above the handles when the finger
+    /// lifts.
     fn edit_menu_on_scroll(&mut self, phase: TouchPhase, cx: &mut App) {
         if !self.touch.active || self.touch.drag.is_some() {
             return;
@@ -1962,10 +1958,10 @@ impl WindowSelectionState {
 
     /// Selects all of the participant the touch selection started in.
     ///
-    /// This stays a point selection — anchored on the participant's first
-    /// line of text, ending on its last — rather than switching the
-    /// participant to a local select-all: one selection, painted, reported
-    /// and copied the one way, with handles that drag on from its ends.
+    /// Use a point selection from the participant's first text line to its
+    /// last instead of switching to a local Select All mode. This preserves the
+    /// usual painting, reporting, and copying behavior and lets a handle drag
+    /// continue from either endpoint.
     fn select_all_touched(&mut self, cx: &mut App) {
         if !self.touch.active {
             return;
@@ -1973,9 +1969,9 @@ impl WindowSelectionState {
         let Some((participant, registration)) = self.anchor_registration() else {
             return;
         };
-        // From the participant's text runs, not its painted line bounds:
-        // those are clipped to the viewport, and a message taller than the
-        // screen would only select what is on it.
+        // Use text runs rather than painted line bounds. The bounds are clipped
+        // to the viewport and would select only the visible part of a message
+        // taller than the screen.
         let (anchor, cursor) = {
             let runs = &participant.read(cx).runs;
             let (Some(first), Some(last)) = (
@@ -2024,9 +2020,9 @@ impl WindowSelectionState {
 
     /// Starts dragging one end of the touch selection from `finger`.
     ///
-    /// The selection is rebuilt from the painted ends, anchored at the end that
-    /// stays: a select-all or a word selection becomes an ordinary point
-    /// selection which the drag then extends.
+    /// Rebuild a point selection from the painted endpoints and anchor it at
+    /// the stationary end. Dragging can then extend a word selection or Select
+    /// All just like any other selection.
     fn begin_edge_drag(
         &mut self,
         edge: SelectionEdge,
@@ -2067,15 +2063,15 @@ impl WindowSelectionState {
         };
         let before = self.cursor.clone();
         self.update_in_window(drag.text_position(finger), window, cx);
-        // A handle never collapses the selection: at the other end it stops,
-        // and the finger has to pass that end, onto text, to swap the two.
+        // Stop at the opposite endpoint to avoid collapsing the selection. Swap
+        // the handles only after the finger crosses that endpoint onto text.
         if !self.selects_text(cx) {
             self.cursor = before;
             self.publish_snapshots(cx);
             return;
         }
-        // Dragging one end past the other swaps them: the cursor now lies
-        // before the anchor, so the finger holds what became the start.
+        // Crossing the other end puts the cursor before the anchor, so the
+        // finger now holds the start handle.
         if let Some(points) = self
             .snapshot()
             .and_then(|snapshot| snapshot.window_points())
@@ -2479,10 +2475,9 @@ impl WindowSelectionState {
             && self.participates(id, &self.reading_keys())
     }
 
-    /// Where `endpoint` is. An end in a participant no longer drawn is placed
-    /// past the drawn text of its document, before or after it as the
-    /// document orders them, so the drawn rows show the part of the
-    /// selection that reaches them.
+    /// Locate `endpoint`. If its participant is no longer drawn, use document
+    /// order to place it before or after the drawn text. The visible rows can
+    /// then show the part of the selection that reaches them.
     fn place_endpoint(
         &self,
         endpoint: &SelectionEndpoint,
@@ -2508,9 +2503,9 @@ impl WindowSelectionState {
         })
     }
 
-    /// The window points a participant that is no longer drawn projects its
-    /// retained text with, from the places of its own ends where it was last
-    /// drawn and the side of it the other end is on.
+    /// Window coordinates for projecting the retained text of a participant
+    /// that is no longer drawn. Use its last painted endpoint positions and the
+    /// side on which the other endpoint lies.
     fn undrawn_points(
         &self,
         id: EntityId,
@@ -2551,16 +2546,16 @@ impl WindowSelectionState {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        // A finished gesture keeps its anchor for shift-click extension; only
-        // a live drag may scroll.
+        // Keep the anchor after the gesture ends for Shift-click extension.
+        // Only an active drag can scroll.
         if !self.is_selecting {
             return;
         }
         let Some((_, registration)) = self.anchor_registration() else {
             return;
         };
-        // Exactly one writer per drag: a participant that scrolls its own
-        // content is notified directly; anything else gets a synthetic wheel.
+        // Use one scroll source per drag. Notify the participant directly if it
+        // scrolls its own content. Otherwise send a synthetic wheel event.
         if registration.self_scroll {
             self.auto_scroll.stop();
             self.update_participant_auto_scroll(position, cx);
@@ -2598,9 +2593,8 @@ impl WindowSelectionState {
             let Some(position) = state.auto_scroll.last_drag_position else {
                 return;
             };
-            // Hold off once the container has shown, over a few ticks, that
-            // it has nowhere left to go; the next move of the finger asks
-            // again.
+            // Stop after a few ticks without movement at the container's limit.
+            // Try again on the next finger movement.
             const STALLED_TICKS: u8 = 3;
             let geometry = state
                 .anchor_registration()
@@ -2686,7 +2680,7 @@ impl WindowSelectionState {
 }
 
 #[derive(Default)]
-/// Non-owning window locator; retained [`TextSelection`] element state owns
+/// Non-owning window locator. Retained [`TextSelection`] element state owns
 /// each live selection entity.
 struct SelectionStateRegistry(HashMap<gpui::WindowId, WeakEntity<WindowSelectionState>>);
 
@@ -2876,9 +2870,9 @@ impl TextSelection {
         }
     }
 
-    /// Calls `callback` whenever the touch selection changes: it appears, its
-    /// handles move, its menu opens or closes, or it goes away. Whoever draws
-    /// the handles and the menu re-renders from here.
+    /// Calls `callback` when a touch selection appears or disappears, a handle
+    /// moves, or the menu opens or closes. Use it to redraw the handles and
+    /// menu.
     pub fn observe_touch_selection(
         window: &Window,
         cx: &mut App,
@@ -2921,7 +2915,7 @@ impl TextSelection {
     }
 
     /// Starts dragging one end of the touch selection from `finger`. The other
-    /// end stays; the menu closes until [`Self::end_edge_drag`].
+    /// end stays in place. The menu closes until [`Self::end_edge_drag`].
     pub fn begin_edge_drag(
         edge: SelectionEdge,
         finger: Point<Pixels>,
@@ -2951,19 +2945,20 @@ impl TextSelection {
         }
     }
 
-    /// Calls `handler` to show the context menu of selectable text. It runs
-    /// when a right-click that no control took is let go over a participant,
-    /// such as a selectable [`TextView`](crate::TextView) or a
-    /// [`SelectableText`](crate::SelectableText), and when
-    /// [`Self::show_context_menu`] asks, as Shift-F10 and the Menu key do in
-    /// a focused text view. One handler serves the whole application, and
-    /// setting another replaces it. `gpui-component` installs one that shows
-    /// Copy and Select All.
+    /// Registers an application-wide `handler` for the context menu of
+    /// selectable text. A new handler replaces the old one. `gpui-component`
+    /// installs a menu with Copy and Select All.
     ///
-    /// A right-click leaves the selection as it is, wherever it lands, so the
-    /// menu acts on it. The menu's items dispatch [`CopyTextSelection`], which
-    /// copies what Cmd-C or Ctrl-C copies, and [`SelectAllText`] when
-    /// [`TextSelectionMenuRequest::supports_select_all`]. The window's
+    /// The handler runs when an unhandled right-click ends over a participant
+    /// like a selectable [`TextView`](crate::TextView) or
+    /// [`SelectableText`](crate::SelectableText). It also runs on
+    /// [`Self::show_context_menu`], including Shift-F10 and the Menu key in a
+    /// focused text view.
+    ///
+    /// A right-click anywhere preserves the selection so the menu can act on
+    /// it. Copy dispatches [`CopyTextSelection`] to copy the same text as Cmd-C
+    /// or Ctrl-C. Select All dispatches [`SelectAllText`] when
+    /// [`TextSelectionMenuRequest::supports_select_all`] is true. The window's
     /// [`crate::Root`] handles both.
     pub fn on_context_menu(
         handler: impl Fn(&TextSelectionMenuRequest, &mut Window, &mut App) + 'static,
@@ -3213,21 +3208,21 @@ pub(crate) struct FocusedParticipant {
     key_context: KeyContext,
 }
 
-/// Keeps the keys of a selectable view working while it holds focus but
-/// isn't drawn, such as a row a list scrolled away while a selection that
-/// started in it lasts.
+/// Keeps keyboard commands working when a focused view scrolls out of sight
+/// during a selection.
 ///
-/// GPUI sends a key along the path from the window's root to the focused
-/// element, or to the root alone when that element isn't drawn. That path
-/// misses the window's [`crate::Root`], whose Cmd-C or Ctrl-C copies the
-/// window's selection, and the view's own keys, so Copy, Select All and the
-/// context menu keys would do nothing. `Root` draws this element before its
-/// content. While the window has a selection and the view of one of its
-/// participants holds focus, the element tracks that focus handle, with the
-/// view's key context. A view that is drawn tracks its handle later in the
-/// same frame and takes the keys back, so the element only stands in for a
-/// view that isn't drawn. Copy then reaches `Root`, and the element selects
-/// all of the participant and opens its context menu.
+/// GPUI dispatches keys along the path from the window root to the focused
+/// element. If the element isn't drawn, only the window root receives keys.
+/// That skips the view's shortcuts and the window's [`crate::Root`], which
+/// handles Cmd-C or Ctrl-C for the window selection.
+///
+/// `Root` draws this element before its content. During a selection, if a
+/// participating view has focus, this element tracks its focus handle and key
+/// context. A visible view tracks its own handle later in the frame and takes
+/// back the keys.
+///
+/// For an offscreen view, Copy can now reach `Root`. This element handles
+/// Select All for the participant and opens its context menu.
 pub(crate) struct TextSelectionFocus;
 
 impl IntoElement for TextSelectionFocus {
@@ -3363,8 +3358,8 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
             // the held cursor after paint registers the new scroll geometry.
             let refresh_cursor = state.update(cx, |state, cx| {
                 if std::mem::take(&mut state.refresh_held_cursor) && state.is_selecting {
-                    // A handle drag holds the finger off the text; keep the
-                    // same offset, or the cursor would hop between the two.
+                    // Keep the offset between the finger and the text during a
+                    // handle drag so the cursor doesn't jump between them.
                     let position = window.mouse_position();
                     let position = state
                         .touch
@@ -3390,7 +3385,7 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         let Some(state) = mouse_down_state.upgrade() else {
             return;
         };
-        // A press on a handle, on the edit menu or on a context menu acts on
+        // A press on a handle, on the edit menu, or on a context menu acts on
         // the selection, so it must not clear it.
         if state.read(cx).touch.covers(event.position) || state.read(cx).covers_menu(event.position)
         {
@@ -3444,9 +3439,9 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         }
     });
 
-    // A right-click on selectable text opens its context menu when it is let
-    // go, unless a control under it took the press (an input, or an element
-    // with a context menu of its own), and leaves the selection as it is.
+    // Right-clicking selectable text opens its context menu on release and
+    // preserves the selection. Skip the menu if the press went to an input or
+    // another control with its own context menu.
     let context_menu_state = state.downgrade();
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if event.button != MouseButton::Right {
@@ -3488,8 +3483,8 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         }
     });
 
-    // Every touch is offered as a drag first; that is how a tap's mouse
-    // events are later told apart from a mouse's.
+    // Every touch starts as a potential drag. Record it to distinguish a tap's
+    // mouse events from a physical mouse.
     window.on_mouse_event(move |event: &TouchDragEvent, phase, _, cx| {
         if phase.capture() && event.phase == TouchPhase::Started {
             GlobalState::note_touch(cx);
@@ -3539,8 +3534,8 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
                 }
                 TouchPhase::Ended | TouchPhase::Cancelled => {
                     state.end(cx);
-                    // The finger is up; the selection it made gets its
-                    // handles and the edit menu.
+                    // Show the selection handles and edit menu when the finger
+                    // lifts.
                     state.keep_touch_selection(cx);
                 }
                 _ => {}
@@ -3600,8 +3595,8 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
             && let Some(state) = mouse_move_state.upgrade()
         {
             state.update(cx, |state, cx| {
-                // A handle drag maps the pointer through the handle's offset;
-                // the raw pointer must not fight it.
+                // The handle drag already adjusts for its offset. Ignore the
+                // unadjusted pointer position.
                 if state.touch.drag.is_some() {
                     return;
                 }
@@ -3630,9 +3625,8 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         let Some(state) = scroll_state.upgrade() else {
             return;
         };
-        // On capture, before a scroll container can stop the event: one
-        // stretched past its end swallows the whole stream, the lift
-        // included, and the menu would never come back.
+        // Listen during capture. A scroll container stretched past its limit
+        // can swallow every event including the lift, leaving the menu hidden.
         if phase.capture() {
             state.update(cx, |state, cx| {
                 state.edit_menu_on_scroll(event.touch_phase, cx)

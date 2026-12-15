@@ -1,11 +1,10 @@
-//! Questionnaire: typed question and choice data plus the retained flow.
+//! Typed questions and choices for a questionnaire that retains its state.
 //!
-//! The schema a `QuestionnaireState` is built from is a tree of plain Rust
-//! values, and a state factory cannot take elements, so the questions arrive as
-//! typed children the way `Tree`'s items do. The root builds the state, keeps
-//! it across frames, and renders the default composition: progress, the active
-//! question with its title, description, answers and error, then the
-//! navigation actions.
+//! A state factory can't take elements, so the root collects questions from
+//! typed children and builds the schema from plain Rust values. It keeps the
+//! state across frames and displays progress, the active question, and the
+//! navigation controls. Each question includes a title, description, answers,
+//! and any validation error.
 
 use std::sync::Arc;
 
@@ -69,19 +68,15 @@ enum RootOp {
     Shortcuts(QuestionnaireShortcutMode),
 }
 
-/// What the retained state was built from, as one hash. A question or choice
-/// that changed means a different questionnaire, and `QuestionnaireState` fixes
-/// its schema at construction, so the state is rebuilt rather than patched.
-///
-/// This runs on every frame of every questionnaire on screen, so it hashes the
-/// schema in place instead of copying it into comparable values.
+/// Hash of the schema and shortcut mode. `QuestionnaireState` fixes its schema
+/// at construction, so a change requires a new state. Hash the schema in place
+/// to avoid copying it for comparison on every frame.
 type Fingerprint = u64;
 
 struct RetainedQuestionnaire {
     native: gpui::Entity<QuestionnaireState>,
     fingerprint: Fingerprint,
-    /// A schema the state refused. The flow renders nothing and the script
-    /// hears why, instead of a questionnaire that silently lost a question.
+    /// A rejected schema stops rendering and reports the error to the script.
     error: Option<String>,
 }
 

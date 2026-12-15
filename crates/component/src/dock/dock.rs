@@ -1,5 +1,5 @@
-//! The gpui-component appearance for the dock area: the outer frame, the
-//! split frames, and one dock's chrome.
+//! GPUI Component draws the outer frame of the dock area, the split frames, and
+//! the chrome for each dock.
 
 use std::{ops::Deref as _, rc::Rc, sync::Arc};
 
@@ -25,8 +25,8 @@ use crate::{
     resize_handle,
 };
 
-/// The payload a dock's resize handle drags. It draws nothing: the handle
-/// itself is the affordance.
+/// The drag payload for a resize handle draws nothing. The handle itself marks
+/// the drag target.
 #[derive(Clone)]
 struct ResizePanel;
 
@@ -37,9 +37,8 @@ impl Render for ResizePanel {
 }
 
 impl DockAreaRenderer for DockSkin {
-    // The row, the fill and the clip are base's now -- applied around whatever
-    // these return -- so a skin that has no appearance to add returns a bare
-    // frame and still gets a dock area the right shape.
+    // `DockArea` lays out the side docks and center in a row. It also sizes the
+    // frames and clips the contents, so this skin can return bare frames.
     fn frame(&self, _: &mut Window, _: &mut App) -> Stateful<Div> {
         div().id("dock-area")
     }
@@ -58,8 +57,7 @@ impl DockAreaRenderer for DockSkin {
     }
 
     fn split_frame(&self, node: NodeId, _: Axis, _: &mut Window, cx: &mut App) -> Stateful<Div> {
-        // The size is base's; the background is this skin's, and is the only
-        // reason this hook is implemented at all.
+        // `gpui_base` sets the size. This skin only adds the background.
         div()
             .id(("dock-split-frame", node.as_u64()))
             .bg(cx.theme().tokens.tab_bar)
@@ -72,10 +70,8 @@ impl DockAreaRenderer for DockSkin {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        // No box here any more. A dock's extent is structural, so
-        // `DockArea::render_dock` applies it around whatever this returns --
-        // which also means a renderer that draws no chrome still gets a dock
-        // the right shape. This adds the edge you drag and nothing else.
+        // `DockArea::render_dock` sizes the dock even if the renderer draws no
+        // controls. This skin adds just the draggable edge.
         div()
             .flex()
             .size_full()
@@ -89,10 +85,10 @@ impl DockAreaRenderer for DockSkin {
             .into_any_element()
     }
 
-    /// The "unknown panel" message the old `InvalidPanel` drew.
+    /// Builds an `InvalidPanel` placeholder with an "unknown panel" message.
     ///
-    /// It answers `dump` with the state it was handed, so a layout written by
-    /// a build that knows the panel survives a load and save here.
+    /// Its `dump` method returns the original state, so loading and saving the
+    /// layout preserves panels this build doesn't recognize.
     fn build_placeholder(
         &self,
         state: &PanelState,
@@ -120,10 +116,10 @@ impl DockSkin {
         let placement = dock.placement();
         let shared = self.shared().clone();
 
-        // One id per placement: the docks all render under the same stateful
-        // ancestor, so a shared literal would collapse the handles into one
-        // GlobalElementId and GPUI would silently share their element state —
-        // a press on the left handle then starts the right handle's drag.
+        // Give each handle a distinct ID. All docks have the same stateful
+        // ancestor, so reusing an ID would give the handles the same
+        // `GlobalElementId` and share their element state. Pressing the left
+        // handle could then start a drag on the right.
         let id = match placement {
             DockPlacement::Left => "resize-handle-left",
             DockPlacement::Right => "resize-handle-right",
@@ -131,9 +127,9 @@ impl DockSkin {
             DockPlacement::Center => "resize-handle-center",
         };
 
-        // Every dock's handle lives inside the dock, because `dock_frame` clips
-        // to the dock's box. The left dock hugs its trailing edge; the right
-        // and bottom docks hug their leading one.
+        // Keep the handles inside the docks because `dock_frame` clips to the
+        // dock bounds. Use the trailing edge on the left dock and the leading
+        // edge on the right and bottom docks.
         let edge = match placement {
             DockPlacement::Left => HandleEdge::Trailing,
             _ => HandleEdge::Leading,
@@ -152,12 +148,10 @@ impl DockSkin {
 
 /// Turns the window's mouse stream into dock resizing.
 ///
-/// A resize is driven by pointer moves that land anywhere in the window, not
-/// only on the handle, so it cannot be expressed as a listener on the handle
-/// itself. This element paints nothing and exists for its `paint` hook, which
-/// is the only place a window-level mouse listener can be registered — which
-/// is why it stays in the skin rather than moving into base: it is a
-/// paint-order concern of this appearance.
+/// Resizing follows pointer moves anywhere in the window. A listener on the
+/// handle would miss them. Only `paint` can register a window-level mouse
+/// listener, so this element uses the hook without drawing anything. The skin
+/// owns it because the listener depends on paint order.
 struct DockResizeTracker {
     dock: DockContext,
     shared: Rc<SkinShared>,
@@ -223,8 +217,9 @@ impl Element for DockResizeTracker {
                 if !phase.bubble() || shared.resizing_dock().get() != Some(placement) {
                     return;
                 }
-                // Base opens, closes and sizes the dock from the pointer, so a
-                // drag that started on a closed dock reopens it too.
+                // `gpui_base` opens, closes, and resizes the dock as the
+                // pointer moves. Even a drag that starts on a closed dock can
+                // reopen it.
                 dock.resize_to(event.position, window, cx);
             }
         });
@@ -268,11 +263,11 @@ mod tests {
         test_support::{MeasuredProbe, SizedProbe},
     };
 
-    /// A renderer that draws no chrome at all: every hook at its trait default.
+    /// A renderer that uses all available trait defaults and draws no controls.
     ///
-    /// This is the position every renderer that is not `DockSkin` starts from,
-    /// including the one gpui-shell installs so a script can draw the chrome
-    /// itself, and the shape of what it gets is base's promise.
+    /// `gpui_base` supplies the layout even for renderers other than
+    /// `DockSkin`. For example, gpui-shell installs a renderer that lets
+    /// scripts draw the controls.
     struct ChromelessDockSkin;
 
     impl DockAreaRenderer for ChromelessDockSkin {
@@ -283,9 +278,8 @@ mod tests {
 
     struct ChromelessTabs;
     impl gpui_base::dock::TabGroupRenderer for ChromelessTabs {
-        // The one hook with no default, because a group with no tab bar has no
-        // way to choose between its panels. Drawn as nothing, so the height it
-        // leaves the content is the whole group.
+        // This hook has no default because users need a way to switch panels.
+        // Draw nothing here so the content gets the group's full height.
         fn render_tab_bar(
             &self,
             _: &gpui_base::dock::TabGroupContext,
@@ -296,14 +290,12 @@ mod tests {
         }
     }
 
-    /// A dock's box is base's, not its renderer's.
+    /// Checks that `gpui_base` sizes the dock independently of the renderer.
     ///
-    /// This is the regression. The extent lived in `DockSkin::render_dock`, so
-    /// it was reachable only through that one renderer, and `render_dock`'s
-    /// trait default hands the content straight back. A dock that never states
-    /// its extent is not a column beside the centre: it takes whatever the row
-    /// gives it and the panes inside shrink to their content. Nothing failed,
-    /// and nothing said why.
+    /// The default `render_dock` returns the content unchanged. If only
+    /// `DockSkin::render_dock` assigned a width, other renderers would get
+    /// whatever space the row allocated and the panes would shrink to fit their
+    /// content.
     #[gpui::test]
     fn a_dock_is_its_own_width_under_a_renderer_that_draws_no_chrome(cx: &mut TestAppContext) {
         cx.update(|cx| crate::init(cx));
@@ -348,20 +340,17 @@ mod tests {
             px(200.),
             "the right dock has to be its own width, not the area's: got {dock:?}"
         );
-        // The other half of the same fault: a dock area that is not a row puts
-        // the centre above the dock at the area's full width instead of beside
-        // it at what the dock leaves.
+        // The center takes the width left beside the dock. Without a row layout
+        // it would sit above the dock at full width.
         let middle = centre.get().width;
         assert_eq!(
             middle,
             px(600.),
             "the centre has to be what the docks leave: got {middle:?}"
         );
-        // This renderer draws no tab bar, so a group that fills its slot leaves
-        // its panel the whole 600. A tab group frame without a column and a
-        // fill gives it nothing: the panel is positioned absolutely inside the
-        // content region and contributes no height of its own, so the region
-        // resolves to zero and the group is a strip of tabs.
+        // With no tab bar, the panel should get all 600px. An absolutely
+        // positioned panel adds no height to its content region, so without a
+        // column that fills the slot the region would collapse to zero height.
         let tall = centre.get().height;
         assert_eq!(
             tall,
@@ -401,12 +390,11 @@ mod tests {
         (area, cx)
     }
 
-    /// Every dock's handle once shared the literal element id
-    /// `"resize-handle"`, so GPUI silently handed them one element state —
-    /// including the pending-mouse-down that starts a drag. Pressing the left
-    /// handle then let the right dock's drag listener (painted later, so
-    /// dispatched first) claim the drag, and one pixel of movement threw the
-    /// right dock to nearly the full area width.
+    /// Checks that pressing the left handle starts a drag only on the left
+    /// dock. Reusing the ID "resize-handle" would share the pending mouse press
+    /// across handles. The right dock's listener runs first because its handle
+    /// paints last. It could claim the drag and expand the right dock to nearly
+    /// the full width on a one-pixel move.
     #[gpui::test]
     fn dragging_the_left_handle_resizes_only_the_left_dock(cx: &mut TestAppContext) {
         let (area, cx) = area_with_side_docks(cx);
@@ -418,13 +406,13 @@ mod tests {
             MouseButton::Left,
             Modifiers::none(),
         );
-        // Past the drag threshold: the drag starts and claims a dock.
+        // Cross the drag threshold so one dock claims the drag.
         cx.simulate_mouse_move(
             point(px(204.), px(300.)),
             MouseButton::Left,
             Modifiers::none(),
         );
-        // The move the claimed dock resizes to.
+        // Move again to resize that dock.
         cx.simulate_mouse_move(
             point(px(240.), px(300.)),
             MouseButton::Left,
@@ -510,14 +498,15 @@ mod tests {
             })
         };
 
-        // From the 200px dock's handle at y ∈ [400, 401), through the closed
-        // strip and back, released 60px tall: nearer the strip than the
-        // minimum, so it closes.
+        // Start at the 200px dock's handle (400 ≤ y < 401). Drag through the
+        // closed strip and back. Releasing at 60px leaves the dock closer to
+        // the strip than the minimum height, so it closes.
         drag(cx, &[400.5, 406., 580., 540.]);
         assert!(!bottom(cx).0, "released nearer the strip, the dock closes");
 
-        // From the closed strip's handle at y ∈ [571, 572), released 80px
-        // tall: nearer the minimum, so it opens at the minimum.
+        // Start at the closed strip's handle (571 ≤ y < 572). Releasing at 80px
+        // leaves the dock closer to its minimum height, so it opens at that
+        // height.
         drag(cx, &[571.5, 565., 520.]);
         assert_eq!(
             bottom(cx),

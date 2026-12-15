@@ -73,10 +73,10 @@ impl Label {
         }
     }
 
-    /// Lays the label out by its ink, from the cap top of its first line to the baseline of its
-    /// last, and for a label that doesn't wrap, from its first glyph's ink to its last's, so that
-    /// alignment and padding around it measure from what it paints. Hidden overflow clips the
-    /// glyphs that reach past it. See [`InkText`](crate::ink::InkText).
+    /// Uses the ink bounds of the text for alignment and padding. The vertical bounds run from the
+    /// cap top of the first line to the baseline of the last. For an unwrapped label, the
+    /// horizontal bounds run from the ink of the first glyph to the ink of the last. Hidden
+    /// overflow clips glyphs that extend past these bounds. See [`InkText`](crate::ink::InkText).
     pub fn trim_to_ink(mut self) -> Self {
         self.trim_to_ink = true;
         self

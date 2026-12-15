@@ -1,9 +1,9 @@
 //! A `DataTable` (which has its own vertical scrollbar) nested inside a
 //! scrollable page.
 //!
-//! Scrolling the mouse wheel over the table should only scroll the table
-//! rows; once the table reaches its top/bottom edge (or when the cursor is
-//! outside the table), the outer page scrolls instead.
+//! The wheel scrolls only the table rows while the pointer is over the table.
+//! The outer page scrolls when the table reaches its top or bottom edge or the
+//! pointer moves outside it.
 
 use gpui_kit::component::{
     scroll::ScrollableElement as _,

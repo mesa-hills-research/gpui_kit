@@ -5,17 +5,17 @@ use super::layout::PanelId;
 /// Tracks what each panel was last told about its active state, so a group
 /// emits exactly one notification per real edge.
 ///
-/// This is the enforcement point for the `Panel::set_active` contract: called
-/// with the frame-end net state when a panel becomes, or stops being, the
-/// displayed tab of its group — exactly one notification per edge, delivered
-/// on the next tick after the change, never same-value repeats nor
-/// false-then-true flips within one frame. A panel removed from its group is
-/// NOT told `false`; `Panel::on_removed` is the deactivation signal instead. A
-/// hidden panel occupying the active slot still receives `true`, even though
-/// rendering falls back to the first visible panel.
+/// `Panel::set_active` reports the final change in a tab group's active panel
+/// at frame end. Delivery takes place on the next tick. Each change gets one
+/// notification. Repeated values and a switch away and back in one frame
+/// produce none.
 ///
-/// `TabGroup` owns one of these, and is the only thing that does: the skin in
-/// `crates/component` draws tab bars and keeps no active-state map of its own.
+/// Removal calls `Panel::on_removed` instead of `set_active(false)`. A hidden
+/// panel in the active slot still receives `true` even when the group displays
+/// the first visible panel instead.
+///
+/// Only `TabGroup` tracks this state. The skin in `crates/component` draws tab
+/// bars without keeping a second map.
 #[derive(Default)]
 pub(crate) struct ActiveTracker {
     notified: HashMap<PanelId, bool>,
@@ -23,25 +23,18 @@ pub(crate) struct ActiveTracker {
 }
 
 impl ActiveTracker {
-    /// Compare the group's current membership and displayed panel against
-    /// what each panel was last told, and return only the real edges,
-    /// deactivations before the activation.
+    /// Compare the group's membership and displayed panel with the last
+    /// notification to each panel. Return only changes.
     ///
-    /// `displayed` names at most one panel, so at most one panel can newly
-    /// become active per call. Collecting deactivations separately from the
-    /// single possible activation (rather than sorting the combined list)
-    /// keeps "deactivations are delivered first" a structural property of
-    /// this function instead of an incidental property of a sort key, and is
-    /// what guarantees no panel ever observes two panels active in its group
-    /// at the same time.
+    /// `displayed` can activate at most one panel. Collect deactivations
+    /// separately and deliver them before that activation rather than relying
+    /// on a sort key. That way no panel sees two active panels in the group at
+    /// once.
     ///
-    /// `displayed`, when `Some`, is expected to name a member of `panels`.
-    /// This is not a hard invariant enforced here — a `displayed` id absent
-    /// from `panels` is simply never matched by the `should_be_active` check
-    /// below, so it degrades gracefully to "no panel in this group is
-    /// displayed" rather than panicking. Callers should not rely on that
-    /// degradation as a feature; it exists so a caller computing `displayed`
-    /// from slightly stale state doesn't crash the tracker.
+    /// When set, `displayed` should name a member of `panels`. A stale ID won't
+    /// match any panel in `should_be_active`, so it behaves as if the group
+    /// displayed none. This avoids a panic on stale state. Callers shouldn't
+    /// rely on that fallback.
     pub(crate) fn reconcile(
         &mut self,
         panels: &[PanelId],
@@ -88,14 +81,10 @@ impl ActiveTracker {
         self.notified.insert(panel, active);
     }
 
-    /// What this tracker last told `panel`, if anything. A pure read: it does
-    /// not remove or otherwise change the entry. This is how a caller reads a
-    /// departing panel's state *before* pruning it (e.g. before removing the
-    /// panel from the group that owns this tracker), so the value can be
-    /// handed to [`Self::seed`] on the destination tracker when the panel
-    /// moves to another group — the source tracker's own next `reconcile`
-    /// prunes the entry on its own, so this type does not also need a
-    /// remove-and-return accessor.
+    /// Return the last state reported to `panel`, if any, without changing it.
+    /// Before moving a panel, read its state here and pass it to [`Self::seed`]
+    /// on the destination tracker. The source tracker prunes the entry on its
+    /// next `reconcile`, so no separate removal is needed.
     pub(crate) fn last_notified(&self, panel: PanelId) -> Option<bool> {
         self.notified.get(&panel).copied()
     }
@@ -105,9 +94,8 @@ impl ActiveTracker {
         self.notified.contains_key(&panel)
     }
 
-    /// Returns whether a sync needs scheduling; the caller defers the actual
-    /// `reconcile` to frame end so within-frame churn nets out to one
-    /// delivery per edge.
+    /// Whether to schedule a sync. The caller defers `reconcile` until frame
+    /// end so each panel receives only its final state change.
     pub(crate) fn schedule_sync(&mut self) -> bool {
         let needed = !self.sync_scheduled;
         self.sync_scheduled = true;
@@ -194,10 +182,8 @@ mod tests {
 
     #[test]
     fn last_notified_reads_a_panels_state_for_handoff_to_another_tracker() {
-        // Mirrors `TabPanel::detach_panel` reading the outgoing panel's
-        // notified state, and `on_drop` handing it to the destination
-        // group's tracker via `seed`, when a panel is dragged between tab
-        // groups while displayed.
+        // When dragging the displayed panel between groups, pass its last
+        // notified state to the destination tracker through `seed`.
         let mut source = ActiveTracker::default();
         source.reconcile(&[panel(1), panel(2)], Some(panel(1)));
 

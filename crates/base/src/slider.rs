@@ -187,7 +187,7 @@ pub struct SliderState {
 /// A touch drag claimed by a slider.
 #[derive(Clone, Copy)]
 struct TouchDrag {
-    /// Identifies the gesture: every event of one drag carries the same start.
+    /// The shared start position identifies all events in one drag.
     start_position: Point<Pixels>,
     /// Whether it moves the range start thumb.
     is_start: bool,
@@ -209,7 +209,7 @@ impl SliderState {
         }
     }
 
-    /// Set the minimum value of the slider, default: 0.0
+    /// Set the slider minimum. Defaults to 0.0.
     pub fn min(mut self, min: f32) -> Self {
         if self.scale.is_logarithmic() {
             assert!(
@@ -226,7 +226,7 @@ impl SliderState {
         self
     }
 
-    /// Set the maximum value of the slider, default: 100.0
+    /// Set the slider maximum. Defaults to 100.0.
     pub fn max(mut self, max: f32) -> Self {
         if self.scale.is_logarithmic() {
             assert!(
@@ -239,13 +239,13 @@ impl SliderState {
         self
     }
 
-    /// Set the step value of the slider, default: 1.0
+    /// Set the step size. Defaults to 1.0.
     pub fn step(mut self, step: f32) -> Self {
         self.step = step;
         self
     }
 
-    /// Set the scale of the slider, default: [`SliderScale::Linear`].
+    /// Set the slider scale. Defaults to [`SliderScale::Linear`].
     pub fn scale(mut self, scale: SliderScale) -> Self {
         if scale.is_logarithmic() {
             assert!(
@@ -262,7 +262,7 @@ impl SliderState {
         self
     }
 
-    /// Set the default value of the slider, default: 0.0
+    /// Set the initial slider value. Defaults to 0.0.
     pub fn default_value(mut self, value: impl Into<SliderValue>) -> Self {
         self.value = value.into();
         self.update_thumb_pos();
@@ -307,9 +307,8 @@ impl SliderState {
         match self.scale {
             SliderScale::Linear => self.min + (self.max - self.min) * percentage,
             SliderScale::Logarithmic => {
-                // when percentage is 0, this simplifies to (max/min)^0 * min = 1 * min = min
-                // when percentage is 1, this simplifies to (max/min)^1 * min = (max*min)/min = max
-                // we clamp just to make sure we don't have issue with floating point precision
+                // The endpoints map to `min` at 0 and `(max / min) * min` at 1.
+                // Clamp to correct floating-point error.
                 let base = self.max / self.min;
                 (base.powf(percentage) * self.min).clamp(self.min, self.max)
             }
@@ -601,9 +600,9 @@ impl RenderOnce for SliderTrack {
         let state = self.state.read(cx);
         let is_range = state.value().is_range();
         let percentage = state.percentage();
-        // Touch: GPUI routes a finger drag to `TouchDragEvent` (claimed with
-        // `prevent_default`) or to scrolling; `on_drag` below is mouse-only. Claim
-        // drags that start on the track, as the scrollbar thumb does.
+        // GPUI routes finger drags to `TouchDragEvent` or scrolling. Like the
+        // scrollbar thumb, claim drags that start on the track with
+        // `prevent_default`. `on_drag` below handles only the mouse.
         let touch_layer = (!self.disabled).then(|| {
             let slider_state = self.state.clone();
             gpui::canvas(

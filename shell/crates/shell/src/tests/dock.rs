@@ -1,14 +1,10 @@
 //! End-to-end tests for the dock binding.
 //!
-//! Every one of these runs a real script in a real window. A dock is a retained
-//! entity whose contents are other views, its chrome is drawn from inside
-//! GPUI's layout pass, and its commands arrive through GPUI's event pass — so
-//! none of it can be asserted from a description alone.
+//! A dock retains other views. GPUI draws its chrome during layout and handles
+//! commands during event dispatch, so the tests run scripts in a window.
 //!
-//! What the assertions read is the script's *own* view of the layout:
-//! `panels()` after the fact, printed into the description. That is deliberate.
-//! A test that reached into `DockArea`'s internals would pass while the binding
-//! that a script actually uses was broken.
+//! To check the layout, read the output of `panels()` in the script's render
+//! description. Inspecting `DockArea` directly could miss a broken binding.
 
 use std::{ops::Deref as _, rc::Rc};
 
@@ -28,13 +24,13 @@ impl Render for Host {
     }
 }
 
-/// Boots a runtime with one application loaded, drawn in a real window.
+/// Loads an application and draws it in a window.
 fn run(cx: &mut TestAppContext, source: &str) -> (gpui::Entity<ScriptView>, gpui::AnyWindowHandle) {
     let (_runtime, view, window) = run_with_runtime(cx, source);
     (view, window)
 }
 
-/// The same, for a test that reads the runtime's own metrics back.
+/// Also returns the runtime so tests can read its metrics.
 fn run_with_runtime(
     cx: &mut TestAppContext,
     source: &str,
@@ -59,8 +55,7 @@ fn run_with_runtime(
     (runtime, view, window.into())
 }
 
-/// What the script last described, which is where these tests read the layout
-/// back out of.
+/// Returns the script's most recent render description.
 fn described(context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>) -> String {
     context.update(|_, cx| {
         view.read(cx)
@@ -70,11 +65,7 @@ fn described(context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>) -
     })
 }
 
-/// One application, two panels in one group, and a tab bar drawn from the
-/// group's own state.
-///
-/// The report line is what the assertions read: the script prints its own
-/// `panels()` into the description, so a test sees exactly what a script sees.
+/// Two panels in one group. The tab bar reflects the group's state.
 const WORKSPACE: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, DockArea, dock_area } from "gpui-base";
@@ -128,8 +119,8 @@ export default class Workspace extends View {
 }
 "#;
 
-/// The area is described as one node with the chrome handler on it, and the
-/// panels the script added are in the layout it can read back.
+/// Checks that the dock occupies one node with a chrome handler and that
+/// `panels()` lists both panels.
 #[gpui::test]
 fn a_script_dock_holds_the_panels_it_was_given(cx: &mut TestAppContext) {
     let (view, window) = run(cx, WORKSPACE);
@@ -153,9 +144,8 @@ fn a_script_dock_holds_the_panels_it_was_given(cx: &mut TestAppContext) {
     );
 }
 
-/// The whole point of a command: a click on an element the *chrome* drew
-/// reaches base, without a script callback ever being registered from inside
-/// GPUI's layout pass.
+/// Checks that a tab click sends a command to Base. The chrome must be able to
+/// select a tab without registering a script callback during layout.
 #[gpui::test]
 fn clicking_a_tab_the_chrome_drew_selects_it(cx: &mut TestAppContext) {
     let (runtime, view, window) = run_with_runtime(cx, WORKSPACE);
@@ -166,9 +156,8 @@ fn clicking_a_tab_the_chrome_drew_selects_it(cx: &mut TestAppContext) {
     context.update(|window, cx| window.draw(cx).clear(cx));
     let before_change = runtime.read_metrics().frame_script_calls();
 
-    // Adding a panel displays it, so the second tab starts active. The first
-    // is the first 80px slot of the bar base drew at the top of the area, which
-    // begins below the ten-pixel report line.
+    // Adding a panel selects it, so the second tab starts active. The first
+    // 80 px of the bar below the 10 px report line belong to the first tab.
     let before = described(&mut context, &view);
     assert!(
         before.contains("panels: shell:app/inbox@0,shell:app/inbox@1*"),
@@ -213,10 +202,9 @@ fn unchanged_dock_chrome_does_not_reenter_quickjs(cx: &mut TestAppContext) {
     );
 }
 
-/// A handler that returns `null` drew nothing, which is a description like any
-/// other: the hook is optional and `null` is its answer. Only a handler that
-/// *threw* is worth asking again, so the empty answer is cached and the next
-/// frame does not re-enter the VM to be told the same thing.
+/// Checks that the cache distinguishes an empty description from an error.
+/// A chrome handler can return `null` to draw nothing. Only a handler that
+/// throws needs another call on the next frame.
 #[gpui::test]
 fn a_null_chrome_description_is_cached_rather_than_retried(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -255,11 +243,9 @@ export default class Workspace extends View {
     );
 }
 
-/// The retained-entity limit is the store's, not each constructor's.
-///
-/// The store is filled through one constructor and the refusal is read back
-/// through another: whatever a future constructor is, it inherits the limit by
-/// going through `push`, and the script sees the same `RangeError` either way.
+/// Checks that constructors share the store's retained entity limit. Once
+/// focus handles fill the store, every constructor that calls `push` must
+/// raise the same `RangeError`, including `DockArea.new`.
 #[gpui::test]
 fn a_dock_area_obeys_the_retained_entity_limit(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -300,13 +286,9 @@ export default class Probe extends View {
     );
 }
 
-/// A saved layout carries the panel's name, its position and its own
-/// `serialize()` payload; loading it back rebuilds the panel through the
-/// registry and hands that payload to `deserialize(data)`.
-///
-/// The whole round trip runs inside the script, because that is where a
-/// restart's two halves meet: one instance wrote the payload, another one that
-/// the registry built reads it.
+/// Checks that the script can restore a panel from a saved layout. The layout
+/// stores the panel's name, position, and `serialize()` result. On load, the
+/// registry creates a new instance and passes that result to `deserialize(data)`.
 #[gpui::test]
 fn a_layout_round_trips_through_the_registry(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -388,16 +370,16 @@ export default class Workspace extends View {
         tree.contains("restored: saved"),
         "the rebuilt panel was handed exactly what serialize() wrote: {tree}"
     );
-    // Reported rather than only asserted around: a load that threw would
-    // otherwise show up as an empty `restored` and say nothing about why.
+    // An empty `restored` alone wouldn't explain a load failure. Include the
+    // exception in the report.
     assert!(
         tree.contains(r#"text "trouble: ""#),
         "the round trip raised nothing: {tree}"
     );
 }
 
-/// A panel added under a name nothing registered still docks; it simply has no
-/// way back after a restart, which is the layout's problem and not the frame's.
+/// Checks that unregistered panels can dock. The registry can't restore them
+/// after a restart.
 #[gpui::test]
 fn a_panel_with_no_registered_class_still_docks(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -435,8 +417,8 @@ export default class Workspace extends View {
     );
 }
 
-/// The dock hook is the only one handed an element, and `dock_content()` is
-/// where the script puts it. A chrome that draws around it still shows it.
+/// Checks that the dock chrome can draw around the content it receives. Only
+/// the dock hook receives an element, and `dock_content()` places it.
 #[gpui::test]
 fn a_dock_chrome_places_the_content_it_was_given(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -487,13 +469,11 @@ export default class Workspace extends View {
         "the dock chrome handler is recorded: {tree}"
     );
 
-    // Nothing changed, so this frame replays the cached description rather than
-    // asking the handler again. The command the cached element carries still
-    // has to resolve — against the contexts *this* frame recorded, not the ones
-    // standing when the description was made.
+    // This frame reuses the cached description. Resolve the command against
+    // this frame's contexts even though an earlier frame recorded the element.
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    // The collapse control the chrome drew sits at the top of the left dock.
+    // The collapse control is at the top of the left dock.
     context.simulate_click(point(px(60.), px(20.)), Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -505,8 +485,7 @@ export default class Workspace extends View {
     );
 }
 
-/// The one thing a description must never do: mutate the layout it is
-/// describing.
+/// Checks that a script can't change the layout during render.
 #[gpui::test]
 fn changing_the_layout_from_render_is_refused(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -534,8 +513,8 @@ export default class Workspace extends View {
     let _ = view.deref();
 }
 
-/// Numeric narrowing at the host boundary must never turn malformed script
-/// input into a different, apparently valid layout edit.
+/// Checks that the host rejects invalid arguments before narrowing them to
+/// values that could look like valid layout edits.
 #[gpui::test]
 fn dock_arguments_are_validated_before_narrowing(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"

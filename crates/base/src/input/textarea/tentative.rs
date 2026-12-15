@@ -1,16 +1,18 @@
-//! Tentative text, the words a producer such as dictation shows in a textarea
-//! before they settle.
+//! Tentative text in a textarea lets a producer like a speech recognizer show
+//! words that may still change.
 //!
-//! The words show after the caret, and follow it, in the muted colour with a
-//! hairline in the accent under them. They take room in their line and wrap
-//! with it as typed words would. They aren't in the document, so the value,
-//! copying, the undo history, search and suggestions never see them. The caret
-//! is always in front of them, so they're never somewhere a caret can be. Committing a prefix puts it in the
-//! document as an edit of its own, drawn by the glyphs that already showed it.
-//! Its colour then fills in from the muted colour to the text colour, left to
-//! right on the smooth caret's glide, and the hairline's left end rides the
-//! fill's edge, so the colour pushes the line along. While an input method
-//! composes, the words hide and can't be committed.
+//! The words follow the caret in the theme's muted colour with a thin accent
+//! underline. They occupy space and wrap like typed text but remain outside the
+//! document. The value, clipboard, undo history, search, and suggestions exclude
+//! them. The caret stays in front of them.
+//!
+//! Committing a prefix adds it to the document in a single edit. The same
+//! glyphs change from the muted colour to the text colour from left to right as
+//! the smooth caret passes. The underline starts at the advancing edge of the
+//! colour change.
+//!
+//! During input method composition, tentative text is hidden and can't be
+//! committed.
 //!
 //! Each glide moves as it paints, so no view draws again while one runs.
 
@@ -271,21 +273,22 @@ impl<M: InputModeKind> InputBaseState<M> {
 }
 
 impl TextareaState {
-    /// Shows `text` as tentative text after the caret, in place of what
-    /// showed before, and keeps it after the caret as the caret moves.
+    /// Replaces any previous tentative text with `text`. It follows the caret
+    /// as the caret moves.
     ///
-    /// Tentative text is what a producer such as dictation hasn't settled
-    /// yet. It shows in the theme's muted text colour with a hairline in the
-    /// accent under it, and takes room in its line as typed text would. It
-    /// isn't part of the document, so [`Self::value`], copying, the undo
-    /// history, search and suggestions don't see it, and the caret and the
-    /// selection can't enter it. The caret stays in front of it, so a click
-    /// on it puts the caret there, and moving up and down passes over it.
+    /// Use tentative text for provisional input like unconfirmed dictation. It
+    /// occupies space like typed text but appears in the theme's muted colour
+    /// with a thin accent underline.
     ///
-    /// It shows on one line, so a line break in `text` shows as a space. An
-    /// empty `text` clears it. While it shows, no suggestions are offered,
-    /// and those offered close. While an input method composes, it hides,
-    /// and shows again once the composition ends.
+    /// Tentative text stays outside the document. It doesn't appear in
+    /// [`Self::value`], copied text, the undo history, search, or suggestions.
+    /// Neither the caret nor a selection can enter it. Clicking it puts the
+    /// caret just before it. Moving up or down skips it.
+    ///
+    /// Line breaks appear as spaces so the input forms a single line. An empty
+    /// string clears it. Showing tentative text dismisses any suggestions and
+    /// suppresses new ones. It disappears during input method composition and
+    /// reappears when composition ends.
     ///
     /// ```ignore
     /// // A recognizer's result, with the words that may still change.
@@ -295,24 +298,26 @@ impl TextareaState {
         self.show_tentative_text(text.into(), cx);
     }
 
-    /// The tentative text, or an empty string when there is none.
+    /// Returns the tentative text or an empty string if there is none.
     pub fn tentative_text(&self) -> &str {
         &self.tentative.text
     }
 
-    /// Puts the first `len` bytes of the tentative text into the document
-    /// where they show, as an edit of their own that Undo takes back, and
-    /// keeps the rest as tentative text after them.
+    /// Commits the first `len` bytes of tentative text in place as one undoable
+    /// edit. The remaining text stays tentative.
     ///
-    /// Nothing moves. The same glyphs stay, and their colour fills in from
-    /// the tentative colour to the text colour, left to right, with the
-    /// smooth caret's glide, at once with reduced motion. The caret moves to
-    /// the end of what went in, as typing would move it, so the rest stays
-    /// after it, and other carets stay with the text around them.
+    /// The glyphs stay in place. Their colour changes from the tentative colour
+    /// to the text colour from left to right as the smooth caret moves. With
+    /// reduced motion the change is immediate.
     ///
-    /// Returns whether anything went in. Nothing does while an input method
-    /// composes, when `len` is 0, past the tentative text's end or inside a
-    /// character, or when the document won't take the text.
+    /// As with typing, the caret moves to the end of the inserted text. The
+    /// remaining tentative text follows it and other carets stay with the
+    /// surrounding text.
+    ///
+    /// Returns `true` if text was committed. Nothing is committed during input
+    /// method composition or if the document rejects the text. The method also
+    /// returns `false` without committing if `len` is zero, exceeds the text
+    /// length, or falls inside a character.
     pub fn commit_tentative_text(
         &mut self,
         len: usize,
@@ -1591,12 +1596,13 @@ mod tests {
         );
     }
 
-    /// Six characters a row. `LINES` shows "Top " and "line", "ab ", and
-    /// "Bottom", and with the caret at `ANCHOR`, in front of "cd", the
-    /// tentative text `TENTATIVE` on rows of its own between "ab " and "cd".
-    /// `SHORT` shows "cd" and "next", and with the caret at 0,
-    /// `TENTATIVE_SHORT` shows on "one " and on "two cd", a row it shares with
-    /// the text after it.
+    /// At six characters per row, `LINES` wraps into "Top ", "line", "ab ", and
+    /// "Bottom" with `TENTATIVE` on separate rows between "ab " and "cd". The
+    /// caret at `ANCHOR` sits before "cd".
+    ///
+    /// `SHORT` has rows "cd" and "next". With the caret at 0, `TENTATIVE_SHORT`
+    /// appears on "one " and "two cd". The second row also contains the text
+    /// after the caret.
     const LINES: &str = "Top line\nab cd\nBottom";
     const TENTATIVE: &str = "one two three ";
     const ANCHOR: usize = 12;
@@ -1650,10 +1656,9 @@ mod tests {
         seen
     }
 
-    /// Down and up from in front of tentative text move the caret on every
-    /// time, the tentative text following it, and pass over rows that show
-    /// nothing but tentative text, until the caret is on the last or first
-    /// line.
+    /// Down and Up move the caret past rows containing only tentative text. The
+    /// tentative text follows the caret on each step until it reaches the last
+    /// or first line.
     #[gpui::test]
     fn up_and_down_move_past_tentative_text(cx: &mut TestAppContext) {
         use crate::input::{MoveDown, MoveUp};

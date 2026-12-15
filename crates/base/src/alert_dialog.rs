@@ -323,8 +323,8 @@ mod tests {
         assert!(!close_requested.get());
     }
 
-    /// The host centers its popup by default; styling the alert dialog
-    /// replaces that layout just as it does for a plain dialog.
+    /// The host centers the popup by default. Styling an alert dialog replaces
+    /// that layout just as it does for a plain dialog.
     #[gpui::test]
     fn host_style_positions_the_popup(cx: &mut gpui::TestAppContext) {
         use gpui::{Bounds, canvas};

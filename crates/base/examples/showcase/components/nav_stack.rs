@@ -16,8 +16,8 @@ impl ShowcasePage {
         Self { depth, stack }
     }
 
-    /// A click handler that builds a page at `depth` and hands it to `apply`:
-    /// a pushed page sits one deeper, a replacement at the same depth.
+    /// Builds a click handler that passes a page at `depth` to `apply`. A push
+    /// adds one level and a replacement keeps the current depth.
     fn navigate(
         &self,
         depth: usize,
@@ -37,8 +37,8 @@ impl ShowcasePage {
 impl Render for ShowcasePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let depth = self.depth;
-        // The trail is the stack's `History`: the pages behind this one, then
-        // the pages popped off it, which `forward` brings back one at a time.
+        // Show the stack's `History` with earlier pages first and popped pages
+        // after them. `forward` restores popped pages one at a time.
         let (behind, ahead) = self
             .stack
             .upgrade()
@@ -138,9 +138,9 @@ impl BaseShowcase {
     }
 }
 
-/// A pushed page slides in from the right and slides back out when popped;
-/// the page underneath drifts a little to show depth. A replacement slides in
-/// over the page it replaces. The showcase's own shell uses this too.
+/// A pushed page slides in from the right and slides back out when popped. The
+/// page below moves slightly to suggest depth. A replacement slides over the
+/// current page. The showcase shell uses the same transitions.
 pub(in super::super) fn slide(page: NavPage) -> AnyElement {
     let offset = match (page.phase(), page.operation()) {
         (PresencePhase::Entering, Some(NavOperation::Push | NavOperation::Replace)) => {

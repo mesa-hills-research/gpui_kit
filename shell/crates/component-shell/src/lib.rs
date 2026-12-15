@@ -1,27 +1,26 @@
 //! JavaScript component bindings for [`gpui_shell`].
 //!
-//! This crate is the only place concrete `gpui-component` knowledge belongs.
-//! The dependency edge runs one way: this crate uses both `gpui-shell` and
-//! `gpui-component`, and the runtime depends on neither this crate nor the
-//! component library, so it stays usable without a component catalog.
+//! Only this adapter should contain `gpui-component`-specific bindings. It
+//! depends on `gpui-shell` and `gpui-component`. The runtime depends on
+//! neither the adapter nor the component library, so it can run without a
+//! component catalog.
 
 mod shell;
 
-/// Initializes the component catalog and the shell runtime it registers into.
+/// Initializes the component library and the shell runtime.
 ///
-/// Must be called once at application startup, before any script runs. This is
-/// the entry point for a host that renders this catalog; [`gpui_shell::init`]
-/// alone installs the base layer without any concrete components.
+/// Call this once at startup before running scripts that use this catalog.
+/// Calling [`gpui_shell::init`] alone installs only the base layer.
 ///
-/// The catalog also carries this function, so a host holding only the frozen
-/// registry — the shipped command, for one — gets the same startup through
-/// [`gpui_shell::init_with_components`].
+/// The catalog registers `gpui_component::init` as its initializer. A host
+/// with only the frozen registry, like the bundled command, gets the same
+/// startup sequence through [`gpui_shell::init_with_components`].
 pub fn init(cx: &mut gpui_shell::gpui::App) {
     gpui_component::init(cx);
     gpui_shell::init(cx);
 }
 
-/// Builds and freezes the currently registered component catalog owned by this adapter.
+/// Builds and freezes the catalog of components registered by this adapter.
 pub fn components() -> Result<gpui_shell::FrozenComponentRegistry, gpui_shell::RegistryError> {
     let mut registry = gpui_shell::ComponentRegistry::new(
         gpui_shell::COMPONENT_REGISTRY_API_VERSION,
@@ -38,13 +37,12 @@ pub fn new_isolated_runtime() -> gpui_shell::anyhow::Result<std::rc::Rc<gpui_she
     gpui_shell::ShellRuntime::new_isolated_with_components(components()?)
 }
 
-/// Opens the window with `gpui_component::Root` as its root view.
+/// Wraps the shell's `ShellRoot` in `gpui_component::Root`.
 ///
-/// Every `gpui-component` overlay — dialog, alert dialog, sheet, notification —
-/// finds its host with `window.root::<Root>()` and panics when the window is
-/// rooted at anything else. The runtime installs its own `ShellRoot` and cannot
-/// name `Root`, so the catalog that needs one supplies it here. `ShellRoot`
-/// keeps rendering inside it, and its own overlays with it.
+/// Dialogs, alert dialogs, sheets, and notifications look up their host with
+/// `window.root::<Root>()` and panic if the window has a different root. The
+/// adapter supplies `Root` because the runtime doesn't depend on the component
+/// library. `ShellRoot` still renders its content and overlays inside it.
 fn open_window_with_root(
     cx: &mut gpui_shell::gpui::App,
     options: gpui_shell::gpui::WindowOptions,
@@ -62,7 +60,7 @@ fn open_window_with_root(
     Ok(handle.into())
 }
 
-/// Registers this crate's descriptors into its private catalog assembly.
+/// Adds this adapter's descriptors to the catalog.
 fn register(registry: &mut gpui_shell::ComponentRegistry) -> Result<(), gpui_shell::RegistryError> {
     shell::register(registry)
 }
@@ -89,14 +87,8 @@ mod tests {
         );
     }
 
-    /// Every `gpui-component` overlay locates its host with
-    /// `window.root::<Root>()` and panics when the window is rooted at anything
-    /// else. The runtime roots its window at `ShellRoot`, so unless the catalog
-    /// supplies the `Root` itself, every dialog, alert dialog, sheet and
-    /// notification panics the moment it opens.
-    ///
-    /// The other tests in this crate build their own `Root`, which is why none
-    /// of them noticed.
+    /// Use the catalog to open the window. Supplying our own `Root` would hide
+    /// a missing wrapper in the adapter.
     #[gpui::test]
     fn the_catalog_opens_a_window_its_overlays_can_find(cx: &mut gpui::TestAppContext) {
         use gpui::AppContext as _;
@@ -128,10 +120,8 @@ mod tests {
         );
     }
 
-    /// Opening a dialog is the whole point of the window root, and the panic it
-    /// used to raise was only half the problem: with `Root` in place but its
-    /// dialog layer unrendered, the dialog opens into a window that never draws
-    /// it — indistinguishable, from the outside, from one that does not open.
+    /// A dialog can be open but invisible if the window never draws the dialog
+    /// layer. Check both the state and the rendered bounds.
     #[gpui::test]
     fn a_dialog_opened_through_the_catalog_window_is_drawn(cx: &mut gpui::TestAppContext) {
         use gpui::AppContext as _;
@@ -162,9 +152,8 @@ mod tests {
             })
             .unwrap();
 
-        // Drawn, not merely opened. `Root` renders the child, the tooltip and
-        // the native menu; the dialog layer is the application root's to place,
-        // so a dialog can be "open" and never reach the screen.
+        // `WindowState` mounts the dialog layer separately from the
+        // application content.
         let mut visual = gpui::VisualTestContext::from_window(handle, cx);
         visual.run_until_parked();
         visual.update(|window, cx| window.draw(cx).clear(cx));
@@ -193,10 +182,9 @@ mod tests {
         cx.read(|cx| assert!(cx.has_global::<gpui_component::Theme>()));
     }
 
-    /// The shipped command builds a runtime from [`crate::components`] alone
-    /// and never calls [`crate::init`], so the catalog has to carry its own
-    /// startup. Without it the binary starts and then panics looking for a
-    /// theme on the first render, which no test of `init` would notice.
+    /// The CLI uses [`crate::components`] without calling [`crate::init`]. The
+    /// catalog initializer must install the theme before the first render or
+    /// the application panics.
     #[gpui::test]
     fn the_frozen_catalog_carries_its_own_startup(cx: &mut gpui::TestAppContext) {
         let components = crate::components().unwrap();

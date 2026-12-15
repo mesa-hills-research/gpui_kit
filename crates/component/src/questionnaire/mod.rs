@@ -1,8 +1,8 @@
 //! Composable questionnaire controls.
 //!
-//! The behavior — answers, validation, navigation, focus and shortcuts — lives
-//! in [`gpui_base::questionnaire`]; this module is its skin. The public path
-//! stays `gpui_component::questionnaire::*` for both halves.
+//! [`gpui_base::questionnaire`] manages answers and validation. It also handles
+//! navigation, focus, and shortcuts. This module draws the controls. Import both
+//! through `gpui_component::questionnaire::*`.
 
 mod components;
 

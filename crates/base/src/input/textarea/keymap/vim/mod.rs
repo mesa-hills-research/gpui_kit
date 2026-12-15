@@ -1,25 +1,26 @@
 //! Vim's modes and keys.
 //!
-//! The scheme keeps a [`VimState`] per textarea: the mode, the count,
-//! operator and register being typed, the last change for `.`, the last
-//! search and `f`, and the insert being typed. Its mode goes into the key
-//! context as `vim_mode`, so each mode has bindings of its own, and decides
-//! the caret's shape, the mode label and whether typed text is inserted.
-//! Registers are shared by every textarea in the app, as Vim's are by its
-//! buffers.
+//! Each textarea has a [`VimState`] for the current mode, pending count,
+//! operator, register, and insertion in progress. It also remembers the last
+//! change for `.`, the last search, and the last `f` motion. All textareas in
+//! the app share registers as Vim buffers do.
+//!
+//! The mode determines the caret shape, mode label, and whether typed text is
+//! inserted. Each mode has its own bindings through the `vim_mode` key
+//! context entry.
 //!
 //! | Module | What it holds |
 //! |---|---|
 //! | `bindings` | the binding table |
 //! | `text` | lines, character classes, and a cursor that steps the way Vim's does |
-//! | `motion` | motions: where each one goes and how an operator takes it |
+//! | `motion` | motion destinations and operator ranges |
 //! | `object` | text objects |
 //! | `operator` | operators and the regions they act on |
-//! | `normal` | counts, normal-mode commands, undo and `.` |
+//! | `normal` | counts, normal-mode commands, undo, and `.` |
 //! | `insert` | insert and replace modes |
 //! | `visual` | the visual modes |
 //! | `register` | registers |
-//! | `search` | `/`, `?`, `n`, `*` and Vim's patterns |
+//! | `search` | `/`, `?`, `n`, `*`, and Vim's patterns |
 //! | `ex` | the command line and its commands |
 //!
 //! Every action runs with the state taken out of the textarea, through
@@ -264,10 +265,11 @@ pub enum VimMode {
 }
 
 impl VimMode {
-    /// The value of `vim_mode` in the key context: `normal`, `insert`,
-    /// `replace`, `visual` for every visual mode, or `operator`. While Vim
-    /// waits for a character, such as after `f`, it is `waiting`, and while a
-    /// command line is open, `command`.
+    /// Returns the mode name for the `vim_mode` key context entry. The names
+    /// are `normal`, `insert`, `replace`, `visual` (all visual modes) and
+    /// `operator`. The key context uses `waiting` while waiting for a
+    /// character (for example, after `f`) and `command` while the command
+    /// line is open.
     pub fn name(self) -> &'static str {
         match self {
             Self::Normal => "normal",
@@ -278,7 +280,8 @@ impl VimMode {
         }
     }
 
-    /// The mode's label: `NORMAL`, `INSERT`, `VISUAL LINE` and so on.
+    /// Returns the mode label, for example `NORMAL`, `INSERT`, or `VISUAL
+    /// LINE`.
     pub fn label(self) -> &'static str {
         match self {
             Self::Normal => "NORMAL",
@@ -347,7 +350,7 @@ impl VimState {
         self.mode
     }
 
-    /// The command line being typed, with its `:`, `/` or `?`.
+    /// The command line being typed, with its `:`, `/`, or `?`.
     pub fn command_line(&self) -> Option<String> {
         self.command_line.as_ref().map(CommandLine::label)
     }
@@ -366,9 +369,8 @@ impl VimState {
         }
     }
 
-    /// Catch up with what changed outside Vim: a selection made with the
-    /// mouse starts visual mode, and normal mode's caret stays on a
-    /// character.
+    /// Account for changes outside Vim. A mouse selection starts visual mode.
+    /// In normal mode the caret stays on a character.
     fn sync(&mut self, state: &mut TextareaState, cx: &mut Context<TextareaState>) {
         match self.mode {
             VimMode::Insert | VimMode::Replace => {}
@@ -564,10 +566,9 @@ pub(super) fn new_state() -> Option<Box<dyn KeymapState>> {
     Some(Box::<VimState>::default())
 }
 
-/// Before the textarea renders, catch up with changes made around Vim, so
-/// the mode and the key context are right for the next key: a selection
-/// made with the mouse starts visual mode, a click leaves it, and normal
-/// mode's caret steps back onto a character.
+/// Update the mode and key context before rendering so the next key uses the
+/// right bindings. A mouse selection starts visual mode and a click ends it. In
+/// normal mode the caret moves back onto a character.
 pub(super) fn on_render(state: &mut TextareaState, cx: &mut Context<TextareaState>) {
     let Some(slot) = state.keymap_state_mut::<VimState>() else {
         return;
@@ -955,10 +956,10 @@ fn operate(
     );
 }
 
-/// Text typed while Vim is active, before it is inserted. Vim takes it
-/// unless it is inserting: a command line or a key waiting for a character
-/// reads it, replace mode types over the text, and in the other modes a key
-/// without a binding inserts nothing.
+/// Handle text before the textarea inserts it. Insert mode lets typing through.
+/// A command line or a command waiting for a character reads the text itself.
+/// Replace mode overwrites existing text. In other modes an unbound key inserts
+/// nothing.
 pub(super) fn typed_text(
     state: &mut TextareaState,
     typed: &str,

@@ -1,9 +1,8 @@
-//! Overlays the `gpui-fps` HUD on a port of three.js' `webgl_lines_colors`
-//! demo: 3D Hilbert curves smoothed with a Catmull-Rom spline, colored by the
-//! same three HSL schemes as the original, rotating over a black background.
-//!
-//! The number of curves is adjustable, which makes it a load knob for watching
-//! the frame time trace react.
+//! Overlays the `gpui-fps` HUD on a port of the three.js `webgl_lines_colors`
+//! demo. The 3D Hilbert curves rotate against a black background. A Catmull-Rom
+//! spline smooths them and the three HSL schemes from the original supply their
+//! colors. Vary the number of curves to see how load affects the frame time
+//! trace.
 //!
 //! The example uses `gpui-kit` without its component feature and `gpui-fps`,
 //! so the HUD stands on its own without the styled component layer.
@@ -13,27 +12,27 @@ use std::time::Instant;
 use gpui_fps::fps_monitor;
 use gpui_kit::*;
 
-/// Matches the original demo: a one-iteration Hilbert curve of 64 control
-/// points, resampled at six points each.
+/// As in the original demo, one Hilbert iteration gives 64 control points. We
+/// resample at six points per control point.
 const HILBERT_SIZE: f32 = 200.;
 const HILBERT_ITERATIONS: u32 = 1;
 const SUBDIVISIONS: usize = 6;
 
 /// How far the curve actually reaches from the origin.
 ///
-/// Not `HILBERT_SIZE / 2`: each recursion centers a sub-cell *on a corner* of
-/// the cell above it and then extends half a sub-cell further out, so one
-/// iteration reaches 1.5x the half size. Scaling against the nominal size
-/// instead of this would draw every curve larger than its grid cell.
+/// Each recursive step centers a subcell on a corner of its parent, then
+/// extends half a subcell farther out. After one iteration the curve reaches
+/// 1.5 times `HILBERT_SIZE / 2`. Using the nominal size to scale the curve
+/// would make it overflow its grid cell.
 const HILBERT_EXTENT: f32 = HILBERT_SIZE / 2. * 1.5;
 
 /// Fraction of a grid cell the curve is allowed to fill.
 ///
-/// Two effects push past the nominal size and the margin has to cover both, or
-/// neighbouring curves overlap: the spline overshoots its control polygon by
-/// about 8%, and the perspective divide magnifies the near face by
-/// `EYE_DISTANCE / (EYE_DISTANCE - HILBERT_EXTENT)`, roughly 1.32. Together
-/// that is a factor of ~1.43.
+/// To keep neighboring curves apart, the margin must allow for both spline
+/// overshoot and perspective. The spline extends about 8% beyond the control
+/// polygon. The perspective divide magnifies the near face by `EYE_DISTANCE /
+/// (EYE_DISTANCE - HILBERT_EXTENT)`, or about 1.32. The combined factor is
+/// about 1.43.
 const CELL_FILL: f32 = 0.68;
 
 /// Points per drawn path. A path carries one color, so the gradient is built
@@ -195,7 +194,8 @@ impl Render for Example {
                 if viewport.width <= px(0.) || viewport.height <= px(0.) {
                     return;
                 }
-                // No notify: the scene already redraws every frame.
+                // The scene already redraws every frame, so notification is
+                // unnecessary.
                 this.cursor_tilt = point(
                     (event.position.x / viewport.width - 0.5) * 2.4,
                     (event.position.y / viewport.height - 0.5) * 1.2,
@@ -244,7 +244,7 @@ fn project(vertex: Vec3, yaw: f32, pitch: f32, center: Point<f32>, scale: f32) -
     let y = vertex.y * cos_pitch - z * sin_pitch;
     let z = z * cos_pitch + vertex.y * sin_pitch;
 
-    // Guard the divide: a vertex level with the eye would blow up.
+    // Avoid division by zero for a vertex level with the eye.
     let depth = (EYE_DISTANCE + z).max(1.);
     let perspective = EYE_DISTANCE / depth;
     point(
@@ -357,11 +357,10 @@ fn catmull_rom(control: &[Vec3], t: f32) -> Vec3 {
         at(span as isize + 2),
     );
 
-    // Knots spaced by the square root of the chord length. Coincident control
-    // points — which the clamped endpoints always produce — would collapse a
-    // span to zero width, so each step is floored. The floor is well above
-    // `f32::EPSILON`: a span that small makes the divisions below overflow into
-    // the millions and lose all precision.
+    // Knot spacing is the square root of the chord length. Coincident control
+    // points at the clamped endpoints would give a span of zero width, so each
+    // step has a minimum size. It must be well above `f32::EPSILON`. A span
+    // that small would give quotients in the millions and lose all precision.
     let knot = |from: Vec3, to: Vec3| distance3(from, to).sqrt().max(1e-3);
     let t0 = 0.;
     let t1 = t0 + knot(p0, p1);
@@ -369,7 +368,8 @@ fn catmull_rom(control: &[Vec3], t: f32) -> Vec3 {
     let t3 = t2 + knot(p2, p3);
     let t = t1 + (t2 - t1) * local;
 
-    // Barry-Goldman pyramid: three lerps, then two, then one.
+    // The Barry-Goldman pyramid uses three linear interpolations, then two,
+    // then one.
     let a1 = lerp3(p0, p1, (t - t0) / (t1 - t0));
     let a2 = lerp3(p1, p2, (t - t1) / (t2 - t1));
     let a3 = lerp3(p2, p3, (t - t2) / (t3 - t2));

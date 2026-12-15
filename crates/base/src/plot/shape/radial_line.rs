@@ -265,7 +265,7 @@ mod tests {
         let bounds = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.)));
         let points = line.points(&bounds);
 
-        // 4 points around the center (50, 50), at 12, 3, 6 and 9 o'clock.
+        // 4 points around the center (50, 50), at 12, 3, 6, and 9 o'clock.
         assert_eq!(points.len(), 4);
         let expected = [(50., 40.), (60., 50.), (50., 60.), (40., 50.)];
         for (p, (x, y)) in points.iter().zip(expected) {

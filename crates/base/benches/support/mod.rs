@@ -1,5 +1,5 @@
-//! What the text view memory bench and test share, a count of the live heap
-//! and the Markdown they measure.
+//! The text view memory benchmark and test share a live heap counter and a
+//! Markdown generator.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -44,8 +44,8 @@ pub fn live() -> isize {
     LIVE.load(Ordering::Relaxed)
 }
 
-/// An answer of about 4 KB: prose with emphasis, links and inline code, a
-/// list, and a code block in every third answer.
+/// Generates about 4 KB of Markdown with emphasis, links, inline code, and a
+/// list. Every third answer includes a code block.
 pub fn answer(ix: usize) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "## Answer {ix}: what the data shows\n");

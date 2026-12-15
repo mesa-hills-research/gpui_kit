@@ -1,9 +1,9 @@
-// A confirmation dialog, opened by the list when an action destroys work.
+// The list asks for confirmation before discarding work.
 //
-// A function returning an element, not a view class. It runs when the dialog
-// draws — an element belongs to the render pass that built it, and a dialog
-// outlives the call that opened it — so everything it shows comes from what the
-// caller closed over rather than from a `props` object handed across.
+// An element belongs to the render pass that built it, but a dialog outlives
+// the call that opened it. This function returns a new element each time the
+// dialog draws. It uses values captured by the caller instead of a view class
+// with a `props` object.
 
 import { v_flex, h_flex } from "gpui-base";
 import { SPACE, button, label, muted } from "./ui.js";

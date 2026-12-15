@@ -6,12 +6,12 @@ use gpui::{
 
 use crate::{ActiveTheme, StyledExt, h_flex};
 
-/// A keyboard shortcut drawn as a key cap: a small rounded key with the
-/// whole shortcut on it, such as `Ctrl+Shift+Z` or `⇧⌘Z`, in the theme's
-/// monospace font. `font_family` picks another.
+/// A small, rounded keycap showing a keyboard shortcut. The whole shortcut (for
+/// example, `Ctrl+Shift+Z` or `⇧⌘Z`) appears in the theme's monospace font. Use
+/// `font_family` to select another font.
 ///
-/// A shortcut of several keystrokes in a row, such as Emacs's `C-x C-s`,
-/// shows a cap for each keystroke.
+/// A sequence of keystrokes like `C-x C-s` in Emacs has one keycap per
+/// keystroke.
 #[derive(IntoElement, Clone, Debug)]
 pub struct Kbd {
     style: StyleRefinement,
@@ -122,8 +122,7 @@ impl Kbd {
 
         let mut parts = vec![];
 
-        // The key map order in macOS is: ⌃⌥⇧⌘
-        // And in Windows is: Ctrl+Alt+Shift+Win
+        // Use modifier order ⌃⌥⇧⌘ on macOS and Ctrl+Alt+Shift+Win on Windows.
 
         if key.modifiers.control {
             #[cfg(target_os = "macos")]
@@ -262,7 +261,7 @@ impl RenderOnce for Kbd {
         } else {
             theme.tokens.muted
         };
-        // A key: a thin border, a slightly heavier bottom edge, and the
+        // Give each key a thin border with a heavier bottom edge and show the
         // shortcut in small text.
         let cap = |text: String| {
             div()
@@ -285,8 +284,8 @@ impl RenderOnce for Kbd {
             .collect::<Vec<_>>()
             .join(" ");
 
-        // One keystroke is one cap, which takes the element's style. A
-        // sequence lays its caps out in a row, which takes it instead.
+        // Apply the element's style to the keycap for one keystroke or to the
+        // row of keycaps for a sequence.
         let element = if self.strokes.len() == 1 {
             cap(label)
         } else {
@@ -295,8 +294,8 @@ impl RenderOnce for Kbd {
                 .children(self.strokes.iter().map(|stroke| cap(Self::format(stroke))))
         };
         element
-            // Lets a test ask whether a given shortcut hint was painted this
-            // frame; a no-op outside test-support builds.
+            // Let tests check whether this frame painted a shortcut hint.
+            // Outside test-support builds this does nothing.
             .debug_selector(|| format!("kbd:{selector}"))
             .flex_shrink_0()
             .text_color(theme.muted_foreground)

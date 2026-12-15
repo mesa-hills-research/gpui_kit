@@ -17,8 +17,8 @@ impl<T> ScalePoint<T>
 where
     T: PartialEq,
 {
-    /// Place `domain` evenly from `range[0]` to `range[1]`; a single value sits
-    /// in the middle of the range.
+    /// Space `domain` values evenly from `range[0]` to `range[1]`. A single
+    /// value sits in the middle of the range.
     ///
     /// # Examples
     ///

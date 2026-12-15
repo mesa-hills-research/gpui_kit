@@ -1,38 +1,20 @@
-//! Settings that survive a restart, and the file they live in.
+//! Settings live in a flat JSON object. A [`crate::policy::Policy`] owns the
+//! store, and the host finds the current policy through [`crate::scope`].
 //!
-//! Above the engine seam because none of it is engine-specific: a flat JSON
-//! object, a cache, and an atomic write. What used to keep it below was the
-//! background write reaching for the engine's scheduler, and the ambient `App`
-//! reached through [`crate::scope`] answers that just as well — which is the
-//! same reason the store can now belong to a [`crate::policy::Policy`] rather
-//! than to the thread.
+//! The host reads the settings file when it sets the storage path. A script
+//! can read settings during `render`, so reads use an in-memory cache. Changes
+//! update the cache and the host writes them to disk in the background.
 //!
-//! # Why the cache is not optional
+//! # Write order
 //!
-//! `get` is reachable from `render`, and a file read per render would be
-//! absurd. So reads answer from memory and writes go through it: the store is
-//! read once, when the host names the file, and written in the background
-//! whenever it changes.
+//! Each mutation increments [`Storage::revision`]. The store allows one write
+//! at a time and records which revision reached disk. This lets it distinguish
+//! two cases:
 //!
-//! # Why the store owns its write order
-//!
-//! Writing is asynchronous, so "what is on the disk" and "what is in memory"
-//! are two different versions of the same object and the gap between them has
-//! to be a number rather than a flag. A `dirty` bit cannot answer either
-//! question a correct store has to answer:
-//!
-//! - *Did the write that just finished cover the change made while it was in
-//!   flight?* With a flag, a mutation during a write set `dirty` and nothing
-//!   ever looked at it again: if no further mutation followed, the last one a
-//!   user made stayed in memory for ever.
-//! - *Is this `flush` allowed to resolve?* A flush that starts its own write
-//!   races the automatic one — same temporary file, no ordering — so the older
-//!   revision could land last and undo the newer.
-//!
-//! So every mutation bumps [`Storage::revision`], one write is in flight at a
-//! time, and a completed write records the revision it landed. `flush` is a
-//! barrier that waits for its revision to reach the disk rather than a second
-//! writer racing the first.
+//! - If the script changes a value during a write, the new revision still
+//!   needs a write when the current one finishes.
+//! - If the script calls `flush`, it waits for its revision instead of
+//!   starting a competing write.
 
 use std::path::{Path, PathBuf};
 
@@ -43,47 +25,31 @@ const MAX_STORE_KEYS: usize = 4096;
 const MAX_STORE_VALUE_BYTES: usize = 1024 * 1024;
 const MAX_FLUSH_WAITERS: usize = 1024;
 
-/// Settles a `flush` once the revision it is waiting for reaches the disk.
-///
-/// A boxed closure rather than anything engine-shaped: the store is above the
-/// seam and must not know what a promise is.
+/// Completes a `flush` with the result of its write. A boxed closure keeps the
+/// store independent of script promises.
 pub type Settle = Box<dyn FnOnce(Result<(), String>)>;
 
-/// A waiter with its outcome already decided, ready to be called.
-///
-/// The store hands these back instead of calling them, because settling a
-/// `flush` re-enters script — which may call `localStorage.setItem` — and the store is
-/// borrowed for as long as the method that decided the outcome is running.
+/// A callback with a known result. Run it after releasing the store borrow
+/// because resolving `flush` can call `localStorage.setItem` again.
 pub type Wake = Box<dyn FnOnce()>;
 
 pub struct Storage {
     pub(crate) path: PathBuf,
-    /// Whether anything here reaches a disk.
-    ///
-    /// `sessionStorage` is the same store with this off: the Web Storage API
-    /// gives the two the same surface and distinguishes them only by how long
-    /// they last, which is exactly the difference between having a file and
-    /// not having one. Deno draws the same line — one SQLite database on disk,
-    /// one in memory — and so does Node, whose `sessionStorage` is process-only
-    /// while `localStorage` needs `--localstorage-file`.
+    /// `localStorage` persists to disk. `sessionStorage` uses the same API but
+    /// keeps the data in memory.
     persisted: bool,
     values: Option<serde_json::Map<String, Json>>,
-    /// The outcome of the read done when the path was set, so the first script
-    /// call gets the answer rather than the syscall.
+    /// Cache the initial read so the first script call doesn't need file I/O.
     pub(crate) warm: Option<Result<serde_json::Map<String, Json>, String>>,
     /// The version of what is in memory. Bumped by every mutation.
     revision: u64,
     /// The highest revision known to have reached the disk.
     written: u64,
-    /// The revision a write now on its way to the disk will land, if there is
-    /// one. At most one at a time: two concurrent writes share `<path>.tmp` and
-    /// land in whatever order the disk chooses, so the older can finish last
-    /// and undo the newer.
+    /// The revision being written. Concurrent writes would share `<path>.tmp`,
+    /// and the older revision could overwrite the newer one.
     in_flight: Option<u64>,
-    /// A revision whose persistence attempt failed. It remains dirty, but the
-    /// completion callback must not immediately retry it in a tight loop. A
-    /// later mutation has a newer revision; an explicit `flush` clears this
-    /// pause because the caller is deliberately asking to try again.
+    /// A failed revision stays dirty. Wait for a new mutation or an explicit
+    /// `flush` before retrying to avoid a tight loop.
     failed: Option<u64>,
     /// `flush` callers, each waiting for a revision.
     waiting: Vec<(u64, Settle)>,
@@ -91,10 +57,8 @@ pub struct Storage {
     stalled: Vec<Wake>,
 }
 
-/// A write the host should perform, and the revision it will land.
-///
-/// Returned rather than performed because the store cannot spawn: it is a plain
-/// data structure above the seam, and the executor lives below it.
+/// A pending write and its revision. The host supplies the executor, so the
+/// store returns the write for the host to schedule.
 pub struct PendingWrite {
     revision: u64,
     path: PathBuf,
@@ -127,8 +91,8 @@ impl Storage {
         }
     }
 
-    /// The store behind `sessionStorage`: it starts empty, never reads a file
-    /// and never writes one, so it is gone with the process.
+    /// Creates an empty `sessionStorage` store that lasts at most until the
+    /// process exits.
     pub fn in_memory() -> Self {
         Self {
             values: Some(serde_json::Map::new()),
@@ -137,14 +101,13 @@ impl Storage {
         }
     }
 
-    /// Loads on first use. A missing file is an empty store — a first run is
-    /// not an error. A malformed file is an error, because silently discarding
-    /// a user's settings is worse than refusing to start.
+    /// Uses the startup read on first access, or loads the file if needed. A
+    /// missing file means the store is empty. Report malformed data rather
+    /// than silently discarding the user's settings.
     pub fn values(&mut self) -> Result<&mut serde_json::Map<String, Json>, String> {
         if self.values.is_none() {
-            // Whatever [`set_storage_path`] read at start-up. The fallback covers
-            // a host that never called it, which is already an error the store
-            // reports elsewhere — it must not also become a panic.
+            // Use the read from [`set_storage_path`] if available. A store
+            // created directly can load on first access.
             let loaded = match self.warm.take() {
                 Some(loaded) => loaded,
                 None => self.load(),
@@ -154,8 +117,8 @@ impl Storage {
         Ok(self.values.as_mut().expect("just populated"))
     }
 
-    /// Records that the values changed. What makes the change reach the disk is
-    /// the host driving [`Storage::begin_write`] afterwards.
+    /// Records a change. The host calls [`Storage::begin_write`] afterward to
+    /// start writing the new revision to disk.
     pub fn touch(&mut self) {
         self.revision += 1;
     }
@@ -179,16 +142,14 @@ impl Storage {
         Ok(())
     }
 
-    /// Whether memory is ahead of the disk.
+    /// Returns whether the store has changes to write to disk.
     pub fn is_dirty(&self) -> bool {
-        // A store with no file is never behind one: `flush` on `sessionStorage`
-        // resolves at once rather than waiting for a write that will not happen.
+        // An in-memory store has nothing to flush.
         self.persisted && self.revision > self.written
     }
 
-    /// Reads the file. A missing one is an empty store — a first run is not an
-    /// error. A malformed one is an error, because silently discarding a user's
-    /// settings is worse than refusing to start.
+    /// Reads the settings file. A missing file means an empty store, but
+    /// malformed data returns an error.
     pub fn load(&self) -> Result<serde_json::Map<String, Json>, String> {
         match std::fs::File::open(&self.path) {
             Ok(mut file) => {
@@ -224,10 +185,8 @@ impl Storage {
         }
     }
 
-    /// The next write to perform, if there is one and nothing is in flight.
-    ///
-    /// Encoding stays on this thread because it reads the cache, which does not
-    /// leave it; only the bytes travel.
+    /// Prepares a write if one is due and none is in progress. Encode on this
+    /// thread so only the bytes and file path need to leave it.
     pub fn begin_write(&mut self) -> Option<PendingWrite> {
         if self.in_flight.is_some() || !self.is_dirty() || self.failed == Some(self.revision) {
             return None;
@@ -243,17 +202,15 @@ impl Storage {
                     body,
                 })
             }
-            // Nothing has been read or written, so there is nothing to land.
-            // Marking it written stops a flush from waiting for a write that
-            // will never happen.
+            // No values have been loaded, so there's nothing to write. Mark
+            // this revision as written so `flush` needn't wait.
             Ok(None) => {
                 self.written = revision;
                 None
             }
             Err(error) => {
                 tracing::error!("{error}");
-                // Not retried: the same values would fail to encode again, and
-                // a waiter for this revision would hang for ever.
+                // Fail the waiters instead of retrying the same encoding.
                 self.written = revision;
                 self.stalled = self.settle_up_to(revision, &Err(error));
                 None
@@ -261,21 +218,17 @@ impl Storage {
         }
     }
 
-    /// Waiters an encode failure inside [`Storage::begin_write`] left to settle.
-    ///
-    /// That method has no room to return them — its return value is the write —
-    /// so they are parked here and collected by the same driver, one step later.
+    /// Collects the waiters left by an encoding error.
+    /// [`Storage::begin_write`] can return only a pending write, so the driver
+    /// collects these waiters separately.
     #[must_use = "the waiters have to be settled once the store is no longer borrowed"]
     pub fn take_stalled(&mut self) -> Vec<Wake> {
         std::mem::take(&mut self.stalled)
     }
 
-    /// Records the outcome of the write [`Storage::begin_write`] handed out.
-    ///
-    /// Returns the `flush` calls this write settles. They are returned rather
-    /// than called because settling one re-enters script, which may call
-    /// `localStorage.setItem` — and the store is borrowed for the length of this
-    /// method.
+    /// Records the result of the write from [`Storage::begin_write`] and
+    /// returns the `flush` callbacks to settle. Run them after releasing this
+    /// borrow because they can call back into `localStorage.setItem`.
     #[must_use = "the waiters have to be settled once the store is no longer borrowed"]
     pub fn finish_write(&mut self, revision: u64, result: Result<(), String>) -> Vec<Wake> {
         if self.in_flight == Some(revision) {
@@ -283,9 +236,8 @@ impl Storage {
         }
 
         if let Err(error) = &result {
-            // The revision did not land. Its waiters are settled with the
-            // failure rather than left pending, because the next write carries a
-            // higher revision and would never satisfy them.
+            // Report the error to anyone waiting for this revision or an
+            // earlier one. A later write might include further changes.
             tracing::error!("the store could not be written: {error}");
             self.failed = Some(revision);
         } else {
@@ -305,11 +257,9 @@ impl Storage {
         }
     }
 
-    /// Waits for everything written so far to reach the disk.
-    ///
-    /// Settles `settle` immediately when it already has. Returns it unused in
-    /// that case so the caller settles it outside the borrow, for the same
-    /// reason [`Storage::finish_write`] returns rather than calls.
+    /// Queues a callback for the current revision. If the store is already up
+    /// to date, return the callback for the caller to run after releasing this
+    /// borrow, as in [`Storage::finish_write`].
     #[must_use = "an already-satisfied waiter still has to be settled"]
     pub fn wait(&mut self, settle: Settle) -> Result<Option<Settle>, String> {
         if !self.is_dirty() && self.in_flight.is_none() {
@@ -397,11 +347,11 @@ fn store_too_large(path: &Path, size: u64) -> String {
     )
 }
 
-/// Writes to a temporary file and renames it over the target, so a crash
-/// mid-write leaves the previous settings intact rather than a truncated file.
+/// Writes a temporary file and renames it over the target. A crash during the
+/// write leaves the previous settings intact.
 ///
-/// A free function rather than a method: it runs on the background executor,
-/// where the store itself — which never leaves the main thread — cannot go.
+/// This function runs on the background executor while the store stays on the
+/// main thread.
 pub fn persist(path: &Path, body: Vec<u8>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -521,7 +471,7 @@ mod tests {
     fn store() -> Storage {
         let mut store = Storage::new(std::env::temp_dir().join("gpui-shell-store-test.json"));
         store.warm = Some(Ok(serde_json::Map::new()));
-        // Populates the cache, so `encode` has something to hand out.
+        // Populate the cache so `encode` has a value to write.
         store.values().expect("the warm read succeeds");
         store
     }
@@ -575,8 +525,8 @@ mod tests {
         assert_eq!(second.parent(), path.parent());
     }
 
-    /// The bug a `dirty` flag could not see: a change made *while* a write is on
-    /// its way has to be written after it.
+    /// A dirty flag alone can't distinguish a pending change from the revision
+    /// being written.
     #[test]
     fn a_mutation_during_a_write_is_written_by_the_next_one() {
         let mut store = store();
@@ -585,7 +535,7 @@ mod tests {
         let first = store.begin_write().expect("the first write");
         assert_eq!(first.revision(), 1);
 
-        // The user changes something else before the disk has answered.
+        // Make another change before the first write finishes.
         store.touch();
         assert!(
             store.begin_write().is_none(),
@@ -611,8 +561,8 @@ mod tests {
         assert!(store.begin_write().is_none());
     }
 
-    /// `flush` is a barrier, not a second writer: it resolves when the revision
-    /// it was called at reaches the disk.
+    /// `flush` waits for the current revision to reach disk instead of
+    /// starting a second write.
     #[test]
     fn flush_waits_for_the_write_in_flight_rather_than_racing_it() {
         let mut store = store();
@@ -645,8 +595,6 @@ mod tests {
         assert!(settle.is_some(), "nothing to wait for");
     }
 
-    /// A failed write must settle its waiters rather than leave them pending:
-    /// the next write carries a higher revision and would never satisfy them.
     #[test]
     fn a_failed_write_rejects_the_flush_that_was_waiting_for_it() {
         let mut store = store();
@@ -667,15 +615,14 @@ mod tests {
         }
         assert_eq!(settled.take(), Some(Err("disk is full".to_owned())));
 
-        // The revision never landed, so it remains dirty, but its automatic
-        // completion must not immediately drive the same failing write again.
+        // The failed revision stays dirty. Don't retry automatically.
         assert!(store.is_dirty());
         assert!(
             store.begin_write().is_none(),
             "the failed revision should park until new intent retries it"
         );
 
-        // A later mutation is new intent and carries a newer revision.
+        // Another change allows a new write.
         store.touch();
         assert_eq!(
             store
@@ -686,8 +633,7 @@ mod tests {
         );
     }
 
-    /// A write that is never started must release the queue, or every later one
-    /// waits behind a write that does not exist.
+    /// Abandoning a write must not block later writes.
     #[test]
     fn an_abandoned_write_releases_the_queue() {
         let mut store = store();

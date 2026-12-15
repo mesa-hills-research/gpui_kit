@@ -60,24 +60,23 @@ struct Transit {
     motion: NavMotion,
 }
 
-/// A stack of views, one visible at a time, with the pages popped off it
-/// kept for `forward`.
+/// A stack that shows one view at a time and retains popped pages for
+/// `forward`.
 ///
-/// This is SwiftUI's `NavigationStack`, Qt's `StackView` and WinUI's
-/// `Frame`: navigation between pages. Underneath it is a [`History`] of
-/// views from the root through the current page. A popped page becomes a
-/// forward entry until a push discards that forward branch, which is what
-/// WinUI's `BackStack` and `ForwardStack` do.
+/// The stack supports page navigation like SwiftUI's `NavigationStack`, Qt's
+/// `StackView`, and WinUI's `Frame`. A [`History`] tracks the views from the
+/// root to the current page. Popping a page adds it to the forward history.
+/// Pushing discards that branch, as with WinUI's `BackStack` and
+/// `ForwardStack`.
 ///
-/// The stack owns which view is current and the lifecycle of a change: after
-/// a push, pop or replace, the outgoing view stays mounted until the
-/// [`NavStack`]'s transition finishes, so the application can animate it.
-/// The views themselves, and what a transition looks like, belong to the
-/// application.
+/// The stack tracks the current view and manages transitions. After a push, pop,
+/// or replacement, the outgoing view stays mounted until the [`NavStack`]
+/// transition finishes so the application can animate it. The application
+/// supplies the views and defines the animation.
 ///
-/// `pop` keeps the root, as Qt's `StackView` and UIKit's navigation controller
-/// do; `clear` is the way to empty the stack. A back button is shown when
-/// `depth() > 1`, a forward button when `forward_views()` is not empty.
+/// As in Qt's `StackView` and UIKit's navigation controller, `pop` preserves
+/// the root. Use `clear` to empty the stack. Show a back button when `depth() >
+/// 1` and a forward button when `forward_views()` is nonempty.
 pub struct NavStackState {
     history: History<NavEntry>,
     transit: Option<Transit>,
@@ -131,8 +130,8 @@ impl NavStackState {
         self.history.entries().map(|entry| &entry.view)
     }
 
-    /// The views popped since the last push, nearest first: the one
-    /// `forward` would bring back is the first.
+    /// Returns the views popped since the last push. The first is the one
+    /// `forward` would restore.
     pub fn forward_views(&self) -> impl ExactSizeIterator<Item = &AnyView> {
         self.history.forward_entries().map(|entry| &entry.view)
     }
@@ -157,8 +156,7 @@ impl NavStackState {
     /// Pops the top view and returns it, starting a [`NavOperation::Pop`]
     /// transition to the view below. The view waits in `forward_views`.
     ///
-    /// The root is never popped: this returns `None` at a depth of one or
-    /// less.
+    /// Returns `None` at a depth of one or less so the root stays on the stack.
     pub fn pop(&mut self, motion: NavMotion, cx: &mut Context<Self>) -> Option<AnyView> {
         if self.depth() <= 1 {
             return None;
@@ -258,10 +256,10 @@ impl NavStackState {
         self.current().cloned().map(|view| (view, index))
     }
 
-    /// Records the change: `outgoing` stays mounted until its exit
-    /// transition finishes, or not at all for an immediate change. A change
-    /// already in transit is superseded, so at most one outgoing view is ever
-    /// mounted; the element reverses its presence from wherever it is.
+    /// Keeps `outgoing` mounted until the exit transition ends unless the
+    /// change is immediate. Each change replaces any transition in progress. At
+    /// most one outgoing view stays mounted, and its presence reverses from its
+    /// current value.
     fn finish(
         &mut self,
         outgoing: Option<(AnyView, usize)>,
@@ -285,10 +283,10 @@ type ItemRenderer = Rc<dyn Fn(NavPage, &mut Window, &mut App) -> AnyElement>;
 
 /// An unstyled host for a [`NavStackState`].
 ///
-/// The container is positioned so that the two views of a transition can
-/// overlap; each mounted view is handed to the `item` renderer as a
-/// [`NavPage`] that already fills the container. Everything else — size,
-/// clipping, background, and how a transition moves — is the application's.
+/// The container lets the two views overlap during a transition. The `item`
+/// renderer receives each mounted view as a [`NavPage`] that fills the
+/// container. The application controls the size, clipping, background, and
+/// transition motion.
 ///
 /// Without a `transition` the stack switches views immediately, as it also
 /// does under reduced motion.
@@ -312,15 +310,14 @@ impl NavStack {
         }
     }
 
-    /// The timing every push, pop and replace runs under.
+    /// The timing every push, pop, and replace runs under.
     pub fn transition(mut self, transition: Transition) -> Self {
         self.transition = Some(transition);
         self
     }
 
-    /// Renders each mounted view. The item is already positioned to fill the
-    /// container; refine it to move or fade the view by its phase and
-    /// progress, then return it.
+    /// Renders each mounted view. The item already fills the container. Use its
+    /// phase and progress to move or fade the view before returning it.
     pub fn item(
         mut self,
         render: impl Fn(NavPage, &mut Window, &mut App) -> AnyElement + 'static,
@@ -359,9 +356,8 @@ impl RenderOnce for NavStack {
                 .unwrap_or_else(|| Transition::new(Duration::ZERO))
         };
 
-        // The outgoing view's presence is the change's clock: its exit runs
-        // 1 → 0, reversing if the change is interrupted, and both pages of
-        // the change read their progress from it.
+        // Both pages take their progress from the outgoing view's presence. It
+        // runs from 1 to 0 on exit and reverses if interrupted.
         let change = transit.and_then(|transit| {
             let sample = Presence::new(page_id(&transit.outgoing), false)
                 .transition(transition.clone())
@@ -374,10 +370,9 @@ impl RenderOnce for NavStack {
             }
         });
 
-        // The current view's presence is sampled too, so a view brought back
-        // by `forward` or revealed by `pop` starts its next exit from present.
-        // With nothing changing it settles on the spot; the root does not
-        // animate in.
+        // Sample the current view too. A view restored by `forward` or revealed
+        // by `pop` should start its next exit fully present. Without a
+        // transition it settles immediately, so the root doesn't animate in.
         if let Some(current) = &current {
             let transition = if change.is_some() {
                 transition
@@ -408,8 +403,8 @@ impl RenderOnce for NavStack {
                         Some(transit.operation),
                         progress,
                     );
-                    // A pushed or replacing view paints over what it covers; a
-                    // popped view paints over what it reveals.
+                    // Paint a pushed or replacement view above the page it
+                    // covers and a popped view above the page it reveals.
                     match transit.operation {
                         NavOperation::Push | NavOperation::Replace => {
                             items.push(outgoing);
@@ -440,9 +435,8 @@ impl RenderOnce for NavStack {
                 Some(render) => render(item, window, cx),
                 None => item.into_any_element(),
             }))
-            // Neither page takes pointer input while the change runs: the
-            // outgoing one is on its way out, and the incoming one is not yet
-            // where it will be.
+            // Disable pointer input on both pages until the outgoing page
+            // leaves and the incoming page reaches its final position.
             .when(changing, |this| {
                 this.child(div().absolute().inset_0().occlude())
             })
@@ -455,11 +449,10 @@ fn page_id(view: &AnyView) -> ElementId {
 
 /// One mounted view of a [`NavStack`], handed to the item renderer.
 ///
-/// The item fills its container. Its readers describe where the view is in
-/// the change that is running, so the renderer can move it: `phase` says
-/// whether it is arriving, settled, or leaving; `operation` says which
-/// change; `progress` runs from `0.0` to `1.0` over the transition, already
-/// eased, and is shared by both views of one change.
+/// The item fills its container. The renderer can animate the view using
+/// `phase`, `operation`, and `progress`. The phase indicates whether the view is
+/// arriving, settled, or leaving. The operation identifies the change. Both
+/// views share the same eased progress from `0.0` to `1.0`.
 #[derive(IntoElement)]
 pub struct NavPage {
     base: Div,

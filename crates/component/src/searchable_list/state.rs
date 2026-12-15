@@ -9,11 +9,10 @@ use crate::{IndexPath, Size, list::ListState, searchable_list::adapter::Searchab
 
 use super::delegate::{SearchableListDelegate, SearchableListItem};
 
-/// Shared infrastructure for all searchable-list-based components (`SelectState`, `ComboBoxState`).
+/// Shared state for searchable lists in `SelectState` and `ComboboxState`.
 ///
-/// This struct is a plain nested value inside a GPUI entity — it has no entity context of its
-/// own and cannot call `cx.notify()` or `cx.emit()`. Callers are responsible for those after
-/// calling mutable methods.
+/// This value lives inside a GPUI entity and has no entity context of its own. After calling a
+/// mutable method, the caller must handle `cx.notify()` and `cx.emit()`.
 pub struct SearchableListState<D: SearchableListDelegate + 'static>
 where
     <D::Item as SearchableListItem>::Value: PartialEq + Clone,
@@ -153,16 +152,14 @@ where
     /// Drop the search query, if there is one, so that a value lookup resolves
     /// against every item rather than the filtered view.
     ///
-    /// A delegate's `position` answers for the list as it is currently
-    /// displayed, which is what a click or a keyboard cursor needs. Projecting
-    /// an authoritative value in from outside is not a position in that view:
-    /// the value's item may be filtered out, and dropping it would let whatever
-    /// the user last typed decide which values can be selected at all.
+    /// The delegate's `position` looks up an item in the visible list. That
+    /// works for clicks and keyboard navigation. An externally supplied value
+    /// may be hidden by the current filter. Looking it up in the filtered list
+    /// would let the last search decide which values the caller could select.
     ///
-    /// Search runs synchronously for a delegate holding its own items, so a
-    /// lookup right after this call sees the full set. One that fetches its
-    /// items cannot answer for a value it has not fetched, and this cannot make
-    /// it.
+    /// Delegates with local items run searches synchronously, so the next
+    /// lookup sees all items. Clearing the query cannot make a remote delegate
+    /// resolve a value it hasn't fetched.
     pub(crate) fn clear_query(&mut self, window: &mut Window, cx: &mut App) {
         self.list.update(cx, |list, cx| {
             if !list.query_input.read(cx).value().is_empty() {
@@ -173,7 +170,7 @@ where
 
     // MARK: Mutation (no cx — callers emit events and notify)
 
-    /// Add an index+item pair to the selection; no-op if already present.
+    /// Add the index and item to the selection unless already present.
     pub(crate) fn add_by_item(&mut self, index: IndexPath, item: D::Item) {
         if self.selection.iter().any(|(ix, _)| ix == &index) {
             return;
@@ -195,7 +192,7 @@ where
 
     /// Add a single index to the selection by looking up the item in the list.
     ///
-    /// Requires `cx` only to read the list entity; does not notify.
+    /// Uses `cx` only to read the list entity. Does not notify.
     pub fn add_selected_index(&mut self, index: IndexPath, cx: &App) -> bool {
         if self.selection.iter().any(|(ix, _)| ix == &index) {
             return false;

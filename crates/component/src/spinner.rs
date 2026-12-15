@@ -50,8 +50,8 @@ impl Spinner {
 
     /// Set the easing function.
     ///
-    /// The default is [`linear`], which turns at a constant speed. Any other
-    /// curve makes the spinner speed up and slow down once in each turn.
+    /// Defaults to [`linear`] for a constant speed. Other curves make the
+    /// spinner speed up and slow down once per turn.
     pub fn ease(mut self, easing: impl Fn(f32) -> f32 + 'static) -> Self {
         self.easing = Box::new(easing);
         self
@@ -67,9 +67,9 @@ impl Spinner {
 
     /// Draw at most `max_fps` frames a second.
     ///
-    /// The default is a frame for each frame the display shows, which is the
-    /// smoothest. A lower rate draws on a timer that does not line up with the
-    /// display, so some frames stay up longer than others.
+    /// By default the spinner draws at the display refresh rate for the
+    /// smoothest motion. Lower rates use a timer that runs out of sync with the
+    /// display, so some frames last longer than others.
     pub fn max_fps(mut self, max_fps: f32) -> Self {
         self.max_fps = Some(max_fps);
         self

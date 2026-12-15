@@ -1,9 +1,7 @@
-//! Text and dropdown-button surfaces.
+//! Bindings for text and dropdown buttons.
 //!
-//! What this adapter does *not* register, and why, is recorded once in
-//! `component-inventory.json`, which a test checks against the public exports.
-//! A prose list beside the source would be a second answer to the same
-//! question, and the one nothing checks.
+//! See `component-inventory.json` for components the adapter omits and why.
+//! The inventory test checks this list against the public exports.
 
 use gpui_shell::{ComponentRegistry, RegistryError};
 

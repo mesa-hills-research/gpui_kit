@@ -91,8 +91,8 @@ impl InputContextMenuCapabilities {
 
     /// Returns true if the user is allowed to change the text.
     ///
-    /// The items that write to the input (Cut, Paste, Code Actions) belong to
-    /// this, the reading ones (Copy, Go to Definition) do not.
+    /// Check this for commands that change the text (Cut, Paste, Code Actions),
+    /// not for commands that only read it (Copy, Go to Definition).
     pub fn is_editable(&self) -> bool {
         !self.disabled && !self.readonly
     }
@@ -125,8 +125,8 @@ impl InputContextMenuCapabilities {
         self.code_actions
     }
 
-    /// The byte offset the menu was opened at: the character a right-click
-    /// landed on, or the caret when the keyboard opened it.
+    /// Returns the byte offset of the right-clicked character or, for a menu
+    /// opened from the keyboard, the caret.
     pub fn opened_at(&self) -> Option<usize> {
         self.offset
     }

@@ -1,13 +1,11 @@
-//! One window, two languages, one ticking quote board.
+//! The same quote board rendered in Rust and JavaScript.
 //!
-//! The left panel is ordinary Rust built from `gpui-component`. The right panel
-//! is a `gpui-shell` script view whose JavaScript lives in
-//! `shell/crates/story/js/quotes/` and is read from disk when the story opens. A
-//! separate `shell/crates/story/js/motion/` view demonstrates native motion without
-//! becoming part of the quote-board performance comparison.
-//! Neither half owns the data: a single `Entity<Market>` does, and the script
-//! reaches it through the **`market` host module** this story registers before the
-//! script runtime starts.
+//! The left panel uses GPUI Kit components. The right panel runs the script in
+//! `shell/crates/story/js/quotes/`. The motion demo in `js/motion/` runs in a
+//! separate view so it adds no work to the quote list.
+//!
+//! Both panels read one `Entity<Market>`. The story registers the `market` host
+//! module before starting the runtime so the script can read and update it.
 //!
 //! ```text
 //!   Rust panel ──┐                                  ┌── main.js
@@ -20,38 +18,31 @@
 //!              cx.observe(...) ──▶ re-renders both halves
 //! ```
 //!
-//! # Why a quote board
+//! # Comparing renders and repaints
 //!
-//! Because it is the load that decides whether a scripting layer is viable. A
-//! feed arrives on its own, several times a second, while the window is already
-//! repainting for reasons of its own — and the question the runtime has to
-//! answer is which of those two frequencies the script pays for.
-//!
-//! The board ticks every 50 ms out of the box, and the counters under it show
-//! both numbers as live rates. Switch the feed to **Repaint only** and watch
-//! them come apart: frames keep climbing, script renders drop to zero, because
-//! nothing the script reads has changed and the description it already
-//! published is simply drawn again.
+//! By default the feed updates the whole board every 50 ms. The counters
+//! show how many frames GPUI draws and how often the script renders each
+//! second. Select **Repaint only** to redraw the last description without
+//! changing the data. Frames continue as the script render rate falls to zero.
 //!
 //! # Editing the script
 //!
-//! `js/quotes/` carries a generated `gpui-kit.d.ts` and a hand-written
-//! `market.d.ts`, so an editor knows what `import ... from "gpui-kit"` holds and
-//! what the `market` module answers. A misspelled style method, a colour token
-//! that does not exist, or a host module nobody registered is an error in the
-//! editor rather than an exception on the next tick. Regenerate the first after
-//! a runtime change:
+//! The story reads the script from disk on startup and when you press
+//! **Reload script**. You can edit JavaScript without rebuilding Rust.
+//!
+//! The shell generates `gpui-kit.d.ts` for editor completion and type checks.
+//! The story declares the `market` exports in `MARKET_TYPES` and checks them at
+//! registration. The standalone shell command below generates the runtime
+//! declarations without the story's host module:
 //!
 //! ```bash
 //! cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- types shell/crates/story/js/quotes
 //! ```
 //!
-//! Nothing but plain data crosses. `quotes()` returns an array of records;
-//! `watch(symbol)` takes a string and answers a boolean, or fails with a
-//! sentence the script sees as an exception. The script cannot hand Rust a
-//! callback and Rust cannot hand the script a handle. Theme tokens need no
-//! story-specific bridge: every render receives a live shell context and reads
-//! them through `cx.theme()`.
+//! Only plain data crosses the boundary. `quotes()` returns an array of records.
+//! `watch(symbol)` takes a string and returns a boolean or throws an exception.
+//! The script can't pass callbacks to Rust, and Rust can't pass entity handles
+//! back. Read theme tokens from `cx.theme()` during each render.
 
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
@@ -77,13 +68,12 @@ use gpui_shell::{
 
 use gpui_component_story::{Story, section};
 
-/// One instrument on the board. The only data either half of the window reads.
+/// One instrument on the quote board.
 #[derive(Clone)]
 struct Quote {
     symbol: SharedString,
     name: SharedString,
-    /// The session's opening price, so a change is a fact rather than a memory
-    /// of the previous frame.
+    /// Price changes are relative to the session open, not the previous frame.
     open: f32,
     last: f32,
     volume: u64,
@@ -103,9 +93,8 @@ impl Quote {
         }
     }
 
-    /// Up, down, or flat. Both halves colour from this rather than each deciding
-    /// what "unchanged" means, because the two panels sitting side by side is
-    /// the whole point of the story.
+    /// Returns 1 for a gain, -1 for a loss, and 0 for a flat price. Both
+    /// panels use the same threshold to choose the text color.
     fn direction(&self) -> i32 {
         match self.change() {
             change if change > 0.0005 => 1,
@@ -115,35 +104,21 @@ impl Quote {
     }
 }
 
-/// The shared state, owned by GPUI and reachable from both languages.
+/// The quote board shared by Rust and JavaScript.
 ///
-/// It is an `Entity` rather than a field on the story so the host module can
-/// hold it: a host function is a plain closure with no access to the story's
-/// `&mut self`, and an entity handle is the one way to reach host state from
-/// inside a script call and still notify observers afterwards.
+/// Host functions can't borrow the story directly. They capture a handle to
+/// this entity so they can update it and notify observers.
 pub struct Market {
     quotes: Vec<Quote>,
-    /// How many feed ticks have landed. The script paints it, which is what
-    /// makes "the script did not run" visible rather than merely asserted.
+    /// Number of feed ticks. The script displays the last count it read.
     ticks: u64,
-    /// Deterministic, so the board moves the same way on every run and a test
-    /// can assert on it. A real feed is not random either — it is just not ours.
+    /// A fixed seed makes the price sequence repeatable in tests.
     seed: u64,
 }
 
-/// The board. A watchlist-sized twenty rows, which is around three hundred
-/// description nodes once the cells and the wrappers are counted — a real
-/// description to rebuild, and still a panel a reader can take in at a glance.
-///
-/// There is no virtualization here yet, so a thousand-row board would be an
-/// honest measurement of something this runtime does not claim to do well. A
-/// watchlist is what it does claim.
-///
-/// US names first and only a handful of HK ones, because the board is read left
-/// to right and top to bottom by people who will recognize the first rows
-/// fastest. The mix is there at all so the symbol column has two shapes in it —
-/// a ticker and a numeric code — which is where a fixed-width column earns its
-/// keep.
+/// Ten rows of six cells each. The board rebuilds every row without
+/// virtualization, so it measures a watchlist rather than a large table.
+/// The fixed-width symbol column fits both US tickers and Hong Kong codes.
 const BOARD: [(&str, &str, f32); 10] = [
     ("AAPL.US", "Apple", 214.29),
     ("NVDA.US", "NVIDIA", 118.11),
@@ -176,27 +151,21 @@ impl Market {
         }
     }
 
-    /// One tick of the feed: every price moves a little, every volume grows.
-    ///
-    /// This is deliberately a *whole-board* update. A feed that moved one row
-    /// would let a future subtree memoization hide the cost this story exists to
-    /// show.
+    /// Updates prices and volumes across the whole board. Updating only one row
+    /// would let a subtree cache hide the cost of a full rebuild.
     fn tick(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
         for index in 0..self.quotes.len() {
             let drift = self.next_signed();
             let traded = self.next_unsigned() % 4_000;
             let quote = &mut self.quotes[index];
-            // Proportional, so a 400-dollar name and a 17-dollar one move by
-            // amounts that look alike on screen.
+            // Use proportional changes so the movements look similar across prices.
             quote.last = (quote.last * (1. + drift * 0.0012)).max(0.01);
             quote.volume = quote.volume.wrapping_add(traded);
         }
     }
 
-    /// xorshift64. A dependency-free generator is worth more here than a good
-    /// one: the board only has to move plausibly, and it has to move the same
-    /// way twice.
+    /// Generates a repeatable sequence with xorshift64 and no dependencies.
     fn next_unsigned(&mut self) -> u64 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
@@ -204,7 +173,7 @@ impl Market {
         self.seed
     }
 
-    /// Roughly -1.0 to 1.0.
+    /// Returns a value from -1.0 to 1.0.
     fn next_signed(&mut self) -> f32 {
         (self.next_unsigned() % 2_001) as f32 / 1_000. - 1.
     }
@@ -213,18 +182,15 @@ impl Market {
         self.quotes.iter().filter(|quote| quote.watched).count()
     }
 
-    /// Sets one row, for the Rust button, which already knows the value it
-    /// wants.
+    /// Sets the watch flag to the value supplied by the Rust button.
     fn set_watched(&mut self, symbol: &str, watched: bool) {
         if let Some(quote) = self.quotes.iter_mut().find(|quote| quote.symbol == symbol) {
             quote.watched = watched;
         }
     }
 
-    /// Flips one row, for the script, which asks by symbol only.
-    ///
-    /// An unknown symbol is the script's mistake, so it gets a sentence naming
-    /// what does exist rather than a silent no-op.
+    /// Toggles the watch flag for the symbol supplied by the script. Returns
+    /// the new flag or an error listing the known symbols.
     fn watch(&mut self, symbol: &str) -> Result<bool, HostError> {
         match self
             .quotes
@@ -249,8 +215,7 @@ impl Market {
         }
     }
 
-    /// Returns how many rows actually moved, so the script can report a no-op as
-    /// a no-op.
+    /// Returns the number of rows whose watch flag changed.
     fn watch_all(&mut self, watched: bool) -> usize {
         let mut changed = 0;
         for quote in &mut self.quotes {
@@ -262,18 +227,8 @@ impl Market {
         changed
     }
 
-    /// The board as it crosses the boundary: an array of records.
-    ///
-    /// The numbers are formatted here rather than in the script, so both halves
-    /// round the same way. A price that reads 372.40 on the left and 372.4 on
-    /// the right would make the comparison about formatting instead of about
-    /// rendering.
-    /// The board as plain owned data, for work that runs off the main thread.
-    ///
-    /// An asynchronous host function's future cannot reach the `App`, so
-    /// whatever it needs is copied out while the synchronous half still can.
-    /// This is that copy, and it is deliberately the smallest one that answers
-    /// the question rather than the whole board.
+    /// Copies just the symbols and percentage changes for the summary. The
+    /// background task owns this data because it can't access the app.
     fn movers(&self) -> Vec<(String, f32)> {
         self.quotes
             .iter()
@@ -281,6 +236,8 @@ impl Market {
             .collect()
     }
 
+    /// Returns the board as an array of records. Format the numbers in Rust
+    /// so both panels round prices and percentages the same way.
     fn to_host_value(&self) -> HostValue {
         HostValue::Array(
             self.quotes
@@ -303,8 +260,7 @@ impl Market {
     }
 }
 
-/// `1234567` as `1,234,567`. Both halves call it, for the same reason the prices
-/// are formatted in Rust.
+/// Formats volume for both panels, for example `1234567` as `1,234,567`.
 fn thousands(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
@@ -317,21 +273,13 @@ fn thousands(value: u64) -> String {
     out
 }
 
-/// What is driving the script view right now.
-///
-/// Two feeds rather than one, because they separate the two frequencies this
-/// runtime keeps apart. A **quotes** feed moves prices the script reads, so the
-/// script re-renders; a **repaint** feed only tells GPUI the view needs drawing
-/// again, which is what a hover, a scroll, a cursor blink or an animation does.
-///
-/// Run the second one and watch the readout: frames climb, script renders stay
-/// at zero. That is the architecture, live, rather than in a test.
+/// The feed controls whether GPUI updates the quotes or just redraws the
+/// view. A hover, scroll, cursor blink, or animation can also trigger a repaint
+/// without a change to the underlying data. Both intervals are in milliseconds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Feed {
     Idle,
-    /// Ticks the board, which invalidates the script view. The number is the
-    /// interval in milliseconds — a feed is described by how often it arrives,
-    /// not by a frequency nobody quotes.
+    /// Updates the board and invalidates the script view unless it's paused.
     Quotes(u64),
     /// Notifies the script view without changing anything it reads.
     Repaint(u64),
@@ -362,17 +310,11 @@ impl Feed {
     }
 }
 
-/// The board as one half last saw it.
+/// The board as it appeared when the Rust panel paused.
 ///
-/// Pausing works differently on the two sides, and the difference is worth
-/// seeing rather than hiding. The script half pauses by simply not being told
-/// its description is stale: it keeps drawing the snapshot it already published,
-/// which is a thing the runtime does for free. The Rust half has no snapshot —
-/// its render reads the entity every time — so pausing it means keeping a copy
-/// of what it read last.
-///
-/// That asymmetry is the argument. One side holds still because nobody
-/// invalidated it; the other holds still because somebody kept a copy.
+/// The Rust panel reads the entity on each render, so it needs a copy to
+/// keep displaying the same data. Pausing the script just stops invalidating
+/// its last description when prices change.
 #[derive(Clone)]
 struct Frozen {
     quotes: Vec<Quote>,
@@ -390,14 +332,10 @@ impl Frozen {
     }
 }
 
-/// The feed the story opens with.
-///
-/// Running rather than idle on purpose: a board that has to be switched on
-/// before it does anything is a board most readers will look at once, in its
-/// resting state, and conclude nothing from.
+/// The board starts with the quotes feed running.
 const OPENING_FEED: Feed = Feed::Quotes(50);
 
-/// The choices offered, in the order they answer the question.
+/// Feed options in display order.
 const FEEDS: [(&str, Feed); 4] = [
     ("feed-off", Feed::Idle),
     ("feed-quotes-50", Feed::Quotes(50)),
@@ -405,35 +343,27 @@ const FEEDS: [(&str, Feed); 4] = [
     ("feed-repaint-16", Feed::Repaint(16)),
 ];
 
-/// How often the readout re-reads the counters. One second, because the numbers
-/// it shows are rates and a rate over a shorter window is mostly noise.
+/// Sample once a second to smooth out short-term fluctuations in the rates.
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The entry file the script application directory must contain.
 #[cfg(test)]
 const ENTRY: &str = "main.js";
 
-/// Where the script lives.
-///
-/// Resolved against the crate rather than the process working directory, so
-/// `cargo run` finds it from anywhere — and so editing the file is enough to
-/// change the panel, with no rebuild.
+/// Resolves the script directory relative to this crate, regardless of the
+/// working directory.
 fn script_directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("js/quotes")
 }
 
-/// The independent native-motion laboratory. Keeping this separate from the
-/// quote app protects the side-by-side Rust-versus-JavaScript list benchmark.
+/// Returns the directory of the separate native motion demo.
 fn motion_script_directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("js/motion")
 }
 
-/// Grants the script the market module it may reach, and nothing else.
-///
-/// This is the whole extension surface: a script cannot load native code, so
-/// what the host registers here is exactly what it can call (design doc §17.6).
-/// Registering an empty set — the default — would leave `import … from
-/// "market"` failing with a message saying this host granted none.
+/// Exposes only the `market` host module to the story. Scripts can't load
+/// native code themselves. With the default empty registry, importing
+/// `market` fails (see §17.6 of `docs/gpui-shell.md`).
 fn install_host_modules(market: &Entity<Market>) {
     gpui_shell::export_module(market_module(market))
         .expect("`market` is free, and MARKET_TYPES describes what is registered");
@@ -451,10 +381,8 @@ fn market_module(market: &Entity<Market>) -> HostModule {
         .function("quotes", move |_| {
             with_app(|cx| read.read(cx).to_host_value())
         })
-        // Read separately from `quotes()` so the script can paint how many ticks
-        // it has actually seen. When the feed is only asking for repaints this
-        // number stops moving on screen, which is the counters' claim made
-        // visible in the panel itself.
+        // Read the tick count separately so the panel can show the last tick
+        // it rendered. Repaints alone leave that number unchanged.
         .function("ticks", move |_| {
             with_app(|cx| HostValue::from(ticks.read(cx).ticks as f64))
         })
@@ -463,28 +391,20 @@ fn market_module(market: &Entity<Market>) -> HostModule {
             with_app(|cx| {
                 flip.update(cx, |market, cx| {
                     let watched = market.watch(&symbol)?;
-                    // The notification is what keeps the two halves in step:
-                    // the story observes this entity and re-renders itself and
-                    // the script view together. It is delivered after this call
-                    // unwinds, so it cannot re-enter the script engine.
+                    // GPUI delivers the notification after the call returns.
+                    // Updating both panels then avoids re-entering the script engine.
                     cx.notify();
                     Ok(HostValue::from(watched))
                 })
             })?
         })
-        // The one asynchronous function on this module, and the reason it is
-        // here: a synchronous `function` would hold the thread that renders for
-        // as long as it ran. The feed keeps moving while this is in flight,
-        // which is the claim made visible rather than asserted.
+        // A synchronous summary would block rendering while the feed runs.
         .async_function("summary", move |_| {
-            // Synchronous half — on the main thread, so it may read the entity
-            // and take the executor the future will need.
+            // Read the entity and get the executor on the main thread.
             let (movers, executor) =
                 with_app(|cx| (summary.read(cx).movers(), cx.background_executor().clone()))?;
 
-            // Asynchronous half — on the background executor, with no `App` in
-            // reach. The delay stands in for the slow thing a real one would
-            // do; the work after it is ordinary Rust on owned data.
+            // Simulate slow work on the background executor using owned data.
             Ok(async move {
                 executor.timer(Duration::from_millis(900)).await;
                 Ok(summarise(movers))
@@ -504,13 +424,8 @@ fn market_module(market: &Entity<Market>) -> HostModule {
         })
 }
 
-/// The TypeScript face of the `market` module.
-///
-/// Beside the registration rather than in a `.d.ts` next to the script: a
-/// `.d.ts` would be a second file, in a second language, with nothing holding
-/// it to what this function registers. `export_module` checks this against the
-/// registry, so renaming a function on one side fails at start-up rather than
-/// completing in an editor and throwing at the call site.
+/// TypeScript declarations for the `market` module. At startup, `export_module`
+/// checks that the declared exports match the registered functions.
 const MARKET_TYPES: &str = r#"
 /** One row of the board, as it crosses the boundary. */
 export interface Quote {
@@ -553,10 +468,8 @@ export interface Summary {
 export function summary(): Promise<Summary>;
 "#;
 
-/// Turns the copied movers into the record the script paints.
-///
-/// A free function on owned data: it runs on the background executor, where
-/// there is no `App`, no window and no script engine.
+/// Builds the summary record on the background executor. It needs only the
+/// copied data, so it can run without the app, window, or script engine.
 fn summarise(movers: Vec<(String, f32)>) -> HostValue {
     let best = movers
         .iter()
@@ -583,12 +496,9 @@ fn summarise(movers: Vec<(String, f32)>) -> HostValue {
         .into()
 }
 
-/// Reaches the ambient `App` from inside a host call.
-///
-/// A host function receives arguments and nothing else; the host context it
-/// runs in comes from the shell's call scope, which is live for exactly as long
-/// as the script call that is on the stack. Outside one there is no honest
-/// answer, so this says so rather than reaching for a stale pointer.
+/// Borrows the current app for a host call. Host functions receive only their
+/// arguments, so the shell supplies the app through the active call scope.
+/// Returns an error outside a script call.
 fn with_app<R>(read: impl FnOnce(&mut App) -> R) -> Result<R, HostError> {
     gpui_shell::with_current_app(read).ok_or_else(|| {
         HostError::new("the board is only reachable while a script call is in progress")
@@ -598,42 +508,30 @@ fn with_app<R>(read: impl FnOnce(&mut App) -> R) -> Result<R, HostError> {
 pub struct ShellStory {
     focus_handle: FocusHandle,
     market: Entity<Market>,
-    /// Held for as long as the script view is mounted: the view renders through
-    /// it, and dropping it would tear the JavaScript context down underneath.
+    /// Keeps the JavaScript context alive while the views are mounted.
     runtime: Option<Rc<ShellRuntime>>,
-    /// Owns the quote application's policy and generation for as long as its
-    /// extracted script view is mounted in this story.
+    /// Owns the quote application's policy and generation while its view is mounted.
     script_root: Option<Entity<ShellRoot>>,
     script: Option<Entity<ScriptView>>,
-    /// A separate ScriptView, so native-motion activity cannot become quote
-    /// board work or pollute the performance counters readers compare.
+    /// Keeps the motion demo out of the quote board's render path.
     motion_root: Option<Entity<ShellRoot>>,
     motion: Option<Entity<ScriptView>>,
-    /// The hot-reload watcher for the script above.
-    ///
-    /// Held rather than detached, so the assignment below drops the previous
-    /// one: Reload script mounts a new view, and a detached watcher would go on
-    /// polling for the view it was started for.
+    /// Replacing the watcher on reload stops polling the old view. A detached
+    /// watcher would keep polling it.
     _script_watch: Option<Watcher>,
     _motion_watch: Option<Watcher>,
-    /// The last load failure, kept visible instead of thrown away — a story
-    /// that silently shows the previous script after a syntax error is worse
-    /// than one that says what broke.
+    /// Last load error to display even if the previous script is still loaded.
     script_error: Option<SharedString>,
     motion_error: Option<SharedString>,
     feed: Feed,
-    /// Bumped whenever the feed changes, so a loop started for an older feed
-    /// stops on its next tick instead of racing the new one.
+    /// Changing the generation stops the old feed loop on its next tick.
     feed_generation: u64,
-    /// The counters as of the last sample, and what the second before it added.
-    /// A rate is the difference of two readings; the runtime does not know what
-    /// a second is, and should not have to.
+    /// Last counter sample. The difference between samples gives the rate.
     sampled: RuntimeMetrics,
     rate: RuntimeMetrics,
-    /// Set while the Rust half is paused: what it was showing when it stopped.
+    /// Snapshot displayed while the Rust panel is paused.
     frozen: Option<Frozen>,
-    /// Set while the script half is paused, which simply means it is no longer
-    /// told that its description went stale.
+    /// Stops market changes from invalidating the script's description.
     script_paused: bool,
 }
 
@@ -658,24 +556,17 @@ impl ShellStory {
     }
 
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // `gpui_shell::init` is deliberately not called: it would install the
-        // shell's own palette over the Base tokens this gallery projects from
-        // its `gpui-component` theme, and the script has no need of them — it
-        // reads colors from the render's call-scoped `cx.theme()`. Nothing else in
-        // the runtime needs priming; the style reflection table builds itself on
-        // first use.
+        // Skip `gpui_shell::init` to preserve the Base tokens from the gallery's
+        // theme. The script reads them through `cx.theme()` on each render. The
+        // runtime builds its style reflection table on first use.
         let market = cx.new(|_| Market::open());
         install_host_modules(&market);
 
-        // The single place a change becomes two re-renders. Whoever moved the
-        // board — the feed, a Rust button or a script button — both halves are
-        // looking at the same entity, so both are told.
+        // The feed and both panels update the same entity.
         cx.observe(&market, |this, _, cx| {
             if let Some(script) = &this.script.clone().filter(|_| !this.script_paused) {
-                // `refresh`, not `notify`: the board is state the script reads
-                // over a native call, so its description is now stale. A bare
-                // notify would redraw the panel from the snapshot it already
-                // published — correct for a repaint, wrong here.
+                // The script reads the market through a host call. Use `refresh` to
+                // rerun it. A plain `notify` would redraw the previous snapshot.
                 script.update(cx, |view, cx| view.refresh(cx));
             }
             cx.notify();
@@ -716,11 +607,8 @@ impl ShellStory {
         story
     }
 
-    /// Re-reads the runtime counters once a second, forever.
-    ///
-    /// Separate from the feed on purpose: the readout has to keep working when
-    /// the feed is off, because "zero script renders while the window is busy"
-    /// is one of the readings worth seeing.
+    /// Samples the runtime once a second while the story is alive. Sampling
+    /// continues with the feed off so the counters still show repaints.
     fn sample_metrics(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -742,12 +630,8 @@ impl ShellStory {
         .detach();
     }
 
-    /// Switches the feed, and starts the loop that drives it.
-    ///
-    /// A baseline is taken here rather than accumulated, because the readout
-    /// answers "what is this feed costing", not "what has this window done since
-    /// it opened". A baseline and not a reset: the counters belong to the
-    /// runtime, and zeroing them would move them under anything else reading.
+    /// Switches feeds and starts a new loop unless the feed is off. Takes a
+    /// fresh baseline to measure this feed without resetting the shared counters.
     fn set_feed(&mut self, feed: Feed, cx: &mut Context<Self>) {
         self.feed_generation += 1;
         self.feed = feed;
@@ -791,11 +675,8 @@ impl ShellStory {
         cx.notify();
     }
 
-    /// Stops or restarts the script half.
-    ///
-    /// Resuming refreshes rather than waiting for the next tick, so the board
-    /// catches up the moment the button is released rather than showing stale
-    /// prices for another interval.
+    /// Pauses the script or refreshes it immediately on resume so it needn't
+    /// wait for the next tick.
     fn toggle_script(&mut self, cx: &mut Context<Self>) {
         self.script_paused = !self.script_paused;
         if !self.script_paused
@@ -806,33 +687,26 @@ impl ShellStory {
         cx.notify();
     }
 
-    /// One tick of whichever feed is running.
+    /// Advances the current feed by one tick.
     fn tick(&mut self, cx: &mut Context<Self>) {
         match self.feed {
             Feed::Idle => {}
-            // Moving the board notifies its observers, which invalidates the
-            // script view: the script has to run, because what it reads moved.
+            // The market observer refreshes the script when the board changes.
             Feed::Quotes(_) => self.market.update(cx, |market, cx| {
                 market.tick();
                 cx.notify();
             }),
-            // Nothing the script reads has changed, so this is a repaint and
-            // nothing more. The view materializes its existing snapshot and the
-            // VM is never entered.
+            // Repaint the current snapshot without entering the VM.
             Feed::Repaint(_) => {
                 if let Some(script) = &self.script {
-                    // A bare notify on purpose. This is exactly the case
-                    // `refresh` exists to be distinguished from.
                     script.update(cx, |_, cx| cx.notify());
                 }
             }
         }
     }
 
-    /// Re-reads the script from disk and swaps it into the live view.
-    ///
-    /// The entity survives, so the panel keeps its place in the window and the
-    /// board keeps its state: only what the script produced is replaced.
+    /// Loads the script from disk and replaces the root and view on success.
+    /// The market entity survives the reload, so prices and watch flags persist.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(runtime) = self.runtime.clone() else {
             return;
@@ -869,8 +743,8 @@ impl ShellStory {
         cx.notify();
     }
 
-    /// Loads the standalone motion ScriptView. It shares only the shell
-    /// runtime with the quote view; it does not read Market.
+    /// Loads the motion demo in a separate view. It shares the runtime with the
+    /// quote board but doesn't read the market.
     fn reload_motion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(runtime) = self.runtime.clone() else {
             return;
@@ -908,60 +782,34 @@ impl ShellStory {
     }
 }
 
-/// The column widths both halves lay out to.
-///
-/// Shared as constants because the two panels sit side by side and a reader is
-/// comparing them: a column that is 72 wide on the left and 70 on the right
-/// would make the comparison about alignment instead of about rendering.
-/// Column widths in **rems**, so the board scales with the window's text size
-/// instead of pinning itself to a pixel grid that only exists at the default
-/// zoom. `ui.js` carries the same numbers as `"…rem"` strings; the two panels
-/// have to agree at every size, not only at 100%.
-///
-/// The values are the exact conversions of what they used to be at a 16px root,
-/// so nothing moves for a reader who never changes the setting.
+/// Column widths in rems. Keep these in sync with `COLUMN` in `ui.js` so the
+/// panels stay aligned as the window's text size changes.
 const SYMBOL_COLUMN: f32 = 4.875;
 const PRICE_COLUMN: f32 = 4.25;
 const PERCENT_COLUMN: f32 = 4.125;
 const VOLUME_COLUMN: f32 = 5.125;
-/// The watched dot at the end of a row. The header carries an empty cell of the
-/// same width, because a trailing column the header does not know about pushes
-/// every caption out of line with the numbers under it.
+/// Width of the watch marker and its empty header cell. Both reserve the
+/// same space to keep column headings aligned.
 const WATCH_MARKER: f32 = 0.375;
 
-/// Row density, also shared with the script half.
-///
-/// A quote board is a dense surface — the reader is scanning a column of
-/// numbers, not reading paragraphs — so the rows sit close together and the
-/// separation comes from the alignment rather than from space. Twenty rows at
-/// this pitch is around 120px shorter than the comfortable spacing the rest of
-/// the gallery uses, which is the difference between a panel that fits on screen
-/// beside its Rust twin and one that does not.
+/// Match the compact row padding and gap in `ui.js`. Columns line up even
+/// when there's little space between rows.
 const ROW_PADDING: f32 = 0.125;
 const ROW_GAP: f32 = 0.125;
 
-/// The gap between the panel's parts — heading, header, rows, rule, actions.
-/// `SPACE.md` on the script side.
+/// Gap between the heading, header, rows, rule, and actions (`SPACE.md` in `ui.js`).
 const BLOCK_GAP: f32 = 0.75;
-/// Horizontal padding inside a row. `SPACE.sm` on the script side.
+/// Horizontal row padding (`SPACE.sm` in `ui.js`).
 const ROW_INSET: f32 = 0.5;
 
-/// The type scale, mirrored by `TYPE` in `ui.js`.
-///
-/// Spelled out in numbers on both sides rather than taken from either
-/// framework's named sizes, because `text_xs` here and `text_size(11)` there are
-/// not the same thing — and two boards set in different sizes are two boards of
-/// different heights, which is the one difference this story must not have.
+/// Match `TYPE` in `ui.js`. Named sizes differ between the two frameworks and
+/// would give the boards different heights.
 const TITLE_SIZE: f32 = 0.8125;
 const BODY_SIZE: f32 = 0.6875;
 const LINE_HEIGHT: f32 = 1.4;
 
 impl ShellStory {
-    /// The board, laid out exactly as `main.js` lays out its own.
-    ///
-    /// Same blocks in the same order at the same gaps, so the two panels are the
-    /// same height and a reader comparing them is comparing the rendering rather
-    /// than the composition.
+    /// Lays out the Rust board with the same sections and gaps as `main.js`.
     fn rust_panel(
         &self,
         quotes: &[Quote],
@@ -1020,9 +868,7 @@ impl ShellStory {
             .items_center()
             .justify_between()
             .gap(rems(ROW_INSET))
-            // The heading already carries "N / M watched"; repeating the count
-            // here spent a line on a fact the reader had. The empty case is
-            // worth keeping — it is the one state the heading does not explain.
+            // The heading shows the count. Only the empty watchlist needs a message.
             .child(muted(
                 if watched == 0 {
                     "Nothing on the watchlist"
@@ -1034,10 +880,7 @@ impl ShellStory {
             .child(
                 h_flex()
                     .gap(rems(0.25))
-                    // Outline, not primary. Both are ordinary toolbar commands
-                    // — neither is the action this panel exists to submit — and
-                    // spending the one emphasis a surface has on "Watch all"
-                    // leaves nothing to say when something actually is primary.
+                    // Neither toolbar action takes priority, so outline both.
                     .child(
                         Button::new("watch-all")
                             .xsmall()
@@ -1097,14 +940,8 @@ impl ShellStory {
         let watched = quote.watched;
         let moved = direction_color(quote.direction(), cx);
 
-        // `gpui_kit::base::Button`, which is what the script half gets — and for the
-        // same two reasons. A row you can Tab to compared against a row you
-        // cannot is not a comparison of two renderers, it is a comparison of one
-        // of them against something that is not a control. And Base ships
-        // behavior with no appearance, so both halves are drawing the row rather
-        // than one of them inheriting a control's height and padding: the
-        // component Button imposes `h_8`, which made these rows twice as tall as
-        // the script's for no reason a reader could see.
+        // Use the same Base button as the script. Both rows support keyboard
+        // navigation, and neither inherits the component button's height or padding.
         BaseButton::new(SharedString::from(format!("quote-{symbol}")))
             .accessibility_label(format!("Watch {}", quote.name))
             .hover(|mut style| {
@@ -1168,10 +1005,7 @@ impl ShellStory {
             )
     }
 
-    /// The two counters, side by side, with what they mean underneath.
-    ///
-    /// Rates rather than totals: a total answers "how much work has this window
-    /// ever done", and the question here is "what is this costing right now".
+    /// Shows the current rates rather than totals since the window opened.
     fn readout(&self, cx: &Context<Self>) -> impl IntoElement {
         let script = self.rate.script_renders();
         let frames = self.rate.materializations();
@@ -1186,9 +1020,8 @@ impl ShellStory {
                     .child(reading(
                         "Script renders",
                         format!("{script}/s"),
-                        // Split, because the whole pass is not JavaScript: the
-                        // host answering `quotes()` is in there too, and
-                        // charging it to the script would flatter the runtime.
+                        // Separate JavaScript time from time spent in host calls
+                        // like `quotes()`.
                         format!(
                             "{:.2} ms describing · {:.2} ms in host calls",
                             millis(self.rate.mean_script_only()),
@@ -1300,11 +1133,8 @@ impl ShellStory {
     }
 }
 
-/// Pause or resume one half.
-///
-/// The label carries the state, so the button does not also wear a selected
-/// style: a control that says "Resume" is already telling you it is paused, and
-/// styling it as well spends emphasis on something the word has covered.
+/// Pauses or resumes one panel. The label already indicates the state,
+/// so the button doesn't need a selected style.
 fn pause_button(
     id: &'static str,
     paused: bool,
@@ -1317,7 +1147,7 @@ fn pause_button(
         .on_click(on_click)
 }
 
-/// The three type roles, mirroring `title`, `label` and `muted` in `ui.js`.
+/// Matches the title, label, and muted text styles in `ui.js`.
 fn title(value: impl Into<SharedString>, cx: &Context<ShellStory>) -> Label {
     Label::new(value)
         .text_size(rems(TITLE_SIZE))
@@ -1340,13 +1170,13 @@ fn muted(value: impl Into<SharedString>, cx: &Context<ShellStory>) -> Label {
         .text_color(cx.theme().muted_foreground)
 }
 
-/// The hairline between the rows and the actions under them.
+/// Draws a one-pixel rule between the rows and the actions.
 fn rule(cx: &Context<ShellStory>) -> impl IntoElement {
     div().w_full().h(px(1.)).flex_none().bg(cx.theme().border)
 }
 
-/// Up is `success`, down is `danger`, flat is ordinary text. Both halves ask
-/// this question of the same theme, which is why the two panels agree.
+/// Uses the Rust theme's success, danger, and foreground colors for gains,
+/// losses, and flat prices. The script defines its own green for gains.
 fn direction_color(direction: i32, cx: &Context<ShellStory>) -> Hsla {
     match direction {
         1 => cx.theme().success,
@@ -1355,10 +1185,8 @@ fn direction_color(direction: i32, cx: &Context<ShellStory>) -> Hsla {
     }
 }
 
-/// The native modules this story installed capture its `Entity<Market>`, and the
-/// registry they live in is process-wide. Leaving them there would keep the
-/// entity alive after the story is gone — which GPUI reports as a leaked handle,
-/// and which is exactly the shape of leak a plugin host would hit on unload.
+/// The thread-local registry holds closures that capture the market entity.
+/// Clear it when the story closes or GPUI will report a leaked handle.
 impl Drop for ShellStory {
     fn drop(&mut self) {
         gpui_shell::clear_exported_modules();
@@ -1373,9 +1201,8 @@ impl Focusable for ShellStory {
 
 impl Render for ShellStory {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // What the Rust half draws: the live board, or the copy it kept when it
-        // was paused. The script half needs no equivalent here — it is holding
-        // its own published description.
+        // Only the Rust panel needs a copy. The paused script keeps its last
+        // published description.
         let shown = match &self.frozen {
             Some(frozen) => frozen.clone(),
             None => Frozen::capture(self.market.read(cx)),
@@ -1434,11 +1261,7 @@ impl Render for ShellStory {
                         "A script render and a GPUI frame are not the same event. Change the feed \
                          and watch the two counters come apart.",
                     )
-                    // A segmented control, because this is one setting with
-                    // four values rather than four commands. Swapping `primary`
-                    // onto whichever button was current said "this is the action
-                    // to take" where it meant "this is the one in force" — two
-                    // different things wearing one style.
+                    // The four segments are choices for one setting, not four commands.
                     .sub_title(
                         div().min_w_0().flex_1().max_w(rems(32.)).child(
                             TabBar::new("feed")
@@ -1511,11 +1334,8 @@ impl Render for ShellStory {
     }
 }
 
-/// One counter: what it is, the number, and what the number means.
-///
-/// The number is the focal point and gets the size; the label above it and the
-/// detail below it are both quiet, because a reader glancing at this is
-/// comparing two figures, not reading three lines.
+/// Displays a counter between its label and explanation. Keep the number
+/// prominent so readers can compare rates at a glance.
 fn reading(
     caption: &'static str,
     value: String,
@@ -1541,12 +1361,9 @@ fn millis(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
-/// How often a rebuild described the shape it replaced, in words.
-///
-/// The counter behind it is a measurement rather than a feature: nothing skips
-/// work when a shape repeats. It is here because this story is the one place a
-/// script runs against a live feed, and the rate this line reports is the
-/// ceiling a template cache could reach — see §20.7 of `docs/gpui-shell.md`.
+/// Reports how often a rebuild produced the same structure as the previous
+/// one. This rate bounds the potential hit rate of a template cache. The
+/// counter itself skips no work (see §20.7 of `docs/gpui-shell.md`).
 fn shape_repeats(rate: &RuntimeMetrics) -> String {
     let compared = rate.structure_repeats() + rate.structure_changes();
     match rate.structure_repeat_rate() {
@@ -1560,9 +1377,8 @@ fn shape_repeats(rate: &RuntimeMetrics) -> String {
     }
 }
 
-/// One line of the boundary summary: the call on the left, what it does on the
-/// right. Two columns rather than a sentence, because the reader is scanning
-/// for a name, not reading prose.
+/// Pairs a host call with its description. Align the names in one column
+/// so they're easy to scan.
 fn boundary_line(
     call: &'static str,
     detail: &'static str,
@@ -1584,7 +1400,7 @@ fn boundary_line(
 mod tests {
     use std::ops::Deref as _;
 
-    // The glob also carries GPUI's `test` attribute; keep the built-in one for `#[test]`.
+    // Keep the built-in `#[test]` in scope because the glob imports GPUI's macro too.
     use core::prelude::v1::test;
     use gpui_kit::*;
 
@@ -1600,13 +1416,8 @@ mod tests {
         }
     }
 
-    /// The work an asynchronous host function does after it leaves the main
-    /// thread.
-    ///
-    /// A plain function on owned data, and tested as one — which is the point
-    /// of the split: everything the future needs was copied out while the
-    /// synchronous half still had the `App`, so what remains has no context to
-    /// stand up and can be checked directly.
+    /// The background task needs only the data copied on the main thread, so
+    /// we can test it without setting up an app.
     #[test]
     fn the_summary_names_the_session_extremes() {
         let value = summarise(vec![
@@ -1629,7 +1440,7 @@ mod tests {
         assert_eq!(field("average_percent"), "+0.00%");
     }
 
-    /// An empty board is answered, not divided by zero.
+    /// Checks the empty board case to guard against division by zero.
     #[test]
     fn the_summary_of_an_empty_board_is_still_a_record() {
         let value = summarise(Vec::new());
@@ -1639,13 +1450,9 @@ mod tests {
         );
     }
 
-    /// Story-specific host access is only for market data. Theme tokens are
-    /// supplied by gpui-shell's live call context, so the host must not keep a
-    /// second theme projection registered beside it.
-    ///
-    /// `validate` is part of the assertion: it is what checks `MARKET_TYPES`
-    /// against the functions actually registered, so a rename on either side
-    /// fails here rather than in an editor.
+    /// Only the market needs a host module. Theme tokens come from the live
+    /// call context. Validation catches mismatches between `MARKET_TYPES` and
+    /// the registered function names.
     #[gpui_kit::test]
     fn story_host_registry_only_grants_market(cx: &mut TestAppContext) {
         let market = cx.new(|_| Market::open());
@@ -1656,9 +1463,8 @@ mod tests {
             module.function_names(),
             vec!["quotes", "summary", "ticks", "watch", "watch_all"]
         );
-        // Only the slow one answers with a promise. Asserted rather than
-        // assumed, because the script `await`s exactly this one and the
-        // generated binding differs by it.
+        // The script awaits only the summary. Its generated declaration must
+        // return a promise.
         assert!(
             module.is_async("summary"),
             "main.js awaits summary(), and the generated binding differs by this"
@@ -1671,16 +1477,11 @@ mod tests {
             .expect("the declared types match the registered functions");
     }
 
-    /// The claim the counters under the panels make, checked without a person
-    /// having to watch two numbers.
-    ///
-    /// It is worth an end-to-end test rather than a unit one because it spans
-    /// every part that has to agree: the entity, the host module, the script's
-    /// `ticks()` call, and the difference between `refresh` and `notify`.
+    /// Checks the path from the market entity through the host module to
+    /// `ticks()`. A refresh reruns the script, but a repaint alone must not.
     #[gpui_kit::test]
     fn a_quote_tick_re_runs_the_script_and_a_repaint_does_not(cx: &mut TestAppContext) {
-        // The story reads shell theme tokens through `cx.theme()`, so
-        // the theme has to exist before the script's first render.
+        // The first render already reads `cx.theme()`.
         cx.update(gpui_kit::init);
         let window = cx.add_window(|window, cx| ShellStory::new(window, cx));
         let story = cx.update(|cx| window.entity(cx)).expect("the story");
@@ -1705,8 +1506,7 @@ mod tests {
 
         let baseline = runtime.read_metrics().script_renders();
 
-        // A quote tick moves prices the script reads, so the description is
-        // stale and has to be rebuilt.
+        // A quote tick invalidates the description.
         tick(&mut context, &story, Feed::Quotes(50));
         draw(&mut context, &script);
         assert_eq!(
@@ -1716,7 +1516,7 @@ mod tests {
         );
         assert!(description(&mut context, &script).contains("tick 1"));
 
-        // A repaint tick changes nothing the script can see.
+        // Repaints leave the script's inputs unchanged.
         for _ in 0..8 {
             tick(&mut context, &story, Feed::Repaint(16));
             draw(&mut context, &script);
@@ -1732,19 +1532,12 @@ mod tests {
         );
     }
 
-    /// How often a quote tick rebuilds the shape it replaced, on the story's
-    /// own script rather than on a panel written to flatter the question.
+    /// Checks whether price changes usually preserve the structure of the
+    /// board's ten six-cell rows. A high repeat rate is a prerequisite for
+    /// the template cache discussed in §20.7 of `docs/gpui-shell.md`.
     ///
-    /// This is §20.7's first experiment: a template cache is worth designing
-    /// only if a dirty render usually produces the structure the previous one
-    /// produced. The board here is twenty rows of six cells fed by a live
-    /// market entity, which is the workload the chapter's numbers come from.
-    ///
-    /// The bound is deliberately loose. The exact rate depends on what the feed
-    /// does — a watched flag flipping genuinely is a different shape — and
-    /// pinning it would turn an unrelated change to the script into a failure.
-    /// What the test defends is the claim: a moving price is a value, not a
-    /// structure.
+    /// The threshold allows some variation. A change to a watch flag, for
+    /// example, can change the structure rather than just the values.
     #[gpui_kit::test]
     fn a_quote_feed_mostly_repeats_the_panel_s_shape(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
@@ -1783,9 +1576,8 @@ mod tests {
         );
     }
 
-    /// Pausing one half must not pause the other, and the two mechanisms are
-    /// genuinely different: the script half stops because nothing invalidates
-    /// it, the Rust half because the story keeps a copy.
+    /// Checks that each panel can pause independently. Rust freezes a copy,
+    /// while the script stops receiving invalidations from the market.
     #[gpui_kit::test]
     fn each_half_pauses_on_its_own(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
@@ -1801,8 +1593,7 @@ mod tests {
         });
         draw(&mut context, &script);
 
-        // Paused script: the feed keeps running and the board keeps its
-        // description, so the VM is never entered.
+        // While the script is paused, the feed runs without entering the VM.
         story.update(&mut context, |story, cx| story.toggle_script(cx));
         let baseline = runtime.read_metrics().script_renders();
         for _ in 0..8 {
@@ -1816,14 +1607,13 @@ mod tests {
         );
         assert!(description(&mut context, &script).contains("tick 0"));
 
-        // The Rust half was never paused, so it is looking at the live board.
+        // The Rust panel still reads the live board.
         story.read_with(&mut context, |story, cx| {
             assert!(story.frozen.is_none());
             assert_eq!(story.market.read(cx).ticks, 8);
         });
 
-        // Resuming catches the script up on the spot rather than at the next
-        // tick.
+        // Resuming must catch up before the next tick.
         story.update(&mut context, |story, cx| story.toggle_script(cx));
         draw(&mut context, &script);
         assert!(
@@ -1831,7 +1621,7 @@ mod tests {
             "resuming must refresh rather than wait for the feed"
         );
 
-        // Paused Rust: the copy stops moving while the board underneath does not.
+        // The paused Rust panel keeps its copy while the feed updates the market.
         story.update(&mut context, |story, cx| story.toggle_rust(cx));
         let frozen_at = story
             .read_with(&mut context, |story, _| story.frozen.clone())
@@ -1850,8 +1640,7 @@ mod tests {
         });
     }
 
-    /// The board moves the same way twice, so the panel a reader sees on one run
-    /// is the panel they saw on the last one.
+    /// Checks that two runs produce the same sequence of prices.
     #[gpui_kit::test]
     fn the_feed_is_deterministic(_: &mut TestAppContext) {
         let mut first = Market::open();
@@ -1875,9 +1664,8 @@ mod tests {
         );
     }
 
-    /// The performance board must stay a pure quote-list workload, while motion
-    /// is its own runnable script resource. Numeric targets are essential:
-    /// shell materialization only samples pixel lengths for native motion.
+    /// Keeps the motion demo separate from the quote list. Native motion
+    /// requires numeric pixel targets for animated lengths.
     #[test]
     fn quote_and_motion_scripts_keep_their_contracts_separate() {
         let quote_source = std::fs::read_to_string(script_directory().join(ENTRY))
@@ -1978,9 +1766,8 @@ mod tests {
         );
     }
 
-    /// The motion lab has its own loaded object, rather than being extra work
-    /// inside the quote board. A pointer event retargets it, then GPUI samples
-    /// native animation frames without returning to QuickJS.
+    /// Checks that a pointer event changes the motion target in its own view.
+    /// GPUI then animates the card without re-entering QuickJS.
     #[gpui_kit::test]
     fn standalone_motion_view_retargets_native_frames(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
@@ -2001,9 +1788,9 @@ mod tests {
             )
         });
 
-        // Mount this view as a real window root. `VisualTestContext::draw` is
-        // sufficient for snapshots, but intentionally does not install mouse
-        // hitboxes; this path proves the actual GPUI event dispatch instead.
+        // Mount the view as a window root to test GPUI mouse dispatch.
+        // `VisualTestContext::draw` can capture a snapshot but doesn't install
+        // mouse hitboxes.
         let motion_root = motion.clone();
         let (_, context) = cx.add_window_view(move |_, _| ScriptRoot { view: motion_root });
         context.update(|window, cx| window.draw(cx).clear(cx));
@@ -2014,8 +1801,8 @@ mod tests {
         assert!(description(context, &motion).contains("Live"));
 
         let baseline = runtime.read_metrics().script_renders();
-        // This lands on the independent 32px Run action after the segmented
-        // policy choice, through GPUI hit testing rather than callback access.
+        // Click the 36 px Run motion button after the policy selector through
+        // GPUI hit testing, without calling the handler directly.
         context.simulate_click(point(px(270.), px(64.)), Modifiers::default());
         context.update(|window, cx| window.draw(cx).clear(cx));
         assert!(description(context, &motion).contains("Send back"));
@@ -2037,9 +1824,8 @@ mod tests {
         );
     }
 
-    /// Choosing the interpolation policy is not itself an animation command.
-    /// The selected segment remains an ordinary interactive control, while the
-    /// independent Run action is the only thing that changes the card target.
+    /// Selecting a policy must leave the card in place. The selected segment
+    /// stays interactive, and only the Run motion button changes the target.
     #[gpui_kit::test]
     fn selecting_a_motion_policy_does_not_run_the_motion(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
@@ -2089,7 +1875,7 @@ mod tests {
         );
     }
 
-    /// The published description, read without entering the VM.
+    /// Reads the published description without entering the VM.
     fn description(context: &mut VisualTestContext, script: &Entity<ScriptView>) -> String {
         context.update(|_, cx| {
             script

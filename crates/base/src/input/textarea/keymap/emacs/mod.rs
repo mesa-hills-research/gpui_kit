@@ -1,26 +1,26 @@
 //! Emacs keys.
 //!
-//! Control and Meta carry the commands. Meta is Alt on Windows and Linux and
-//! Option on macOS, where Cmd keeps the system's shortcuts for the clipboard,
-//! history and Select All, and Cmd-Left and Cmd-Right go to the ends of the
-//! line. Escape followed by a key is Meta with that key.
+//! Commands use Control and Meta. Use Alt for Meta on Windows and Linux or
+//! Option on macOS. Escape followed by a key has the same effect as Meta with
+//! that key.
 //!
-//! The scheme keeps an [`EmacsState`] per textarea: the mark, the kill ring
-//! and the prefix argument being typed. Each key runs one of the actions
-//! below, which reads the state as it starts. The commands are grouped by
-//! area:
+//! On macOS, Cmd retains the system shortcuts for the clipboard, history, and
+//! Select All. Cmd-Left and Cmd-Right move to the start and end of the line.
 //!
-//! - this module: the table, the mark and the region, the prefix argument and
+//! Each textarea has an [`EmacsState`] that tracks the mark, kill ring, and
+//! prefix argument being entered. Each key invokes an action that reads this
+//! state at the start of the command. The commands are grouped by area:
+//!
+//! - this module: the table, the mark and the region, the prefix argument, and
 //!   search.
-//! - `motion`: moving, which extends the region while the mark is active.
+//! - `motion`: movement. Moving while the mark is active extends the region.
 //! - `kill`: the kill ring, killing and yanking, and the system clipboard.
-//! - `edit`: deleting, transposing, case and lines.
+//! - `edit`: deleting, transposing, case, and lines.
 //!
-//! Some commands depend on the one before: consecutive kills join into one
-//! entry of the kill ring, and Meta-Y only follows a yank. A command records
-//! what it did with a [`Fingerprint`] of the text and the selections, so a
-//! click or an edit in between breaks the chain. A prefix argument applies to
-//! the next command the same way.
+//! Consecutive kills share one kill ring entry. Meta-Y can only follow a
+//! yank. Each command records a [`Fingerprint`] of the text and selections so
+//! an intervening click or edit breaks the sequence. The same rule determines
+//! whether a prefix argument applies to the next command.
 
 mod edit;
 mod kill;
@@ -153,8 +153,8 @@ pub(crate) struct DigitArgument {
     pub(crate) digit: u8,
 }
 
-/// Bind `key` with Meta: Alt, or Option on macOS, and Escape followed by the
-/// key.
+/// Bind `key` with Meta (Alt, or Option on macOS) and also as Escape followed
+/// by `key`.
 fn meta<A: Action + Clone>(bindings: &mut Vec<KeyBinding>, key: &str, action: A, context: &str) {
     bindings.push(bind(&format!("alt-{key}"), action.clone(), context));
     bindings.push(bind(&format!("escape {key}"), action, context));
@@ -165,7 +165,7 @@ pub(super) fn bindings(platform: KeymapPlatform) -> Vec<KeyBinding> {
     let cx = Keymap::Emacs.context();
     let mut bindings = common::bindings(platform, cx);
 
-    // Control keys, and the arrows, Home, End and the page keys, which extend
+    // Control keys, and the arrows, Home, End, and the page keys, which extend
     // the region as Emacs's motions do.
     bindings.extend([
         bind("ctrl-f", ForwardChar, cx),
@@ -270,8 +270,8 @@ const MARK_RING_MAX: usize = 16;
 /// The largest prefix argument.
 const MAX_COUNT: i64 = 100_000;
 
-/// What Emacs keeps for one textarea: the mark and the mark ring, the kill
-/// ring and the prefix argument being typed.
+/// The mark, mark ring, kill ring, and pending prefix argument for one
+/// textarea.
 ///
 /// Reach it with [`TextareaState::keymap_state`].
 #[derive(Debug, Default)]
@@ -368,7 +368,8 @@ struct LastCommand {
     fingerprint: Fingerprint,
 }
 
-/// A prefix argument: C-u pressed `universal` times, then digits or a minus.
+/// Prefix argument formed by pressing C-u `universal` times and then typing
+/// digits or a minus sign.
 #[derive(Clone, Debug)]
 struct Prefix {
     universal: u32,
@@ -400,8 +401,8 @@ impl Prefix {
         if self.negative { -count } else { count }
     }
 
-    /// C-u on its own, which some commands read as a flag: C-u C-Space jumps
-    /// to the mark, C-u C-y leaves the caret before the text.
+    /// Some commands treat C-u alone as a flag. C-u C-Space jumps to the mark
+    /// and C-u C-y leaves the caret before the inserted text.
     fn is_plain(&self) -> bool {
         self.universal > 0 && self.digits.is_none() && !self.negative
     }
@@ -421,8 +422,8 @@ impl Prefix {
     }
 }
 
-/// What a command reads as it starts: its prefix argument and what the
-/// command before it left.
+/// A command starts with its prefix argument and the state left by the previous
+/// command.
 struct Invocation {
     prefix: Option<Prefix>,
     last: Option<Last>,
@@ -486,8 +487,8 @@ fn region_active(state: &TextareaState) -> bool {
     emacs.mark_active && emacs.mark == Some(anchor)
 }
 
-/// The region: the selections, or the text between the caret and the mark
-/// when nothing is selected.
+/// The region consists of the selections. If there are none, it runs between
+/// the caret and the mark.
 fn region(state: &TextareaState) -> Vec<Range<usize>> {
     let mut selected: Vec<Range<usize>> = state
         .selections

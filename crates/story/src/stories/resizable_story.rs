@@ -216,10 +216,10 @@ impl Render for ResizableStory {
                             ),
                     ),
             )
-            // Programmatic resize: drive panel sizes via
-            // `ResizableState::resize_panel(ix, size, window, cx)`. Buttons
-            // mutate the shared state; subscribers (none here) would observe
-            // a `ResizablePanelEvent::Resized` just like a drag-finish.
+            // The buttons change the shared state with
+            // `ResizableState::resize_panel(ix, size, window, cx)`. This emits
+            // `ResizablePanelEvent::Resized` just like the end of a drag. This
+            // example has no subscribers.
             .child(
                 section("Programmatic Resize")
                     .description("Panel sizes can be changed by actions as well as dragging.")

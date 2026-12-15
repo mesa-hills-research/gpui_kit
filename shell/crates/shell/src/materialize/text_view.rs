@@ -1,5 +1,6 @@
-//! Fetch document images with the creating script's policy. GPUI owns asynchronous
-//! loading, caching and completion notifications; the document owns their lifetime.
+//! Loads document images under the policy of the script that created the
+//! document. GPUI handles asynchronous loading, caching, and notifications.
+//! The document controls the lifetime of the images.
 
 use std::{
     collections::HashSet,
@@ -33,8 +34,9 @@ pub(super) fn with_policy(view: TextView, policy: Rc<Policy>) -> impl IntoElemen
     PolicyTextView { view, policy }
 }
 
-/// CLI check constructs elements without drawing. Only layout may initialize
-/// the keyed image owner; GPUI's Asset still owns all loading and notifications.
+/// The CLI check builds elements without drawing them. Initialize the keyed
+/// image owner only during layout and leave loading and notifications to the
+/// GPUI asset.
 struct PolicyTextView {
     view: TextView,
     policy: Rc<Policy>,
@@ -238,7 +240,8 @@ async fn request_image(
                     "TextView image HTTPS downgrade refused".into(),
                 ));
             }
-            // The next iteration re-authorizes scheme, host, port, GET and path.
+            // Check the new URL's scheme, host, port, GET permission, and path
+            // on the next iteration.
             url = next;
             continue;
         }
@@ -292,10 +295,10 @@ fn decode_image(bytes: Vec<u8>, renderer: SvgRenderer) -> ImageResult {
     Ok(Arc::new(RenderImage::new(frames)))
 }
 
-/// GPUI renders an SVG `<image>` whose href is not a data URL from the local
-/// file it names, which would draw files the script has no grant to read.
-/// Parse the SVG with a resolver that records such an href, and refuse the
-/// image when it has one.
+/// Rejects an SVG if an `<image>` refers to anything other than a data URL.
+/// GPUI would otherwise read the local file named by the `href` even if the
+/// script lacks permission. Parse with a resolver that records such
+/// references.
 fn refuse_svg_file_references(bytes: &[u8]) -> Result<(), ImageCacheError> {
     let references_file = Arc::new(AtomicBool::new(false));
     let options = usvg::Options {

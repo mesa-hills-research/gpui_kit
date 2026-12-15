@@ -1,5 +1,4 @@
-//! Marks: ranges of a textarea's text that move with edits and draw an
-//! underline.
+//! Marks underline ranges of text in a textarea and track them through edits.
 //!
 //! Spelling underlines are marks the textarea keeps itself. An application
 //! adds its own, such as grammar hints or comments, through a
@@ -110,8 +109,8 @@ impl fmt::Debug for Mark {
 }
 
 impl PartialEq for Mark {
-    /// Equal when they cover the same text in the same style; application data
-    /// is compared by identity.
+    /// Marks are equal if they cover the same text in the same style and refer
+    /// to the same application data by identity.
     fn eq(&self, other: &Self) -> bool {
         self.range == other.range
             && self.style == other.style
@@ -248,9 +247,8 @@ impl Marks {
         self.collections.adjust_for_edit(range, new_len);
     }
 
-    /// Whether a mark of collection `id` touches `range`: overlaps it or
-    /// reaches either edge. It looks through the index, so it costs nothing
-    /// like a pass over every mark.
+    /// Use the index to find whether a mark in collection `id` overlaps `range`
+    /// or touches either edge without scanning all marks.
     pub(super) fn touches(&self, id: DecorationCollectionId, range: &Range<usize>) -> bool {
         let around = range.start.saturating_sub(1)..range.end + 1;
         self.collections
@@ -259,8 +257,7 @@ impl Marks {
             .any(|mark| mark.range.start <= range.end && range.start <= mark.range.end)
     }
 
-    /// The marks at `offset`: those containing it, or ending or starting
-    /// there.
+    /// Marks that contain, start at, or end at `offset`.
     pub(super) fn at(&self, offset: usize) -> Vec<&Mark> {
         self.collections
             .intersecting(&[offset.saturating_sub(1)..offset + 1])
@@ -297,8 +294,8 @@ impl TextareaState {
         }
     }
 
-    /// The marks at the byte `offset`, from every collection and the spelling
-    /// underlines: those that contain it, start there or end there.
+    /// Returns all marks that contain, start at, or end at the byte `offset`.
+    /// This includes marks from every collection and spelling underlines.
     pub fn marks_at(&self, offset: usize) -> Vec<Mark> {
         self.extras.marks.at(offset).into_iter().cloned().collect()
     }

@@ -333,10 +333,9 @@ fn crlf() {
     assert!(failures.is_empty());
 }
 
-/// A loaded machine can hold a thread up while one of the two highlights
-/// compared parses Markdown's inline text, which then runs out of its time
-/// and is left out of that highlight alone. The comparison doesn't depend on
-/// the time a parse takes.
+/// Delays one Markdown inline parse to simulate a busy machine. A timeout could
+/// otherwise drop inline highlights from just one side of the comparison. The
+/// result should be independent of parsing time.
 #[test]
 fn a_thread_held_up_while_a_layer_parses_compares_the_same() {
     use crate::highlighter::highlighter::{
@@ -415,11 +414,12 @@ fn very_long_lines() {
 #[test]
 fn markdown_fences_change_close_reopen_and_nest() {
     let cases: Vec<(&str, String)> = vec![
-        // The info string is typed: r → ru → rus → rust (R, then nothing, then Rust).
+        // Type the info string one letter at a time. `r` selects R, `ru` and
+        // `rus` select nothing, and `rust` selects Rust.
         ("markdown", "Intro\n\n```rust\nfn main() { let s = \"x\"; }\n```\n\nThen:\n\n```python\ndef f(): return 1\n```\n\n```\nplain\n```\n\n```js\nconst a = `t ${1}`;\n```\n".to_string()),
         // A fence that closes, text, the same fence reopened in another language, never closed.
         ("markdown", "```json\n{\"a\": 1}\n```\ntext *a*\n```json5\n{a: 1}\n``\n`\n```yaml\nk: v\n".to_string()),
-        // Nested: Markdown in a Markdown fence with a Rust fence, HTML block with script.
+        // Nest a Rust fence in a Markdown fence. Follow it with an HTML block containing a script.
         ("markdown", "# Doc\n\n````markdown\n# Inner\n\n```rust\nfn inner() {}\n```\n````\n\n<div>\n<script>\nlet x = 1;\n</script>\n</div>\n\n---\n\nEnd `code` here.\n".to_string()),
         // Front matter, then a long list.
         ("markdown", "---\ntitle: \"T\"\ntags: [a, b]\n---\n\n- one *1*\n- two `2`\n  - nested **3**\n1. first\n2. second\n".to_string()),
@@ -446,7 +446,8 @@ fn markdown_fences_change_close_reopen_and_nest() {
 fn code_that_never_stops_being_an_error_tree() {
     let rust = super::RUST.repeat(8);
     let cases: Vec<(&str, String)> = vec![
-        // A stray closer first: error recovery for the rest.
+        // Start with an unmatched closing delimiter to test how the parser
+        // recovers.
         ("rust", format!("}}}}) ]\n{rust}")),
         // Unclosed raw string near the start, then code.
         (

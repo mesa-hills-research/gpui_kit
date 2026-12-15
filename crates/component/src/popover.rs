@@ -21,15 +21,15 @@ pub(crate) fn init(_: &mut App) {}
 
 /// How long a dropdown takes to settle into place after it opens.
 ///
-/// This is shadcn/ui's figure: its popup surfaces carry `animate-in`, whose
-/// duration is 150ms.
+/// Matches the 150ms duration of `animate-in` on shadcn/ui popups.
 const DROPDOWN_ENTER_DURATION: Duration = Duration::from_millis(150);
 
 /// Where a dropdown starts out, relative to where it comes to rest.
 ///
-/// Negative is above, so the surface slides *down* out of the trigger's edge —
-/// what shadcn/ui expresses as `data-[side=bottom]:slide-in-from-top-2`. Its
-/// `2` is `0.5rem`, which is 8px at the default root size.
+/// A negative offset starts above the resting position and slides the panel
+/// down from the trigger's edge. In shadcn/ui this is
+/// `data-[side=bottom]:slide-in-from-top-2`. The `2` means `0.5rem` or 8px at
+/// the default root size.
 const DROPDOWN_ENTER_OFFSET: Pixels = px(-8.);
 
 fn dropdown_positioner(bounds: Bounds<Pixels>) -> gpui_base::Positioner {
@@ -42,45 +42,41 @@ fn dropdown_positioner(bounds: Bounds<Pixels>) -> gpui_base::Positioner {
 
 /// Positions a dropdown surface under its trigger and animates it in.
 ///
-/// This is the shared open motion for Select, Combobox and DatePicker, modelled
-/// on shadcn/ui: over 150ms the surface fades up from nothing while sliding the
-/// last 8px out of the trigger's edge, on an ease-out curve so it decelerates
-/// into place.
+/// Select, Combobox, and DatePicker share this opening animation from
+/// shadcn/ui. Over 150ms the panel fades in from transparent and slides the
+/// last 8px from the trigger's edge. An ease-out curve slows it as it reaches
+/// its final position.
 ///
-/// `surface` must be the panel itself — the element carrying
-/// [`ThemeStyled::popover_style`] — and not a wrapper around it. GPUI takes a
-/// shadow's shape from the element it is set on, so a wrapper of a different
-/// size would throw the shadow out of register with the panel.
+/// Pass the panel with [`ThemeStyled::popover_style`] as `surface`, not a
+/// wrapper. GPUI derives the shadow's shape from the element that carries it. A
+/// wrapper of a different size would misalign the shadow.
 ///
 /// # Why the shadow is animated too
 ///
-/// GPUI has no group compositing: `opacity` multiplies into each primitive's
-/// alpha separately rather than fading a composited subtree. A drop shadow is
-/// painted as a full blurred rect *under* the element — the shader only cuts the
-/// element out of `inset` shadows — so a translucent panel does not hide its own
-/// shadow, and mid-fade the shadow shows straight through the panel as a dark
-/// slab. Ramping the ink by the cube of the fade keeps it out of sight until the
-/// panel is opaque enough to cover it, and still lands on the resting shadow
-/// [`popover_shadow`] gives every other popup.
+/// GPUI applies `opacity` to each primitive's alpha instead of compositing the
+/// subtree and fading it as a group. The shader cuts the element out of `inset`
+/// shadows only. A drop shadow is a full blurred rectangle behind the element,
+/// so it can show through a translucent panel during the fade.
+///
+/// Scale shadow opacity by the cube of the fade progress. The shadow stays
+/// faint until the panel can hide it. At rest, the panel gets the same
+/// [`popover_shadow`] as other popups.
 ///
 /// # Departures from shadcn
 ///
-/// - shadcn also scales the surface up from 95% (`zoom-in-95`). GPUI has no
-///   element transform — only images and SVGs take a `TransformationMatrix` —
-///   so there is nothing to scale a subtree with, and the fade and slide carry
-///   the motion on their own.
-/// - There is no exit motion. A closing dropdown stops being rendered in the
-///   same frame its state flips, so playing one would mean keeping the surface
-///   mounted past the close, which is a change to how each of these components
-///   tracks `open`.
-/// - The slide always comes from above. [`gpui_base::Positioner`] resolves the
-///   side the surface actually lands on during layout and does not report it
-///   back, so a dropdown that flips above its trigger for want of room below
-///   slides the opposite way — 8px over 150ms, in the rare case where it
-///   happens.
+/// - shadcn also scales the panel up from 95% (`zoom-in-95`). Only images and
+///   SVGs accept a `TransformationMatrix` in GPUI. We can't scale a whole
+///   subtree, so we use just the fade and slide.
+/// - The dropdown disappears in the same frame that `open` changes to false. An
+///   exit animation would require keeping it mounted longer and changing how
+///   each component tracks `open`.
+/// - The panel always slides down from above. [`gpui_base::Positioner`] chooses
+///   the side during layout without reporting it back. If there's too little
+///   room below the trigger, the panel appears above it and slides toward it
+///   instead of away. The slide still covers 8px in 150ms.
 ///
-/// Reduced motion needs no handling here: GPUI's animation element adopts the
-/// final value on the first frame when the system asks for it.
+/// When the system requests reduced motion, GPUI applies the final animation
+/// value on the first frame.
 pub(crate) fn dropdown_popup(
     id: impl Into<ElementId>,
     bounds: Bounds<Pixels>,
@@ -88,7 +84,7 @@ pub(crate) fn dropdown_popup(
     cx: &App,
 ) -> gpui_base::Positioner {
     let travel: f32 = DROPDOWN_ENTER_OFFSET.into();
-    // Read out here: the animation runs long after `cx` is gone.
+    // Read this now because the animation outlives `cx`.
     let ring = popover_ring(cx);
 
     dropdown_positioner(bounds).child(surface.with_animation(
@@ -156,16 +152,17 @@ impl Popover {
 
     /// Set the anchor corner of the popover, default is [`Anchor::TopLeft`].
     ///
-    /// This names the popover's own anchor, not a corner of the trigger.
-    /// `TopLeft` opens below the trigger, left-aligned; `BottomRight` opens
-    /// above it, right-aligned. Legacy anchoring clamps without flipping.
+    /// The anchor is a corner of the popover, not the trigger. `TopLeft` opens
+    /// below the trigger and aligns the left edges. `BottomRight` opens above
+    /// it and aligns the right edges. Legacy anchoring clamps the position
+    /// without flipping.
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = anchor.into();
         self
     }
 
-    /// Gap from the trigger to the surface (or arrow tip), default 0.25rem.
-    /// Preserves the anchor and does not enable automatic flipping.
+    /// Sets the gap between the trigger and the surface or arrow tip. Defaults
+    /// to 0.25rem. Preserves the anchor without enabling automatic flipping.
     pub fn offset(mut self, offset: impl Into<Pixels>) -> Self {
         self.offset = Some(offset.into());
         self
@@ -201,7 +198,7 @@ impl Popover {
     ///
     /// This is only used to initialize the open state of the popover.
     ///
-    /// And please note that if you use the `open` method, this value will be ignored.
+    /// `open` overrides this setting.
     pub fn default_open(mut self, open: bool) -> Self {
         self.default_open = open;
         self
@@ -211,7 +208,7 @@ impl Popover {
     ///
     /// If this is set, the popover will be controlled by this value.
     ///
-    /// NOTE: You must be used in conjunction with `on_open_change` to handle state changes.
+    /// You must pair `open` with `on_open_change` to handle state changes.
     pub fn open(mut self, open: bool) -> Self {
         self.open = Some(open);
         self
@@ -689,8 +686,8 @@ mod tests {
         let (view, window) = cx.add_window_view(|_, _| TriggerStyleHarness { styled: false });
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.update(|window, cx| window.draw(cx).clear(cx));
-        // Unstyled: the container wraps the 40px trigger, so the content's right
-        // edge meets the trigger's right edge at 140px.
+        // Without styling, the container fits the 40px trigger. The right edges
+        // of the content and trigger should meet at 140px.
         assert_eq!(
             window.debug_bounds("styled-content").unwrap().origin,
             point(px(120.), px(140.))
@@ -723,7 +720,7 @@ mod tests {
         });
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.update(|window, cx| window.draw(cx).clear(cx));
-        // Bottom edge 48 + tip gap 12 + arrow depth 6.
+        // Add the 12px gap and 6px arrow depth to the bottom edge at 48px.
         assert_eq!(
             window.debug_bounds("positioned-content").unwrap().origin,
             point(px(200.), px(66.))

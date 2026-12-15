@@ -1,55 +1,33 @@
-//! `v_virtual_list` / `h_virtual_list` — the one component that enters the VM
-//! on a frame's budget.
+//! `v_virtual_list` and `h_virtual_list` request rows during layout and
+//! prepaint. GPUI only knows which rows are visible after accounting for the
+//! scroll position. Base can call `render_items` both to measure a
+//! representative row and to build the visible range. See
+//! [`crate::materialize`] for the restrictions on these script calls.
 //!
-//! Every other binding in this directory turns a finished description into
-//! elements and never calls script again. A virtualized list cannot: which rows
-//! exist depends on where the list has been scrolled, and GPUI only knows that
-//! during layout. So base's `render_items` closure runs from inside layout and
-//! prepaint — once to measure a representative item, once to place the visible
-//! window — and each of those calls reaches the script.
+//! Base requires a view entity so the renderer can receive a `Context`. The
+//! shell renderer captures the runtime and callback id instead of reading the
+//! view. A placeholder `VirtualItems` entity in window state under the list id
+//! avoids borrowing the `ScriptView` mutably during layout.
 //!
-//! The exception is stated in full in [`crate::materialize`]'s module comment,
-//! along with what confines it. This file is about the two decisions the
-//! confinement forced.
+//! # Row events
 //!
-//! # A row cannot register a handler
+//! A script render opens a callback generation and commits it on success. The
+//! callbacks live until the snapshot drops. Rows can be rebuilt on every
+//! visible frame. Registering one persistent handler per row could leave
+//! 20,000 functions in the arena after scrolling 20 rows through 1,000 frames.
 //!
-//! The natural script for a list is `row.on_click(...)`, one handler per row.
-//! It cannot work here, and the reason is worth writing down because it is not
-//! obvious from either side.
+//! The shell rejects attempts to register handlers in a row renderer. Register
+//! `on_item_click((key, cx) => …)` or `on_item_secondary_click` on the list in
+//! the view's `render()`. Each hitbox captures the key from the required
+//! `get_key(index)` so a delayed event still identifies the original item even
+//! if the indices have changed. A row cannot have several independently
+//! clickable parts.
 //!
-//! Callbacks belong to the snapshot that registered them: a generation is
-//! opened when a script render begins, committed when it succeeds, and retired
-//! when the snapshot drops. That lifetime is exactly right for a description
-//! that stands until script state changes — and exactly wrong for a row, which
-//! is rebuilt on every frame the list is on screen. Twenty visible rows over a
-//! thousand frames of scrolling would leave twenty thousand persistent
-//! JavaScript functions in the arena, unreachable and unreleased, for as long
-//! as the view stood.
+//! # Scrollbars
 //!
-//! So registering one is refused where it is written, and the list carries a
-//! single `on_item_click((key, cx) => …)` instead — registered from the view's
-//! `render()`, in the ordinary way, with the ordinary lifetime. The key comes
-//! from the list's required `get_key(index)` and is captured with the hit box.
-//! An event delivered from an older frame therefore still identifies the item
-//! that owned that box rather than whichever item later moved into its index.
-//!
-//! What it does not cover is a row with *several* independently clickable
-//! parts. Doing that properly needs a callback generation scoped to a batch of
-//! items — opened when the batch is described, retired when the next batch
-//! replaces it — which is a lifetime `CallbackArena` does not have today. The
-//! shape is recorded in the implementation plan as P9; nothing here forecloses
-//! it, and the refusal above becomes an ordinary registration against the
-//! batch's generation when it exists.
-//!
-//! # The geometry is base's, the pairing is by name
-//!
-//! Base's `VirtualList` paints no scrollbar of its own — its showcase puts one
-//! beside it — so the bar is an explicit [`Scrollbar`] the script places, paired
-//! with the list by the id both were given. See
-//! [`crate::materialize::components::scrollbar`] for how that pairing works;
-//! all this file does is make sure the position the list scrolls is the one
-//! filed under its name.
+//! Base's `VirtualList` draws no scrollbar. Place an explicit [`Scrollbar`]
+//! and give it the list id so it can find the scroll position. See
+//! [`crate::materialize::components::scrollbar`].
 //!
 //! [`Scrollbar`]: gpui_base::Scrollbar
 
@@ -76,22 +54,9 @@ use crate::{
     spec::{CallbackId, VirtualListSpec},
 };
 
-/// The entity base's constructor takes.
-///
-/// `v_virtual_list(view, …)` calls `view.update(cx, …)` for one reason: to hand
-/// the item renderer a `Context`. The shell has nothing to put there — its
-/// renderer reads no Rust state at all, only a runtime and a callback id, and
-/// it captures both — so this is a placeholder, kept in window element state
-/// under the list's own name so that it is the same entity every frame.
-///
-/// Deliberately *not* the `ScriptView`. That would mean taking a mutable borrow
-/// of the view from inside GPUI's layout pass, on behalf of a closure that
-/// never reads it — a borrow whose safety the shell would then have to keep
-/// arguing for every time a list ended up nested inside something.
-/// The two things a script can put on any lazy list that it cannot honour.
-///
-/// Shared with [`super::list`], which has the same two: what a list draws is
-/// whatever its item renderer returns, and the list itself has no hit state.
+/// Warns about ordinary children and state styles on lazy lists, including
+/// those in [`super::list`]. The item renderer supplies all rows and the list
+/// has no interactive state of its own.
 pub(in crate::materialize) fn warn_lazy_list_misuse(
     name: &str,
     children: &Children,
@@ -135,9 +100,8 @@ pub(in crate::materialize) fn virtual_list(
         Axis::Horizontal => "h_virtual_list",
     };
     warn_ignored_key(&behavior, name);
-    // `VirtualList` is an `Element` with a `Styled` impl and nothing else: no
-    // `Interactivity` of its own is reachable, so there is no focus handle,
-    // role or hit state for any of this to land on.
+    // `VirtualList` supports styles but exposes no `Interactivity` for focus,
+    // roles, or pointer states.
     warn_unhonoured_a11y(&behavior, name, &[]);
     warn_lazy_list_misuse(name, &children, &states);
 
@@ -176,21 +140,14 @@ pub(in crate::materialize) fn virtual_list(
     list.into_any_element()
 }
 
-/// The scroll position this list drives, which is also the one a `Scrollbar`
-/// naming the same id will find.
+/// Returns the retained scroll handle and publishes its position under the
+/// list id. The handle retains the item count, content size from the last
+/// prepaint, and any pending `scroll_to_item` request. A new handle each frame
+/// would lose requests made between frames.
 ///
-/// The wrapper is retained rather than rebuilt each frame because it carries
-/// more than an offset: the item count, the content size measured during the
-/// last prepaint, and any pending `scroll_to_item`. A fresh one every frame
-/// would drop all three, and `scroll_to_item` would never fire — the request is
-/// made between two frames and consumed by the next.
-///
-/// The write-through at the end is the pairing. A `Scrollbar` looks its
-/// position up by name, and that lookup would otherwise create an unrelated
-/// one: a bar laid out, painted, hit-tested and completely inert. A bar
-/// materialized *before* the list in the very first frame reads the value it
-/// created rather than this one, and picks this one up on the next frame —
-/// which is also the first frame in which anything has a size to scroll.
+/// A `Scrollbar` built before the list on the first frame gets its own initial
+/// position. It picks up the list's position on the next frame once layout has
+/// measured the viewport.
 fn scroll_position(
     runtime: &Rc<ShellRuntime>,
     behavior: &Behavior,
@@ -222,10 +179,9 @@ fn scroll_position(
     scroll
 }
 
-/// Describes one window of items and turns it into elements.
-///
-/// Both halves are timed together because from a frame's point of view they are
-/// one cost, and both are the frame's: see [`crate::metrics`].
+/// Asks the script to describe a range of items and builds the elements. Both
+/// steps count against the frame budget and are timed together. See
+/// [`crate::metrics`].
 pub(in crate::materialize) fn render_range(
     runtime: &Weak<ShellRuntime>,
     get_key: CallbackId,
@@ -246,10 +202,9 @@ pub(in crate::materialize) fn render_range(
             return Vec::new();
         };
 
-        // Base zips the returned elements against the range, so a short answer
-        // silently leaves the tail of the window blank and a long one silently
-        // drops the surplus. Neither reads as "the renderer returned the wrong
-        // number of rows", which is what it is.
+        // Base pairs returned elements with the requested range. Report a
+        // count mismatch here before Base leaves missing rows blank or drops
+        // the extras.
         if described.roots().len() != range.len() {
             tracing::warn!(
                 "a virtual list's item renderer returned {} elements for items {}..{}; it is \
@@ -276,14 +231,13 @@ pub(in crate::materialize) fn render_range(
     })
 }
 
-/// The list-level handlers a row reports through. Both are optional, and a
-/// list that asked for neither gets its rows exactly as the renderer built
-/// them.
+/// Optional list handlers. If neither is set, the list uses the rows directly
+/// without adding hitboxes.
 #[derive(Clone, Copy, Default)]
 pub(in crate::materialize) struct ItemHandlers {
-    /// `on_item_click`: the key, on a click.
+    /// `on_item_click` receives the item key.
     pub(in crate::materialize) click: Option<CallbackId>,
-    /// `on_item_secondary_click`: the key and the press, on a right press.
+    /// `on_item_secondary_click` receives the key and right button press.
     pub(in crate::materialize) secondary_click: Option<CallbackId>,
 }
 
@@ -293,24 +247,16 @@ impl ItemHandlers {
     }
 }
 
-/// Wraps one row in the hit box that reports its stable domain key.
+/// Wraps a row in a hitbox with the stable item key as its id. The index only
+/// locates the row in the current range.
 ///
-/// Only when the script asked for it: a list with no row handler gets its rows
-/// exactly as the renderer built them.
+/// `size_full` makes the entire row clickable. During prepaint Base gives the
+/// row a definite size. During min-content measurement the percentage has no
+/// parent size to resolve against and falls back to the content. The wrapper
+/// therefore cannot inflate the estimated cross-axis size.
 ///
-/// The key also becomes the row's element identity; index remains only the
-/// current coordinate used to ask the renderer for a window.
-///
-/// The box is `size_full` so that the whole row is clickable rather than only
-/// the text in it. Under the definite space base gives each item during
-/// prepaint that is the row's own box; under the min-content space it uses to
-/// *measure* an item, a percentage has no parent size to resolve against and
-/// falls back to the content, so the wrapper cannot inflate the size the list
-/// infers for its cross axis.
-///
-/// A secondary press is reported with the row's own box, the way a press on
-/// any other element is reported with that element's, so `local_position`
-/// means the same thing in both handlers.
+/// A secondary press uses the row bounds for `local_position`, just as other
+/// elements use their own bounds.
 fn clickable(
     item: AnyElement,
     key: String,
@@ -328,13 +274,13 @@ fn clickable(
         let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
         let writer = Rc::clone(&bounds);
         row = row
-            // Captured at paint rather than prepaint, and attached before the
-            // row's content. Paint runs once, for the box that is actually on
-            // screen, where a prepaint capture also sees the passes that only
-            // measure. And an absolute child with no inset sits at its static
-            // position -- where it would have been in flow -- so placed after
-            // the content it would land one row down, and report a press ten
-            // pixels into a row as thirty pixels above it.
+            // Capture the visible bounds during paint. Prepaint also runs
+            // during measurement.
+            //
+            // An absolutely positioned child without insets starts where it
+            // would sit in normal flow. Put the canvas first or its origin
+            // will be a row too low and pointer coordinates will be offset by
+            // the row height.
             .child(
                 canvas(
                     |_, _, _| (),

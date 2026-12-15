@@ -1,13 +1,12 @@
-//! Concrete chart bindings backed by immutable script data snapshots.
+//! Chart bindings that read immutable snapshots of script data.
 //!
-//! `gpui_component::plot::Plot` is deliberately not registered: it is a Rust
-//! painting trait implemented by concrete chart elements, not a constructible
-//! component surface.
+//! The registry exposes concrete chart elements. `gpui_component::plot::Plot`
+//! is the painting trait they implement, not a constructor.
 //!
-//! A chart keys its hover state and path caches on an `ElementId`, and the one
-//! it takes by default is its construction site — which is this file, shared by
-//! every chart of that kind a script draws. So the wrapper carries the spec
-//! node's own id, and the element id stack tells the charts under it apart.
+//! Charts key their hover state and cached paths by `ElementId`. The default ID
+//! comes from the construction site. All script charts of a given kind share
+//! that site. Give the wrapper the spec node's ID so the element ID stack can
+//! distinguish the charts.
 
 use super::support::bool_method;
 

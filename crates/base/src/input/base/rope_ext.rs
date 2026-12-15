@@ -223,11 +223,10 @@ pub trait RopeExt {
     /// Runs in O(log N) time.
     fn offset_to_offset_utf16(&self, offset: usize) -> usize;
 
-    /// Get a clipped offset (avoid in a char boundary).
-    ///
-    /// - If Bias::Left and inside the char boundary, return the ix - 1;
-    /// - If Bias::Right and in inside char boundary, return the ix + 1;
-    /// - Otherwise return the ix.
+    /// Clips a byte offset to a character boundary. An offset inside a
+    /// character moves to its start with `Bias::Left` or its end with
+    /// `Bias::Right`. An offset already on a boundary stays there. Offsets past
+    /// the end of the text are clipped to its length.
     ///
     /// ```
     /// use gpui_base::input::{Rope, RopeExt};

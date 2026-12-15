@@ -1,9 +1,8 @@
-//! Fades streamed text in: the rendered characters an update adds start
-//! transparent and reach full color over [`TextViewMotion::stream_fade`],
-//! as one chunk, or word by word (character by character for CJK) when
-//! [`TextViewMotion::stream_fade_stagger`] separates them. An update too
-//! large to light up within one fade goes back to fading as one chunk -- see
-//! [`TextViewMotion::stagger_step`].
+//! Fades newly rendered characters from transparent to full color over
+//! [`TextViewMotion::stream_fade`]. An update fades in as a single chunk unless
+//! [`TextViewMotion::stream_fade_stagger`] staggers the words (characters for
+//! CJK). Updates too large to start within one fade revert to a single chunk.
+//! See [`TextViewMotion::stagger_step`].
 //!
 //! The tracker compares rendered text, not source, so `**bo` completing into
 //! bold `bold` fades the changed glyphs rather than mapping source bytes.
@@ -22,8 +21,8 @@ use super::{
 };
 use crate::motion::{Easing, Timing};
 
-/// Motion policy of a text view. Base plays it; every duration defaults to
-/// zero, so an unstyled view adopts new content at once.
+/// The motion policy that Base applies to a text view. All durations default to
+/// zero, so an unstyled view displays new content immediately.
 #[derive(Clone, Debug)]
 pub struct TextViewMotion {
     stream_fade: Duration,
@@ -51,9 +50,9 @@ impl TextViewMotion {
         self
     }
 
-    /// How much later each further word of one update starts fading than
-    /// the word before it; zero fades the update as one chunk. A long update
-    /// is compressed so its last word starts within one [`Self::stream_fade`].
+    /// The delay between the starts of successive word fades in one update. At
+    /// zero the whole update fades in together. Long updates use shorter delays
+    /// so the last word starts within one [`Self::stream_fade`].
     pub fn with_stream_fade_stagger(mut self, stagger: Duration) -> Self {
         self.stream_fade_stagger = stagger;
         self
@@ -77,15 +76,14 @@ impl TextViewMotion {
         &self.stream_fade_easing
     }
 
-    /// The start offset between consecutive words of an update `words` long: the stagger as
-    /// asked, or nothing.
+    /// Delay between consecutive words in an update of `words` words. Use zero
+    /// for fewer than two words or if `(words - 1) * stream_fade_stagger`
+    /// exceeds [`Self::stream_fade`].
     ///
-    /// Staggering only reads as words arriving one after another while the whole update lights
-    /// up well within one [`Self::stream_fade`]. Once the last word would start later than
-    /// that, what is left is a sweep drawn across text that appeared at once -- and an update
-    /// that large (`stream_fade / stream_fade_stagger` words and up) was not typed anyway.
-    /// Squeezing the step to fit only makes the sweep faster, so drop it instead and let the
-    /// update fade as one chunk.
+    /// When the last word would start after the first had finished fading, a
+    /// large update looks like a sweep across text already on screen.
+    /// Shortening the delay only speeds up the sweep, so fade the whole update
+    /// together instead.
     fn stagger_step(&self, words: usize) -> Duration {
         if words < 2 {
             return Duration::ZERO;
@@ -98,8 +96,8 @@ impl TextViewMotion {
     }
 }
 
-/// Identifies one run of rendered text across re-parses: the source start of
-/// the block that owns it, plus the cell ordinal inside a table.
+/// Identify a run across parses by the source offset of its block and, for
+/// tables, the cell's ordinal.
 ///
 /// Keys order as their leaves appear in the document.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -108,9 +106,8 @@ pub(crate) struct TextLeafKey {
     ordinal: usize,
 }
 
-/// The key as an element id, for a leaf that needs element state or an
-/// accessibility identity: unique per leaf, and allocation-free, as it is
-/// built every frame.
+/// Turn the key into a unique element ID for a leaf that needs element state or
+/// an accessibility identity. This runs every frame without allocating.
 impl From<TextLeafKey> for ElementId {
     fn from(key: TextLeafKey) -> Self {
         let mut bytes = [0; 20];
@@ -154,8 +151,8 @@ impl TextLeafKey {
     }
 }
 
-/// Rendered byte ranges with the [`gpui::HighlightStyle::fade_out`] factor
-/// each one paints with this frame: `1.0` transparent, `0.0` opaque.
+/// Rendered byte ranges and their [`gpui::HighlightStyle::fade_out`] factors
+/// for this frame. `1.0` is transparent and `0.0` is opaque.
 pub(crate) type FadeRanges = Vec<(Range<usize>, f32)>;
 
 /// One frame's fade factors, resolved once per render so node rendering only
@@ -486,9 +483,9 @@ fn common_prefix_len<'a>(
     }
 }
 
-/// Splits `start..end` of the rendered text into the units that fade one
-/// after another: a word together with the whitespace after it, or one CJK
-/// character, since CJK text has no spaces to reveal it by.
+/// Divide `start..end` into units to fade in sequence. Each word includes its
+/// trailing whitespace. CJK text needs no spaces between words, so fade it one
+/// character at a time.
 fn fade_units<'a>(
     chunks: impl Iterator<Item = &'a str>,
     start: usize,

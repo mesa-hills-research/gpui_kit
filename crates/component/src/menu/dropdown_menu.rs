@@ -8,9 +8,10 @@ use gpui::{
 
 use crate::{Selectable, button::Button, menu::PopupMenu, popover::Popover};
 
-/// A dropdown menu trait for buttons and other interactive elements
+/// Adds dropdown menus to buttons and other interactive elements.
 pub trait DropdownMenu: Styled + Selectable + InteractiveElement + IntoElement + 'static {
-    /// Create a dropdown menu with the given items, anchored to the TopLeft corner
+    /// Create a dropdown menu with the supplied items and anchor it to
+    /// `TopLeft`.
     fn dropdown_menu(
         self,
         f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
@@ -18,7 +19,8 @@ pub trait DropdownMenu: Styled + Selectable + InteractiveElement + IntoElement +
         self.dropdown_menu_with_anchor(Anchor::TopLeft, f)
     }
 
-    /// Create a dropdown menu with the given items, anchored to the given corner
+    /// Create a dropdown menu with the supplied items and anchor it to the
+    /// specified corner.
     fn dropdown_menu_with_anchor(
         mut self,
         anchor: impl Into<Anchor>,
@@ -141,12 +143,11 @@ where
 
                         // Listen for dismiss events from the PopupMenu to close the popover.
                         //
-                        // Hold Weak handles here, not strong clones: the listener
-                        // lives as long as `menu`, which `menu_state` owns, so a
-                        // strong capture would close the cycle
-                        // `menu_state -> menu -> listener -> menu_state` and leak
-                        // the `PopupMenu` and `DropdownMenuState` when the trigger
-                        // stops being rendered while the menu is open.
+                        // `menu_state` owns the `menu` and the listener lives
+                        // as long as the menu does. Capture weak handles to
+                        // avoid a reference cycle. Otherwise, removing the
+                        // trigger while the menu is open would leak both
+                        // `PopupMenu` and `DropdownMenuState`.
                         let popover_state = cx.entity().downgrade();
                         window
                             .subscribe(&menu, cx, {
@@ -175,11 +176,10 @@ where
 
 type TriggerFocusBuild = Box<dyn FnOnce(FocusHandle, &mut Window, &mut App) -> AnyElement>;
 
-/// Registers a focus handle on the trigger's dispatch node without ever
-/// focusing it, so the menu opened from the trigger can resolve its shortcut
-/// hints against the trigger's key contexts on the frame it opens. GPUI looks
-/// a handle up in the previously rendered frame; the trigger was in it when
-/// the menu was not yet.
+/// Register a focus handle on the trigger's dispatch node without focusing it.
+/// The menu uses the trigger's key contexts for shortcut hints on the frame it
+/// opens. GPUI looks up the handle in the previous frame. The trigger was
+/// present then but the menu wasn't.
 struct TriggerFocus {
     id: ElementId,
     build: Option<TriggerFocusBuild>,
@@ -296,9 +296,9 @@ mod tests {
 
     const CONTEXT: &str = "dropdown_menu_test";
 
-    /// The story shape: the key binding lives in the key context of the
-    /// trigger's ancestor, the menu names no `action_context`, and other
-    /// content outside that context paints after the trigger.
+    /// A menu without an explicit `action_context`. The key binding belongs to
+    /// an ancestor of the trigger. Content outside that key context paints
+    /// after the trigger.
     struct TestRoot {
         frames: Rc<Cell<usize>>,
     }
@@ -346,16 +346,15 @@ mod tests {
         }
     }
 
-    /// Opening the menu and closing the window without dismissing it must
-    /// release the `PopupMenu`: the dismiss subscription lives as long as the
-    /// menu, which `DropdownMenuState` owns, so strong captures in it formed
-    /// a cycle that no element-state collection could break. The state still
-    /// holds the menu while it is open, so the menu's release also proves the
-    /// `DropdownMenuState` was released.
+    /// Checks that closing the window with the menu open releases `PopupMenu`.
+    /// `DropdownMenuState` owns the open menu, so releasing the menu also
+    /// proves the state was released. The dismiss subscription lasts as long as
+    /// the menu. A strong reference to the state would create a cycle that
+    /// collecting element state couldn't break.
     ///
-    /// The popover must go too: it holds the deferred-popover registration
-    /// while open, and a leaked one keeps every later right-click menu
-    /// stepping aside as if a popup were still showing.
+    /// The popover must release its deferred-popover registration too.
+    /// Otherwise later right-click menus would stay closed as if the popover
+    /// were still visible.
     #[gpui::test]
     fn open_without_dismiss_releases_the_menu(cx: &mut TestAppContext) {
         cx.update(|cx| crate::init(cx));
@@ -365,7 +364,7 @@ mod tests {
             let (_, cx) = cx.add_window_view(|_, _| MenuProbeRoot { menu: menu.clone() });
             cx.update(|window, cx| window.draw(cx).clear(cx));
 
-            // Click the trigger; the menu opens and is left open.
+            // Click the trigger and leave the menu open.
             cx.simulate_mouse_down(
                 point(px(10.), px(10.)),
                 MouseButton::Left,

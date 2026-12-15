@@ -1,138 +1,128 @@
-//! Dockable layout: splits and tab groups that a host can rearrange,
-//! persist, and restore — with no appearance of its own.
+//! Dockable splits and tab groups that applications can rearrange, save, and
+//! restore. The application supplies the appearance.
 //!
 //! # The tree is the source of truth
 //!
-//! Each region — the center, plus an optional left, right, and bottom dock —
-//! is one [`PaneTree`]. A tree is pure data. Containers are addressed by
-//! [`NodeId`], panels by [`PanelId`], and no GPUI entity handle is stored
-//! anywhere in it, which is what lets the layout algebra be exercised without
-//! an `App` and lets a whole layout be compared, normalized, and serialized as
-//! an ordinary value. A container is a `Split` or a `Tabs`; there is no leaf
-//! variant, so a panel can only ever live inside a `Tabs`.
+//! The center and each optional dock (left, right, and bottom) have their own
+//! [`PaneTree`]. Containers use [`NodeId`] and panels use [`PanelId`]. The tree
+//! stores no GPUI entity handles, so you can edit it without an `App` and
+//! compare, normalize, and serialize it like any other value.
 //!
-//! Both ids are *stable*, and the rest of the design leans on it:
+//! A container is either a `Split` or a `Tabs` node. There's no separate leaf
+//! variant. Panels always belong to a `Tabs` node.
 //!
-//! - A [`NodeId`] survives every edit and every normalization rule. A
-//!   container still present after a drag carries the same id it had before,
-//!   which is what keeps a reconcile from tearing down entities the drag never
-//!   touched.
-//! - A [`PanelId`] is the panel entity's `EntityId`, so it identifies the
-//!   panel for as long as the entity lives, across any number of moves between
-//!   groups and regions.
+//! Both kinds of id are stable:
 //!
-//! Every mutation goes through the tree — [`PaneTree::insert_panel`],
+//! - A [`NodeId`] stays the same across edits and normalization as long as the
+//!   container exists. After a drag, reconciliation can therefore reuse
+//!   entities the drag didn't touch.
+//! - A [`PanelId`] is the panel entity's `EntityId`. It identifies the panel
+//!   for the lifetime of the entity across moves between groups and regions.
+//!
+//! All changes go through tree methods like [`PaneTree::insert_panel`],
 //! [`remove_panel`](PaneTree::remove_panel),
-//! [`move_panel`](PaneTree::move_panel), [`split`](PaneTree::split),
-//! [`set_active`](PaneTree::set_active), and the rest — and each normalizes
-//! before returning, so the tree is self-consistent the instant an edit
-//! returns. Every edit reports what it did as an [`EditResult`].
+//! [`move_panel`](PaneTree::move_panel), [`split`](PaneTree::split), and
+//! [`set_active`](PaneTree::set_active). Each normalizes the tree before
+//! returning an [`EditResult`], so callers always see a consistent layout.
 //!
 //! # The area reconciles the tree into entities
 //!
-//! [`DockArea`] owns the trees and a cache of container entities keyed by
-//! `NodeId` ([`TabGroup`] for a `Tabs` node), plus the panel handles keyed by
-//! `PanelId`. After any edit that
-//! reports a change it walks the tree, creates entities for ids the cache does
-//! not have, drops entries for ids that are gone — telling those panels
-//! [`Panel::on_removed`] — pushes sizes and active indices into the survivors,
-//! and emits [`DockEvent::LayoutChanged`]. Nothing else turns a tree edit into
-//! live entities.
+//! [`DockArea`] owns the trees and caches container entities by `NodeId` (a
+//! [`TabGroup`] for each `Tabs` node). It stores panel handles by `PanelId`.
+//! Only the area applies tree edits to live entities. When an edit reports a
+//! change, the area walks the tree and:
+//!
+//! - Creates entities for new ids.
+//! - Drops entries for removed ids and calls [`Panel::on_removed`] on the
+//!   affected panels.
+//! - Updates sizes and active indices on surviving entities.
+//! - Emits [`DockEvent::LayoutChanged`].
 //!
 //! Because node ids are stable, a steady-state pass creates and drops nothing.
 //!
-//! A layout is described the same entity-free way: [`DockLayout`] builds a
-//! tree, and [`DockArea::set_center`] / [`DockArea::set_dock`] install it.
-//! [`DockArea::dump`] and [`DockArea::load`] round-trip a whole area through
-//! [`DockAreaState`], rebuilding panels through the [`PanelRegistry`].
+//! Use [`DockLayout`] to build a tree without creating entities. Install it
+//! with [`DockArea::set_center`] or [`DockArea::set_dock`]. To save and restore
+//! an entire area, use [`DockArea::dump`] and [`DockArea::load`] with
+//! [`DockAreaState`]. The loader rebuilds panels through [`PanelRegistry`].
 //!
 //! # The renderer seam
 //!
-//! Base supplies behavior; the host supplies appearance. Nothing in this
-//! module paints a color, a border, or a size. Two traits carry the
-//! appearance in:
+//! Base supplies behavior. The host sets colors, borders, and sizes through two
+//! traits:
 //!
-//! - [`DockAreaRenderer`] — the area frame, each split's frame and the divider
-//!   between its slots, one dock's chrome, and the stand-in for a panel this
-//!   build cannot construct.
-//! - [`TabGroupRenderer`] — the tab bar, how the displayed panel is placed,
-//!   and the drop indicator.
+//! - [`DockAreaRenderer`] draws the area frame, split frames and dividers, and
+//!   each dock's controls. It can supply a placeholder for a panel this build
+//!   can't construct.
+//! - [`TabGroupRenderer`] draws the tab bar and drop indicator and positions
+//!   the displayed panel.
 //!
-//! A renderer never sees a drag event or a mouse position. Base attaches the
-//! drag sources, drop hit-testing, focus, and keyboard handling to the very
-//! elements the renderer returns, and hands it resolved state through
-//! [`DockContext`] and [`TabGroupContext`] — each of which
-//! also carries the callbacks (`toggle`, `select_tab`, `close`, `resize_to`)
-//! that the renderer invokes rather than reimplementing.
+//! Base attaches drag sources, drop hit-testing, focus, and keyboard handling
+//! directly to the elements returned by the renderer. The renderer gets
+//! resolved state through [`DockContext`] and [`TabGroupContext`] instead of
+//! raw drag events or mouse positions. Use their `toggle`, `select_tab`,
+//! `close`, and `resize_to` callbacks rather than reimplementing the behavior.
 //!
-//! An area built without a renderer still docks, drags, resizes and persists.
-//! It simply draws nothing but the panels themselves.
+//! Without a renderer the area displays only the panels. Docking, dragging,
+//! resizing, and persistence still work.
 //!
-//! [`Panel`] splits at the same seam: this trait covers behavior, and a
-//! presentation layer — `gpui_component::dock::Panel` — extends it with
-//! titles, toolbars, and menus. A panel type implements both.
+//! A panel implements two traits. [`Panel`] defines behavior and
+//! `gpui_component::dock::Panel` extends it with titles, toolbars, and menus.
 //!
-//! Every hook is optional in the same way: a renderer that declines one gets
-//! base's own minimum for it. [`DockAreaRenderer::render_split_handle`] is the
-//! clearest case — return `None` and the divider falls back to a one-pixel
-//! line colored from `Theme::resizable`, so a skin with no opinion about
-//! dividers implements nothing, while one that has an opinion replaces the
-//! paint without touching the hit area, the cursor, or the drag.
+//! All hooks are optional. Base provides a minimal fallback for each. For
+//! example, if [`DockAreaRenderer::render_split_handle`] returns `None`, Base
+//! draws a one-pixel divider in the color from `Theme::resizable`. A renderer
+//! can replace that line without changing the hit area, cursor, or drag
+//! behavior.
 //!
 //! # Why the layout is data
 //!
-//! The usual way to build a dock is to make each container a live view that
-//! holds its children, so the widget tree *is* the layout. That is what this
-//! module replaced, and the three costs it carries are the reason:
+//! The previous implementation stored the layout in the widget tree. Each
+//! container was a live view that held its children. That approach had three
+//! costs:
 //!
-//! - **Emptiness has to propagate.** When the last panel leaves a tab group,
-//!   the group must remove itself from its parent, which may empty the parent
-//!   in turn. With containers as views this is mutual recursion between two
-//!   types, reaching upward through parent handles — and those handles have to
-//!   be installed after construction, which in GPUI means a deferred pass.
-//!   There is a window in which the tree disagrees with itself.
-//! - **Structure and identity are the same thing.** Rearranging the widget
-//!   tree means creating and dropping views, so a drag can reset the state of
-//!   containers it never touched.
-//! - **Nothing is testable without a window.** Asserting that a split collapses
-//!   correctly requires an `App`, an entity, and a frame.
+//! - When the last panel left a tab group, the group had to remove itself from
+//!   its parent. This could empty the parent too. The two types called each
+//!   other recursively through parent handles. GPUI required a deferred pass to
+//!   install those handles after construction, leaving the tree temporarily
+//!   inconsistent.
+//! - Rearranging the widget tree created and dropped views. A drag could reset
+//!   the state of containers it didn't touch.
+//! - Even a test that a split collapsed correctly needed a window, an `App`, an
+//!   entity, and a frame.
 //!
-//! Here the tree is a value and the entities are its projection. Collapse is
-//! [`PaneTree::normalize`]: one post-order pass repeated to a fixpoint, no
-//! parent pointers, no deferred work, and idempotent by construction. Identity
-//! is a [`NodeId`] that survives every edit and every normalization rule, so
-//! reconciliation is a diff rather than a rebuild. And the whole layout algebra
-//! runs as plain `#[test]`.
+//! The layout is now a value you can compare, clone, and serialize. Entities
+//! reflect the tree. [`PaneTree::normalize`] collapses it in post-order passes
+//! until nothing changes. It needs neither parent pointers nor deferred work. A
+//! [`NodeId`] survives edits and normalization, so reconciliation applies
+//! differences instead of rebuilding the tree.
 //!
-//! What this buys, stated as properties rather than adjectives: a layout can be
-//! compared, cloned and serialized as an ordinary value; a steady-state
-//! reconcile creates and drops nothing, so a drag leaves untouched panels
-//! untouched; and `normalize(normalize(t)) == normalize(t)` holds for every
-//! tree, which is what makes the persisted format canonical.
+//! An unchanged tree needs no new entities and loses none. A drag leaves
+//! unrelated panels intact. Normalization is idempotent
+//! (`normalize(normalize(t)) == normalize(t)` for every tree), giving saved
+//! layouts a canonical form. Plain `#[test]` functions can exercise all layout
+//! operations.
 //!
 //! # Where this sits among docking libraries
 //!
-//! Editors tend to build the layout engine into the application — Zed's
-//! `PaneGroup` and VS Code's workbench are not reusable outside their hosts.
-//! Standalone libraries split the engine from the view to varying degrees:
-//! `golden-layout` owns its DOM outright, `FlexLayout` keeps a JSON model
-//! beside a React renderer, and `dockview` goes furthest, running a
-//! framework-agnostic engine behind thin adapters. All of them still paint
-//! their own chrome and expose CSS as the way to change it.
+//! Editors often build layout into the application. Zed's `PaneGroup` and VS
+//! Code's workbench can't be reused outside their hosts.
 //!
-//! This module takes the same separation one step further: the engine paints
-//! nothing at all. A renderer returns elements and base attaches the drag
-//! sources, drop hit-testing, focus and keyboard handling to the elements it
-//! got back, so appearance is not a set of overrides on top of a default look —
-//! there is no default look. `crates/component/src/dock` and
-//! `crates/base/examples/showcase/components/dock.rs` are two unrelated
-//! appearances over one behavior.
+//! Standalone libraries separate layout from rendering to different degrees.
+//! `golden-layout` owns its DOM, `FlexLayout` pairs a JSON model with a React
+//! renderer, and `dockview` uses thin adapters over a framework-independent
+//! engine. All three draw their own controls and use CSS for customization.
 //!
-//! The naming follows the same neighborhood where it can. A tab group here is
-//! what Zed calls a `Pane` and `dockview` calls a group; a [`Dock`] is Zed's
-//! dock; a [`Panel`] is the dockable content, as in `dockview` — note that
-//! VS Code uses "panel" for the bottom *region* instead, and `rc-dock` uses it
-//! for the tab container.
+//! Here the engine draws nothing by itself. Renderers supply elements rather
+//! than overriding a default appearance. Base attaches drag sources, drop
+//! hit-testing, focus, and keyboard handling to those elements. Compare
+//! `crates/component/src/dock` and
+//! `crates/base/examples/showcase/components/dock.rs` for two different
+//! appearances with the same behavior.
+//!
+//! A tab group corresponds to a `Pane` in Zed and a group in `dockview`. A
+//! [`Dock`] corresponds to a dock in Zed. A [`Panel`] is the dockable content,
+//! as in `dockview`. VS Code uses “panel” for the bottom region and `rc-dock`
+//! uses it for the tab container.
 //!
 //! # A minimal area
 //!
@@ -191,11 +181,11 @@ pub use layout::{
 pub use panel::{Panel, PanelEvent, PanelView};
 pub use registry::{PanelBuildContext, PanelRegistry, register_panel};
 pub use state::{DockAreaState, DockPlacement, DockState, PanelInfo, PanelState};
-/// Both halves of the persistence seam. `PaneTree::to_state` reads panel
-/// properties through `PanelSource`; `PaneTree::from_state` turns persisted
-/// leaves back into panels through `PanelBuilder`. Exporting only the first
-/// left `from_state` public but uncallable, since no caller outside this crate
-/// could name the trait its parameter requires.
+/// The two interfaces for saving and restoring layouts. `PaneTree::to_state`
+/// reads panel properties through `PanelSource`. `PaneTree::from_state` uses
+/// `PanelBuilder` to turn saved leaves back into panels. Both traits must be
+/// public. Exporting only `PanelSource` left external callers unable to name
+/// the parameter type for `from_state`.
 pub use state_convert::{PanelBuilder, PanelSource};
 pub use tab_group::{
     TabGroup, TabGroupConstraints, TabGroupContext, TabGroupEvent, TabGroupRenderer,

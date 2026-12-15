@@ -3,12 +3,12 @@
 use gpui::SharedString;
 use rust_i18n::t;
 
-/// An optional OpenType feature a font offers, such as ligatures, a slashed
-/// zero or a stylistic set.
+/// An optional OpenType feature. Examples include ligatures, a slashed zero, and
+/// stylistic sets.
 ///
-/// Fonts list many features that shaping applies by itself, such as `ccmp`
-/// or `mark`. A picker offers only the ones a reader chooses between, which
-/// [`FontFeature::optional`] recognizes.
+/// Text shaping applies many features automatically, including `ccmp` and
+/// `mark`. The picker offers only features the user can choose.
+/// [`FontFeature::optional`] identifies these features.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FontFeature {
     tag: SharedString,
@@ -27,9 +27,9 @@ const NAMED: [&str; 16] = [
 ];
 
 impl FontFeature {
-    /// The feature with `tag`, when it is one a reader chooses: one of the
-    /// common optional features, a stylistic set (`ss01` … `ss20`) or a
-    /// character variant (`cv01` … `cv99`).
+    /// Returns the feature for `tag` if the user can choose it. Only common
+    /// optional features, stylistic sets (`ss01` … `ss20`), and character
+    /// variants (`cv01` … `cv99`) are recognized.
     pub fn optional(tag: &str) -> Option<Self> {
         let known = NAMED.contains(&tag)
             || numbered(tag, "ss").is_some_and(|n| (1..=20).contains(&n))
@@ -45,26 +45,26 @@ impl FontFeature {
         self
     }
 
-    /// The four-letter OpenType tag, such as `liga`.
+    /// Returns the four-character OpenType tag (for example, `liga`).
     pub fn tag(&self) -> &SharedString {
         &self.tag
     }
 
-    /// Whether text uses the feature when the user has not chosen: true for
-    /// ligatures, contextual alternates and kerning.
+    /// Returns whether the feature is on by default. Ligatures, contextual
+    /// alternates, and kerning are on unless the user turns them off.
     pub fn is_on_by_default(&self) -> bool {
         ON_BY_DEFAULT.contains(&self.tag.as_ref())
     }
 
-    /// The name the font gives the feature, for stylistic sets and
-    /// character variants that have one, such as "Slashed zero".
+    /// Returns the name supplied by the font for a stylistic set or character
+    /// variant, if any. One example is "Slashed zero".
     pub fn name(&self) -> Option<&SharedString> {
         self.name.as_ref()
     }
 
-    /// What a picker calls the feature: the font's name for it when it has
-    /// one, otherwise a name in the interface language, such as "Ligatures"
-    /// or "Stylistic set 1".
+    /// Returns the feature label shown in the picker. The picker uses the name
+    /// supplied by the font if available. Otherwise it uses a localized name
+    /// like "Ligatures" or "Stylistic set 1".
     pub fn label(&self) -> SharedString {
         if let Some(name) = &self.name {
             return name.clone();
@@ -98,8 +98,7 @@ impl FontFeature {
         .into()
     }
 
-    /// Where the feature goes in a list: the named features first, then the
-    /// stylistic sets and the character variants.
+    /// Sort named features first, then stylistic sets, then character variants.
     pub(super) fn order(&self) -> (u8, u8) {
         let tag = self.tag.as_ref();
         if let Some(ix) = NAMED.iter().position(|named| *named == tag) {

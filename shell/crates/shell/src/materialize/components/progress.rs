@@ -1,19 +1,12 @@
-//! `Progress`, `ProgressTrack` and `ProgressIndicator` — a progress bar
-//! assembled from three parts, none of which draws anything.
+//! `Progress` supplies the accessibility role and value. Base clamps `value`
+//! to `0..=100`. `indeterminate(true)` removes the value from the
+//! accessibility tree without changing it.
 //!
-//! `Progress` is the announcement, not the bar: it carries the progress role
-//! and the `0..=100` numeric value a screen reader reads out, and otherwise
-//! paints exactly what any other empty element paints — nothing. The track and
-//! the indicator carry no semantics at all; each is a plain element with the
-//! script's own styles on it. So the visible bar is whatever the script builds:
-//! a track sized and filled by the script, holding an indicator whose width the
-//! script sets from the same number it passed to `value`.
-//!
-//! `value` is clamped to `0..=100` by base, and `indeterminate(true)` withdraws
-//! the value from the accessibility tree rather than changing it — "still
-//! working, no idea how far" is a different announcement from "at 40%". It does
-//! not animate anything: a barber-pole or a sliding indicator is the script's to
-//! draw, and `transition`/`spring` on the indicator is how it moves.
+//! The script builds the visible bar with `ProgressTrack` and
+//! `ProgressIndicator`. Neither part adds accessibility semantics. Size and
+//! style the track, then set the indicator width from the same number passed
+//! to `value`. Indeterminate mode adds no animation. Use `transition` or
+//! `spring` on the indicator to move it.
 
 use gpui::{AnyElement, SharedString, StyleRefinement};
 use gpui_base::{Progress, ProgressIndicator, ProgressTrack};
@@ -23,7 +16,7 @@ use crate::materialize::{
     with_active_and_focus, with_hover,
 };
 
-/// The progress root. Its identity comes from `new(id)`, so `id()` is ignored.
+/// Builds the progress bar with the id from `new(id)`. Ignores `id()`.
 pub(in crate::materialize) fn progress(
     id: String,
     refinement: StyleRefinement,
@@ -70,9 +63,8 @@ pub(in crate::materialize) fn progress_indicator(
     finish(ProgressIndicator::new(), refinement, children)
 }
 
-/// Neither part is interactive — they are `Div` with a style and children and
-/// nothing else — so a state style on one has nowhere to land. Saying so is
-/// better than dropping it without a word.
+/// Warns about unsupported operations on the track and indicator. Both are
+/// plain, noninteractive divs and cannot apply state styles.
 fn warn_ignored_ops(behavior: &Behavior, states: &StateStyles, component: &str) {
     if let Some(key) = &behavior.key {
         tracing::warn!(

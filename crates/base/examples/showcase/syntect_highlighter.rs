@@ -13,9 +13,9 @@ use syntect::{
 /// one set across every highlighter instance.
 static SYNTAX_SET: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
 
-/// A small, WASM-compatible example adapter for Base's parser-independent
-/// highlighting API. Syntect identifies scopes; the application-owned resolver
-/// supplies all colors and font styles.
+/// A Wasm-compatible adapter for Base's parser-independent highlighting API.
+/// Syntect identifies scopes and the application's resolver supplies colors and
+/// font styles.
 pub(super) struct SyntectHighlighter {
     language: SharedString,
     /// Non-overlapping highlights, ordered by start offset.

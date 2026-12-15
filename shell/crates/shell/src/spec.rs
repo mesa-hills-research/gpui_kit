@@ -1,17 +1,16 @@
-//! The element description buffer.
+//! The arena of element descriptions recorded by script builders.
 //!
-//! GPUI elements are values that are consumed when used: `RenderOnce::render`
-//! takes `self`, and `ParentElement::child` takes its child by value. A script
-//! object therefore cannot *be* an element. Instead a script builder records
-//! operations into this arena, and [`crate::materialize`] replays them into real
-//! elements inside `Render::render`.
+//! A script object cannot double as a GPUI element because
+//! `RenderOnce::render` consumes `self` and `ParentElement::child` takes its
+//! child by value. Instead the builder records operations here. During
+//! `Render::render`, [`crate::materialize`] replays them to build GPUI
+//! elements.
 //!
-//! One arena is the runtime's scratch space, reset at the start of every script
-//! render; a successful render freezes it into a
-//! [`crate::snapshot::RenderSnapshot`] and leaves a fresh one behind. Reading it
-//! is therefore non-destructive: the same description is replayed by every GPUI
-//! frame that materializes the snapshot, which is what keeps repainting off the
-//! VM.
+//! The runtime resets its scratch arena before each script render. A
+//! successful render freezes the arena into a
+//! [`crate::snapshot::RenderSnapshot`] and leaves a fresh arena for the next
+//! render. Reading the snapshot preserves it, so GPUI can replay the same
+//! description across frames without entering the VM to rebuild it.
 
 use std::{collections::HashSet, rc::Rc};
 
@@ -24,37 +23,33 @@ use crate::value::Bridged;
 /// Index of a node inside a [`SpecArena`].
 pub type SpecId = u32;
 
-/// A hash of a description's *shape*, with the values left out of it.
+/// A hash of the description's structure without its values.
 ///
-/// Two renders of one view that differ only in a price, a label or a handler's
-/// identity produce the same fingerprint. One that takes a different branch,
-/// grows a node, or calls a different style method does not. That distinction
-/// is the whole question a template cache turns on — §20.7 of
-/// `docs/gpui-shell.md` — and answering it is the reason this exists: a
-/// description that repeats its predecessor's shape is one a template could
-/// have filled instead of rebuilt.
+/// Changing a price, label, or handler identity leaves the fingerprint
+/// unchanged. Taking a different branch, adding a node, or calling a different
+/// style method changes it. A template could fill in the values instead of
+/// rebuilding the description if the structure repeats (§20.7 of
+/// `docs/gpui-shell.md`).
 ///
-/// It is accumulated while the description is recorded rather than walked out
-/// of the arena afterwards, because a walk that costs `arena.len()` is the cost
-/// a template cache would be trying to remove, and instrumentation that
-/// distorts the thing it measures is worth less than no instrumentation.
+/// The runtime computes the hash while recording. A separate pass over
+/// `arena.len()` nodes would add the very cost a template cache aims to remove
+/// and distort the measurement.
 ///
-/// **Equality here is evidence, not proof.** Two different shapes can collide,
-/// and the hash deliberately drops payloads that a stricter definition might
-/// keep (see [`Component::shape`]). That is the right trade for a counter. It
-/// would not be for a cache that skipped work on the strength of it — §20.7's
-/// first problem is that validity has to come from the call site rather than
-/// from a comparison after the fact.
+/// Matching hashes suggest the structures match but cannot prove it. Different
+/// structures can collide and the hash omits payloads a stricter comparison
+/// might keep (see [`Component::shape`]). This is sufficient for a counter. A
+/// cache that skips work must establish validity at the call site rather than
+/// comparing hashes afterward (the first problem in §20.7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct StructureFingerprint(u64);
 
-/// One step of the fingerprint's mixer.
+/// Mixes one value into the fingerprint.
 ///
-/// `DefaultHasher` would do the same job, but this sits on the recording path —
-/// two or three calls per recorded builder operation — and SipHash's cost would
-/// be measured against the ~90 ns floor one recorded call has (§20.6). This is
-/// SplitMix64's finalizer with the running state rotated in, which is a handful
-/// of instructions and still moves every output bit when one input bit moves.
+/// Recording each builder operation calls this two or three times. The cost of
+/// SipHash in `DefaultHasher` would be significant against a minimum of about
+/// 90 ns per recorded call (§20.6). SplitMix64's finalizer with the running
+/// state rotated in takes only a few instructions. Changing one input bit can
+/// affect every output bit.
 #[inline]
 fn mix(state: u64, value: u64) -> u64 {
     let mut hashed = state.rotate_left(23) ^ value.wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -63,21 +58,18 @@ fn mix(state: u64, value: u64) -> u64 {
     hashed ^ (hashed >> 27)
 }
 
-/// A method name from the reflection table is identified by *where* it is, not
-/// by what it says: the same builder method always arrives carrying the same
-/// `&'static str`, so its pointer separates it from every other name for the
-/// price of one mix. Hashing the bytes instead would put a twenty-byte loop on
-/// the recording path to learn nothing more. The length is folded in as well so
-/// that two names sharing a prefix inside one interned blob cannot alias.
+/// Hashes a reflected method name by address and length.
+///
+/// Each builder method uses the same `&'static str` on every call. Mixing its
+/// pointer once avoids hashing twenty bytes on the recording path. Including
+/// the length distinguishes names that share a prefix in one interned block.
 #[inline]
 fn static_name(name: &'static str) -> u64 {
     mix(name.as_ptr() as u64, name.len() as u64)
 }
 
-/// Reduces anything `Hash` to one `u64` through [`mix`].
-///
-/// Used only for values that are not on the hot path — an enum discriminant,
-/// and an action's script-defined name.
+/// Reduces a `Hash` value to a `u64` with [`mix`]. Used off the hot path for
+/// enum discriminants and script-defined action names.
 fn hashed<T: std::hash::Hash>(value: &T) -> u64 {
     #[derive(Default)]
     struct Mixer(u64);
@@ -93,8 +85,7 @@ fn hashed<T: std::hash::Hash>(value: &T) -> u64 {
             }
         }
 
-        // Integers are written whole rather than byte by byte, which is what
-        // keeps a discriminant to a single mix.
+        // Mix each discriminant once rather than one byte at a time.
         fn write_u8(&mut self, value: u8) {
             self.0 = mix(self.0, u64::from(value));
         }
@@ -247,40 +238,36 @@ pub(crate) enum Component {
     Link(String),
     Checkbox(String),
     Switch(String),
-    /// A scrollbar the script places itself, driving the scroll area carrying
-    /// the same id. Pairing by name is the whole of the wiring — the two share
-    /// one `ScrollHandle` in window element state — which is what lets a bar
-    /// sit beside a fixed header, span two panes, or scroll a list that paints
+    /// A scrollbar placed by the script. It shares a `ScrollHandle` in window
+    /// element state with the scroll area of the same ID. This lets the bar
+    /// sit beside a fixed header, span two panes, or control a list that draws
     /// no bar of its own.
     Scrollbar(String),
-    /// A text input, addressed by its entity handle rather than by an id: the
-    /// state is what identifies it, and the state outlives the description.
+    /// A text input identified by its entity handle. The state outlives the
+    /// description, so it supplies the identity instead of a separate ID.
     Input(crate::entities::EntityHandle),
-    /// Multi-line text, addressed by its entity handle for the same reason as
-    /// [`Component::Input`]. A separate variant rather than a flag on that one,
-    /// because `TextareaState` is a different Rust type: the store cannot hand
-    /// out one where the other was asked for, and `Textarea::new` will not take
+    /// A multiline input identified by its entity handle like
+    /// [`Component::Input`]. `TextareaState` needs a separate variant because
+    /// the store distinguishes the two types and `Textarea::new` cannot accept
     /// an `InputState`.
     Textarea(crate::entities::EntityHandle),
 
-    /// A spinbutton frame over the same `InputState` a [`Component::Input`]
-    /// holds: there is no numeric state type, only a text state carrying a
-    /// step, a range and a numeric mask. So the handle identifies it exactly as
-    /// it identifies an input, and the element carries only what a step button
-    /// looks like and what happens when one is pressed.
+    /// A spinbutton around the same `InputState` as [`Component::Input`]. The
+    /// handle identifies a text state with a step, range, and numeric mask
+    /// rather than a separate numeric state. The element describes only how
+    /// the step buttons look and what pressing them does.
     NumberInput(crate::entities::EntityHandle),
-    /// A fixed-length one-time code, addressed by its entity handle exactly as
-    /// [`Component::Input`] is. Unlike every other bound component, its cells
-    /// are not described by the script: base draws none, and a described cell
-    /// would be frozen at the digit the last script render saw. See
-    /// `materialize::components::otp_input`.
+    /// A fixed-length one-time code identified by its entity handle like
+    /// [`Component::Input`]. The script leaves the cells to the materializer.
+    /// Base draws none, and cells described by the script would show only the
+    /// digits from its last render. See `materialize::components::otp_input`.
     OtpInput(crate::entities::EntityHandle),
-    /// A vector image, loaded from the application's own directory.
+    /// A vector image from the application's own directory.
     Svg(String),
-    /// An accordion root: a group, and nothing else on screen.
+    /// An accordion group with no visible elements of its own.
     Accordion(String),
-    /// One item: it connects a header with a panel and passes its own `open`
-    /// down to both, which is the whole of what it does.
+    /// An item that connects a header and panel and passes its `open` state to
+    /// both.
     AccordionItem,
     /// The heading that owns one item's trigger.
     AccordionHeader,
@@ -289,28 +276,25 @@ pub(crate) enum Component {
     AccordionPanel,
     /// The button that asks for the opposite of the item's `open`.
     AccordionTrigger(String),
-    /// A pagination root: a navigation landmark carrying the announced label,
-    /// and nothing else on screen.
+    /// A navigation landmark with an accessible label. The root draws nothing.
     ///
-    /// The page buttons are the script's own elements. What base contributes
-    /// that a script could not write for itself is the ellipsis layout, and
-    /// that is a calculation rather than an element — it is exported as
-    /// `pagination_items(...)`, not as a component.
+    /// The script supplies the page buttons. Base computes where the ellipses
+    /// go, so the binding exports `pagination_items(...)` as a function rather
+    /// than a component.
     Pagination(String),
-    /// An avatar root: it renders its `image` slot, or its `fallback` slot when
-    /// there is no image, and nothing else. The picture is the script's.
+    /// An avatar that displays only the script's `image` slot or its
+    /// `fallback` slot when the image is missing.
     Avatar,
-    /// The image slot of a [`Component::Avatar`], loaded from the
-    /// application's own directory exactly as [`Component::Image`] is.
+    /// The image slot of a [`Component::Avatar`]. Images load from the
+    /// application directory as for [`Component::Image`].
     ///
-    /// A component of its own rather than a plain `Image` in the slot, because
-    /// base's `Avatar::image` takes an `AvatarImage` and not an element: the
-    /// slot has to be resolved into that type, which needs the path back.
+    /// Base's `Avatar::image` accepts an `AvatarImage` rather than an element.
+    /// A separate variant preserves the path needed to build that type.
     AvatarImage(String),
-    /// The fallback slot: an ordinary box holding whatever stands in for the
-    /// image — initials, a shape, an svg the script supplies.
+    /// An ordinary box for the fallback image. The script can supply initials,
+    /// a shape, or an SVG.
     AvatarFallback,
-    /// A full-color image, loaded from the application's own directory.
+    /// A full-color image from the application's own directory.
     Image(String),
     /// A native GPUI path. Its geometry is retained in method operations and
     /// resolved against final element bounds during prepaint.
@@ -319,131 +303,126 @@ pub(crate) enum Component {
         background: BackgroundSpec,
         stroke_width: f32,
     },
-    /// A tab list. It holds no selection of its own: each `Tab` is told
-    /// whether it is selected and reports activation through `on_click`.
+    /// A stateless tab list. Each `Tab` receives its selected state and
+    /// reports activation through `on_click`.
     Tabs(String),
     /// One tab in a [`Component::Tabs`].
     Tab(String),
-    /// A progress root. It carries the progress role and the announced
-    /// `0..=100` value, and draws nothing: the visible bar is a
-    /// [`Component::ProgressTrack`] holding a [`Component::ProgressIndicator`],
-    /// both styled by the script.
+    /// A progress bar root that announces the progress role and a value in
+    /// `0..=100` but draws nothing. The script styles the visible
+    /// [`Component::ProgressTrack`] and its [`Component::ProgressIndicator`].
     Progress(String),
-    /// The groove of a progress bar. A plain element with no semantics of its
-    /// own — the announcement lives on the [`Component::Progress`] around it.
+    /// The groove of a progress bar. The surrounding [`Component::Progress`]
+    /// supplies all accessibility semantics.
     ProgressTrack,
-    /// The filled part of a progress bar, sized by the script from the same
-    /// number it gave [`Component::Progress`].
+    /// The filled part of a progress bar. The script sizes it from the same
+    /// value it passed to [`Component::Progress`].
     ProgressIndicator,
     /// The native per-window performance HUD supplied by `gpui-fps`.
     FpsMonitor,
-    /// A slider's behavior root, addressed by its entity handle for the same
-    /// reason [`Component::Input`] is: the state is what identifies it, and it
-    /// outlives the description. It draws nothing at all — the three parts
-    /// below are the whole of what is on screen — and announces the value.
+    /// The slider root handles behavior and announces the value. Like
+    /// [`Component::Input`], it uses an entity handle because the state
+    /// identifies the slider and outlives the description. Only the three
+    /// parts below draw anything.
     Slider(crate::entities::EntityHandle),
     /// The press and drag surface of a [`Component::Slider`].
     SliderTrack(crate::entities::EntityHandle),
-    /// The groove, and the one part that records the box every pointer
-    /// position is measured against. A slider without one cannot be moved.
+    /// The groove. Only this part records the bounds used to interpret pointer
+    /// positions. Without it the slider cannot move.
     SliderIndicator(crate::entities::EntityHandle),
     /// The knob. Its position along the axis is read from the state while it
     /// is materialized, never described by the script.
     SliderThumb(crate::entities::EntityHandle),
-    /// One option in a radio group. It reports only *becoming* checked: base
-    /// drops the handler once the radio is checked or disabled, because a
-    /// radio cannot deselect itself.
+    /// A radio button that reports only transitions to checked. A radio cannot
+    /// deselect itself, so Base drops the handler when the button is checked
+    /// or disabled.
     Radio(String),
     /// A button that stays down. Controlled through `pressed`.
     Toggle(String),
-    /// A set of radios. It holds no selection of its own: each radio is told
-    /// whether it is checked and reports the change through `on_change`.
+    /// A group of radio buttons with no selection state of its own. Each
+    /// button receives its checked state and reports changes through
+    /// `on_change`.
     RadioGroup(String),
-    /// A set of toggles, announced as a toolbar. Like [`Component::RadioGroup`]
-    /// it holds no state; each toggle carries its own.
+    /// A set of toggles announced as a toolbar. Like
+    /// [`Component::RadioGroup`], the group holds no state. Each toggle holds
+    /// its own.
     ToggleGroup(String),
-    /// A semantic table root. It has no data source and no delegate: the
-    /// script nests the groups, rows and cells itself, exactly as HTML does.
+    /// A semantic table root without a data source or delegate. The script
+    /// nests groups, rows, and cells as in HTML.
     Table(String),
     /// The header row group of a [`Component::Table`].
     TableHeader(String),
     /// The body row group of a [`Component::Table`].
     TableBody(String),
-    /// One row, carrying the one-based index it occupies in the whole table so
-    /// a screen reader can place it even when only a window of rows is drawn.
+    /// A row with a one-based index in the full table. Screen readers can
+    /// locate it even when only part of the table is visible.
     TableRow(String, usize),
-    /// One column header, carrying its one-based column index.
+    /// A column header with a one-based column index.
     TableHead(String, usize),
-    /// One data cell, carrying its one-based column index.
+    /// A data cell with a one-based column index.
     TableCell(String, usize),
-    /// The slot a caption belongs in. It carries no caption role today, so it
-    /// says where a caption goes rather than what one means.
+    /// A slot that determines where to put a caption. It currently has no
+    /// caption role.
     TableCaption(String),
-    /// A row or column of panes a user drags apart, carrying the axis its
-    /// constructor chose. The axis is part of what the node *is*: base decides
-    /// it in `h_resizable` / `v_resizable` and every panel inside reads it, so
-    /// there is no builder to change it afterwards.
+    /// A row or column of panes the user can resize by dragging. Base fixes
+    /// the axis in `h_resizable` or `v_resizable`. Every panel reads that axis
+    /// and no builder can change it later.
     Resizable(String, gpui::Axis),
-    /// One pane of a [`Component::Resizable`]. It has no id of its own: base
-    /// numbers the panels by their position in the group, which is also how the
-    /// group's stored sizes are addressed.
+    /// One pane of a [`Component::Resizable`]. Base identifies each panel and
+    /// its stored size by position in the group, so panels need no separate
+    /// IDs.
     ResizablePanel,
-    /// A region whose `content` slot is rendered only while it is open.
-    /// Ordinary children are always rendered; the gate applies to the slot
-    /// alone.
+    /// A region that renders its `content` slot only while open. It always
+    /// renders ordinary children.
     Collapsible,
-    /// A click-driven anchored surface with a `trigger` slot and a `content`
-    /// slot. Controlled: the script holds the open state and is told when the
-    /// pointer changed it.
+    /// An anchored surface with `trigger` and `content` slots. Clicks request
+    /// changes to the open state. The script owns that state and receives
+    /// notifications of pointer changes.
     Popover(String),
-    /// A hover-driven anchored surface with the same two slots. It owns its own
-    /// open state, so there is nothing to control — only how long the pointer
-    /// has to rest before it appears and after it leaves.
+    /// A hover-triggered surface with the same two slots. It manages its own
+    /// open state. The script sets only the delays after the pointer enters
+    /// and leaves.
     HoverCard(String),
-    /// The bare anchored surface underneath [`Component::Popover`]: trigger
-    /// measurement, corner arithmetic, deferred paint above the rest of the
-    /// window, and window-edge snapping. It holds no open state at all — it
-    /// shows whatever is in its `content` slot, so a script opens and closes it
-    /// by filling that slot or leaving it empty.
+    /// The anchored surface used by [`Component::Popover`]. It measures the
+    /// trigger, computes corner positions, defers painting above the window
+    /// content, and snaps to window edges. It has no open state. The script
+    /// opens it by filling the `content` slot and closes it by emptying that
+    /// slot.
     Popup(String),
-    /// A combobox root. It holds no options and no value: it owns the combobox
-    /// role, the controlled `open` state, and the transfer of the keyboard
-    /// between the trigger and the popup content.
+    /// A combobox root that manages the role, controlled `open` state, and
+    /// keyboard focus transfer between trigger and popup content. It stores
+    /// neither options nor a value.
     Select(String),
-    /// The same root, announced and keyed as a combobox whose trigger is an
-    /// editable field. Base forwards it to `Select` verbatim.
+    /// A combobox root for an editable trigger. Base uses `Select` with the
+    /// `Combobox` key context and the same combobox role.
     Combobox(String),
-    /// A date-picker root, carrying the focus handle its trigger takes the
-    /// keyboard through. The handle is a constructor argument because base's
-    /// `DatePicker::new` requires it: a picker without one has no trigger the
-    /// keyboard can reach. It holds no date — the calendar does.
+    /// A date picker with a focus handle for keyboard access to its trigger.
+    /// Base requires the handle in `DatePicker::new` because the keyboard
+    /// cannot reach the trigger without it. The calendar holds the date.
     DatePicker(String, crate::entities::EntityHandle),
-    /// A dockable layout, addressed by its entity handle for the same reason
-    /// [`Component::Input`] is: the layout is the state, it outlives every
-    /// description, and the user changes it without a script render.
+    /// A dock layout identified by an entity handle like [`Component::Input`].
+    /// The layout outlives each description. The user can change it without a
+    /// script render.
     ///
-    /// Nothing under it is described. Its panels are entities the script handed
-    /// it, and its chrome is drawn by handlers this node carries — see
-    /// [`crate::dock`] — so the node itself is the whole of the description.
+    /// The script supplies panel entities and this node holds the chrome
+    /// handlers (see [`crate::dock`]). The description needs no child nodes.
     DockArea(crate::entities::EntityHandle),
-    /// Where a dock's own content goes inside the chrome the script drew
-    /// around it.
+    /// A placeholder for dock content in script-defined chrome.
     ///
-    /// Base hands a dock's content to the chrome as a finished element and
-    /// takes back whatever the chrome returns, so a chrome that wants both has
-    /// to place the content itself. An element cannot cross into script, so
-    /// this stands in for it: `dock_content()` describes the position, and
-    /// materialization puts the real element there.
+    /// Base passes a finished element to the chrome renderer and uses whatever
+    /// the renderer returns. To show the content as well as the chrome, the
+    /// renderer must place that element. An element cannot cross into script
+    /// code, so `dock_content()` marks the position and the materializer
+    /// inserts the element there.
     DockContent,
-    /// A virtualized list: the one component whose description is not the whole
-    /// of what it draws. Its rows come from a callback GPUI runs during layout,
-    /// so this node carries only the list itself. See [`VirtualListSpec`] and
-    /// the exception recorded in [`crate::materialize`].
+    /// A virtualized list. This node describes only the list. GPUI calls a row
+    /// renderer during layout. See [`VirtualListSpec`] and the layout
+    /// exception in [`crate::materialize`].
     VirtualList(Rc<VirtualListSpec>),
-    /// GPUI's own lazy lists, driven the same way as [`Component::VirtualList`]:
-    /// the items come from a callback run during layout. `list` measures every
-    /// item it draws, so rows need not state a height; `uniform_list` measures
-    /// one and places the rest by it. See [`ListSpec`].
+    /// GPUI's lazy lists. Like [`Component::VirtualList`], they get their
+    /// items from a layout callback. `list` measures each item it draws so the
+    /// script need not specify row heights. `uniform_list` measures one item
+    /// and uses its height for the rest. See [`ListSpec`].
     List(Rc<ListSpec>),
 }
 
@@ -477,10 +456,10 @@ impl RegisteredComponentSpec {
     }
 }
 
-/// The retained entity mounted by one `child_view(handle)` description.
+/// The retained entity mounted by `child_view(handle)`.
 ///
-/// Equality and diagnostics use the runtime-unique handle. The entity is the
-/// frame lease: materialization never looks the handle up again.
+/// Equality and diagnostics use the runtime-unique handle. The frame keeps the
+/// entity alive directly, so materialization needs no second lookup.
 #[derive(Clone)]
 pub struct ChildViewSpec {
     handle: crate::entities::EntityHandle,
@@ -519,18 +498,16 @@ impl PartialEq for ChildViewSpec {
     }
 }
 
-/// What a virtualized list is, beyond its styles.
+/// The non-style parameters of a virtualized list.
 ///
-/// Behind an [`Rc`] in [`Component::VirtualList`] because a component is cloned
-/// once per node per frame and this is the only variant carrying a vector.
+/// Each frame clones a component per node. [`Component::VirtualList`] stores
+/// these parameters in an [`Rc`] to avoid copying the vector of item sizes.
 ///
-/// That vector is the reason the script API is not a literal mirror of
-/// `v_virtual_list`. Base wants one `Size` per item, and the *length of that
-/// vector is the item count* — so a hundred-thousand-row list would mean a
-/// hundred thousand numbers crossing the language boundary on every script
-/// render. The script gives a count and either one size or one per item
-/// instead, and the vector base wants is built here, once, while the
-/// description is being recorded rather than once per frame.
+/// Base's `v_virtual_list` expects a `Size` per item and uses the vector
+/// length as the item count. Passing that vector from a script would transfer
+/// 100,000 numbers on every render of a 100,000-row list. Instead the script
+/// supplies a count and either one size or a size per item. The runtime builds
+/// the vector once during recording rather than on every frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VirtualListSpec {
     id: String,
@@ -557,7 +534,8 @@ impl VirtualListSpec {
         }
     }
 
-    /// The name that pairs the list with a `Scrollbar`, and its GPUI identity.
+    /// Returns the list's GPUI ID. A `Scrollbar` uses this ID to find the
+    /// list.
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -566,36 +544,35 @@ impl VirtualListSpec {
         self.axis
     }
 
-    /// One extent per item. Its length is the item count.
+    /// Returns one size per item. The length of the vector is the item count.
     pub fn sizes(&self) -> &Rc<Vec<gpui::Size<gpui::Pixels>>> {
         &self.sizes
     }
 
-    /// Resolves the stable domain key for one current item index.
+    /// Returns the ID of the callback that maps an item index to a stable key.
     pub fn get_key(&self) -> CallbackId {
         self.get_key
     }
 
-    /// The handler that describes one window of items.
+    /// Returns the ID of the callback that describes a range of items.
     pub fn render_items(&self) -> CallbackId {
         self.render_items
     }
 }
 
-/// Which of GPUI's lazy lists a [`ListSpec`] describes.
+/// The type of lazy list described by a [`ListSpec`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListKind {
-    /// `gpui::list`: every drawn item is measured, so heights may differ.
+    /// A `gpui::list` measures every item it draws so row heights can vary.
     Measured,
-    /// `gpui::uniform_list`: one item is measured and every row takes its height.
+    /// A `gpui::uniform_list` measures one item for the height of every row.
     Uniform,
 }
 
-/// The parameters of a `list` or `uniform_list` call, held for the frame.
+/// The parameters of a `list` or `uniform_list` call for this frame.
 ///
-/// The same shape as a [`VirtualListSpec`] without the size table: what
-/// distinguishes these lists is that GPUI measures the items itself, so the
-/// script says how many there are and nothing about how tall.
+/// Unlike a [`VirtualListSpec`], these lists need no size table. GPUI measures
+/// the items, so the script supplies the count but no heights.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListSpec {
     id: String,
@@ -622,7 +599,8 @@ impl ListSpec {
         }
     }
 
-    /// The identity the script gave, also the name a `Scrollbar` pairs with.
+    /// Returns the ID supplied by the script. A `Scrollbar` uses this ID to
+    /// find the list.
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -631,35 +609,33 @@ impl ListSpec {
         self.kind
     }
 
-    /// How many items the collection has, visible or not.
+    /// Returns the total number of items, including those outside the
+    /// viewport.
     pub fn item_count(&self) -> usize {
         self.item_count
     }
 
-    /// Resolves the stable domain key for one current item index.
+    /// Returns the ID of the callback that maps an item index to a stable key.
     pub fn get_key(&self) -> CallbackId {
         self.get_key
     }
 
-    /// The handler that describes one window of items.
+    /// Returns the ID of the callback that describes a range of items.
     pub fn render_items(&self) -> CallbackId {
         self.render_items
     }
 }
 
 impl Component {
-    /// What this node contributes to a [`StructureFingerprint`]: which
-    /// constructor produced it, and nothing it carries.
+    /// Returns the constructor's contribution to the [`StructureFingerprint`].
     ///
-    /// A `Text`'s string, a `Button`'s id, a `VirtualList`'s item count and a
-    /// `ChildView`'s handle are all *values* as far as a template is concerned.
-    /// The slot each would fill is decided by the constructor; what is in it
-    /// this time is the thing a template would write, so counting it as
-    /// structure would answer the wrong question.
+    /// The constructor determines the slots in a template. The string in
+    /// `Text`, ID in `Button`, item count in `VirtualList`, and handle in
+    /// `ChildView` are values that fill those slots. Only the constructor
+    /// counts toward the structure.
     ///
-    /// The discriminant is not stable across builds and does not need to be. A
-    /// fingerprint is only ever compared against another taken in the same
-    /// process, from the same view, one render apart.
+    /// The discriminant can change between builds because the runtime compares
+    /// fingerprints only for consecutive renders of one view in one process.
     fn shape(&self) -> u64 {
         match self {
             Component::Registered(component) => mix(59, u64::from(component.id().as_u32())),
@@ -734,8 +710,7 @@ impl Component {
             Component::Select(_) => "Select",
             Component::Combobox(_) => "Combobox",
             Component::DatePicker(..) => "DatePicker",
-            // Named after the constructor, as `Resizable` is: the axis is not
-            // a call a reader of the dump could otherwise see.
+            // Use the constructor name so the dump shows the axis.
             Component::VirtualList(spec) => match spec.axis() {
                 gpui::Axis::Vertical => "v_virtual_list",
                 gpui::Axis::Horizontal => "h_virtual_list",
@@ -762,73 +737,62 @@ pub enum SpecOp {
     RegisteredMethod(crate::RecordedComponentMethod),
     /// An event handler pointing into the callback arena.
     Callback(&'static str, CallbackId),
-    /// A handler for one named action.
+    /// A handler for a named script action.
     ///
-    /// Its own op rather than a [`SpecOp::Callback`] because the name it
-    /// carries is the script's, discovered at run time, and a `Callback` holds
-    /// a `&'static str`. Interning every script id to get it into that slot
-    /// would leak one `&'static str` per distinct name a reload ever produced,
-    /// to buy a variant that already exists.
+    /// [`SpecOp::Callback`] requires a `&'static str`, but the script defines
+    /// action names at runtime. A separate operation avoids leaking one
+    /// interned string for every distinct name introduced across reloads.
     ActionCallback(SharedString, CallbackId),
-    /// A state style — hover, active, focus — whose declarations were recorded
-    /// into a detached node. Reusing the ordinary style methods there is what
-    /// keeps state styling from needing a second value grammar.
+    /// A hover, active, or focus style recorded on a detached node. Reusing
+    /// ordinary style methods avoids a second syntax for style values.
     StateStyle(&'static str, SpecId),
-    /// A named element slot: an element the component renders in a place of
-    /// its own rather than among its children — a `Collapsible`'s content, a
-    /// popover's trigger, a number input's buttons.
+    /// An element the component places separately from its children. Examples
+    /// include collapsible content, a popover trigger, and number input
+    /// buttons.
     ///
-    /// The element is detached from the tree when the slot is filled, which is
-    /// what stops it from also being drawn as an ordinary child. One `children`
-    /// list cannot express any of this: the component has to be able to render
-    /// this element somewhere else, or not at all.
+    /// Filling the slot detaches the element from the tree. The component can
+    /// then render it elsewhere or omit it without also drawing it as an
+    /// ordinary child. A single `children` list cannot express that choice.
     Slot(&'static str, SpecId),
 }
 
 impl SpecOp {
-    /// What this operation contributes to a [`StructureFingerprint`]: which
-    /// call it was, and not what was passed to it.
+    /// Returns the contribution of this call to the [`StructureFingerprint`].
     ///
-    /// The two exclusions are the interesting ones. Arguments are left out
-    /// because a colour, a length or a label changing is precisely the case a
-    /// template exists to serve. And a [`CallbackId`] is left out because it is
-    /// minted per render and retired with the snapshot generation
-    /// (`snapshot.rs`), so keeping it would make every description containing a
-    /// single handler look like a new shape — which would answer the question
-    /// this measurement is asking before it was asked.
+    /// The hash identifies the call by its reflection table index for a style
+    /// with no arguments or by its method name otherwise.
+    /// [`SpecArena::attach`] hashes the tree separately to distinguish
+    /// operations on different nodes.
     ///
-    /// What stays in is the identity of the call: the reflection-table index
-    /// for a no-argument style, and the method name for everything else. Two
-    /// ops that address different nodes stay distinct because the arena mixes
-    /// the tree separately, in [`SpecArena::attach`].
+    /// Arguments are excluded because a template can accommodate changes to
+    /// colors, lengths, and labels. Each render creates a new [`CallbackId`]
+    /// that expires with its snapshot generation (`snapshot.rs`). Including
+    /// that ID would make every description with a handler appear to change
+    /// structure on every render.
     fn shape(&self) -> u64 {
         match self {
-            // The table index *is* which style method was called.
             SpecOp::NullaryStyle(index) => mix(1, u64::from(*index)),
             SpecOp::ParamStyle(name, _) => mix(2, static_name(name)),
             SpecOp::Method(name, _) => mix(3, static_name(name)),
             SpecOp::RegisteredMethod(method) => mix(3, static_name(method.name())),
             SpecOp::Callback(name, _) => mix(4, static_name(name)),
-            // The name is the script's own, discovered at run time, so there is
-            // no pointer to lean on. Action handlers are rare enough per
-            // description that hashing the bytes is not on any hot path.
+            // Action names come from the script at runtime. Hash the bytes
+            // because the names have no stable address.
             SpecOp::ActionCallback(name, _) => mix(5, hashed(&name.as_bytes())),
-            // The detached node these point at is part of the shape: a hover
-            // style and the declarations inside it are one structure.
+            // Include the detached node so the shape covers both the hover
+            // style and its declarations.
             SpecOp::StateStyle(name, id) => mix(mix(6, static_name(name)), u64::from(*id)),
             SpecOp::Slot(name, id) => mix(mix(7, static_name(name)), u64::from(*id)),
         }
     }
 }
 
-/// One described element: what constructed it, what was called on it, and what
-/// was put inside it.
+/// The constructor, recorded operations, and children of one element.
 ///
-/// The fields are private and read through methods. A `pub` field on a type that
-/// crosses a crate boundary makes every later field a breaking change, and this
-/// one will grow — a stable key, dependency metadata, a source span are all
-/// things a description might eventually carry (see the "Public Data Types
-/// Across the Seam" rule in `docs/ARCHITECTURE.md`).
+/// Private fields and accessors allow a description to gain a stable key,
+/// dependency metadata, or source span without breaking callers across a crate
+/// boundary. See “Public Data Types Across the Seam” in
+/// `docs/ARCHITECTURE.md`.
 #[derive(Clone, Debug, Default)]
 pub struct SpecNode {
     component: Option<Component>,
@@ -837,8 +801,8 @@ pub struct SpecNode {
 }
 
 impl SpecNode {
-    /// What constructed this node. `None` only for a node that was never
-    /// pushed, which a reader should treat as absent.
+    /// Returns the constructor for this node. Treat `None` as an absent node.
+    /// Only a node that was never pushed can have no constructor.
     pub fn component(&self) -> Option<&Component> {
         self.component.as_ref()
     }
@@ -854,14 +818,12 @@ impl SpecNode {
     }
 }
 
-/// The descriptions one call to a virtualized list's item renderer produced.
+/// The rows described by one call to a virtual list's item renderer.
 ///
-/// A batch of rows is described into an arena of its own rather than into the
-/// runtime's scratch arena, which belongs to whichever script render is in
-/// progress and is reset by the next one. This one is materialized and dropped
-/// inside the layout pass that asked for it, so nothing a row described
-/// outlives the frame that drew it — and two batches cannot see each other's
-/// nodes.
+/// Each batch has an arena separate from the runtime's scratch arena. The
+/// scratch arena belongs to the current script render and resets before the
+/// next one. Layout materializes and drops the batch in the same pass, so its
+/// descriptions cannot outlive the frame or refer to nodes in another batch.
 pub struct ItemSpecs {
     arena: SpecArena,
     roots: SmallVec<[SpecId; 16]>,
@@ -888,27 +850,24 @@ impl ItemSpecs {
     }
 }
 
-/// Where inside a node a template writes one of a call's arguments.
+/// One of the three locations where a [`crate::spec::Template`] can write a
+/// call argument into a node.
 ///
-/// The three positions a value can reach in a recorded description, and the
-/// only three [`crate::spec::Template`] fills. A slot is addressed by the
-/// operation's index rather than by its name because a node may record the same
-/// method twice, and the second one is a different position.
+/// A node may record the same method twice. The operation index distinguishes
+/// the two slots even when their names match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SlotSite {
-    /// The string a [`Component::Text`] node carries — what `.child(value)`
-    /// records.
+    /// The string `.child(value)` records on a [`Component::Text`] node.
     Text,
     /// One argument of a recorded [`SpecOp::ParamStyle`] or [`SpecOp::Method`].
     Argument { op: u16, argument: u8 },
-    /// The [`CallbackId`] of a recorded [`SpecOp::Callback`]. A handler is a
-    /// slot like any other, but the value written into it is minted per call
-    /// rather than carried — which is why a template does not make a handler
-    /// free, only the structure around it.
+    /// The [`CallbackId`] of a recorded [`SpecOp::Callback`]. Each call needs
+    /// a fresh ID. Templates save the cost of constructing the surrounding
+    /// structure but not the handler.
     Handler { op: u16 },
 }
 
-/// One position a template fills, and which of the call's arguments fills it.
+/// A template position and the argument that fills it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Slot {
     node: SpecId,
@@ -947,30 +906,27 @@ pub(crate) enum SlotValue {
     Handler(CallbackId),
 }
 
-/// A description recorded once, with the positions its values occupy left open.
+/// A description recorded once with slots for each call's values (§20.7).
 ///
-/// The structure half of §20.7's split. Built by running a script's template
-/// body a single time with a sentinel in each parameter position, and used
-/// afterwards by grafting it into the live arena and writing that call's
-/// arguments into [`Self::slots`] — which is the whole of an instantiation, and
-/// runs no script at all.
+/// The runtime runs the script's template body once with a sentinel for each
+/// parameter. To instantiate the template, it grafts the structure into the
+/// live arena and writes the arguments into [`Self::slots`]. This step runs no
+/// script.
 ///
-/// It holds no [`CallbackId`] of its own: a handler is a slot, minted per call,
-/// because a closure recorded at discovery would capture that first call's
-/// values for as long as the template lived.
+/// A handler slot gets a fresh [`CallbackId`] per call. Storing a closure in
+/// the template would capture the first call's values for the lifetime of the
+/// template.
 pub(crate) struct Template {
     arena: SpecArena,
     root: SpecId,
     slots: Vec<Slot>,
     arity: usize,
-    /// The application whose script defined it.
+    /// The application generation that defined the template.
     ///
-    /// A template outlives every render, which is the point of it, so nothing
-    /// else would ever free one: the store would grow by one entry per
-    /// `template(...)` call site per hot reload, forever. Holding the
-    /// generation lets the same release that retires an application's callbacks
-    /// and tasks drop its templates too. `None` only for a runtime that has no
-    /// application generation at all, which is a test.
+    /// Templates outlive individual renders. Releasing a generation drops its
+    /// templates along with its callbacks and tasks. Otherwise every hot
+    /// reload would add another entry for every `template(...)` call site.
+    /// Only test runtimes without an application generation use `None`.
     application: Option<Rc<crate::runtime::ApplicationGeneration>>,
 }
 
@@ -991,7 +947,8 @@ impl Template {
         }
     }
 
-    /// Whether this template belongs to the application generation given.
+    /// Returns whether the specified application generation owns this
+    /// template.
     pub(crate) fn belongs_to(
         &self,
         application: &Rc<crate::runtime::ApplicationGeneration>,
@@ -1024,13 +981,12 @@ pub struct SpecArena {
     nodes: Vec<SpecNode>,
     /// Total virtual rows whose native size records this render owns.
     virtual_items: usize,
-    /// Nodes already attached to a parent. Re-using one is an error, which is
-    /// how Rust's move semantics survive the trip into a garbage-collected
-    /// language.
+    /// Nodes already attached to a parent. Rejecting reuse enforces Rust's
+    /// move semantics in a garbage-collected language.
     parented: Vec<bool>,
-    /// Nodes consumed by an op rather than by a parent — a state style's
-    /// declarations, or the element filling a named slot. They still take ops,
-    /// but they can never enter the tree.
+    /// Nodes consumed by an operation instead of a parent. They can still
+    /// receive operations but cannot join the tree. Examples include state
+    /// style declarations and elements in named slots.
     claimed: Vec<bool>,
     /// Retained view handles already described in this snapshot. GPUI cannot
     /// mount one entity at two positions in the same tree.
@@ -1044,8 +1000,8 @@ impl SpecArena {
         Self::default()
     }
 
-    /// Drops every node. Called at the start of each script render, on the
-    /// runtime's scratch arena — never on a published snapshot.
+    /// Drops every node. The runtime resets only the scratch arena at the
+    /// start of a script render. Published snapshots remain intact.
     pub fn reset(&mut self) {
         self.nodes.clear();
         self.parented.clear();
@@ -1055,11 +1011,10 @@ impl SpecArena {
         self.structure = 0;
     }
 
-    /// The shape of what has been recorded, values excluded.
+    /// Returns the recorded structure without the values.
     ///
-    /// Read from a published snapshot rather than from the scratch arena: the
-    /// scratch one is reset by the next render, and the question is what *this*
-    /// description looked like beside the one before it.
+    /// Compare published snapshots rather than scratch arenas because the next
+    /// render resets the scratch arena.
     pub(crate) fn structure(&self) -> StructureFingerprint {
         StructureFingerprint(self.structure)
     }
@@ -1094,8 +1049,8 @@ impl SpecArena {
         (self.nodes.len() - 1) as SpecId
     }
 
-    /// Records one retained child entity, rejecting a second mount in this
-    /// description before any part of the snapshot can be published.
+    /// Records a retained child view. Rejects a second mount in the same
+    /// description before the shell can publish the snapshot.
     pub(crate) fn push_child_view(&mut self, child: ChildViewSpec) -> Result<SpecId, SpecError> {
         if !self.mounted_views.insert(child.handle()) {
             return Err(SpecError::DuplicateChildView);
@@ -1103,13 +1058,12 @@ impl SpecArena {
         Ok(self.push(Component::ChildView(child)))
     }
 
-    /// Records one dock area, rejecting a second `dock_area(...)` naming the
-    /// same one.
+    /// Records a dock area. Rejects a second `dock_area(...)` for the same
+    /// entity.
     ///
-    /// The same rule and the same table as a child view's, because it is the
-    /// same rule: GPUI cannot mount one entity at two positions in a tree, and
-    /// a dock area is an entity. Sharing the table is safe because both handles
-    /// come from one store and no id is reused.
+    /// GPUI cannot mount one entity twice in a tree. Dock areas and child
+    /// views share the same table because their handles come from one store
+    /// that never reuses IDs.
     pub(crate) fn push_dock_area(
         &mut self,
         handle: crate::entities::EntityHandle,
@@ -1126,16 +1080,14 @@ impl SpecArena {
 
     pub fn push_op(&mut self, id: SpecId, op: SpecOp) -> Result<(), SpecError> {
         self.check_live(id)?;
-        // After the check, not before: a rejected call records nothing, so it
-        // must not move the shape either.
+        // Rejected calls must leave the fingerprint unchanged.
         self.structure = mix(self.structure, op.shape());
         self.nodes[id as usize].ops.push(op);
         Ok(())
     }
 
-    /// Attaches `child` to `parent`, consuming the child.
-    /// Marks a node as consumed by an op rather than by a parent, so it cannot
-    /// also be added to the tree.
+    /// Marks a node as consumed by an operation. A claimed node can no longer
+    /// be attached to a parent.
     pub fn claim(&mut self, id: SpecId) -> Result<(), SpecError> {
         self.ensure_claimable(id)?;
         self.structure = mix(self.structure, mix(8, u64::from(id)));
@@ -1143,7 +1095,7 @@ impl SpecArena {
         Ok(())
     }
 
-    /// Whether [`Self::claim`] would succeed, without performing it.
+    /// Checks whether [`Self::claim`] would succeed without claiming the node.
     pub(crate) fn ensure_claimable(&self, id: SpecId) -> Result<(), SpecError> {
         self.check_live(id)?;
         if self.claimed[id as usize] {
@@ -1152,6 +1104,8 @@ impl SpecArena {
         Ok(())
     }
 
+    /// Attaches `child` to `parent`. The child can no longer take children of
+    /// its own.
     pub fn attach(&mut self, parent: SpecId, child: SpecId) -> Result<(), SpecError> {
         self.check_live(parent)?;
         self.check_live(child)?;
@@ -1161,9 +1115,8 @@ impl SpecArena {
         if parent == child {
             return Err(SpecError::SelfParent);
         }
-        // The tree is the half of the shape the nodes themselves do not carry:
-        // the same components in a different arrangement are a different
-        // structure, and a template could not fill one from the other.
+        // The same nodes can form different trees. Include their arrangement
+        // so a template for one tree won't match another.
         self.structure = mix(
             mix(self.structure, u64::from(parent)),
             u64::from(child) ^ (1 << 32),
@@ -1173,19 +1126,16 @@ impl SpecArena {
         Ok(())
     }
 
-    /// Copies a template's nodes into this arena and answers where its root
-    /// landed.
+    /// Copies a template's nodes into this arena and returns the new root ID.
     ///
-    /// This is an instantiation's whole structural half: no script runs, no
-    /// value crosses the bridge, and no builder method is interpreted. A
-    /// template arena's ids are dense and start at zero, so remapping is one
-    /// addition — every id inside a copied node moves by the same base, and the
-    /// nodes keep their order.
+    /// This step instantiates the structure without running scripts,
+    /// transferring values across the bridge, or interpreting builder methods.
+    /// Template IDs are consecutive and start at zero. Adding the same offset
+    /// to each copied ID preserves node order.
     ///
-    /// The grafted nodes arrive carrying the `parented` and `claimed` flags
-    /// they were recorded with, which is what makes a grafted subtree obey the
-    /// same single-use rule as a described one: its interior is already spoken
-    /// for, and only its root is free to be attached.
+    /// Copies retain the original `parented` and `claimed` flags. Interior
+    /// nodes are already in use, so only the root can be attached. This
+    /// enforces the same single-use rule as for a subtree described directly.
     pub(crate) fn graft(&mut self, template: &Template) -> SpecId {
         let base = self.nodes.len() as SpecId;
         let source = &template.arena;
@@ -1216,19 +1166,19 @@ impl SpecArena {
         // it was in the template.
         self.parented[(template.root + base) as usize] = false;
 
-        // One mix for the whole graft rather than one per node: the template's
-        // own fingerprint already summarizes everything inside it, and a
-        // description that instantiates the same template twice must not look
-        // like one that instantiated two different ones.
+        // Mix the template's fingerprint once per instance. It already covers
+        // all the nodes in the template and distinguishes grafts with
+        // different structures.
         self.structure = mix(self.structure, mix(9, source.structure));
 
         template.root + base
     }
 
-    /// Writes one call's value into a grafted slot.
+    /// Writes a call argument to a slot in the grafted copy.
     ///
-    /// `base` is what [`Self::graft`] returned less the template's own root, so
-    /// that a slot recorded against the template's ids reaches the copy.
+    /// Subtract the template's original root ID from the ID returned by
+    /// [`Self::graft`] to obtain `base`. This offset maps the recorded slot to
+    /// the copy.
     pub(crate) fn write_slot(
         &mut self,
         base: SpecId,
@@ -1270,11 +1220,11 @@ impl SpecArena {
         Ok(())
     }
 
-    /// Whether anything in this arena mounts a retained entity.
+    /// Returns whether any node mounts a retained entity.
     ///
-    /// A template is grafted many times and GPUI cannot mount one entity at two
-    /// positions in a tree, so a body that describes one is refused at
-    /// definition rather than at the second call.
+    /// A template can be grafted repeatedly, but GPUI cannot mount one entity
+    /// twice in a tree. The runtime rejects such templates at definition time
+    /// rather than on the second call.
     pub(crate) fn mounts_an_entity(&self) -> bool {
         !self.mounted_views.is_empty()
     }
@@ -1296,8 +1246,8 @@ impl SpecArena {
         Ok(())
     }
 
-    /// A stable textual dump, used by snapshot tests. Rendering never needs a
-    /// GPU to be verified: the description is plain data.
+    /// Returns a stable text representation for snapshot tests. The
+    /// description is plain data, so tests can check it without a GPU.
     pub fn debug_tree(&self, root: SpecId) -> String {
         let mut out = String::new();
         self.write_tree(root, 0, &mut out);
@@ -1356,9 +1306,8 @@ impl SpecArena {
             | Component::TableCaption(value) => out.push_str(&format!(" {value:?}")),
             // The axis is already in the name, so only the id is left to write.
             Component::Resizable(value, _) => out.push_str(&format!(" {value:?}")),
-            // The index is part of what the node *is* rather than something
-            // called on it — a cell that lost it announces itself in the wrong
-            // column — so the dump carries it beside the id, not among the ops.
+            // Show the index next to the ID so a misplaced cell is easy to
+            // spot.
             Component::TableRow(value, index)
             | Component::TableHead(value, index)
             | Component::TableCell(value, index) => out.push_str(&format!(" {value:?} #{index}")),
@@ -1367,12 +1316,8 @@ impl SpecArena {
             Component::Accordion(value) | Component::AccordionTrigger(value) => {
                 out.push_str(&format!(" {value:?}"))
             }
-            // The path is what an avatar image *is*; without it the dump says
-            // an image is there but not which one.
             Component::AvatarImage(path) => out.push_str(&format!(" {path:?}")),
-            // The item count, not the item sizes: a dump of a hundred thousand
-            // extents is not something a test reads, and the count is the part
-            // that says what the list is.
+            // Show the count instead of dumping every item's dimensions.
             Component::VirtualList(spec) => {
                 out.push_str(&format!(" {:?} \u{d7}{}", spec.id(), spec.sizes().len()))
             }
@@ -1459,9 +1404,8 @@ impl SpecArena {
             }
         }
         out.push('\n');
-        // A filled slot is detached from `children`, so walking children alone
-        // would leave the content out of the dump entirely — and these tests
-        // are the only place the description is ever read back.
+        // Slots aren't in `children`. Visit them separately to include their
+        // content in the dump.
         for op in node.ops() {
             if let SpecOp::Slot(name, slot) = op {
                 out.push_str(&"  ".repeat(depth + 1));
@@ -1477,9 +1421,8 @@ impl SpecArena {
 
 #[derive(Debug, PartialEq)]
 pub enum SpecError {
-    /// The node was consumed by a method that takes an element — a state
-    /// style's declarations, or a named slot — so it cannot also enter the
-    /// tree.
+    /// An operation consumed the node as a state style declaration or named
+    /// slot, so it cannot also join the tree.
     Claimed,
     /// The node belongs to a previous render pass.
     Expired,

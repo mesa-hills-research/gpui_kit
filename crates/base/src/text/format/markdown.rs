@@ -28,15 +28,17 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
     Ok(ast_to_document(source, root, cx))
 }
 
-/// Math parsing is on by default, so prose that merely contains two dollar
-/// signs ("$5 and $10") parses as an inline math node. When no plugin claims
-/// such a node, the text between the dollars must stay ordinary Markdown:
-/// emphasis, inline HTML and links inside it render as they would anywhere
-/// else, and inline HTML tags may pair with tags outside the span. Re-parse
-/// the node's source without the math constructs and, when it holds any
-/// markup, splice the result into its parent with positions shifted back into
-/// the document. Plain prose keeps the literal node, whose atomic source
-/// mapping the selection tests rely on.
+/// Reparses unclaimed inline math as Markdown.
+///
+/// Math parsing is on by default, so even "$5 and $10" can produce an inline
+/// math node. If no plugin claims it, emphasis, inline HTML, and links between
+/// the dollar signs should render as usual. An HTML tag can even close outside
+/// the span.
+///
+/// Parse the source again with math disabled. If it contains markup, replace
+/// the node with the parsed children and adjust their offsets to match the
+/// document. Keep plain text in a single literal node so selection maps it back
+/// to the source as a unit.
 fn flatten_unclaimed_math(node: &mut Node, source: &str, options: &ParseOptions, cx: &NodeContext) {
     let Some(children) = node.children_mut() else {
         return;
@@ -95,9 +97,9 @@ fn reparse_as_prose(node: &Node, source: &str, options: &ParseOptions) -> Option
     Some(children)
 }
 
-/// A cheap gate before re-parsing: every inline construct starts with one of
-/// these bytes (tags, emphasis, code, links, images, escapes, entities,
-/// strikethrough) or is a GFM autolink literal.
+/// Checks whether the text might need reparsing. Apart from GFM autolink
+/// literals, every inline construct starts with one of these bytes. They cover
+/// tags, emphasis, code, links, images, escapes, entities, and strikethrough.
 fn may_hold_inline_markup(literal: &str) -> bool {
     literal.bytes().any(|byte| {
         matches!(
@@ -399,9 +401,8 @@ fn source_segments(
 
     let mut segments = aligned_source_segments(raw, rendered, span.start, true, true);
 
-    // The text node of an escaped character starts after its backslash. The
-    // backslash and the character map as a whole; the rest of the run stays
-    // linear.
+    // The text node for an escaped character starts after the backslash. Map
+    // the pair as a unit and keep the rest of the run linear.
     if include_preceding_escape
         && let Some(previous) = local_start.checked_sub(1)
         && source.as_bytes().get(previous) == Some(&b'\\')
@@ -733,17 +734,13 @@ fn parse_paragraph(
             text.push_str(&parse_inline_children(source, paragraph, &val.children, cx));
         }
         Node::Text(val) => {
-            // A CommonMark *soft* break lives inside this value as a plain
-            // line ending. The renderer treats a newline in a text run as a
-            // line break, so a paragraph hard-wrapped in the source would
-            // render one visual line per source line instead of reflowing to
-            // the available width. Collapse soft breaks to spaces; *hard*
-            // breaks never reach here, they arrive as their own Node::Break.
+            // Replace CommonMark soft breaks with spaces so hard-wrapped prose
+            // reflows to fit the available width. The renderer would otherwise
+            // break the line at every newline in the text run. Hard breaks
+            // arrive separately as `Node::Break`.
             //
-            // mdast hands the line ending over exactly as the source wrote it,
-            // so a CRLF document still carries its carriage return here. Take
-            // the CR with the newline: dropping only the newline would strand
-            // the CR in the middle of the reflowed line.
+            // mdast preserves the original line endings. Replace both bytes of
+            // CRLF to avoid leaving a carriage return in the middle of a line.
             text = val.value.replace("\r\n", " ").replace(['\n', '\r'], " ");
             paragraph.push(mapped_inline(source, text.clone(), node, cx))
         }
@@ -817,9 +814,8 @@ fn parse_paragraph(
             });
         }
         Node::Break(_) => {
-            // Hard line break (trailing two spaces / backslash). Mirror the
-            // inline-HTML <br> path: emit a newline inline node so the break
-            // renders instead of silently concatenating adjacent lines.
+            // Two trailing spaces or a backslash force a line break. Emit an
+            // inline newline as for HTML `<br>` so the lines stay separate.
             text.push('\n');
             paragraph.push(mapped_inline(source, "\n", node, cx));
         }
@@ -2057,9 +2053,8 @@ mod tests {
     /// reflows to a space, so prose hard-wrapped in the source fills the
     /// available width instead of keeping the source's line structure.
     ///
-    /// Every line ending CommonMark recognises has to collapse, not just LF:
-    /// mdast passes the source's bytes through, so a CRLF document would
-    /// otherwise strand its carriage return in the middle of the line.
+    /// Check every CommonMark line ending. mdast preserves the source bytes, so
+    /// replacing only LF would leave a stray CR in CRLF documents.
     #[test]
     fn test_soft_break_reflows_to_space() {
         for source in [
@@ -2083,8 +2078,8 @@ mod tests {
         }
     }
 
-    /// The two breaks stay distinguishable in one paragraph: the soft one
-    /// reflows into the run, the hard one keeps its own newline node.
+    /// In the same paragraph, a soft break reflows with the text and a hard
+    /// break keeps its own newline node.
     ///
     /// This is the invariant the soft-break collapse rests on — a hard break
     /// arrives as `Node::Break` and never as a newline inside `Node::Text`.

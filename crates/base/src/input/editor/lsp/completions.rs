@@ -151,14 +151,14 @@ impl InputBaseState<EditorMode> {
             return;
         }
 
-        // `trigger_start_offset` latches where the word a menu was opened for
-        // begins, so later keystrokes refine the same query instead of starting
-        // over at each character. It only describes this edit while the edit
-        // continues that word: the document between the latch and the edit
-        // must still read as a prefix of the last query. Deleting back into
-        // the word keeps it; typing somewhere else, or into a document that
-        // has since been replaced, starts a new query at this edit instead of
-        // handing the provider text the user never typed as a prefix.
+        // `trigger_start_offset` identifies the start of the word that opened
+        // the menu. Subsequent keystrokes refine that query while the text
+        // between the offset and the edit still matches a prefix of the last
+        // query.
+        //
+        // Deleting back into the word keeps the offset. Typing elsewhere or
+        // replacing the document starts a query at the new edit so the provider
+        // won't receive an unrelated prefix.
         let completion = &self.extras.context_menu_content.completion;
         let latched = completion.trigger_start_offset.filter(|&latched| {
             latched <= start
@@ -298,7 +298,7 @@ impl InputBaseState<EditorMode> {
         let background_executor = cx.background_executor().clone();
 
         self.extras.inline_completion.task = cx.spawn_in(window, async move |editor, cx| {
-            // Debounce: wait before fetching to avoid unnecessary requests while typing
+            // Wait for a pause in typing before requesting completions.
             background_executor.timer(debounce).await;
 
             // Now fetch the inline completion after the debounce period

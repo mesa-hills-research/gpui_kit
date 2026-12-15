@@ -1,13 +1,16 @@
-//! The command line: `:` for Ex commands, `/` and `?` for searches.
+//! The Vim command line accepts Ex commands with `:` and searches with `/` or
+//! `?`.
 //!
-//! What is typed shows as the mode label, such as `:s/a/b/`, so an
-//! application that shows the label shows the command line too.
+//! The mode label shows the command as you type (for example, `:s/a/b/`).
+//! Applications that display the label also display the command line.
 //!
-//! Ex commands handled here: `:{n}` and `:$` go to a line, `:s` substitutes,
-//! `:d` and `:y` delete and yank lines, `:noh` clears the search highlight,
-//! `:u` and `:red` undo and redo. `:w`, `:q`, `:wq` and `:x` dispatch
-//! [`VimWrite`] and [`VimQuit`] for the application, and any other command
-//! is dispatched as [`VimCommand`].
+//! Use `:{n}` or `:$` to go to a line, `:s` to substitute, and `:noh` to clear
+//! search highlights. The commands `:d` and `:y` delete and yank lines. Use
+//! `:u` and `:red` to undo and redo.
+//!
+//! The textarea dispatches [`VimWrite`] for `:w`, [`VimQuit`] for `:q`, and
+//! both actions for `:wq` or `:x`. It sends all other commands to the
+//! application as [`VimCommand`].
 
 use std::ops::Range;
 
@@ -58,7 +61,7 @@ pub(super) struct CommandLine {
 }
 
 impl CommandLine {
-    /// The line as shown, with its `:`, `/` or `?`.
+    /// The line as shown, with its `:`, `/`, or `?`.
     pub(super) fn label(&self) -> String {
         let prefix = match self.kind {
             CommandKind::Ex => ':',
@@ -70,7 +73,7 @@ impl CommandLine {
 }
 
 impl VimState {
-    /// `:`, `/` and `?`.
+    /// `:`, `/`, and `?`.
     pub(super) fn open_command_line(
         &mut self,
         kind: CommandKind,
@@ -129,7 +132,7 @@ impl VimState {
         }
     }
 
-    /// Escape on the command line: forget it and what it was for.
+    /// Escape cancels the command line and clears the pending command.
     pub(super) fn cancel_command_line(&mut self) {
         self.command_line = None;
         self.reset_pending();
@@ -261,8 +264,8 @@ impl VimState {
         Some((Some(start.min(last_row)..end.min(last_row) + 1), rest))
     }
 
-    /// One Ex address: `.`, `$`, a line number, `'<` or `'>`, with `+n` and
-    /// `-n` after it.
+    /// Parse an Ex address (`.`, `$`, a line number, `'<`, or `'>`) with
+    /// optional `+n` or `-n` offsets.
     fn parse_address<'a>(&self, line: &'a str, state: &TextareaState) -> Option<(usize, &'a str)> {
         let text = &state.text;
         let current = text::row(text, state.cursor());

@@ -7,16 +7,15 @@ use gpui::{
 
 use super::origin_point;
 
-/// The default label font size, in pixels, of [`Text`] and
+/// Default label font size in pixels for [`Text`] and
 /// [`AxisText`](super::AxisText).
 ///
-/// A default, not a rule: a styled layer passes its own size through
-/// `font_size`, and reserves axis space with [`axis_gutter`](super::axis_gutter)
-/// for that size.
+/// A styled layer can set `font_size` and reserve space for that size with
+/// [`axis_gutter`](super::axis_gutter).
 pub const TEXT_SIZE: f32 = 10.;
 /// The default gap, in pixels, between a label and what it labels.
 pub const TEXT_GAP: f32 = 2.;
-/// The default height, in pixels, a label line takes: [`TEXT_SIZE`] plus
+/// Default label line height in pixels. This is [`TEXT_SIZE`] plus
 /// [`TEXT_GAP`].
 pub const TEXT_HEIGHT: f32 = TEXT_SIZE + TEXT_GAP;
 
@@ -61,11 +60,10 @@ pub fn measure_text_width(text: &SharedString, font_size: Pixels, window: &mut W
     .as_f32()
 }
 
-/// Truncate `text` with a trailing ellipsis so it fits within `max_width` at
-/// `font_size`. Returns `text` unchanged when it already fits; returns just
-/// the ellipsis when not even one character fits. `max_width <= 0` is treated
-/// as "no budget" and returns `text` unchanged (the caller has no room to
-/// reason about).
+/// Truncate `text` with a trailing ellipsis to fit `max_width` at `font_size`.
+/// Returns the original `text` if it fits, or just the ellipsis if even one
+/// character won't fit. A `max_width` of zero or less means there's no width
+/// budget, so the function returns `text` unchanged.
 pub fn truncate_text_to_width(
     text: &SharedString,
     font_size: Pixels,
@@ -77,8 +75,8 @@ pub fn truncate_text_to_width(
     }
 
     const ELLIPSIS: &str = "…";
-    // Byte offsets of every char boundary after the first char; cutting at
-    // `cuts[k]` keeps the first `k + 1` chars.
+    // Byte offsets of character boundaries after the first character. Cutting
+    // at `cuts[k]` keeps `k + 1` characters.
     let cuts: Vec<usize> = text.char_indices().skip(1).map(|(i, _)| i).collect();
 
     // Binary search the largest prefix whose text + ellipsis still fits.
@@ -101,8 +99,8 @@ pub fn truncate_text_to_width(
     }
 }
 
-/// A label [`PlotLabel`] draws: its text, where it sits relative to the plot
-/// origin and how it is drawn. `font_size` defaults to [`TEXT_SIZE`].
+/// Text, position, and style of a label drawn by [`PlotLabel`]. The position is
+/// relative to the plot origin and `font_size` defaults to [`TEXT_SIZE`].
 #[non_exhaustive]
 pub struct Text {
     pub text: SharedString,

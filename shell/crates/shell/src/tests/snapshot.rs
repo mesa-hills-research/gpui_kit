@@ -1,16 +1,13 @@
-//! The render-frequency invariant, in tests.
-//!
-//! GPUI repaints for reasons the script never hears about, and the whole point
-//! of a snapshot is that none of them enter the VM. That claim is only worth
-//! anything if it is checked, so these tests count script renders directly:
+//! Tests for when the runtime calls the script's `render` method. A GPUI
+//! repaint alone should reuse the snapshot. The tests count script renders
+//! to distinguish a repaint from a rebuild.
 //!
 //! ```text
 //! script activity  ──▶ script render
 //! GPUI activity    ──▶ (nothing)
 //! ```
 //!
-//! They run against whichever engine is enabled, because the invariant belongs
-//! to the runtime rather than to QuickJS.
+//! The runtime enforces this rule independently of the script engine.
 
 use std::ops::Deref;
 
@@ -79,10 +76,8 @@ fn path_builder_freezes_commands_in_the_render_snapshot(cx: &mut TestAppContext)
 
     render_once(&mut context, &view);
 
-    // Not `unwrap()`: a missing snapshot means the render threw, and the
-    // panic that reports the absence says nothing about the cause. This one
-    // has been seen to fire rarely under load, so when it does it has to
-    // arrive with the script's own error attached.
+    // A missing snapshot can mean that rendering threw an exception. Include
+    // it in the panic to help diagnose intermittent failures under load.
     let tree = context.update(|_, cx| {
         let view = view.read(cx);
         match view.snapshot() {
@@ -125,8 +120,8 @@ export default class TinyDash extends View {
     );
 }
 
-/// A script whose `render` throws every other call, so a failed build can be
-/// observed next to a successful one.
+/// A view that throws in `render` when `fail` is true. Tests can replace a working
+/// instance with a failing one.
 const FLAKY: &str = r#"
 import { div, View } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -441,9 +436,8 @@ fn notifying_three_times_rebuilds_once(cx: &mut TestAppContext) {
     render_once(&mut context, &view);
     let callback = click_target(&mut context, &view);
 
-    // Three separate events before the next frame. GPUI already coalesces the
-    // repaint; the runtime must not add a second scheduler that turns each one
-    // into its own script render.
+    // GPUI coalesces these three notifications into one repaint. The runtime
+    // must also run the script only once.
     for _ in 0..3 {
         context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
     }
@@ -468,8 +462,8 @@ fn a_bare_notify_repaints_without_running_the_script(cx: &mut TestAppContext) {
     render_once(&mut context, &view);
     assert_eq!(runtime.metrics().read().script_renders(), 1);
 
-    // What a host does when something changed that the script cannot see — a
-    // hover, an animation, a parent laying out again.
+    // A hover, an animation, or a change to the parent's layout can require a
+    // repaint without changing any state the script reads.
     view.update(&mut context, |_, cx| cx.notify());
     render_once(&mut context, &view);
     assert_eq!(
@@ -478,7 +472,7 @@ fn a_bare_notify_repaints_without_running_the_script(cx: &mut TestAppContext) {
         "a bare notify must not re-run the script"
     );
 
-    // What a host does when it changed state the script reads.
+    // Use `refresh` when the host changes state the script reads.
     view.update(&mut context, |view, cx| view.refresh(cx));
     render_once(&mut context, &view);
     assert_eq!(
@@ -495,8 +489,8 @@ fn a_handler_survives_the_frames_that_follow_its_render(cx: &mut TestAppContext)
     render_once(&mut context, &view);
     let callback = click_target(&mut context, &view);
 
-    // The frame the handler was registered in is long gone. Its snapshot is
-    // not, and that is what has to keep the handler callable.
+    // The snapshot must keep the handler callable after the frame that
+    // registered it.
     for _ in 0..32 {
         render_once(&mut context, &view);
     }
@@ -536,8 +530,8 @@ fn a_failed_render_still_draws_the_interface_under_it(cx: &mut TestAppContext) {
     set_flag(&mut context, &view, &runtime);
     view.update(&mut context, |view, _| view.invalidate());
 
-    // The banner composes over a materialized snapshot rather than replacing
-    // it, and both have to survive a real layout and paint pass together.
+    // Both the error banner and the snapshot beneath it must survive layout
+    // and paint.
     render_once(&mut context, &view);
     render_once(&mut context, &view);
 
@@ -629,9 +623,8 @@ fn one_view_rendering_does_not_invalidate_another(cx: &mut TestAppContext) {
     render_once(&mut context, &second);
     let callback = click_target(&mut context, &first);
 
-    // Rebuilding the second view must not retire the first view's handlers:
-    // both share one runtime, and a global render generation would have made
-    // the second view's render invalidate the first view's buttons.
+    // Both views share a runtime. A global generation counter would retire the
+    // first view's handlers when the second view renders.
     second.update(&mut context, |view, _| view.invalidate());
     render_once(&mut context, &second);
 
@@ -651,9 +644,8 @@ fn a_palette_change_rebuilds_the_snapshot(cx: &mut TestAppContext) {
     render_once(&mut context, &view);
     assert_eq!(runtime.metrics().read().script_renders(), 1);
 
-    // Tokens resolve to concrete colors while the script builds, so they are
-    // baked into the snapshot. Repainting cannot pick up a new palette; only a
-    // rebuild can.
+    // The script resolves theme tokens to colors when it builds the snapshot.
+    // Changing the palette requires a rebuild, not just a repaint.
     context.update(|_, cx| {
         gpui_base::Theme::global_mut(cx).tokens.colors.background = gpui::black();
     });
@@ -685,11 +677,8 @@ fn an_appearance_only_change_rebuilds_the_snapshot(cx: &mut TestAppContext) {
     );
 }
 
-/// One GPUI frame containing this view.
-///
-/// A real layout and paint pass rather than a direct call to `Render::render`:
-/// the failure surface uses window-keyed state, and an element that only works
-/// outside a paint would not be much of a test.
+/// Lays out and paints the view for one frame. Calling `Render::render` directly
+/// would skip the window state that the error banner uses.
 fn render_once(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
     let view = view.clone();
     context.draw(
@@ -699,7 +688,7 @@ fn render_once(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
     );
 }
 
-/// The first `on_change` handler in the view's published snapshot.
+/// Returns the first `on_change` handler in the published snapshot.
 fn click_target(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> CallbackId {
     context.update(|_, cx| {
         view.read(cx)
@@ -719,8 +708,8 @@ fn first_change_callback(snapshot: &RenderSnapshot) -> Option<CallbackId> {
         })
 }
 
-/// Reads the published description without entering the VM — which is also what
-/// makes this safe to call between assertions about the render count.
+/// Reads the published description without entering the VM or changing the
+/// script render count.
 fn snapshot_text(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
     context.update(|_, cx| {
         view.read(cx)
@@ -730,10 +719,8 @@ fn snapshot_text(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> 
     })
 }
 
-/// Flips `FLAKY`'s `fail` field by rendering a replacement instance.
-///
-/// The script has no host-reachable setter, so the flag is set the way a script
-/// would set it: through a fresh object whose `init` starts it true.
+/// Replaces the script object with an instance that sets `fail` to true in
+/// `init`. The host has no setter for this field.
 fn set_flag(
     context: &mut VisualTestContext,
     view: &Entity<ScriptView>,
@@ -761,7 +748,7 @@ fn another_view(
     })
 }
 
-/// A window with a script view in it, plus the runtime that owns it.
+/// Creates a window and returns the runtime, window context, and script view.
 fn script_view(
     cx: &mut TestAppContext,
     source: &str,

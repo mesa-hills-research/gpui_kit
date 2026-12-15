@@ -1,16 +1,18 @@
-//! A realtime performance HUD for GPUI applications: frames per second, a
-//! rolling frame time chart, and this process' GPU, CPU and memory usage.
+//! A real-time performance HUD for GPUI applications. It shows frames per
+//! second, a rolling frame time chart, and the GPU, CPU, and memory usage of
+//! this process.
 //!
-//! Frame data comes from GPUI's own frame trace
-//! ([`gpui::FrameTimingCollector`]). The interval counts frames *presented*,
-//! stamped with their own present time, so it agrees with the platform's
-//! overlay (Metal's HUD counts the same drawables); the frame cost is what the
-//! framework actually spent in `Window::draw`, rather than an approximation
-//! measured from the outside. The headline rate is derived from that cost —
-//! the HUD never drives the frame loop, so nothing it reports is something it
-//! caused.
+//! GPUI records when each frame reaches the presentation stage and how long it
+//! spends in `Window::draw`. The HUD reads both from the frame trace
+//! ([`gpui::FrameTimingCollector`]). It measures the interval between frames
+//! from their presentation timestamps, so the result agrees with the platform
+//! overlay. For example, Metal's HUD counts the same drawables.
 //!
-//! Render it wherever it should appear, guarded by your own flag:
+//! The headline rate comes from the time GPUI actually spent in `Window::draw`.
+//! This lets the HUD estimate how fast the window could redraw without driving
+//! the frame loop itself.
+//!
+//! Use a flag to control when and where to render the HUD:
 //!
 //! ```no_run
 //! # use gpui::{prelude::*, *};
@@ -27,12 +29,11 @@
 //! # }
 //! ```
 //!
-//! The returned overlay can change its corner and its frame budget. A custom palette or an
-//! embedded rather than overlaid HUD is built by composing [`FpsMonitor`] and
-//! [`FpsOverlay`] directly.
+//! You can change the corner and frame budget on the returned [`FpsOverlay`].
+//! To embed the HUD in your layout instead, use [`FpsMonitor`] directly. The
+//! palette is fixed.
 //!
-//! This crate depends only on `gpui`, so it can be used from any GPUI
-//! application.
+//! Any GPUI application can use this crate without the rest of GPUI Kit.
 
 #[cfg(not(target_family = "wasm"))]
 mod gpu;
@@ -51,14 +52,13 @@ use std::{collections::HashMap, sync::Mutex};
 
 use gpui::{App, AppContext as _, Entity, Global, Window, WindowId};
 
-/// The performance HUD, pinned to the top right of its parent.
+/// A performance HUD in the top right corner of its parent.
 ///
-/// The parent element must be `relative()`, since the HUD positions itself
-/// absolutely. Call this at most once per window — a second call renders the
-/// same monitor twice.
+/// The HUD uses absolute positioning, so its parent must be `relative()`. Call
+/// this at most once per window per render. A second call renders the same
+/// monitor twice.
 ///
-/// Whether the HUD is on screen is the caller's to decide; render this only
-/// when it should be visible:
+/// Render the HUD only when it should be visible:
 ///
 /// ```no_run
 /// # use gpui::{prelude::*, *};
@@ -75,8 +75,8 @@ use gpui::{App, AppContext as _, Entity, Global, Window, WindowId};
 /// # }
 /// ```
 ///
-/// The monitor behind it is created on first use and reused afterwards, one per
-/// window, so this can be called straight from `render` every frame.
+/// The first call creates a monitor for the window. You can call this function
+/// from `render` every frame and reuse the same monitor.
 pub fn fps_monitor(window: &mut Window, cx: &mut App) -> FpsOverlay {
     let window_id = window.window_handle().window_id();
     let existing = cx
@@ -98,8 +98,8 @@ pub fn fps_monitor(window: &mut Window, cx: &mut App) -> FpsOverlay {
 
 /// The monitor [`fps_monitor`] reuses for each window.
 ///
-/// Entries outlive their window; the leak is one small entity per window that
-/// ever showed the HUD, which is not worth tracking window closes for.
+/// Entries outlive their windows. Keeping one small entity per window that
+/// showed the HUD saves us from having to track when each window closes.
 #[derive(Default)]
 struct Monitors(HashMap<WindowId, Entity<FpsMonitor>>);
 
@@ -120,12 +120,11 @@ static TRACE_STATE: Mutex<TraceState> = Mutex::new(TraceState {
 
 /// Keeps GPUI's frame trace enabled for as long as it is alive.
 ///
-/// [`gpui::profiler::set_trace_enabled`] is a process-wide switch, and turning it
-/// off clears the recorded buffer. A monitor therefore must not disable it
-/// while another monitor — or the host application's own profiling — still
-/// depends on it, so guards are reference counted and the switch is only
-/// restored by the last one. If tracing was already on before the first guard,
-/// it is never turned off.
+/// [`gpui::profiler::set_trace_enabled`] controls tracing for the whole
+/// process. Turning it off clears the buffer, so the guards share a reference
+/// count. Only the last guard can turn tracing off, and only if tracing was off
+/// when the first guard was acquired. This preserves the trace for other
+/// monitors and for the host application's own profiler.
 pub(crate) struct FrameTraceGuard {
     _private: (),
 }

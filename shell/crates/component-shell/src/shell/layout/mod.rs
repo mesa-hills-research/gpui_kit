@@ -1,9 +1,7 @@
-//! Retained textarea, text editor and typed resizable-layout bindings.
+//! Bindings for text areas, text editors, and resizable layouts.
 //!
-//! `Scrollbar` is intentionally not registered: its public constructor requires
-//! a concrete `ScrollbarHandle`, and the shell does not expose scroll handles as
-//! retained entities. `ScrollableElement` is a Rust extension trait rather than
-//! a component constructor, so registering `Scroll` would fabricate an API.
+//! The scroll module registers `Scroll` and `Scrollbar`. They share a retained
+//! scroll handle. `ScrollableElement` is a Rust extension trait, not a constructor.
 
 pub(super) use super::support::{Empty, bool_method};
 

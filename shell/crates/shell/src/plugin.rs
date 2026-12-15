@@ -1,34 +1,25 @@
-//! Who a plugin is, what it may do, and where its data lives.
+//! Plugin identity, permissions, and storage.
 //!
-//! A host that runs one application from a directory needs none of this: the
-//! command line names the directory, the grant is decided by the act of typing
-//! the command, and storage is keyed by the path. A host that runs *several*
-//! applications cannot do any of that, because the three questions become
-//! per plugin — identity, permission, storage — and all three have to be
-//! answerable **before** the plugin's code runs.
+//! A command-line host can use the application path as its storage key and
+//! choose permissions at launch. A host running several plugins needs to
+//! identify each plugin, locate its data, and get approval for its requested
+//! permissions before running any plugin code.
 //!
-//! That is the whole reason a manifest exists, and it is why the manifest has
-//! seven recognized fields: `id`, `name`, `version`, `shell-version`, `entry`,
-//! `dependencies`, and `capabilities`. `version`, `shell-version`,
-//! `dependencies`, and `capabilities` are
-//! optional. Commands, panels, keybindings, settings and themes are
-//! registered from script instead of being declared here a second time —
-//! *capabilities are permission, contributions are behavior*. A permission has
-//! to be shown to a user and approved before any code runs, so it belongs in
-//! data; a contribution is code, so it belongs in code. Declaring contributions
-//! in both places would create a class of bug (manifest and script disagreeing)
-//! while producing no information the script did not already carry.
+//! The manifest recognizes seven fields. `id`, `name`, and `entry` are
+//! required. `version`, `shell-version`, `dependencies`, and `capabilities`
+//! are optional.
 //!
-//! Two consequences run through this module:
+//! Scripts register commands, panels, key bindings, settings, and
+//! themes. Listing those contributions in the manifest as well would risk
+//! disagreement.
 //!
-//! - **Discovery executes nothing.** [`PluginManager::discover`] reads
-//!   manifests and stops. A host with thirty installed plugins lists thirty
-//!   names, versions and permission sets without starting thirty programs.
-//!   Only [`PluginManager::load`] evaluates script.
-//! - **Compatibility is checked before execution when declared.**
-//!   `shell-version` names the oldest compatible gpui-shell release. Omitting
-//!   it accepts the current runtime; an explicit incompatible version is
-//!   rejected before the entry module can run.
+//! [`PluginManager::discover`] reads only manifests. It lets the host list
+//! names, versions, and permissions without starting any plugins.
+//! [`PluginManager::load`] evaluates the script.
+//!
+//! Set `shell-version` to the oldest compatible gpui-shell release. Omitting
+//! it accepts the current runtime. An incompatible version fails validation
+//! before the entry module runs.
 
 use std::{
     collections::BTreeMap,
@@ -55,27 +46,25 @@ use crate::{
 /// The gpui-shell release that parses and executes this manifest.
 pub const SHELL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The file a plugin directory is recognized by.
-///
-/// §18.1 shows the manifest's content but never names the file.
-/// `gpui-shell.json` makes the owning runtime explicit.
+/// The file that identifies a plugin directory. The name `gpui-shell.json`
+/// identifies the runtime that reads the manifest (§18.1).
 pub const MANIFEST_FILE: &str = "gpui-shell.json";
 
-/// The JSON Schema for a manifest, for editor validation.
+/// Returns the JSON Schema editors can use to validate a manifest.
 ///
-/// §18.1 keeps the schema worth generating but small enough to read: six
-/// fields, one nested permission object. `crates/component/src/theme/schema.rs` is the
-/// precedent for generating rather than hand-writing it — the schema and the
-/// parser then cannot disagree, because both come from the same type.
+/// The manifest has seven fields, including a nested permissions object
+/// (§18.1). As in `crates/component/src/theme/schema.rs`, generating the
+/// schema from a Rust type avoids maintaining a handwritten schema. The
+/// parser checks each field separately, so keep `ManifestFile` and
+/// `parse_inner` in sync.
 pub fn manifest_schema() -> serde_json::Value {
     schemars::schema_for!(ManifestFile).to_value()
 }
 
-/// A plugin's identity and the permissions it asks for.
+/// A plugin's identity and requested permissions.
 ///
-/// Cloneable and inert: holding one runs nothing, which is what lets a host
-/// list, sort and display installed plugins — or show a permission sheet — with
-/// no plugin code loaded.
+/// The host can clone manifests, sort the list of installed plugins, and
+/// display permission prompts without loading or running any plugin code.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginManifest {
     id: String,
@@ -246,18 +235,16 @@ impl GitDependency {
 impl PluginManifest {
     /// Parses manifest source.
     ///
-    /// Every failure names the field and says what was expected, because this
-    /// is the first thing an author of a plugin meets and it is usually the
-    /// only diagnostic they get: nothing has run yet, so there is no stack
-    /// trace to fall back on.
+    /// Field errors identify the field and explain what the parser expected.
+    /// This is usually the only diagnostic available because the plugin has
+    /// not run and there is no stack trace.
     pub fn parse(source: &str) -> Result<Self, ManifestError> {
         Self::parse_inner(source).map_err(ManifestError::from)
     }
 
-    /// Reads `<directory>/gpui-shell.json`.
-    ///
-    /// The path is carried into the error, because a host reads many manifests
-    /// in one pass and "missing field `id`" is not actionable without it.
+    /// Reads `<directory>/gpui-shell.json`. Errors include the file path so a
+    /// host reading several manifests can identify the one with a missing `id`
+    /// or another error.
     pub fn read(directory: &Path) -> Result<Self, ManifestError> {
         let path = directory.join(MANIFEST_FILE);
         let source = std::fs::read_to_string(&path).map_err(|error| ManifestError {
@@ -279,11 +266,9 @@ impl PluginManifest {
             return Err(ManifestProblem::NotAnObject(json_type_of(&value)));
         };
 
-        // Unknown fields are rejected before missing ones, so that a typo
-        // reports itself rather than reporting the field it was meant to be.
-        // This is the case the design is most exposed to: `"capabilites"` is
-        // optional-looking, and accepting it would hand the plugin an empty
-        // grant while its author believes it was granted everything listed.
+        // Check unknown fields first so the error points to the typo.
+        // Otherwise a misspelling such as `capabilites` could silently leave
+        // the plugin with its default permissions.
         for field in fields.keys() {
             if !FIELDS.contains(&field.as_str()) {
                 return Err(ManifestProblem::UnknownField {
@@ -321,11 +306,8 @@ impl PluginManifest {
         };
         validate_dependencies(&dependencies)?;
 
-        // An omitted `capabilities` has the one permission default that cannot
-        // be an accident: absent means the empty grant
-        // (§5.7), which is also what an explicit `{}` means. Requiring the key
-        // would add a line that says "nothing" to every plugin that wants
-        // nothing.
+        // Omitting `capabilities` grants the same permissions as `{}`,
+        // including access to the plugin's own storage.
         let capabilities = match fields.get("capabilities") {
             None | Some(serde_json::Value::Null) => CapabilitiesFile::default(),
             Some(value) => serde_json::from_value(value.clone())
@@ -345,51 +327,53 @@ impl PluginManifest {
         })
     }
 
-    /// The namespace this plugin owns.
+    /// Returns the plugin ID.
     ///
-    /// It is the panel-name prefix (`script:<id>/<panel>`, §15.4), the storage
-    /// key, the log field and the identity a capability approval is recorded
-    /// against — which is why the manifest parser validates ids strictly.
+    /// The parser validates this ID strictly because it identifies the plugin
+    /// in logs and capability approvals. It also determines the storage key
+    /// and panel namespace (`shell:<id>/<panel>`, §15.6).
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    /// The human-readable name, for menus and permission sheets.
+    /// Returns the display name for menus and permission prompts.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The plugin's own version, or `unknown` when the manifest omits it.
+    /// Returns the plugin version or `unknown` if the manifest omits it.
     pub fn version(&self) -> &str {
         &self.version
     }
 
-    /// The oldest gpui-shell release this application requires.
+    /// Returns the oldest compatible gpui-shell release, defaulting to the
+    /// current version.
     pub fn shell_version(&self) -> &str {
         &self.shell_version
     }
 
-    /// The module evaluated at load, relative to the plugin directory.
+    /// Returns the path to the entry module relative to the plugin directory.
     pub fn entry(&self) -> &str {
         &self.entry
     }
 
-    /// Git-backed packages available to JavaScript as bare module imports.
+    /// Returns the Git packages available to JavaScript through bare module
+    /// imports.
     pub fn dependencies(&self) -> &BTreeMap<String, GitDependency> {
         &self.dependencies
     }
 
-    /// The grant this manifest asks for, resolved against the two directories
-    /// only the host knows.
+    /// Resolves the permissions requested by the manifest against the plugin
+    /// and data directories.
     ///
-    /// The manifest writes `${pluginDir}` and `${dataDir}` (§18.1) rather than
-    /// real paths, for the same reason a plugin cannot name its own storage
-    /// location: a path chosen by the plugin is a path the plugin can point
-    /// anywhere. So the *shape* of the grant comes from the manifest and
-    /// nowhere else, while the two directories it is anchored to come from the
-    /// host and nowhere else. A relative path is anchored to the plugin
-    /// directory; an absolute path is taken as written, and is the case a host
-    /// policy or an approval prompt (§19.2) exists to gate.
+    /// Only the host can supply the paths for `${pluginDir}` and `${dataDir}`
+    /// (§18.1). The manifest specifies what access the plugin requests, but
+    /// letting the plugin choose its own storage location would let it point
+    /// anywhere.
+    ///
+    /// Relative paths resolve against the plugin directory. Absolute paths are
+    /// used as written, so the host must check them against its policy or ask
+    /// the user for approval (§19.2).
     pub fn capabilities(&self, plugin_dir: &Path, data_dir: &Path) -> Capabilities {
         self.capabilities.grant(plugin_dir, data_dir)
     }
@@ -500,14 +484,10 @@ fn string_field(
     }
 }
 
-/// An `id` is used verbatim as a directory name, a panel-name prefix and a log
-/// field, so the characters it may contain are decided by the strictest of
-/// those three uses rather than by taste.
-///
-/// The two rules that are security and not style: no path separators and no
-/// `..`, because `data_dir/<id>` must stay inside the data directory; and no
-/// uppercase, because two ids differing only in case would be one directory on
-/// a case-insensitive filesystem and two everywhere else.
+/// The ID serves as a directory name, panel prefix, and log field. Forbid path
+/// separators and `..` to keep `data_dir/<id>` inside the data directory.
+/// Require lowercase so two IDs that differ only in case can't share a
+/// directory on a case-insensitive filesystem.
 fn validate_id(id: &str) -> Result<(), ManifestProblem> {
     if let Some(character) = id
         .chars()
@@ -531,9 +511,8 @@ fn validate_id(id: &str) -> Result<(), ManifestProblem> {
     Ok(())
 }
 
-/// When supplied, a plugin version is compared across an upgrade (§19.4: an
-/// update that adds capabilities asks again), and comparison needs an agreed
-/// shape. Semver's is the one §23 already uses.
+/// Require semantic versioning (§23) so hosts can compare versions during an
+/// upgrade. The host decides whether to ask again for new capabilities (§18).
 fn validate_version(version: &str) -> Result<(), ManifestProblem> {
     Version::parse(version)
         .map(|_| ())
@@ -555,10 +534,9 @@ fn validate_shell_version(version: &str) -> Result<(), ManifestProblem> {
     }
 }
 
-/// The entry is resolved inside the plugin directory, so it must be a path that
-/// cannot leave it. This is the same rule the module resolver applies to every
-/// `import` (§19.1); applying it here means a manifest cannot ask for a file
-/// the resolver would refuse anyway.
+/// Require a relative path within the plugin directory. Reject parent
+/// components in the manifest before the module resolver sees the entry
+/// (§19.1).
 fn validate_entry(entry: &str) -> Result<(), ManifestProblem> {
     let path = Path::new(entry);
     let escapes = path.is_absolute()
@@ -626,10 +604,8 @@ fn edit_distance(left: &str, right: &str) -> usize {
 /// [`PluginManifest::parse`], which reports one field at a time. Keeping the
 /// two in one module is what stops the schema from describing a file the
 /// parser would reject.
-// The fields are never read through this type — parsing goes field by field so
-// each failure can carry its own explanation — but they are what `schemars`
-// walks, and they are read by the test that keeps this type and the parser
-// agreeing.
+// `schemars` reads these fields. Parsing handles each field separately to give
+// specific errors. A test compares the schema with the parser.
 #[allow(dead_code)]
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -770,11 +746,9 @@ fn granted() -> bool {
     true
 }
 
-/// Written out rather than derived, because a derived `Default` would ignore
-/// the `serde` field defaults above — and then an absent `capabilities` block
-/// and a block that merely omits `storage` would disagree about storage. They
-/// have to be the same answer, or "does declaring a network host cost me my
-/// settings?" depends on whether the block exists at all.
+/// Match the serde field defaults so an absent `capabilities` block and one
+/// that omits `storage` both grant storage access. Deriving `Default` would
+/// set `storage` to `false`.
 impl Default for CapabilitiesFile {
     fn default() -> Self {
         Self {
@@ -823,10 +797,8 @@ impl CapabilitiesFile {
             .exit(process.exit)
     }
 
-    /// A placeholder the host does not expand would otherwise reach
-    /// [`Capabilities`] as the literal directory name `${dataDir}`, and grant
-    /// access to a directory that does not exist. Catching it at parse time
-    /// makes it a manifest error, which is where an author can see it.
+    /// Report unknown placeholders in the manifest before [`Capabilities`]
+    /// treats them as literal directory names.
     fn validate_placeholders(&self) -> Result<(), ManifestProblem> {
         let Some(fs) = &self.fs else {
             return Ok(());
@@ -937,12 +909,11 @@ fn expand(raw: &str, plugin_dir: &Path, data_dir: &Path) -> PathBuf {
 // Errors
 // -----------------------------------------------------------------------------
 
-/// Why a manifest could not be used, and — when it was read from disk — which
-/// file it was.
+/// A manifest error with an optional source path.
 ///
-/// The path is a separate field rather than a variant so that every problem
-/// gains it without the enum doubling in size, and so a caller can match on the
-/// problem without unwrapping a location first.
+/// A separate path field lets every error include a filename without
+/// duplicating enum variants. Callers can match the problem directly without
+/// unpacking a location first.
 #[derive(Debug, PartialEq)]
 pub struct ManifestError {
     path: Option<PathBuf>,
@@ -950,7 +921,7 @@ pub struct ManifestError {
 }
 
 impl ManifestError {
-    /// The manifest file, when the manifest came from one.
+    /// Returns the path if the manifest came from a file.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
@@ -980,11 +951,11 @@ impl std::fmt::Display for ManifestError {
 
 impl std::error::Error for ManifestError {}
 
-/// What was wrong with a manifest.
+/// The reason a manifest failed validation.
 ///
-/// Wording follows `CapabilityError`: say what is wrong, then say what to
-/// write instead. A plugin author reading one of these has no other diagnostic
-/// available — nothing has run yet.
+/// As in `CapabilityError`, messages explain what is wrong and what to write
+/// instead. The plugin has not run yet, so this is the only diagnostic
+/// available to its author.
 #[derive(Debug, PartialEq)]
 pub enum ManifestProblem {
     Unreadable(String),
@@ -1023,9 +994,8 @@ pub enum ManifestProblem {
     Dependencies(String),
 }
 
-/// What each field is for, in one line, appended to the error that reports it
-/// missing. A field name alone tells an author which key to add but not what to
-/// put in it.
+/// Describes what to put in a missing field. The error message includes this
+/// description after the field name.
 fn field_expectation(field: &str) -> &'static str {
     match field {
         "id" => {
@@ -1128,16 +1098,15 @@ impl std::fmt::Display for ManifestProblem {
 // Loaded plugins
 // -----------------------------------------------------------------------------
 
-/// One installed plugin: its manifest, where it lives, and — once loaded — what
-/// it turned into.
+/// An installed plugin with its manifest, directories, and loaded script view.
 pub struct Plugin {
     manifest: PluginManifest,
     root: PathBuf,
     data_dir: PathBuf,
     store_path: PathBuf,
-    /// The authority this plugin's code runs under, built once at load from its
-    /// manifest and then never swapped. Callbacks it registers capture it, so a
-    /// timer firing inside plugin A cannot run with plugin B's grant.
+    /// The loader builds this policy from the manifest. Callbacks capture it
+    /// so a timer registered by one plugin can't use another plugin's
+    /// permissions.
     policy: Rc<Policy>,
     runtime: Rc<ShellRuntime>,
     application: Option<Rc<crate::runtime::ApplicationGeneration>>,
@@ -1153,29 +1122,29 @@ impl Plugin {
         self.manifest.id()
     }
 
-    /// The directory the manifest was read from.
+    /// Returns the directory containing the manifest.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// Where this plugin's data lives, keyed by `id` so it survives an upgrade
-    /// that moves the plugin directory.
+    /// Returns the data directory for this plugin ID. The data survives
+    /// upgrades that move the plugin directory.
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
 
-    /// The file behind `localStorage`.
+    /// Returns the file that backs `localStorage`.
     pub fn store_path(&self) -> &Path {
         &self.store_path
     }
 
-    /// The grant in force while this plugin runs. It comes from the manifest
-    /// and nowhere else.
+    /// Returns the permissions in effect for this plugin. All come from the
+    /// manifest.
     pub fn capabilities(&self) -> &Capabilities {
         self.policy.capabilities()
     }
 
-    /// The view the entry module default-exported.
+    /// Returns the view created from the entry module's default export.
     pub fn view(&self) -> &Entity<ScriptView> {
         &self.view
     }
@@ -1208,9 +1177,8 @@ fn load_plugin(
 
     let policy = Rc::new(
         Policy::default()
-            // The manifest id is already unique among loaded plugins, which is
-            // exactly what a dock layout needs to keep two plugins' panels of
-            // the same name apart.
+            // The manifest ID distinguishes panels with the same name across
+            // plugins.
             .with_application(&id)
             .with_capabilities(manifest.capabilities(&root, &data_dir))
             .with_storage_path(store_path.clone()),
@@ -1271,14 +1239,15 @@ impl Render for ApplicationLoadFailure {
 }
 
 impl ShellRuntime {
-    /// Loads one application as this window's root view.
+    /// Loads one application as the root view of this window.
     ///
-    /// The common single-application host needs no plugin discovery or id
-    /// lookup. A manifest selects identity and entry metadata, but its
-    /// capability block is only a request: this method always uses the policy
-    /// the host installed. A load error becomes the normal selectable failure
-    /// surface so a bad script cannot crash the host while constructing its
-    /// window.
+    /// A host running a single application can skip plugin discovery and ID
+    /// lookup. A manifest can supply the application ID and entry module.
+    /// Without one, the loader uses `main.js`. Manifest capabilities are only
+    /// requests. This method always uses the policy installed by the host.
+    ///
+    /// If loading fails during window creation, the host stays open and shows
+    /// the usual error panel with selectable text.
     pub fn load(
         self: &Rc<Self>,
         root: impl AsRef<Path>,
@@ -1291,8 +1260,8 @@ impl ShellRuntime {
         }
     }
 
-    /// Loads one application and preserves a structured error for hosts that
-    /// do not want the convenience failure surface returned by [`Self::load`].
+    /// Loads one application and returns a structured error on failure instead
+    /// of the error panel provided by [`Self::load`].
     pub fn try_load(
         self: &Rc<Self>,
         root: impl AsRef<Path>,
@@ -1313,14 +1282,17 @@ impl ShellRuntime {
         Ok(cx.new(|cx| ShellRoot::with_application(view, root, entry, policy, window, cx)))
     }
 
-    /// Loads an application, builds its description, and materializes its
-    /// eager native elements once, returning the checked description.
+    /// Loads the application, builds its description, and materializes the
+    /// eager native elements once. Returns the checked description.
     ///
-    /// Source checks use this with a hidden window. It keeps engine
-    /// handles and the `ScriptView` construction protocol inside the shell
-    /// facade while preserving structured load, render, and registered-component
-    /// materialization errors. It does not run layout, paint, deferred slots,
-    /// nested view renders, or later interaction and asynchronous states.
+    /// Source checks run this method in a hidden window. The shell manages
+    /// engine handles and `ScriptView` construction. It preserves structured
+    /// errors from loading, rendering, and materializing registered
+    /// components.
+    ///
+    /// The check skips layout, painting, deferred slots, and nested view
+    /// renders. It does not exercise later interactions or asynchronous
+    /// states.
     pub fn check(
         self: &Rc<Self>,
         root: impl AsRef<Path>,
@@ -1350,20 +1322,18 @@ fn load_failure_root(message: String, window: &mut Window, cx: &mut App) -> Enti
     cx.new(|cx| ShellRoot::new(failure.into(), window, cx))
 }
 
-/// Discovers, loads and unloads plugins.
+/// A manager for plugin discovery, loading, and unloading.
 ///
-/// Every loaded plugin holds its own [`Policy`] with its grant, storage and
-/// host modules, and every call into its code runs under that policy because
-/// the policy travels on the call frame rather than in a process-wide slot. Two
-/// plugins loaded at once hold two different grants at the same time, and
-/// neither can see the other's files.
+/// Each loaded plugin has its own [`Policy`] for capabilities, storage, and
+/// host modules. Every call frame carries that policy, so two plugins can run
+/// with different grants at the same time. Neither gains access to the other's
+/// files.
 ///
-/// This used to be one slot with a guard around each call, and the guard could
-/// not be made correct: a plugin that `await`s hands control back before its
-/// guard drops, so the grant in force during the continuation was whichever
-/// plugin happened to be running when the promise resolved. Time is what the
-/// swap could not account for. Authority now belongs to the code rather than to
-/// the moment.
+/// A single process-wide grant could not isolate plugins even with a guard on
+/// each call. A plugin can yield at `await` before its guard drops. Its
+/// continuation would then inherit the grant of whichever plugin was running
+/// when the promise resolved. Keeping the policy on the call frame preserves
+/// the original grant.
 pub struct PluginManager {
     directories: Vec<PathBuf>,
     data_home: PathBuf,
@@ -1378,9 +1348,9 @@ struct CatalogEntry {
 }
 
 impl PluginManager {
-    /// `directories` are searched in order; an earlier directory wins a
-    /// duplicate `id`, which is what lets a user's own copy shadow a bundled
-    /// one.
+    /// Creates a manager that searches `directories` in order. The first
+    /// directory wins if an ID occurs twice, so a user's copy can override a
+    /// bundled plugin.
     pub fn new(directories: Vec<PathBuf>) -> Self {
         Self {
             directories,
@@ -1391,8 +1361,8 @@ impl PluginManager {
         }
     }
 
-    /// Overrides where plugin data lives. A host that keeps a portable profile
-    /// needs this, and so does a test that must not touch the real one.
+    /// Overrides the base directory for plugin data. Use this for portable
+    /// profiles or tests that must leave the real profile untouched.
     pub fn with_data_home(mut self, path: PathBuf) -> Self {
         self.data_home = path;
         self
@@ -1402,17 +1372,14 @@ impl PluginManager {
         &self.directories
     }
 
-    /// Reads every manifest found under the configured directories.
+    /// Reads all manifests under the configured directories without running
+    /// any plugin code. The host can show each plugin, its version, and the
+    /// permissions it requests before starting it.
     ///
-    /// **Nothing is executed.** This is the whole point of the manifest: a host
-    /// can show thirty plugins, their versions and the permissions each asks
-    /// for, having started none of them.
-    ///
-    /// Both outcomes are returned in one list rather than the whole pass
-    /// failing on the first bad manifest — one broken plugin must not hide the
-    /// twenty-nine working ones, and the broken one still has to be reportable.
-    /// Results are ordered by path so a listing does not reshuffle itself
-    /// between runs.
+    /// Returns valid manifests and errors together. If one of thirty plugins
+    /// is broken, the host can report it and still list the other twenty-nine.
+    /// Results follow the configured directory order and are sorted by path
+    /// within each directory for a stable listing.
     pub fn discover(&mut self) -> Vec<Result<PluginManifest, ManifestError>> {
         self.catalog.clear();
         self.discovered = true;
@@ -1430,9 +1397,8 @@ impl PluginManager {
                     }
                 };
 
-                // First directory wins, and the loser is reported rather
-                // than dropped: a shadowed plugin that simply never appears is
-                // the hardest kind of install problem to diagnose.
+                // The first directory wins. Report shadowed plugins so a
+                // missing installation can be traced to a duplicate ID.
                 if let Some(first) = seen.get(manifest.id()) {
                     results.push(Err(ManifestError {
                         path: Some(root.join(MANIFEST_FILE)),
@@ -1456,19 +1422,21 @@ impl PluginManager {
         results
     }
 
-    /// The manifests found by the last [`discover`](Self::discover).
+    /// Returns the manifests found by the last call to
+    /// [`discover`](Self::discover).
     pub fn available(&self) -> impl Iterator<Item = &PluginManifest> {
         self.catalog.iter().map(|entry| &entry.manifest)
     }
 
-    /// Evaluates a plugin's entry module and constructs its view.
+    /// Evaluates the entry module and constructs the plugin view.
     ///
-    /// This is the only method that runs script. `authorize` is called with the
-    /// inert manifest before its requested capabilities become a policy; a
-    /// denial executes nothing. The whole approved load then runs inside that
-    /// policy, because the entry module may use capabilities while registering.
-    /// Call [`Self::discover`] first and handle every returned result; `load`
-    /// never hides a malformed manifest behind a generic missing-id error.
+    /// Call [`Self::discover`] first and handle every result so a malformed
+    /// manifest is reported separately from a missing ID.
+    ///
+    /// Only this method runs script. It calls `authorize` with the manifest
+    /// before creating a policy. If authorization fails, no plugin code runs.
+    /// Otherwise the policy applies throughout loading because the entry
+    /// module can use capabilities during registration.
     pub fn load(
         &mut self,
         runtime: &Rc<ShellRuntime>,
@@ -1502,12 +1470,12 @@ impl PluginManager {
         Ok(())
     }
 
-    /// Cancels work created under a plugin's policy, then drops its view and
+    /// Cancels work started under the plugin's policy, then drops the view and
     /// policy. Returns whether the plugin was loaded.
     ///
-    /// There is no script `deactivate()` hook: host-owned task cancellation is
-    /// deterministic and prevents owner-less work from retaining the unloaded
-    /// plugin's authority.
+    /// The host cancels tasks directly rather than calling a script
+    /// `deactivate()` hook. Cancellation is deterministic and prevents tasks
+    /// from retaining the unloaded plugin's permissions.
     pub fn unload(&mut self, id: &str) -> bool {
         let Some(plugin) = self.loaded.remove(id) else {
             return false;
@@ -1524,12 +1492,12 @@ impl PluginManager {
         self.loaded.get(id)
     }
 
-    /// Where a plugin's data lives.
+    /// Returns the data directory for the given plugin ID.
     ///
-    /// Keyed by `id`, not by path: an upgrade that replaces the plugin
-    /// directory must not lose the user's data, and two checkouts of the same
-    /// plugin are the same installation — which is the opposite of the rule for
-    /// a directory run from the command line, where the path *is* the identity.
+    /// Upgrading or replacing the plugin directory preserves user data. Two
+    /// checkouts of the same plugin count as one installation. In contrast, a
+    /// directory run directly from the command line gets its identity from its
+    /// path.
     pub fn data_dir(&self, id: &str) -> PathBuf {
         self.data_home.join("gpui-shell").join("plugins").join(id)
     }
@@ -1563,12 +1531,8 @@ impl Drop for PluginManager {
     }
 }
 
-/// A configured directory is either one plugin or a directory of them.
-///
-/// Both are worth supporting and they are distinguishable without guessing: a
-/// directory holding a manifest is a plugin, anything else is a container. That
-/// is what makes `--plugin ~/dev/my-plugin` work alongside a user's installed
-/// plugin folder, with no second flag to say which kind it is.
+/// A directory with a manifest is a plugin. Otherwise look for plugins in its
+/// subdirectories.
 fn plugin_roots(directory: &Path) -> Vec<PathBuf> {
     if directory.join(MANIFEST_FILE).is_file() {
         return vec![directory.to_path_buf()];
@@ -1582,18 +1546,13 @@ fn plugin_roots(directory: &Path) -> Vec<PathBuf> {
         .filter(|path| path.join(MANIFEST_FILE).is_file())
         .collect();
 
-    // Directory order is filesystem-dependent; a plugin list that reorders
-    // itself between runs is a bug report waiting to happen.
+    // Keep the list stable across filesystems.
     roots.sort();
     roots
 }
 
-/// The platform's per-user data directory.
-///
-/// Duplicated from `src/bin/gpui-shell.rs` on purpose rather than shared: this
-/// module owns no file but itself. It belongs in `runtime.rs` so the binary and
-/// the plugin manager cannot disagree about where a user's data is — see the
-/// report accompanying this module.
+/// Uses `XDG_DATA_HOME` if set and nonempty, then the platform's default data
+/// directory for the user.
 fn default_data_home() -> PathBuf {
     if let Some(explicit) = std::env::var_os("XDG_DATA_HOME").filter(|it| !it.is_empty()) {
         return PathBuf::from(explicit);
@@ -1845,7 +1804,8 @@ mod tests {
         let runtime = ShellRuntime::new_isolated().expect("runtime");
         let window = cx.add_window(|_, _| gpui::Empty);
         let mut context = VisualTestContext::from_window(*window.deref(), cx);
-        // CLI check only constructs elements; no layout or drawing is active.
+        // `gpui-shell check` builds elements without laying them out or
+        // drawing them.
         let description = context
             .update(|window, cx| runtime.check(application.path(), window, cx))
             .expect("check TextViews outside the drawing lifecycle");
@@ -2475,8 +2435,8 @@ mod tests {
     #[test]
     fn capabilities_become_a_real_grant() {
         let manifest = PluginManifest::parse(VALID).expect("the manifest should parse");
-        // Real directories, because a grant is an open handle now: the
-        // placeholders still resolve to paths, but a path is only half of one.
+        // Create real directories so the shell can open handles for the
+        // grants.
         let base = std::env::temp_dir().join(format!("gpui-shell-grant-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let plugin_dir = base.join("plugins/inbox");
@@ -2515,8 +2475,8 @@ mod tests {
             "/v1/account"
         ));
 
-        // The placeholders are the only way a manifest can name a directory it
-        // does not know the path of.
+        // Placeholders let the manifest refer to directories without knowing
+        // their paths.
         assert_eq!(
             capabilities
                 .open(Path::new("main.js"), crate::capability::Access::Read)
@@ -2543,9 +2503,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Everything that reaches outside the application is denied; its own
-    /// storage is not, on the same reasoning a browser gives every origin a
-    /// `localStorage` without asking.
     #[test]
     fn an_absent_capabilities_block_grants_nothing_but_storage() {
         let manifest = PluginManifest::parse(
@@ -2560,9 +2517,8 @@ mod tests {
         assert_eq!(capabilities.execute_grant(), &ExecuteGrant::Denied);
     }
 
-    /// The point of keeping storage a capability rather than making it ambient
-    /// like `sessionStorage`: a host running code it does not trust can still
-    /// refuse, and refusing has to actually work.
+    /// Unlike `sessionStorage`, persistent storage requires a grant. The host
+    /// can deny it to an untrusted script.
     #[test]
     fn a_manifest_may_still_refuse_storage() {
         let manifest = PluginManifest::parse(
@@ -2578,8 +2534,6 @@ mod tests {
         );
     }
 
-    /// The trap this default exists to close: declaring one unrelated grant
-    /// must not silently cost an application its settings.
     #[test]
     fn declaring_another_grant_does_not_cost_an_application_its_storage() {
         let manifest = PluginManifest::parse(
@@ -2691,7 +2645,7 @@ mod tests {
 
     #[test]
     fn a_contribution_declared_in_the_manifest_is_refused() {
-        // The rule the manifest exists to hold: contributions live in script.
+        // Declare contributions in the script.
         let source = VALID.replacen("\"name\"", "\"contributes\"", 1);
         let error = PluginManifest::parse(&source).expect_err("`contributes` is not a field");
 
@@ -2791,7 +2745,7 @@ mod tests {
         let tree = TempTree::new("discover");
         tree.plugin("a-good", VALID);
         tree.plugin("b-broken", "{ \"id\": \"com.example.broken\" }");
-        // Not a plugin: no manifest, so it is not reported at all.
+        // Discovery skips directories without a manifest.
         std::fs::create_dir_all(tree.path().join("c-not-a-plugin"))
             .expect("cannot create a directory");
 
@@ -2806,7 +2760,6 @@ mod tests {
         let error = results[1].as_ref().expect_err("the second is broken");
         assert_eq!(error.problem(), &ManifestProblem::MissingField("name"));
 
-        // Only the readable manifest reached the catalog, and nothing ran.
         let available: Vec<&str> = manager.available().map(PluginManifest::id).collect();
         assert_eq!(available, vec!["com.example.inbox"]);
         assert_eq!(manager.loaded().count(), 0);
@@ -2863,9 +2816,9 @@ mod tests {
 
     #[test]
     fn the_schema_type_accepts_exactly_what_the_parser_accepts() {
-        // Two readers of one file: `schemars` describes `ManifestFile`, while
-        // `parse` walks the fields by hand to explain each failure. This is the
-        // check that they still describe the same file.
+        // `schemars` derives the schema from `ManifestFile`, but `parse`
+        // checks each field separately to give specific errors. Compare the
+        // two results.
         let described: ManifestFile =
             serde_json::from_str(VALID).expect("the schema type must accept a valid manifest");
         let parsed = PluginManifest::parse(VALID).expect("and so must the parser");
@@ -2914,7 +2867,7 @@ mod tests {
                 "the schema must mention `{grant}` inside capabilities"
             );
         }
-        // A seventh field must be a schema violation, not a silently ignored key.
+        // The schema must reject unknown fields just as the parser does.
         assert!(
             schema.contains("additionalProperties"),
             "the schema must refuse unknown fields as the parser does"

@@ -72,17 +72,19 @@ impl Enter {
     }
 }
 
-/// An Enter chord that submits a multi-line text input, such as a chat
-/// composer's send key. [`InputBaseState::submit_keys`] sets the chords that
-/// submit, one or more.
+/// An Enter chord that submits a multi-line input. For example, a chat composer
+/// can use [`InputBaseState::submit_keys`] to choose one or more chords that
+/// send a message.
 ///
-/// A submitting chord inserts nothing: the [`Enter`] action propagates to
-/// the elements around the input, and the input emits
-/// [`InputEvent::PressEnter`], which [`InputBaseState::is_submit_chord`] and
-/// [`SubmitKey::matches`] recognize. The other Enter chords insert a line
-/// break. Without submit keys every chord inserts one.
+/// A submit chord propagates the [`Enter`] action to surrounding elements
+/// without inserting text. The input emits [`InputEvent::PressEnter`]. Use
+/// [`InputBaseState::is_submit_chord`] or [`SubmitKey::matches`] to recognize
+/// the chord.
 ///
-/// Saved settings name it in snake case: `"enter"`, `"secondary_enter"`,
+/// Other Enter chords insert a line break. If no submit keys are set, every
+/// Enter chord inserts one.
+///
+/// Saved settings use the snake case names `"enter"`, `"secondary_enter"`, and
 /// `"shift_enter"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,9 +98,10 @@ pub enum SubmitKey {
 }
 
 impl SubmitKey {
-    /// The chord an [`Enter`] action, or an [`InputEvent::PressEnter`], came
-    /// from: Cmd+Enter or Ctrl+Enter when `secondary`, Shift+Enter when
-    /// `shift`, and Enter otherwise.
+    /// Returns the chord that triggered an [`Enter`] action or
+    /// [`InputEvent::PressEnter`]. `secondary` takes precedence and selects
+    /// Cmd+Enter or Ctrl+Enter. Otherwise `shift` selects Shift+Enter and the
+    /// default is Enter.
     pub fn of_enter(secondary: bool, shift: bool) -> Self {
         if secondary {
             Self::SecondaryEnter
@@ -127,8 +130,8 @@ fn submit_key_set(keys: impl IntoIterator<Item = SubmitKey>) -> Vec<SubmitKey> {
     set
 }
 
-/// What the older `submit_on_enter` switch submits with: Enter, and Cmd+Enter
-/// or Ctrl+Enter.
+/// The older `submit_on_enter` switch accepts Enter and the platform shortcut
+/// (Cmd+Enter or Ctrl+Enter).
 fn submit_on_enter_keys(submit: bool) -> Vec<SubmitKey> {
     if submit {
         vec![SubmitKey::Enter, SubmitKey::SecondaryEnter]
@@ -201,8 +204,8 @@ pub enum InputEvent {
 
 pub(super) const CONTEXT: &str = "Input";
 
-/// Bind the inputs' keys: every keybinding scheme's table for this
-/// platform. See [`crate::input::Keymap`].
+/// Bind every input keymap's table for this platform. See
+/// [`crate::input::Keymap`].
 pub(crate) fn init(cx: &mut App) {
     crate::input::keymap::init(cx);
 }
@@ -238,15 +241,14 @@ struct PasteTarget {
 }
 
 /// The shared text-editing engine behind [`crate::input::InputState`],
-/// [`crate::input::TextareaState`] and [`crate::input::EditorState`].
+/// [`crate::input::TextareaState`], and [`crate::input::EditorState`].
 ///
-/// `M` is the mode marker: it carries no data and only decides which methods
-/// exist, so an ordinary input cannot reach the editor's language features.
+/// The mode marker `M` carries no data. It determines which methods are
+/// available, so an ordinary input can't use the editor's language features.
 ///
-/// The three states are type aliases of this one, which is why this name is
-/// public: an alias is only as usable as the type behind it, so hiding this
-/// would leave `InputState` unable to do anything. Prefer naming the aliases
-/// — write `InputState`, not `InputBaseState<InputMode>`.
+/// All three states are type aliases. `InputBaseState` must be public for
+/// applications to use them. Prefer the aliases in your code. For example,
+/// write `InputState` rather than `InputBaseState<InputMode>`.
 pub struct InputBaseState<M: InputModeKind> {
     /// State only this mode needs. See [`InputModeKind::Extras`].
     pub(crate) extras: M::Extras,
@@ -266,13 +268,12 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) document_revision: u64,
     pub(super) token_presentation: super::InlineTokenPresentation,
     pub(super) token_layout_cache: Option<Box<super::token_presentation::TokenLayoutCache>>,
-    /// Real per-frame bounds of the placed token elements, keyed by token
-    /// start offset; used for hover payloads and stale-hover reconciliation.
+    /// Actual token bounds for this frame, indexed by token start offset. Hover
+    /// events and stale hover checks use these bounds.
     pub(super) token_bounds: std::collections::HashMap<usize, Bounds<Pixels>>,
-    /// The currently hovered token: its entered span, last measured bounds,
-    /// and UTF-16 range as of entry. Retained so hover exit can still be
-    /// delivered when the token is removed, replaced, scrolled out, or
-    /// disabled.
+    /// Save the hovered token's original span and UTF-16 range along with its
+    /// latest bounds. This lets us send a hover exit even after the token is
+    /// removed, replaced, scrolled out of view, or disabled.
     pub(super) hovered_token: Option<super::token_presentation::HoverSnapshot>,
     pub(super) pending_token_hover_exits: Vec<super::token_presentation::HoverSnapshot>,
     /// The start offset of a pressed token, with the document revision and
@@ -341,15 +342,12 @@ pub struct InputBaseState<M: InputModeKind> {
     /// The unwrapped width of the longest line and what it was measured for.
     pub(super) longest_line_width: Cell<Option<(LongestLineKey, Pixels)>>,
     pub(super) editor_paddings: Edges<Pixels>,
-    /// The style this state paints with: what was projected onto it, with
-    /// every colour left unset resolved from the palette that is current. It
-    /// is rebuilt at the top of every render, which is what keeps it current
-    /// when the palette changes after the state was built.
+    /// Style used for painting. Each render resolves missing colors against the
+    /// active palette so changes to the palette take effect even after the
+    /// state is created.
     pub(super) editor_style: InputEditorStyle,
-    /// What a consumer projected, kept verbatim so that resolution never
-    /// consumes its own output: resolving in place would fill the unset
-    /// colours once and then never see them as unset again, which is the same
-    /// freeze in a different place.
+    /// Keep the original style separate. Resolving it in place would fill every
+    /// missing color on the first render and hide later palette changes.
     projected_editor_style: InputEditorStyle,
 
     /// The mask pattern for formatting the input text
@@ -360,7 +358,7 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) mask_pattern_set: bool,
     pub(super) placeholder: SharedString,
 
-    /// Diagnostic currently requested by pointer hover; applications render it.
+    /// The application renders this diagnostic on pointer hover.
     pub(super) diagnostic_popover: Option<Rc<crate::input::DiagnosticEntry>>,
 
     context_menu_handler: Option<
@@ -428,8 +426,8 @@ impl InputPresentation {
         &self.focus_handle
     }
 
-    /// Whether the input has the keyboard focus, or its context menu holds it
-    /// for the input: see [`InputBaseState::is_focused`].
+    /// Returns whether the input has keyboard focus or its context menu holds
+    /// focus for it. See [`InputBaseState::is_focused`].
     pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.is_focused(window)
             || self
@@ -448,7 +446,7 @@ impl InputPresentation {
 
     /// Returns true if the user is allowed to change the text.
     ///
-    /// See also: [`InputBaseState::is_editable`].
+    /// See also [`InputBaseState::is_editable`].
     pub fn is_editable(&self) -> bool {
         !self.disabled && !self.readonly
     }
@@ -482,7 +480,8 @@ impl InputPresentation {
         &self.placeholder
     }
 
-    /// The placeholder derived from the mask pattern, e.g.: `(___) ___-____`.
+    /// The placeholder derived from the mask pattern (for example, `(___)
+    /// ___-____`).
     pub fn mask_placeholder(&self) -> Option<&str> {
         self.mask_placeholder.as_deref()
     }
@@ -536,11 +535,9 @@ impl<M: InputModeKind> InputBaseState<M> {
     #[inline]
     /// Whether this input paints scrollbars.
     ///
-    /// Only a multi-line input can scroll: a single-line input keeps its
-    /// caret in view by moving its own offset, and never has a viewport a
-    /// user could drag. Adding the editor scrollbar to every input put a
-    /// thumb inside every text field, which is a control the field does not
-    /// have.
+    /// Only multiline inputs have a viewport the user can scroll. Single-line
+    /// fields adjust their own offset to keep the caret visible, so they don't
+    /// need the editor's scrollbar.
     pub(crate) fn shows_scrollbar(&self) -> bool {
         self.is_multi_line()
     }
@@ -561,8 +558,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         M::CODE_EDITOR
     }
 
-    /// Whether the gutter shows line numbers: an editor's layout or a
-    /// textarea's own switch.
+    /// The editor layout or the textarea's own setting determines whether the
+    /// gutter shows line numbers.
     pub(crate) fn shows_line_numbers(&self) -> bool {
         self.mode.line_number() || self.extras.line_number()
     }
@@ -595,23 +592,22 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
-    /// Flip the password mask.
+    /// Toggles the password mask.
     ///
-    /// Setting the mask is a single-line method, but flipping it stays here:
-    /// the reveal button is rendered from the generic path, and it can only be
-    /// switched on through [`crate::input::InputState`] anyway.
+    /// Only [`crate::input::InputState`] can enable masking on a single-line
+    /// field. The toggle is shared because the generic renderer draws the
+    /// reveal button.
     pub fn toggle_masked(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.masked = !self.masked;
         cx.notify();
     }
 
-    /// Show the context menu with `handler`, on a right-click, Shift-F10 or
+    /// Calls `handler` to show the context menu on a right-click, Shift-F10, or
     /// the Menu key.
     ///
-    /// A drawn menu that takes the keyboard focus as the handler shows it, and
-    /// says so with [`crate::input::drawn_menu_took_focus`] as GPUI Kit's drawn
-    /// menu does, holds the focus for the input while it stays in the menu, as
-    /// [`Self::is_focused`] says.
+    /// If your handler draws a menu that takes keyboard focus when it opens,
+    /// call [`crate::input::drawn_menu_took_focus`] as GPUI Kit's menu does.
+    /// [`Self::is_focused`] then stays true while focus remains in the menu.
     pub fn on_context_menu(
         &mut self,
         handler: Rc<
@@ -621,17 +617,18 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.context_menu_handler = Some(handler);
     }
 
-    /// Whether the input has the keyboard focus, or its context menu holds it
-    /// for the input.
+    /// Returns whether the input has keyboard focus or its context menu holds
+    /// focus for it.
     ///
-    /// An operating system's menu leaves the focus where it is. A menu that
-    /// takes the focus as it opens, and says so with
-    /// [`crate::input::drawn_menu_took_focus`] as GPUI Kit's drawn menu does,
-    /// holds it for the input instead, until the focus leaves the menu. Meanwhile the
-    /// input goes on showing its selection, its caret and its focus border, it
-    /// emits no [`InputEvent::Blur`], and when the focus comes back from the
-    /// menu, no [`InputEvent::Focus`]. When the focus goes from the menu to
-    /// somewhere else, the input emits [`InputEvent::Blur`] then.
+    /// A native menu leaves focus in place. GPUI Kit's drawn menu takes focus
+    /// when it opens and calls [`crate::input::drawn_menu_took_focus`]. Any
+    /// menu that does this holds focus on the input's behalf until focus leaves
+    /// the menu.
+    ///
+    /// The input keeps its selection, caret, and focus border visible. It emits
+    /// neither [`InputEvent::Blur`] when the menu takes focus nor
+    /// [`InputEvent::Focus`] when focus returns. If focus moves from the menu
+    /// to another element, the input emits [`InputEvent::Blur`] then.
     pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.is_focused(window) || self.context_menu_has_focus(window, cx)
     }
@@ -945,14 +942,13 @@ impl<M: InputModeKind> InputBaseState<M> {
         (0, 0, None)
     }
 
-    /// Set the value of the input field: plain text, or [`InputContent`] to
-    /// restore text together with its inline tokens. Editing history is
-    /// cleared and no [`InputEvent::Change`] is emitted.
+    /// Sets the value from plain text or an [`InputContent`] snapshot that
+    /// restores both text and inline tokens. Clears the edit history without
+    /// emitting [`InputEvent::Change`].
     ///
-    /// For single-line inputs the caret is placed at the end of the text while
-    /// the view is scrolled back to the start, so a long value shows its
-    /// beginning instead of its tail (matching HTML `<input>`). Multi-line
-    /// inputs reset the selection to `0..0`.
+    /// A single-line input places the caret at the end but scrolls to the start
+    /// so the beginning of a long value stays visible, as in an HTML `<input>`.
+    /// A multi-line input resets the selection to `0..0`.
     pub fn set_value(
         &mut self,
         value: impl Into<super::InputContent>,
@@ -1065,9 +1061,8 @@ impl<M: InputModeKind> InputBaseState<M> {
     fn reset_selection(&mut self) {
         self.selections.remove_all_but_active();
 
-        // For single-line inputs the caret is placed at the end of the text
-        // (matching HTML `<input>`); multi-line inputs reset the selection to
-        // `0..0`.
+        // Single-line inputs place the caret at the end like HTML `<input>`.
+        // Multiline inputs reset the selection to `0..0`.
         if self.is_single_line() {
             let end = self.text.len();
             self.set_cursor_to(end);
@@ -1084,9 +1079,9 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     fn reset_scroll_to_start(&mut self) {
-        // Move scroll to the start. For single-line the caret is at the end, so
-        // override the cursor-follow scroll for the next painted frame to keep
-        // the start visible; the deferred offset is consumed during that paint.
+        // Scroll to the start. In a single-line field, following the caret
+        // would scroll to the end instead. The next paint uses this deferred
+        // offset once to keep the start visible.
         self.scroll_handle.set_offset(point(px(0.), px(0.)));
         if self.is_single_line() {
             self.deferred_scroll_offset = Some(point(px(0.), px(0.)));
@@ -1115,11 +1110,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
-    /// Set with read-only mode.
+    /// Set read-only mode.
     ///
-    /// Unlike [`Self::disabled`], a read-only input keeps the normal appearance,
-    /// focus, cursor, selection and copy behavior, it only rejects any change
-    /// of the text made by the user.
+    /// Unlike [`Self::disabled`], read-only mode preserves the normal
+    /// appearance, focus, cursor, selection, and copy behavior. It rejects only
+    /// user edits.
     ///
     /// See also: [`Self::set_readonly`].
     #[allow(unused)]
@@ -1144,8 +1139,9 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Returns true if the user is allowed to change the text.
     ///
-    /// This is false when the input is `disabled` or `readonly`, the programmatic
-    /// APIs (e.g.: [`Self::set_value`], [`Self::insert`]) are not limited by this.
+    /// Returns `false` for `disabled` or `readonly` inputs. You can still
+    /// change the text programmatically with methods like [`Self::set_value`]
+    /// and [`Self::insert`].
     pub fn is_editable(&self) -> bool {
         !self.disabled && !self.readonly
     }
@@ -1160,13 +1156,13 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.clean_on_escape = clean;
     }
 
-    /// Submit a multi-line input with each of `keys`, which then insert
-    /// nothing, while the other Enter chords break lines. See [`SubmitKey`].
+    /// Sets the Enter chords that submit a multi-line input without inserting
+    /// text. Other Enter chords insert a line break. See [`SubmitKey`].
     ///
-    /// A chat composer that sends with Enter, and with Cmd+Enter or
-    /// Ctrl+Enter as well, takes `[SubmitKey::Enter, SubmitKey::SecondaryEnter]`.
-    /// By default nothing submits: every Enter chord breaks a line. A
-    /// single-line input always hands Enter on, whatever its submit keys.
+    /// For example, use `[SubmitKey::Enter, SubmitKey::SecondaryEnter]` to send
+    /// a chat message with Enter or Cmd+Enter (Ctrl+Enter outside macOS). By
+    /// default every Enter chord inserts a line break. A single-line input
+    /// always propagates Enter regardless of this setting.
     pub fn submit_keys(mut self, keys: impl IntoIterator<Item = SubmitKey>) -> Self {
         self.submit_keys = submit_key_set(keys);
         self
@@ -1188,25 +1184,26 @@ impl<M: InputModeKind> InputBaseState<M> {
         &self.submit_keys
     }
 
-    /// Whether the Enter chord described by `secondary` and `shift`, as an
-    /// [`InputEvent::PressEnter`] carries them, submits this input.
+    /// Checks whether the `secondary` and `shift` flags from
+    /// [`InputEvent::PressEnter`] identify a submit chord for this input.
     pub fn is_submit_chord(&self, secondary: bool, shift: bool) -> bool {
         self.submit_keys
             .contains(&SubmitKey::of_enter(secondary, shift))
     }
 
-    /// Glide the caret to where it moves instead of jumping there, and draw a
-    /// typed character only as the caret passes it, in any input: a
-    /// single-line input, a textarea or the code editor. Off by default, or
-    /// as [`set_app_smooth_caret`] chose for every input. The input's own
-    /// choice wins over the application's.
+    /// Enables or disables smooth caret movement for a single-line input,
+    /// textarea, or code editor. The caret glides along its row and reveals
+    /// typed characters as it passes them. This setting overrides the
+    /// application default. Smooth movement is off unless enabled with
+    /// [`set_app_smooth_caret`] or here.
     ///
-    /// Typing, Backspace, the arrow keys and the word motions glide the caret
-    /// along its row, and every other movement is instant. Only drawing is
-    /// animated: the text, the undo history and everything else that reads
-    /// the text change at once. While the system asks for reduced motion the
-    /// caret moves at once. [`SmoothCaretOptions`] sets what glides and how
-    /// fast.
+    /// Typing, Backspace, arrow keys, and word motions can animate the caret
+    /// within a row. All other moves are instant. When the system requests
+    /// reduced motion, all moves are instant.
+    ///
+    /// Only drawing is animated. The text, undo history, and everything that
+    /// reads the text update immediately. Use [`SmoothCaretOptions`] to choose
+    /// which movements to animate and how fast.
     ///
     /// [`SmoothCaretOptions`]: crate::input::SmoothCaretOptions
     /// [`set_app_smooth_caret`]: crate::input::set_app_smooth_caret
@@ -1273,14 +1270,14 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
-    /// Empty rows reserved below the last line of content ("scroll
-    /// beyond last line"), code-editor mode only. Mirrors VSCode's
-    /// `editor.scrollBeyondLastLine` / Zed's `scroll_beyond_last_line`.
+    /// Reserves empty rows below the last line of content in code editors only.
+    /// This corresponds to VS Code's `editor.scrollBeyondLastLine` and Zed's
+    /// `scroll_beyond_last_line`.
     ///
     /// - `None` (default): half the viewport, floored at
     ///   [`BOTTOM_MARGIN_ROWS`] line-heights.
-    /// - `Some(0)`: no trailing space; the cursor sits flush with the
-    ///   last row at scroll-max.
+    /// - `Some(0)`: no trailing space. At maximum scroll the cursor sits
+    ///   flush with the last row.
     /// - `Some(n)`: exactly `n` rows.
     pub fn scroll_beyond_last_line(mut self, rows: Option<usize>) -> Self {
         self.scroll_beyond_last_line = rows;
@@ -1301,12 +1298,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
-    /// Minimum number of lines the cursor is kept clear of the viewport's
-    /// top/bottom edge before auto-scroll engages. Mirrors VSCode's
-    /// `editor.cursorSurroundingLines` / Zed's `vertical_scroll_margin`.
-    /// Orthogonal to [`Self::scroll_beyond_last_line`], which sizes the
-    /// empty region; this controls the cursor's resting distance from the
-    /// edge.
+    /// Sets the minimum number of lines to keep between the cursor and the
+    /// top or bottom of the viewport before auto-scrolling. This corresponds
+    /// to VS Code's `editor.cursorSurroundingLines` and Zed's
+    /// `vertical_scroll_margin`. Use [`Self::scroll_beyond_last_line`]
+    /// separately to size the empty region.
     ///
     /// - `None` (default): [`BOTTOM_MARGIN_ROWS`] lines, falling back to
     ///   one line on small viewports.
@@ -1337,8 +1333,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         if let Some(diagnostics) = self.mode.diagnostics_mut() {
             diagnostics.reset(&self.text)
         }
-        // Note: We can't call display_map.set_text here because it needs cx.
-        // The text will be set during prepare_if_need in element.rs
+        // Updating the display map needs `cx`. The element calls
+        // `ensure_text_prepared` during prepaint.
         self._pending_update = true;
         self
     }
@@ -1365,11 +1361,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.mask_pattern.unmask(&self.text.to_string()).into()
     }
 
-    /// Kept so existing render paths keep compiling.
-    ///
-    /// Configuration used to be collected by a facade and applied here; the
-    /// state now configures itself, so this does nothing and can be deleted at
-    /// the call site.
+    /// Preserves compatibility with existing render paths. The state now
+    /// configures itself instead of applying settings from a facade here. This
+    /// method does nothing, so you can remove calls to it.
     #[doc(hidden)]
     pub fn prepare(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 
@@ -1641,9 +1635,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         let logical_end = self.text.line_end_offset(row);
 
         if self.soft_wrap && self.is_code_editor() {
-            // Use the row the caret is drawn on: at a wrap boundary the raw offset would name
-            // the next row, and a second End press would keep walking down instead of falling
-            // through to the logical line end.
+            // Use the visible caret row. At a wrap boundary the raw offset
+            // identifies the next row. A second End press would keep moving
+            // down instead of jumping to the logical line end.
             let wrap_point = self
                 .display_map
                 .offset_to_wrap_display_point_with_affinity(offset, line_end_affinity);
@@ -1702,8 +1696,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             return next_indent;
         }
 
-        // Smart indent: one extra level after lines ending with a trigger.
-        // Skipped inside strings and comments: the trigger is literal text.
+        // Add one indentation level after a line ending in a trigger. Inside
+        // strings and comments the trigger is literal text.
         if let Some(rules) = self.mode.language_config() {
             if self.mode.is_smart_indent()
                 && M::editing_syntax_context(self, offset) == crate::input::SyntaxContext::Code
@@ -2048,11 +2042,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         );
     }
 
-    /// Ends an input method's composition with what it has composed, if one
-    /// is open, and returns whether it was. Enter does this, and only this,
-    /// during a composition: it neither submits the input nor breaks a line.
-    /// Platforms send Enter to the input method first while it composes.
-    /// This covers one that hands the key on instead.
+    /// Commit an active IME composition and report whether one was open. During
+    /// composition platforms normally send Enter to the input method first. If
+    /// the input method passes Enter on, it only commits the composition. It
+    /// neither submits the input nor inserts a line break.
     pub(crate) fn commit_composition(
         &mut self,
         window: &mut Window,
@@ -2086,11 +2079,10 @@ impl<M: InputModeKind> InputBaseState<M> {
             self.replace_text_in_ranges(&edits, window, cx);
             self.pause_blink_cursor(cx);
         } else {
-            // Bracket split: Enter between `{|}` produces `{\n  \n}`
-            // with the cursor on the middle line. Controlled by smart_indent,
-            // independently of automatic closing.
-            // Skipped inside strings and comments: splitting there would
-            // restructure literal text.
+            // With `smart_indent`, Enter changes `{|}` to `{\n  \n}` and
+            // leaves the caret on the middle line. This works independently
+            // of automatic closing. Skip strings and comments to avoid
+            // splitting literal text.
             let mut split = false;
             if self.is_code_editor() && self.active_selection().is_empty() {
                 if let Some(rules) = self.mode.language_config() {
@@ -2107,7 +2099,8 @@ impl<M: InputModeKind> InputBaseState<M> {
                                 && self.text_after_matches(off, p.close.as_ref())
                         });
                         if is_pair {
-                            // Base indent: leading whitespace only.
+                            // Only leading whitespace contributes to the base
+                            // indentation.
                             let line_end_affinity = self.line_end_affinity_at(off);
                             let line_start = self.start_of_line_at(off, line_end_affinity);
                             let mut indent = String::new();
@@ -2182,8 +2175,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         if insert_newline {
             self.insert_line_break(window, cx);
         } else {
-            // Single line input or the submit key: just emit the event
-            // (e.g.: in a dialog to confirm, or a chat textarea to send).
+            // For a single line or a submit key, just emit the event so the
+            // application can confirm a dialog or send a chat message.
             self.undo_manager.break_transaction_coalescing();
             cx.propagate();
         }
@@ -2284,7 +2277,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
     }
 
-    /// Shift-F10 or the Menu key: the context menu under the caret.
+    /// Shift-F10 and the Menu key open the context menu under the caret.
     fn on_action_show_context_menu(
         &mut self,
         _: &ShowContextMenu,
@@ -2399,10 +2392,9 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Build a columnar (block) selection spanning the rows between the two
     /// points, one selection per display row at the same column span.
     ///
-    /// The span keeps the columns the pointer sat past the end of a short row, so a row
-    /// that runs out of text does not narrow the block for the rows that do reach that
-    /// far. Each row is then clipped to its own end, selecting as much of the span as it
-    /// actually has.
+    /// Keep the columns beyond a short row's end in the block's span. Clip each
+    /// row to its own end so the short row can't narrow the selection on longer
+    /// rows.
     pub(super) fn build_columnar_selection(
         &mut self,
         start: ColumnarPoint,
@@ -2463,8 +2455,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             return;
         }
         self.undo_manager.break_transaction_coalescing();
-        // Input has its own text selection; suppress the window-level text
-        // selection (Root) so it does not start a drag from here.
+        // The input handles selection here. Suppress window selection in `Root`
+        // to avoid starting a second drag.
         crate::global_state::GlobalState::suppress_text_selection(cx);
 
         // Clear inline completion on any mouse interaction
@@ -2529,8 +2521,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             if event.modifiers.alt
                 && (event.modifiers.shift || (cfg!(target_os = "linux") && event.modifiers.control))
             {
-                // Alt+Shift starts a block; Linux also accepts Ghostty's Ctrl+Alt.
-                // Mark selecting so the drag handler extends the block.
+                // Alt+Shift starts a block. Linux also accepts Ghostty's
+                // Ctrl+Alt. Mark the selection as active so dragging extends
+                // it.
                 self.column_select_start = Some(ColumnarPoint::new(offset, columns_past_line_end));
                 self.selecting = true;
                 self.move_to_with_affinity(offset, None, line_end_affinity, cx);
@@ -2642,8 +2635,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         if self.diagnostic_popover.take().is_some() {
             cx.notify();
         }
-        // The handles follow the text; the menu would sit over whatever
-        // scrolls underneath it, so it steps aside until the finger lifts.
+        // The handles follow the text while scrolling. Hide the menu until the
+        // finger lifts so it won't obscure the moving text.
         self.edit_menu_on_scroll(event.touch_phase, cx);
     }
 
@@ -2721,8 +2714,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             .buffer_pos_to_display_pos(crate::input::BufferPoint::new(row, point.column));
         let row_offset_y = line_height * display_pos.row;
 
-        // For Right alignment use 0 margin: the cursor indicator is clamped inside bounds
-        // in layout_cursors, so shifting the text here would cause a first-click visual jump.
+        // Use zero margin for right alignment. `layout_cursors` keeps the caret
+        // inside the bounds, so shifting text here would cause a jump on the
+        // first click.
         let safety_margin = match last_layout.text_align {
             TextAlign::Left => RIGHT_MARGIN,
             TextAlign::Right => px(0.),
@@ -2851,12 +2845,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.spawn_in(window, async move |this, cx| match read.await {
             Ok(Some(clipboard)) => {
                 this.update_in(cx, |this, window, cx| {
-                    // The read can sit behind a permission prompt for as
-                    // long as the user likes. If they edited, moved the
-                    // caret or left the input meanwhile, the paste would
-                    // land where they no longer mean it to; drop it, as the
-                    // browser's own paste event only reaches the focused
-                    // input too.
+                    // A clipboard permission prompt can delay the read
+                    // indefinitely. Cancel the paste if the user edits, moves
+                    // the caret, or leaves the input while waiting. Otherwise
+                    // the text could land in the wrong place. The browser also
+                    // delivers paste events only to the focused input.
                     if this.is_editable()
                         && this.focus_handle.is_focused(window)
                         && this.paste_target() == target
@@ -2872,9 +2865,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         .detach();
     }
 
-    /// Where a paste would go right now: the document as edited so far and
-    /// the selections it would replace. Two equal targets mean an edit made
-    /// for one still applies to the other.
+    /// The current document revision and the selections a paste would replace.
+    /// An edit for one paste target still applies to any equal target.
     fn paste_target(&self) -> PasteTarget {
         PasteTarget {
             document_revision: self.document_revision,
@@ -2895,10 +2887,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         result
     }
 
-    /// Inserts the clipboard text the way `Paste` does, as a paste: one
-    /// atomic edit, newlines dropped on a single-line input, one line per
-    /// selection when the counts match on a multi-line one. A clipboard
-    /// without text, such as an image, leaves the selection as it is.
+    /// Insert clipboard text as one atomic paste, just like `Paste`.
+    /// Single-line inputs drop newlines. Multiline inputs paste one line per
+    /// selection when the counts match. A clipboard without text, such as one
+    /// containing only an image, leaves the selection intact.
     fn insert_clipboard(
         &mut self,
         clipboard: ClipboardItem,
@@ -2951,8 +2943,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.scroll_to(self.cursor(), None, cx);
     }
 
-    /// The intent of a batch the caller did not label: inserting text at
-    /// collapsed cursors is typing, anything else stands on its own.
+    /// An unlabeled batch counts as typing if it inserts text at collapsed
+    /// cursors. Other batches stand alone.
     fn typing_intent(&self, edits: &[(Range<usize>, String)], new_text: &str) -> EditIntent {
         if !new_text.is_empty()
             && !new_text.contains(['\n', '\r'])
@@ -2966,9 +2958,9 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Where a cursor stood before an edit made with this intent.
     ///
-    /// Backspace and forward delete expand a collapsed cursor over the text
-    /// they are about to remove, so the recorded cursor has to collapse back to
-    /// the side it came from for undo to restore it where the user left it.
+    /// Backspace and forward delete expand a collapsed cursor to cover the text
+    /// to remove. Record the cursor at the original edge of that range so undo
+    /// restores its position.
     fn collapse_for_intent(
         intent: EditIntent,
         mut selection: CursorSelection,
@@ -3096,8 +3088,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.mode
             .restore_auto_closed_pairs(replay.auto_closed_pairs.unwrap_or_default());
         if token_aware {
-            // Token replay bypasses IME normalization; a stale marked range
-            // would otherwise describe text that no longer exists.
+            // Token replay bypasses IME normalization. A stale marked range
+            // could refer to text that no longer exists.
             self.ime_marked_range = None;
         }
         self.undo_manager.set_ignoring(false);
@@ -3189,7 +3181,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
-    /// Laid-out line height; `None` before first layout.
+    /// Returns the line height or `None` before the first layout.
     pub fn line_height(&self) -> Option<gpui::Pixels> {
         self.last_layout.as_ref().map(|l| l.line_height)
     }
@@ -3198,9 +3190,8 @@ impl<M: InputModeKind> InputBaseState<M> {
     ///
     /// With multiple cursors, this reads only the active selection.
     ///
-    /// The range is empty (`start == end`) when no text is selected; in
-    /// that case the offset equals `cursor()`. Byte offsets are measured
-    /// in the underlying rope's byte units.
+    /// Both offsets count bytes in the underlying rope. When the selection is
+    /// empty (`start == end`), both equal `cursor()`.
     pub fn selected_range(&self) -> std::ops::Range<usize> {
         (*self.selections.active()).into()
     }
@@ -3237,11 +3228,11 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Resolve a mouse position to a byte offset in the text.
     ///
-    /// Also reports the caret's line-end affinity for that offset: `true` when the position
-    /// landed on the wrap boundary of a non-final visual row, meaning the caret belongs at the
-    /// end of that row rather than at the start of the next one. Callers that place or extend a
-    /// selection must pass it on, or clicking past the last glyph of a wrapped row leaves a
-    /// caret one row below the pointer.
+    /// Also return the caret's line-end affinity. At a wrap boundary, `true`
+    /// puts the caret at the end of this visual row rather than the start of
+    /// the next. Pass the affinity on when placing or extending a selection.
+    /// Otherwise a click past the last glyph could leave the caret one row
+    /// below the pointer.
     pub(crate) fn index_for_mouse_position(&self, position: Point<Pixels>) -> (usize, bool) {
         let (offset, line_end_affinity, _) = self.resolve_mouse_position(position);
         (offset, line_end_affinity)
@@ -3250,9 +3241,9 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Resolve a mouse position to a text offset, the caret affinity to use for it, and
     /// how many columns the pointer sits past the end of that row.
     ///
-    /// Only a columnar selection needs the third value; everywhere else a position past
-    /// the end of a row means the end of that row, and
-    /// [`Self::index_for_mouse_position`] is the call to make.
+    /// Only columnar selections use the third value. For other selections, call
+    /// [`Self::index_for_mouse_position`] to map any position beyond a row to
+    /// its end.
     pub(super) fn resolve_mouse_position(&self, position: Point<Pixels>) -> (usize, bool, usize) {
         // If the text is empty, always return 0
         if self.text.len() == 0 {
@@ -3399,10 +3390,10 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Like [`Self::select_to`], but also carries the caret's line-end affinity.
     ///
-    /// See [`Self::move_to_with_affinity`] for why the affinity travels with the offset. Note
-    /// that plain [`Self::select_to`] clears the affinity: every offset it is given came from
-    /// the text rather than from a visual position, so the caret has no reason to keep sticking
-    /// to the end of a wrapped row.
+    /// See [`Self::move_to_with_affinity`] for why the offset needs an
+    /// affinity. Plain [`Self::select_to`] takes offsets from the text rather
+    /// than visual positions. It clears the affinity so the caret doesn't stay
+    /// at the end of a wrapped row.
     pub(crate) fn select_to_with_affinity(
         &mut self,
         offset: usize,
@@ -3686,7 +3677,8 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         if !self.is_single_line() {
             let delta = AutoScroll::compute_delta(event.position.y, self.input_bounds);
-            // Input's ScrollHandle uses negative-y-is-down; negate the positive-towards-bottom delta.
+            // Negate the downward delta because `ScrollHandle` uses negative y
+            // for downward scrolling.
             let scroll_delta = delta.map(|d| -d);
             self.auto_scroll.set(scroll_delta, cx, |delta, state, cx| {
                 let current = state.scroll_handle.offset();
@@ -4250,11 +4242,11 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             .unwrap_or(self.selected_range());
         let range = self.normalize_token_range(range);
 
-        // Skip-over as a pure cursor move: a typed closer that already follows
-        // the cursor moves past it without touching text or history, so Undo
-        // never exposes a transient duplicate. Only for interactive single
-        // keystrokes (current selection, no IME mark, not silent replays).
-        // `take_pending_intent` above already consumed any request.
+        // When the typed closing character already follows the caret, just move
+        // past it. Leaving text and history alone prevents Undo from exposing a
+        // temporary duplicate. This applies only to single interactive
+        // keystrokes at the current selection without an IME mark. Silent
+        // replays skip it. `take_pending_intent` already consumed any request.
         if range.is_empty()
             && range.start == self.cursor()
             && self.ime_marked_range.is_none()
@@ -4408,7 +4400,8 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if let Some(diagnostics) = self.mode.diagnostics_mut() {
             diagnostics.reset(&self.text)
         }
-        // Adjust folds before updating wrap map: remove overlapping folds and shift others
+        // Before updating the wrap map, remove overlapping folds and shift the
+        // others.
         self.display_map
             .adjust_folds_for_edit(&old_text, &range, new_text);
         self.display_map
@@ -4430,11 +4423,10 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         M::refresh_language_features(self, window, cx);
         self.set_cursor_to(new_offset);
         self.ime_marked_range.take();
-        // A commit ends the IME composition: macOS delivers `insertText:` for
-        // the confirmed candidate without a following `unmarkText`, so close
-        // the transaction here. Leaving it open would keep merging every later
-        // edit into the same change, which then carries the text and selection
-        // of the first composition.
+        // On macOS a confirmed IME candidate arrives through `insertText:`
+        // without a subsequent `unmarkText`. Close the transaction on commit or
+        // later edits would merge into the first composition and retain its
+        // text and selection.
         if ends_composition {
             self.undo_manager
                 .record_selections(vec![selection_before], vec![*self.active_selection()]);
@@ -4472,8 +4464,8 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
 
         let starts_composition = self.ime_marked_range.is_none();
         if starts_composition {
-            // Even a canceled preedit separates the typing gestures on either
-            // side; its no-op transaction must not reconnect those gestures.
+            // Even a canceled preedit separates two typing gestures. Its empty
+            // transaction must keep those gestures apart.
             self.undo_manager.break_transaction_coalescing();
             self.undo_manager.begin_transaction();
         }
@@ -4527,7 +4519,8 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if let Some(diagnostics) = self.mode.diagnostics_mut() {
             diagnostics.reset(&self.text)
         }
-        // Adjust folds before updating wrap map: remove overlapping folds and shift others
+        // Before updating the wrap map, remove overlapping folds and shift the
+        // others.
         self.display_map
             .adjust_folds_for_edit(&old_text, &range, new_text);
         self.display_map
@@ -4679,8 +4672,8 @@ impl<M: InputModeKind> Focusable for InputBaseState<M> {
 
 impl<M: InputModeKind> Render for InputBaseState<M> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Before anything reads it: the element resolves this style during
-        // layout and paint, and both happen after this call in the same frame.
+        // Resolve the style before the element reads it during layout and paint
+        // in this frame.
         self.editor_style = self
             .projected_editor_style
             .resolved(&crate::Theme::global(cx).tokens);
@@ -4820,11 +4813,11 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
                 }
             })
             .flex_1()
-            // A single line fills the frame and sits at its vertical center,
-            // so the frame needs no layout of its own to hold it. It is never
-            // shorter than its line, though: this root clips (overflow-x
-            // hidden clips both axes), and a frame whose padding leaves less
-            // than a line, like Component's Input, would cut off descenders.
+            // A single line fills the frame and centers itself vertically
+            // without extra layout from the frame. Keep the root at least one
+            // line tall. Hiding horizontal overflow clips both axes, so padding
+            // that leaves less than one line of space would clip descenders in
+            // fields such as Component's Input.
             .map(|this| {
                 if self.is_multi_line() {
                     this.h_full()
@@ -5859,10 +5852,9 @@ mod tests {
         cx.run_until_parked();
         let input = input.unwrap();
         let before = input.read_with(cx, |state, _| state.cursor_layout());
-        // The caret geometry only exists once the input has painted, and a
-        // notify sent from inside a draw marks the view dirty without asking
-        // for another frame, so the consumer reads the geometry on the next
-        // invalidation rather than during the paint that produced it.
+        // The caret geometry is available only after paint. A notification
+        // during draw marks the view dirty without requesting a frame. The
+        // consumer reads the geometry on the next invalidation.
         input.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(observed.get(), before);
@@ -6270,10 +6262,9 @@ mod tests {
         });
     }
 
-    /// Regression test: editing at a caret that sits far outside the viewport
-    /// must reveal it in one frame. The cursor-follow in `layout_cursors` runs
-    /// only on the frame the selection changes, so its old one-line step left
-    /// the caret offscreen after typing at the end of a long paste.
+    /// Editing must reveal even a distant caret in one frame. `layout_cursors`
+    /// follows the caret only when the selection changes. Scrolling just one
+    /// line after a long paste would leave the caret off screen.
     #[gpui::test]
     fn test_edit_reveals_far_offscreen_caret(cx: &mut TestAppContext) {
         let mut input = None;
@@ -6332,11 +6323,10 @@ mod tests {
         });
     }
 
-    /// Regression test: `scroll_to` at end-of-buffer must produce a deferred
-    /// scroll target within the safe scroll range, so the painted frame
-    /// matches what `update_scroll_offset` persists (no jitter). A small
-    /// `cursor_surrounding_lines` override used to mismatch the hardcoded
-    /// 3-line edge clearance in `scroll_to`, overshooting `safe_y_min`.
+    /// At the buffer end, `scroll_to` must keep the deferred target within the
+    /// safe range. Otherwise paint and `update_scroll_offset` disagree and the
+    /// text jumps. A fixed three-line margin can overshoot `safe_y_min` for
+    /// smaller `cursor_surrounding_lines` values.
     #[gpui::test]
     fn test_scroll_to_eob_does_not_overshoot_safe_range(cx: &mut TestAppContext) {
         let input_view = InputView::new(cx);
@@ -6398,12 +6388,11 @@ mod tests {
         });
     }
 
-    /// Regression test: typing on the last line must paint the text at the
-    /// scroll offset that `update_scroll_offset` persists. Cursor-follow in
-    /// `layout_cursors` keeps the caret several lines clear of the bottom
-    /// edge, and a Textarea has no empty area below its last line, so it
-    /// asked for an offset past the end of the content. Each keystroke then
-    /// painted the text shifted up and the next frame painted it back down.
+    /// When typing on the last line, paint at the same offset that
+    /// `update_scroll_offset` saves. `layout_cursors` tries to keep the caret
+    /// several lines from the bottom, but a Textarea has no space below its
+    /// last line. Scrolling beyond the content would shift the text up on each
+    /// keystroke and back down on the next frame.
     #[gpui::test]
     fn test_typing_on_last_line_paints_at_persisted_scroll_offset(cx: &mut TestAppContext) {
         let mut input = None;
@@ -6458,9 +6447,9 @@ mod tests {
         assert_typing_at_end_paints_at_persisted_offset(&input_view.input, 100, &mut cx);
     }
 
-    /// Types at the end of `line_count` lines, and checks that every frame
-    /// paints the text at the scroll offset paint persists and that the idle
-    /// frame after each keystroke leaves the text where it was.
+    /// Type at the end of `line_count` lines. Check that every frame paints at
+    /// the saved offset and that the idle frame after each keystroke leaves the
+    /// text in place.
     fn assert_typing_at_end_paints_at_persisted_offset<M: InputModeKind>(
         input: &Entity<InputBaseState<M>>,
         line_count: usize,
@@ -7618,9 +7607,9 @@ mod tests {
         });
     }
 
-    /// After `set_value` on a single-line input the caret sits at the end (like
-    /// HTML `<input>`), yet the view is scrolled back to the start so a long
-    /// value shows its beginning instead of its tail.
+    /// In a single-line input, `set_value` leaves the caret at the end like
+    /// HTML `<input>` but scrolls to the start so long values show their
+    /// beginning.
     #[gpui::test]
     fn test_set_value_single_line_caret_at_end_view_at_start(cx: &mut TestAppContext) {
         let input_view = InputView::build(cx, |state| state);
@@ -7668,9 +7657,8 @@ mod tests {
         });
     }
 
-    /// `replace_all` on a single-line input replaces the text, puts the
-    /// caret at the end, and — like `set_value` — snaps the view back to the
-    /// start so a long value shows its beginning instead of its tail.
+    /// Like `set_value`, `replace_all` in a single-line input puts the caret at
+    /// the end and scrolls to the start of the replacement.
     #[gpui::test]
     fn test_replace_all_single_line(cx: &mut TestAppContext) {
         let input_view = InputView::build(cx, |state| state);
@@ -8575,8 +8563,8 @@ mod tests {
 
     /// Soft wrap is on by default, for every mode that can wrap.
     ///
-    /// The default lives in the shared constructor, where a mode-specific
-    /// `new` can silently fail to restore it; this pins it down.
+    /// Check each mode's constructor because it can override the shared
+    /// default.
     #[gpui::test]
     fn test_soft_wrap_is_enabled_by_default(cx: &mut TestAppContext) {
         let textarea = InputView::build_textarea(cx, |state| state);
@@ -11021,10 +11009,10 @@ impl InputBaseState<crate::input::InputMode> {
 
     /// Set the step value of the [`super::NumberInput`] for increment/decrement.
     ///
-    /// If any of `step`, `min`, `max` is set, the [`super::NumberInput`] will
-    /// update the value internally (step by `step`, default 1, clamp to the
-    /// `min`/`max` range and emit [`InputEvent::Change`]) instead of emitting
-    /// [`super::NumberInputEvent::Step`].
+    /// If you set `step`, `min`, or `max`, the [`super::NumberInput`] updates
+    /// its own value. It adds or subtracts `step` (default 1), clamps the
+    /// result to the `min`/`max` range, and emits [`InputEvent::Change`] instead
+    /// of [`super::NumberInputEvent::Step`].
     ///
     /// See also [`Self::step_by`] to calculate the step value
     /// based on the current value.
@@ -11083,16 +11071,15 @@ impl InputBaseState<crate::input::InputMode> {
     }
 }
 
-/// Methods shared by the two multi-line modes, and reachable on neither a
-/// single-line input nor anything else.
+/// Methods available only in the two multi-line modes.
 impl<M: crate::input::MultiLineMode> InputBaseState<M> {
-    /// Whether the built-in search panel and its shortcut are enabled. Off by
-    /// default, on for the code editor.
+    /// Enables or disables the built-in search panel and its shortcut. Search
+    /// defaults to off for textareas and on for code editors.
     ///
-    /// This only concerns the panel. An input that is not searchable still
-    /// answers [`InputBaseState::set_search_query`] and the other search
-    /// methods, and lets `Ctrl-F` / `Cmd-F` bubble up to its ancestors, so an
-    /// application can put its own search UI on top of the same engine.
+    /// Disabling the panel still lets applications use
+    /// [`InputBaseState::set_search_query`] and the other search methods.
+    /// `Ctrl-F` and `Cmd-F` then propagate to ancestor elements so an
+    /// application can provide its own search UI.
     pub fn searchable(mut self, searchable: bool) -> Self {
         self.searchable = searchable;
         self
@@ -11229,8 +11216,8 @@ impl InputBaseState<crate::input::TextareaMode> {
         cx.notify();
     }
 
-    /// Set the textarea up as a text editor: line numbers, the search panel
-    /// and soft wrap.
+    /// Configures the textarea as a text editor by enabling line numbers, the
+    /// search panel, and soft wrap.
     ///
     /// Add a [`SpellChecker`](crate::input::SpellChecker) with
     /// [`Self::spell_checker`] and a
@@ -11245,16 +11232,15 @@ impl InputBaseState<crate::input::TextareaMode> {
 
 /// Methods that only a source-code editor offers.
 impl InputBaseState<crate::input::EditorMode> {
-    /// Create a source-code editor state.
+    /// Creates a source-code editor state.
     ///
-    /// Default options: line numbers on, tab size 2 with soft tabs, indent
-    /// guides on, multi-line, and search enabled. Set the language for syntax
-    /// highlighting with [`Self::language`]; without one the text is shown
-    /// unhighlighted.
+    /// The editor defaults to multi-line mode with line numbers, two-space soft
+    /// tabs, indent guides, and search enabled. Set a language with
+    /// [`Self::language`] to enable syntax highlighting.
     ///
-    /// The editor aims at simple code editing or display, not at being a
-    /// full-featured code editor. It offers syntax highlighting, auto indent,
-    /// line numbers, and handles large text up to about 50K lines.
+    /// This editor supports simple code editing and display rather than a full
+    /// set of development tools. It supports auto indent and can handle up to
+    /// about 50K lines.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut state = Self::new_in_mode(window, cx);
         state.mode = LayoutMode::code_editor(super::EditorLanguage::new(cx));

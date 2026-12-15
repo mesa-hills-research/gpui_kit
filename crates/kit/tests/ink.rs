@@ -1,10 +1,11 @@
-//! Ink alignment, measured from rendered pixels.
+//! Measures ink alignment from rendered pixels.
 //!
-//! Each scene is drawn once with every measured element hidden and once with each of them shown
-//! alone, in the same layout. The difference from the empty frame is that element's ink, and the
-//! edges of its ink come from the coverage of its antialiased rows and columns, to a fraction of a
-//! pixel. Every scene is checked at 1× and 2×, in the light and dark themes, in Roboto, Work Sans
-//! and JetBrains Mono.
+//! Draw each scene with the measured elements hidden and again with one element visible at a
+//! time. Keep layout fixed. The difference from the empty frame gives each element's ink.
+//! Coverage in antialiased rows and columns locates its edges to a fraction of a pixel.
+//!
+//! Check every scene at 1× and 2× in light and dark themes with Roboto, Work Sans, and
+//! JetBrains Mono.
 #![cfg(target_os = "linux")]
 
 use gpui_kit::{
@@ -163,7 +164,7 @@ fn ink(image: &Screenshot, empty: &Screenshot, color: Option<Rgba>, scale: f32) 
     }
 }
 
-/// A scene: elements laid out together, each hidden unless it is `shown`.
+/// A group of elements laid out together with only `shown` visible.
 type Scene = Box<dyn Fn(Option<usize>, &mut Window, &mut App) -> AnyElement>;
 
 /// Hides `element` unless `shown` is its index.
@@ -212,7 +213,7 @@ fn measure(
         .collect()
 }
 
-/// Runs `check` for every scale, theme and font.
+/// Runs `check` for every scale, theme, and font.
 fn each_case(mut check: impl FnMut(&mut ScreenshotApp, f32, &'static str, String)) {
     for mode in MODES {
         let mut app = app(mode);
@@ -247,7 +248,7 @@ const CAPS: &str = "LIFT";
 /// way.
 const TOP: f32 = 24.;
 
-/// Text of three sizes, two icons and an 8 px square in rows of even and odd heights. Centred,
+/// Text of three sizes, two icons, and an 8 px square in rows of even and odd heights. Centred,
 /// every ink centre is within [`TOLERANCE`] of the square's, the centre layout gives every box an
 /// even number of pixels tall. Aligned to the end, the text's baselines and the icons' ink
 /// bottoms sit on the row's bottom edge.
@@ -325,10 +326,12 @@ fn row_aligns_text_and_icons_by_ink() {
     }
 }
 
-/// How far, in device pixels, an element [`between`] two others may sit from midway between their
-/// inks. Every edge involved lands on a whole device pixel. Centring the middle box in an odd
-/// space moves it half a pixel, its ink sits within half a pixel of its box's centre, and each
-/// outer ink's edge within half a pixel of its box's, which moves the midway point a quarter.
+/// Maximum distance in device pixels from an element [`between`] two others to
+/// the midpoint between their ink edges. All edges land on whole device pixels.
+/// An odd gap can move the middle box half a pixel off center. Its ink can
+/// shift another half pixel within the box. Each outer ink edge can differ from
+/// its box edge by half a pixel, shifting the midpoint by a quarter pixel per
+/// edge.
 const BETWEEN_TOLERANCE: f32 = 1.5;
 
 /// An icon between two others sits midway between their inks, though each icon's drawing leaves

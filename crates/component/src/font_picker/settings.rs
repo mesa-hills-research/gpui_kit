@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::catalog::FontFamily;
 
-/// A font as a [`FontPicker`](super::FontPicker) chooses it: the family, its
-/// weight and style, the size, the line height and the OpenType features.
+/// The font selected in a [`FontPicker`](super::FontPicker). Settings include
+/// the family, weight, style, size, line height, and OpenType features.
 ///
 /// It serializes to plain values, so an application can keep it in its
 /// settings file. A missing field takes its default, so files written by an
@@ -88,7 +88,8 @@ impl FontSettings {
         self
     }
 
-    /// Turn the OpenType feature `tag` on or off, such as `calt` or `ss01`.
+    /// Turns the OpenType feature identified by `tag` on or off. Examples
+    /// include `calt` and `ss01`.
     pub fn with_feature(mut self, tag: impl Into<SharedString>, on: bool) -> Self {
         self.features.insert(tag.into(), on);
         self
@@ -132,8 +133,8 @@ impl FontSettings {
         self.features.iter().map(|(tag, on)| (tag, *on))
     }
 
-    /// The font to draw with: family, weight, style and features. Set the
-    /// size and line height on the element alongside it.
+    /// Returns a font with the selected family, weight, style, and features. Set
+    /// the size and line height separately on the element.
     pub fn font(&self) -> Font {
         Font {
             family: self.family.clone(),
@@ -153,9 +154,8 @@ impl FontSettings {
         }
     }
 
-    /// These settings moved to `family`: the weight becomes the family's
-    /// nearest, italic stays only if the family has it, and features the
-    /// family lacks are dropped.
+    /// Adapts these settings to `family`. Uses the nearest available weight,
+    /// keeps italic only if available, and drops unsupported features.
     pub fn for_family(&self, family: &FontFamily) -> Self {
         let offered = family.features();
         Self {

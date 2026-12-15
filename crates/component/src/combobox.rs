@@ -65,7 +65,7 @@ impl<'a, D: SearchableListDelegate + 'static> ComboboxTriggerContext<'a, D> {
 
 // MARK: ComboboxChange
 
-/// Back-compat alias — new code should use [`SearchableListChange`] directly.
+/// Compatibility alias. Use [`SearchableListChange`] in new code.
 pub type ComboboxChange = SearchableListChange;
 
 // MARK: ComboboxOptions
@@ -184,8 +184,8 @@ where
                         let before_indices: Vec<IndexPath> =
                             selection.iter().map(|(ix, _)| *ix).collect();
 
-                        // on_will_change is called directly — entity-handle access would
-                        // re-enter the ListState lock that defer_in holds for this callback.
+                        // Call `on_will_change` directly. Access through an entity handle would
+                        // reenter the `ListState` lock held by `defer_in`.
                         list_state
                             .delegate_mut()
                             .delegate
@@ -213,7 +213,8 @@ where
                             this.state.selection.clone()
                         });
 
-                        // Sync snapshot and fire on_confirm directly — same re-entrancy guard.
+                        // Sync the snapshot and call `on_confirm` directly to avoid reentering the
+                        // same lock.
                         if let Ok(new_selection) = new_selection {
                             list_state
                                 .delegate_mut()
@@ -229,14 +230,16 @@ where
                     }
                 });
             },
-            // on_cancel — close and emit Confirm with current values
+            // On cancellation, close the menu and emit Confirm with the current
+            // values.
             move |_final_selected_index, window, cx| {
                 cx.defer_in(window, {
                     let weak_cancel = weak_cancel.clone();
                     move |_list_state, window, cx| {
                         _ = weak_cancel.update(cx, |this, cx| {
-                            // Cancel propagates to the BaseCombobox, which may already
-                            // have confirmed and closed before this deferred callback.
+                            // Cancel also reaches `BaseCombobox`. It may
+                            // already have confirmed and closed before this
+                            // deferred callback.
                             if !this.state.open {
                                 return;
                             }
@@ -282,8 +285,8 @@ where
 
     /// Enable multi-select mode.
     ///
-    /// When `true`, clicking an item toggles it in the selection and the popover stays open.
-    /// When `false` (default), clicking an item replaces the selection and closes the popover.
+    /// Set to `true` to toggle items without closing the dropdown. By default, clicking an item
+    /// replaces the selection and closes the dropdown if the selection changes.
     pub fn multiple(mut self, multiple: bool) -> Self {
         self.multiple = multiple;
         self
@@ -432,7 +435,8 @@ where
         }
     }
 
-    /// Process an item click: single-select replaces the selection and closes; multi-select toggles.
+    /// Handles an item click. Single selection replaces the selection and closes the dropdown on a
+    /// change. Multiple selection toggles the item.
     ///
     /// Calls `delegate.on_will_change` before committing and `delegate.on_confirm` when closing.
     #[allow(dead_code)]
@@ -517,9 +521,8 @@ where
 
     /// Close the menu when a press lands outside the popup.
     ///
-    /// A press on the trigger is left to propagate: swallowing it here would keep nested
-    /// controls (a tag remove button, the clear button) from ever seeing the press, and
-    /// `toggle_menu` closes the menu on release anyway.
+    /// Let presses on the trigger propagate so the tag removal and clear buttons receive them.
+    /// `toggle_menu` closes the menu on release.
     fn dismiss(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.state.open || self.state.bounds.contains(&event.position) {
             return;
@@ -744,8 +747,9 @@ where
 
 /// A combo box with support for single and multi-select.
 ///
-/// Clicking an item toggles it in the selection; the dropdown stays open until the user
-/// presses Escape or clicks outside.
+/// In single-select mode, the dropdown closes when a click changes the selection. In multi-select
+/// mode, clicking an item toggles it and the dropdown stays open until the user presses Escape or
+/// clicks outside.
 #[derive(IntoElement)]
 pub struct Combobox<D: SearchableListDelegate + 'static>
 where
@@ -1558,7 +1562,7 @@ mod tests {
             _selection: &mut Vec<(IndexPath, &'static str)>,
             _changes: &[SearchableListChange],
         ) {
-            // Leave selection unchanged — acts as a veto.
+            // Veto the change by leaving the selection alone.
         }
     }
 
@@ -1574,7 +1578,8 @@ mod tests {
             state.update(cx, |s, cx| s.add_selected_index(IndexPath::new(0), cx));
             assert_eq!(state.read(cx).selected_values(), &["Rust"]);
 
-            // Simulate a click on index 1 via handle_item_select; on_will_change vetoes it.
+            // Simulate a click at index 1 with `handle_item_select`. The `on_will_change` hook
+            // should veto it.
             state.update(cx, |s, cx| {
                 s.handle_item_select(IndexPath::new(1), window, cx);
             });
@@ -1640,7 +1645,7 @@ mod tests {
         });
     }
 
-    // Suppress unused import warning for SearchableListState in test module.
+    // Keep the test module's `SearchableListState` import in use.
     #[allow(unused)]
     fn _uses_state<D: SearchableListDelegate + 'static>(_: &SearchableListState<D>)
     where

@@ -41,15 +41,15 @@ impl<T> SequenceSample<T> {
         self.value
     }
 
-    /// The index of the step being played. A finished sequence reports its
-    /// last step; an empty one reports `0`.
+    /// Returns the index of the current step. A finished sequence reports its
+    /// last step and an empty sequence reports `0`.
     pub fn step(&self) -> usize {
         self.step
     }
 
-    /// The status of the step being played. `Finished` is reported only once
-    /// the last step has completed: a step that hands over to the next one
-    /// reports that next step's `Delayed` or `Running` instead.
+    /// Returns the status of the current step. When a step ends, the next
+    /// step's status is `Delayed` or `Running`. Only the end of the final step
+    /// gives `Finished`.
     pub fn status(&self) -> MotionStatus {
         self.status
     }
@@ -63,28 +63,28 @@ impl<T> SequenceSample<T> {
     }
 }
 
-/// A chain of value transitions, each starting when the previous one ends.
+/// Plays a sequence of value transitions. Each starts when the previous one
+/// ends.
 ///
-/// A sequence begins at `from` on the frame it is first sampled and runs its
-/// steps in order. A step ends at an absolute instant — its start plus its
-/// delay and duration — and the next step starts at that same instant, so a
-/// frame that lands past a boundary samples the next step where it would have
-/// been rather than starting it late. Steps of zero duration complete within
-/// the frame that reaches them.
+/// The sequence starts at `from` on the first frame that samples it. Each step
+/// ends at its start time plus its delay and duration. The next step starts at
+/// that instant, even if the next frame arrives later. That frame samples the
+/// new step at the elapsed time rather than starting it late. Zero-duration
+/// steps finish in the frame that reaches them.
 ///
-/// State is keyed by `id` exactly as [`super::transition`] keys its own, and
-/// the sequence plays once per key. Re-rendering with the same ID continues
-/// it; to replay, include an application-owned generation in the ID, for
-/// example `("toast-enter", generation)`.
+/// The sequence plays once per `id` and stores state by key just like
+/// [`super::transition`]. Rendering again with the same ID continues playback.
+/// To replay, include an application-controlled generation in the ID (for
+/// example, `("toast-enter", generation)`).
 ///
-/// A step's target and transition are captured when the step starts. Handing
-/// the step being played a different target restarts the sequence: it begins
-/// again at its first step from the value sampled at that instant, as a
-/// retargeted transition continues from its current value. Steps other than
-/// the one being played are read when the sequence reaches them and are not
-/// compared, so a change to an earlier step has no effect on its own. A
-/// sequence does not reverse; play a second sequence back to the start under
-/// its own key when that is wanted.
+/// Each step captures its target and transition when it starts. Changing the
+/// current step's target restarts the sequence at the first step. Like a
+/// retargeted transition, it continues from the value sampled at that instant.
+///
+/// Other steps are read only when the sequence reaches them. Their values
+/// aren't compared, so changing an earlier step alone has no effect. To reverse
+/// the motion, play a second sequence back to the starting point under a
+/// separate key.
 ///
 /// Under reduced motion the sequence adopts its last target at once, reports
 /// `Finished`, and requests no frame.
@@ -208,8 +208,8 @@ where
     }
 }
 
-/// The step a sequence is playing, complete enough to sample without the
-/// caller's steps: those are only needed to hand over to the next one.
+/// The current step and all the data needed to sample it. The sequence needs
+/// the caller's steps only to advance to the next one.
 #[derive(Clone)]
 struct SequenceState<T> {
     step: usize,

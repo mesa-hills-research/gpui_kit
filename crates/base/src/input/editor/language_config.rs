@@ -48,10 +48,11 @@ impl AutoClosingPair {
     }
 }
 
-/// Language indentation patterns, using Rust's `regex` syntax.
-/// Patterns are compiled by the caller, so invalid expressions are reported at setup.
-/// Applied on Enter: increase matches text before the caret; decrease matches text
-/// after it. This does not reformat existing lines or indentation on paste.
+/// Indentation patterns in Rust's `regex` syntax. The caller compiles them at
+/// setup so invalid expressions are reported then. On Enter, the editor checks
+/// the text before the caret for an increase and the text after it for a
+/// decrease. These rules don't reformat existing lines or adjust indentation on
+/// paste.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct IndentationRules {
@@ -70,11 +71,13 @@ impl IndentationRules {
 
 /// Declarative language editing rules, independent of editor preferences and parsers.
 ///
-/// Mirrors the supported subset of Monaco's language configuration. `None` for
-/// `auto_closing_pairs` uses `brackets`; `Some(vec![])` disables all automatic pairs.
-/// Use the builders to configure a default value; additional language capabilities
-/// can be added without breaking callers. Tree-sitter queries are configured in
-/// the parser implementation, not in these rules.
+/// These rules cover the supported subset of Monaco's language configuration.
+/// Set `auto_closing_pairs` to `None` to use `brackets` or `Some(vec![])` to
+/// disable all automatic pairs.
+///
+/// Use the builders to customize the default so new language features can be
+/// added without breaking your code. Configure tree-sitter queries in the
+/// parser implementation.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct LanguageConfig {

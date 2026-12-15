@@ -178,8 +178,8 @@ impl RenderOnce for Message {
         let stack_style = self.stack_style;
         let role = self.role;
 
-        // No text size or line height here: the header and footer set their
-        // own, and content typography belongs to the bubble or the caller.
+        // Let the header and footer set their own text size and line height.
+        // The bubble or the caller styles the content.
         let row = v_flex()
             .relative()
             .w_full()
@@ -225,8 +225,8 @@ impl RenderOnce for Message {
                 this.child(
                     footer
                         .with_inherited_content_inset(!has_ghost_bubble)
-                        // Align the footer with the content column: the
-                        // avatar's shared `size-8` baseline plus the row gap.
+                        // Indent by the avatar's `size-8` width plus the row
+                        // gap to align the footer with the content column.
                         .when(has_avatar && alignment == MessageAlignment::Start, |this| {
                             this.ml(rems(2.5))
                         })
@@ -236,8 +236,8 @@ impl RenderOnce for Message {
                 )
             });
 
-        // `role` lives on the stateful element: accessibility nodes need the
-        // stable identity that only an element id provides.
+        // Set `role` on the stateful element. Accessibility nodes need an
+        // element ID for stable identity.
         match (self.id, role) {
             (Some(id), RoleOverride::Role(role)) => row.id(id).role(role).into_any_element(),
             (Some(id), _) => row.id(id).into_any_element(),
@@ -248,8 +248,8 @@ impl RenderOnce for Message {
 
 /// The sender identity slot rendered beside a [`Message`].
 ///
-/// The slot reserves the shared `size-8` baseline; the message row keeps it
-/// flush with the bottom edge of the visible message surface.
+/// The slot reserves the shared `size-8` baseline. The row aligns the bottom of
+/// the avatar with the bottom of the visible message.
 #[derive(IntoElement)]
 pub struct MessageAvatar {
     style: StyleRefinement,
@@ -389,11 +389,10 @@ impl MessageContent {
         }
     }
 
-    /// Add a typed bubble and inherit ghost-surface metadata layout.
+    /// Add a bubble and adjust the metadata layout for ghost bubbles.
     ///
-    /// Ordinary `.child(...)` content remains available for arbitrary elements;
-    /// use this builder when surrounding message slots should react to a
-    /// bubble's variant.
+    /// Use this method when the bubble variant should affect the surrounding
+    /// message slots. Use `.child(...)` to add any element.
     pub fn bubble(mut self, bubble: Bubble) -> Self {
         self.has_ghost_bubble |= bubble.is_ghost();
         self.children.push(bubble.into_any_element());

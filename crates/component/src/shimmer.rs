@@ -82,10 +82,10 @@ impl ShimmerStyle {
 
     /// Set the highlight half-width.
     ///
-    /// An `f32` is a fraction of the text width; finite values are clamped to
-    /// the inclusive `0.05..=1.0` range and the default is `0.3`. A [`Pixels`]
-    /// value is an absolute half-width with a one-pixel minimum. Non-finite
-    /// values leave the existing spread unchanged.
+    /// An `f32` sets the half-width as a fraction of the text width. It
+    /// defaults to `0.3`. Finite values are clamped to `0.05..=1.0`. A
+    /// [`Pixels`] value sets an absolute half-width of at least one pixel.
+    /// Non-finite values leave the current spread unchanged.
     pub fn spread(mut self, spread: impl Into<ShimmerSpread>) -> Self {
         match spread.into() {
             ShimmerSpread::Relative(fraction) if fraction.is_finite() => {
@@ -196,7 +196,7 @@ impl ShimmerText {
         self
     }
 
-    /// Set the relative or absolute highlight half-width; the default is `0.3`.
+    /// Sets the relative or absolute highlight half-width. Defaults to `0.3`.
     pub fn spread(mut self, spread: impl Into<ShimmerSpread>) -> Self {
         self.shimmer_style = self.shimmer_style.spread(spread);
         self
@@ -468,8 +468,9 @@ fn shimmer_highlight_color(
         } else {
             (background, foreground)
         };
-        // Text already in the target's lightness (e.g. `foreground` text in a dark
-        // theme) would get a band in its own color; sweep toward the other end.
+        // If the text already has the target lightness, sweep toward the other
+        // end so the band stays visible. This can happen with `foreground` text
+        // in dark themes.
         let target = if (target.l - text.l).abs() < MIN_HIGHLIGHT_LIGHTNESS_GAP {
             opposite
         } else {

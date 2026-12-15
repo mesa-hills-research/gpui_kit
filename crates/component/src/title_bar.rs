@@ -19,17 +19,17 @@ const TRAFFIC_LIGHTS_INSET: Pixels = px(80.);
 /// The bar's leading inset everywhere else.
 const TITLE_BAR_INSET: Pixels = px(12.);
 
-/// The width of a Windows caption button: Windows 11 draws its own 46
-/// pixels wide, the full height of the bar.
+/// Windows 11 caption buttons are 46 pixels wide and span the height of the
+/// bar.
 const CAPTION_BUTTON_WIDTH: Pixels = px(46.);
 /// The size of the caption glyphs, as Windows draws them.
 const CAPTION_GLYPH_SIZE: Pixels = px(10.);
-/// The fonts holding Windows' caption glyphs, newest first: Segoe Fluent
-/// Icons on Windows 11, Segoe MDL2 Assets on Windows 10.
+/// Try the newer Windows caption font first. Windows 11 uses Segoe Fluent Icons
+/// and Windows 10 uses Segoe MDL2 Assets.
 const CAPTION_GLYPH_FONTS: [&str; 2] = ["Segoe Fluent Icons", "Segoe MDL2 Assets"];
 
-/// The bar's leading inset: room for the traffic lights on macOS, except in
-/// full screen, where AppKit hides them.
+/// Leave room at the start of the bar for the macOS window controls. AppKit
+/// hides them in full screen, so omit the inset then.
 fn leading_inset(is_macos: bool, is_fullscreen: bool) -> Pixels {
     if is_macos && !is_fullscreen {
         TRAFFIC_LIGHTS_INSET
@@ -43,10 +43,10 @@ fn leading_inset(is_macos: bool, is_fullscreen: bool) -> Pixels {
 /// We can put some elements inside the title bar. It paints the theme's `title_bar` token, one
 /// solid color unless the theme gives it a gradient.
 ///
-/// The window buttons follow the platform. macOS keeps its traffic lights,
-/// Windows gets Windows 11 caption buttons, and Linux, under client-side
-/// decorations, gets the buttons the compositor supports, on the sides and
-/// in the order the desktop's button layout gives.
+/// The window buttons follow platform conventions. macOS keeps its traffic
+/// lights and Windows uses Windows 11 caption buttons. On Linux with
+/// client-side decorations, the title bar shows the buttons supported by the
+/// compositor. Their placement and order follow the desktop button layout.
 ///
 /// The children fill the bar between the window buttons. A [`center`]
 /// (such as the window's title) sits in the middle of the whole bar instead,
@@ -94,9 +94,9 @@ impl TitleBar {
         self
     }
 
-    /// Put `suffix` at the end of the title bar, just before the window
-    /// buttons, such as the buttons that show or hide an application's
-    /// panels. The children fill the space before it.
+    /// Places `suffix` just before the window buttons at the end of the title
+    /// bar. Use it for controls like buttons that show or hide application
+    /// panels. The children fill the space before `suffix`.
     pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
         self.suffix = Some(suffix.into_any_element());
         self
@@ -126,12 +126,11 @@ impl TitleBar {
     /// };
     /// ```
     ///
-    /// On Linux, also set `app_id` to the name of the application's
-    /// `.desktop` file (without `.desktop`), so the compositor groups its
-    /// windows and shows its icon, and ask for client-side decorations with
-    /// `window_decorations: Some(WindowDecorations::Client)` so compositors
-    /// that would draw their own frame (KDE, Sway, X11) leave it to the
-    /// title bar.
+    /// On Linux, set `app_id` to the application's `.desktop` filename without
+    /// the extension. The compositor uses it to group windows and show the
+    /// application icon. Request client-side decorations with
+    /// `window_decorations: Some(WindowDecorations::Client)` so KDE, Sway, and
+    /// X11 leave the frame to the title bar instead of drawing their own.
     pub fn window_options() -> WindowOptions {
         WindowOptions {
             titlebar: Some(Self::title_bar_options()),
@@ -224,10 +223,9 @@ impl Caption {
     }
 }
 
-/// The colors of a caption button in each state, after Windows 11's caption
-/// buttons: a subtle fill of the foreground on hover and press, the system's
-/// close red behind white on close, dimmed glyphs while the window is
-/// inactive or the button disabled.
+/// Match Windows 11 caption button colors. Tint the background lightly with the
+/// foreground on hover and press. Use white on the system close red for Close.
+/// Dim glyphs when the window is inactive or the button is disabled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CaptionColors {
     glyph: Hsla,
@@ -247,8 +245,8 @@ impl CaptionColors {
             foreground.opacity(0.45)
         };
         if caption == Caption::Close {
-            // Windows draws the close button's hover in this red whatever the
-            // theme: a platform convention, not the theme's danger color.
+            // Use the Windows close-button hover red in every theme rather than
+            // the theme's danger color.
             let red: Hsla = rgb(0xC42B1C).into();
             let white: Hsla = rgb(0xFFFFFF).into();
             Self {
@@ -417,8 +415,8 @@ impl RenderOnce for LinuxButton {
     }
 }
 
-/// The Linux buttons for each side of the bar: the layout's buttons, in its
-/// order, that the compositor supports. Close is always offered.
+/// On Linux, show the buttons the compositor supports on each side in layout
+/// order. Always include Close.
 fn linux_buttons(
     layout: &WindowButtonLayout,
     supported: PlatformWindowControls,
@@ -486,15 +484,12 @@ impl RenderOnce for WindowControls {
             return controls;
         }
 
-        // Under server-side decorations the window manager already renders
-        // its own title bar, complete with min/max/close; drawing ours as
-        // well stacks a duplicate set of controls on top of it (most
-        // visibly two close buttons). gpui falls back to server-side
-        // decorations on X11 sessions without a compositor, and a Wayland
-        // compositor may grant server mode even when client mode was
-        // requested. Skip ours unless this window is actually client-side
-        // decorated, mirroring the `is_client_decorated` gating of the
-        // title bar's window-menu overlay.
+        // With server-side decorations, the window manager draws its own title
+        // bar and controls. Drawing ours too would duplicate the buttons. GPUI
+        // falls back to server-side decorations on X11 without a compositor.
+        // Wayland compositors may also choose server-side decorations despite a
+        // client-side request. Check `is_client_decorated` as the window-menu
+        // overlay does.
         if !matches!(window.window_decorations(), Decorations::Client { .. }) {
             return controls;
         }
@@ -502,9 +497,9 @@ impl RenderOnce for WindowControls {
         let Some(layout) = self.button_layout.or_else(|| cx.button_layout()) else {
             return controls;
         };
-        // The window manager declares which controls it can honor; a tiling
-        // compositor may support neither minimize nor maximize. Close is
-        // always ours to offer.
+        // A tiling compositor may support neither minimize nor maximize.
+        // Respect the window manager's advertised controls and always offer
+        // Close.
         let [start, end] = linux_buttons(&layout, window.window_controls());
         let buttons = match self.side {
             ControlsSide::Start => start,
@@ -530,10 +525,10 @@ impl ParentElement for TitleBar {
     }
 }
 
-/// A stretch of the bar that moves the window. It's a drag area, which
-/// Windows answers as its caption, and under client-side decorations on Linux
-/// a right click there opens the window menu. Window buttons stay out of it,
-/// since the first control area hit wins.
+/// Dragging this area moves the window. Windows treats it as the caption. On
+/// Linux with client-side decorations, right-clicking it opens the window menu.
+/// Keep window buttons outside the drag area because the first control area hit
+/// wins.
 fn drag_region(id: &'static str, is_web: bool, has_window_menu: bool) -> Stateful<Div> {
     h_flex().id(id).h_full().when(!is_web, |this| {
         this.window_control_area(WindowControlArea::Drag)
@@ -655,12 +650,12 @@ impl RenderOnce for TitleBar {
                     if !has_slots {
                         return this.children(start_controls).child(bar).child(end_controls);
                     }
-                    // Three columns. The sides share the room the center
-                    // leaves equally, which centers it on the bar, but neither
-                    // gets less than its content, which moves the center
-                    // toward the roomier side. Only the center narrows when
-                    // the sides fill the bar. Padding on a side would count
-                    // toward its share, so the leading inset is a spacer.
+                    // Split the space left by the center column equally between
+                    // the sides. Give each side at least its content width,
+                    // moving the center toward the roomier side if necessary.
+                    // Only the center shrinks when the sides fill the bar. Use
+                    // a spacer for the leading inset because padding would
+                    // count toward that side's share.
                     let has_center = self.center.is_some();
                     this.child(
                         h_flex()
@@ -676,10 +671,9 @@ impl RenderOnce for TitleBar {
                         this.child(
                             drag_region("bar-center", is_web, has_window_menu)
                                 .min_w_0()
-                                // Sets the center apart from the content
-                                // beside it when it moves aside for it, and
-                                // leaves room for a focus ring, which the
-                                // clip would otherwise cut.
+                                // Separate the center from neighboring content
+                                // when it shifts. Leave room for the focus ring
+                                // so the clip doesn't cut it off.
                                 .px_4()
                                 .overflow_hidden()
                                 .justify_center()
@@ -788,9 +782,9 @@ mod tests {
         });
     }
 
-    /// A title bar with fixed-width content at the start and the end, the end
-    /// as the suffix or as a second child, and a center that may narrow, as a
-    /// title that truncates does.
+    /// A title bar with fixed-width content at each end. The end can be a
+    /// suffix or a second child. The center can shrink to fit a truncated
+    /// title.
     #[derive(Clone, Copy, Default)]
     struct Slots {
         start: f32,
@@ -824,8 +818,8 @@ mod tests {
         }
     }
 
-    /// The width the window buttons take at the end of the bar in a test
-    /// window, which has no client-side decorations.
+    /// Returns the width of the buttons at the end of the title bar. The test
+    /// window has no client-side decorations.
     fn end_controls_width() -> Pixels {
         if cfg!(target_os = "windows") {
             CAPTION_BUTTON_WIDTH * 3.
@@ -845,7 +839,7 @@ mod tests {
         (view, cx)
     }
 
-    /// The bounds of the start, the center and the end, laid out for `slots`.
+    /// The bounds of the start, the center, and the end, laid out for `slots`.
     fn lay_out(
         cx: &mut gpui::VisualTestContext,
         view: &gpui::Entity<Slots>,

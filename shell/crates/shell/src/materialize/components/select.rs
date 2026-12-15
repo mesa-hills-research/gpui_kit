@@ -1,47 +1,30 @@
-//! `Select`, `Combobox` and `DatePicker` — three headless combobox roots.
+//! `Select`, `Combobox`, and `DatePicker` provide the combobox role and
+//! announce the controlled `open` state. The script owns the value, options,
+//! and date. It builds the trigger and content as ordinary children. Use a
+//! [`Popup`](super::popover::popup) to float the content above the layout.
 //!
-//! None of the three holds a value, a list of options or a date, and none of
-//! them draws anything. What they own is the combobox role, the controlled
-//! `open` state, and the transfer of the keyboard between the trigger and the
-//! popup content. Everything on screen — the trigger, the list, the highlight,
-//! the calendar — is the script's own, put inside the root as ordinary
-//! children, usually wrapped in a [`Popup`](super::popover::popup) so that it
-//! floats above the window instead of pushing the layout around.
+//! # Keyboard navigation
 //!
-//! # What the shell does not give them, and what a script can
+//! Base opens `Select` and `Combobox` on Up, Down, or Enter. It can transfer
+//! focus from the trigger to `content_focus_handle` and propagate arrow key
+//! events to the content. It returns focus to the trigger on dismissal.
 //!
-//! Base opens the surface on ↑ / ↓ / Enter, moves the keyboard to the content
-//! handle, and then calls `cx.propagate()` — it expects whatever is inside the
-//! surface to take over and run the highlight from there. In a Rust
-//! application that "whatever" is a list with key bindings of its own.
+//! The shell supports pointer interaction and keyboard opening and dismissal.
+//! As described in `gpui-kit.d.ts`, a script must supply keyboard navigation
+//! within the open list. Use `on_key_down` on the content or bind Up and Down
+//! to actions under its `key_context` (§10.5 and §10.6). A script can use
+//! `handle.is_focused()` to draw a highlight.
 //!
-//! Nothing here supplies one, so out of the box the control is complete with a
-//! pointer, opens and closes from the keyboard, and cannot be *navigated* from
-//! the keyboard once open. That is written into `gpui-kit.d.ts` rather than left
-//! for a script author to discover.
+//! `DatePicker` handles Confirm and Cancel but sets no key context for the
+//! scoped bindings. The component crate provides its own context and bindings.
+//! The shell does not, so the default keys do not invoke `on_open_change`.
+//! Open the picker on a trigger press. The trigger remains in the Tab order.
 //!
-//! What changed since this was written is that the script can now supply the
-//! missing half itself: `on_key_down` on the content element, or ↑ / ↓ bound
-//! to actions under its own `key_context` (§10.5, §10.6). Nothing in this file
-//! had to change for that, which is what `content_focus_handle` was bound for
-//! — the focus does move, so a script drawing its highlight from
-//! `handle.is_focused()` already got the right answer.
+//! # Active option
 //!
-//! `DatePicker` loses more than the other two. It handles Confirm and Cancel
-//! but sets no key context of its own, and every binding base installs is
-//! scoped to one — `crates/component` supplies both halves for its own picker, and the
-//! shell can supply neither. So its `on_open_change` never fires from the
-//! keyboard at all, and a script opens the picker from a press on the trigger
-//! it drew. What is left still earns the binding: the combobox role, the
-//! announced expanded state, and a trigger that is really in the Tab order.
-//!
-//! # Why the active option is the script's job
-//!
-//! GPUI marks the active descendant on the *option element* rather than on the
-//! container, so a root that never sees the options cannot mark one — base's
-//! own doc comment says as much. A script highlights an option by calling
-//! `aria_active_descendant()` on it. That is the whole protocol, and no wiring
-//! here can stand in for it.
+//! GPUI marks the option itself as active. Call `aria_active_descendant()` on
+//! the highlighted option. The root cannot do this because it never sees the
+//! options.
 
 use std::rc::Rc;
 
@@ -61,13 +44,9 @@ use crate::{
     },
 };
 
-/// The combobox surface `Select` and `Combobox` share.
-///
-/// The two are the same control twice over: base's `Combobox::render` forwards
-/// every field to a `Select`, changing only the key context it announces
-/// itself under. A trait rather than two copies of the builder chain, because
-/// two chains would be two places for the next builder to be added to and only
-/// one of them would get it.
+/// The builders shared by `Select` and `Combobox`. Base forwards the
+/// `Combobox` fields to a `Select` with a different key context. Keep the
+/// builder chain in one place.
 trait ComboboxRoot: Sized {
     fn open(self, open: bool) -> Self;
     fn disabled(self, disabled: bool) -> Self;
@@ -78,9 +57,7 @@ trait ComboboxRoot: Sized {
     fn on_dismiss(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self;
 }
 
-/// Both roots already have every one of these as an inherent builder of the
-/// same name, so the impl is seven forwards and the macro is what keeps it
-/// from being fourteen.
+/// Forwards the shared methods to the inherent builders on each root.
 macro_rules! combobox_root {
     ($root:ty) => {
         impl ComboboxRoot for $root {
@@ -115,8 +92,7 @@ macro_rules! combobox_root {
 combobox_root!(Select);
 combobox_root!(Combobox);
 
-/// A select root. An accessible name is the one thing it has that a `Combobox`
-/// does not.
+/// Builds the `Select` root. Unlike `Combobox`, it accepts an accessible name.
 pub(in crate::materialize) fn select(
     runtime: &Rc<ShellRuntime>,
     id: String,
@@ -134,7 +110,7 @@ pub(in crate::materialize) fn select(
     )
 }
 
-/// A combobox root: a `Select` under another key context, and nothing else.
+/// Builds a `Select` with the combobox key context.
 pub(in crate::materialize) fn combobox(
     runtime: &Rc<ShellRuntime>,
     id: String,
@@ -155,7 +131,7 @@ pub(in crate::materialize) fn combobox(
     )
 }
 
-/// Everything the two share.
+/// Applies the styles and behavior shared by `Select` and `Combobox`.
 #[allow(clippy::too_many_arguments)]
 fn combobox_root<R>(
     runtime: &Rc<ShellRuntime>,
@@ -171,12 +147,9 @@ where
     R: ComboboxRoot + Styled + ParentElement + IntoElement + 'static,
 {
     warn_ignored_key(&behavior, component);
-    // The root builds its own combobox role and its own expanded state, and it
-    // puts the trigger handle into tab traversal itself. The two focus calls
-    // are what it honours; `track_focus` maps onto base's `focus_handle(...)`
-    // because the shell has one word for "this handle is what the keyboard
-    // means here", and a second spelling beside it would be a second thing to
-    // learn for no difference in behavior.
+    // The root supplies the combobox role and expanded state. It includes the
+    // trigger in tab order. Map `track_focus` to Base's `focus_handle(...)`
+    // and allow the content its own handle.
     warn_unhonoured_a11y(
         &behavior,
         component,
@@ -197,9 +170,8 @@ where
             ("close_delay", behavior.close_delay.is_some()),
         ],
     );
-    // A `RenderOnce` over a plain `div`, like `Collapsible`: it refines the
-    // style it was given and stops there, so there is no interactivity for a
-    // hover or a pressed style to attach to.
+    // The root renders a plain `div`. It accepts styling but has no
+    // interactivity for hover or pressed styles.
     if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
         tracing::warn!(
             "state styles on a {component} are ignored; put them on the element you drew as its \
@@ -217,9 +189,8 @@ where
         );
     }
 
-    // A root that was never told an open state is one the script is not
-    // controlling, and base has no uncontrolled mode here: `false` is where it
-    // starts either way.
+    // The script controls the open state. Without a value, the root starts
+    // closed.
     let root = root
         .open(behavior.open.unwrap_or(false))
         .disabled(behavior.disabled)
@@ -247,12 +218,9 @@ where
     finish(root, refinement, children)
 }
 
-/// A date-picker root.
-///
-/// Its focus handle arrives from the constructor rather than from
-/// `track_focus`, because base's `DatePicker::new` takes one: a picker with no
-/// handle has no trigger the keyboard can reach, and there is no builder to
-/// supply one afterwards.
+/// Builds the date picker with its trigger focus handle. `DatePicker::new`
+/// requires the handle because the keyboard needs a focus target. There is no
+/// `track_focus` builder to set it later.
 pub(in crate::materialize) fn date_picker(
     runtime: &Rc<ShellRuntime>,
     id: String,
@@ -263,9 +231,8 @@ pub(in crate::materialize) fn date_picker(
     children: Children,
 ) -> AnyElement {
     warn_ignored_key(&behavior, "DatePicker");
-    // Nothing is honoured: the picker sets its own combobox role and tracks the
-    // constructor's handle in its own `render`, so anything put here would be
-    // overwritten a moment later.
+    // The picker sets its own combobox role and tracks the constructor's
+    // handle during rendering. It would overwrite any settings applied here.
     warn_unhonoured_a11y(&behavior, "DatePicker", &[]);
     warn_unsupported(
         "DatePicker",

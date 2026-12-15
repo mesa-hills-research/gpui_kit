@@ -1,12 +1,14 @@
-//! Searching: `/`, `?`, `n`, `N`, `*` and `#`, and Vim's patterns, which
-//! `:s` uses too.
+//! The search commands `/`, `?`, `n`, `N`, `*`, and `#` use the same Vim
+//! patterns as `:s`.
 //!
-//! Patterns follow Vim's default "magic" syntax: `.`, `*`, `[]`, `^` and
-//! `$` are special as they are, `\(`, `\)`, `\|`, `\+`, `\?`, `\=` and
-//! `\{n,m}` with a backslash, `\<` and `\>` match word edges, and `\c` or
-//! `\C` anywhere makes the search ignore case or not. `\v` switches to "very
-//! magic", where every one of them is special without the backslash.
-//! Matches of a plain pattern are highlighted with the textarea's search.
+//! In Vim's default "magic" syntax, `.`, `*`, `[]`, `^`, and `$` are special.
+//! Other operators need a backslash (`\(`, `\)`, `\|`, `\+`, `\?`, `\=`, and
+//! `\{n,m}`). Use `\<` and `\>` to match word boundaries.
+//!
+//! Place `\c` anywhere in a pattern to ignore case or `\C` to match case. The
+//! `\v` flag switches to "very magic" syntax so operators are special without
+//! the backslash. For plain patterns the textarea's search highlights
+//! matching text.
 
 use std::ops::Range;
 
@@ -72,7 +74,7 @@ fn translate(pattern: &str) -> (String, bool) {
             }
             first = false;
         }
-        // No closing bracket: the `[` was literal.
+        // Without a closing bracket, `[` is literal.
         out.push_str(&regex::escape(&class));
     };
     // `{n,m}` and Vim's lazy `{-n,m}`, after `\{` or `{`.
@@ -159,9 +161,9 @@ fn translate(pattern: &str) -> (String, bool) {
     (out, ignore_case)
 }
 
-/// The pattern as plain text, when it matches only that text: what the
-/// textarea's search can highlight. Word edges are dropped. Returns the text
-/// and whether case is ignored.
+/// If the pattern matches only literal text, return that text for the textarea
+/// to highlight and indicate whether the match ignores case. Omit word
+/// boundaries.
 fn plain(pattern: &str) -> Option<(String, bool)> {
     let mut text = String::new();
     let mut ignore_case = false;
@@ -236,8 +238,8 @@ pub(super) fn find(
     Some(position)
 }
 
-/// The keyword under the caret, or the first after it on the line, for `*`
-/// and `#`: its range and the pattern that finds it as a whole word.
+/// For `*` and `#`, find the keyword under the caret or the first one after it
+/// on this line. Return its range and a pattern that matches the whole word.
 pub(super) fn word_pattern(text: &Rope, offset: usize) -> Option<(Range<usize>, String)> {
     let row = text::row(text, offset);
     let end = text::line_end(text, row);
@@ -255,7 +257,7 @@ pub(super) fn word_pattern(text: &Rope, offset: usize) -> Option<(Range<usize>, 
         }
     };
     if !keyword {
-        // No keyword: the non-blank text under the caret.
+        // If there's no keyword, use the nonblank text under the caret.
         position = offset;
         while position < end && text::char_at(text, position).is_some_and(char::is_whitespace) {
             position = text::next_offset(text, position);

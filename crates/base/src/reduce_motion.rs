@@ -1,40 +1,37 @@
 //! Honors the operating system's reduced-motion preference.
 //!
-//! Every Base transition, spring, presence and reveal consults
-//! [`App::reduce_motion`], but GPUI never reads the platform's setting into
-//! that flag: it stays `false` until something sets it. [`init`] reads the
-//! setting when Base initializes and writes it into the flag, so an
-//! application inherits the user's choice by calling `gpui_base::init` or
-//! `gpui_component::init`.
+//! Base checks [`App::reduce_motion`] for every transition, spring, presence,
+//! and reveal. GPUI leaves this flag at `false` until something sets it. Base
+//! reads the platform setting in [`init`], so calling `gpui_base::init` or
+//! `gpui_component::init` applies the user's preference.
 //!
-//! The setting is read on the platforms below; everywhere else the flag is
-//! left alone.
+//! Base reads the setting on the following platforms and leaves the flag
+//! unchanged elsewhere:
 //!
-//! - macOS: `NSWorkspace.accessibilityDisplayShouldReduceMotion`, the
-//!   "Reduce motion" switch under Accessibility → Display. Base follows its
-//!   changes through `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`.
-//! - Windows: `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)`, the
-//!   "Animation effects" switch under Accessibility → Visual effects, whose
-//!   off state asks for reduced motion. Windows announces a change only to
-//!   windows, whose messages GPUI handles, so Base reads it again whenever a
-//!   window with a Base [`crate::Root`] becomes active: a change made in the
-//!   Settings app applies when the user comes back.
-//! - Linux: the `reduced-motion` key of the `org.freedesktop.appearance`
-//!   namespace of the XDG desktop portal's Settings interface, which GNOME
-//!   and KDE back with their own animation switches. The portal answers over
-//!   D-Bus, so the reading lands a moment after `init` returns, and Base keeps
-//!   following the portal's change signal for the life of the application.
+//! - On macOS, `NSWorkspace.accessibilityDisplayShouldReduceMotion` reports the
+//!   “Reduce motion” setting under Accessibility > Display. Base tracks changes
+//!   through `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`.
+//! - On Windows, `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)` reports
+//!   the “Animation effects” setting under Accessibility > Visual effects.
+//!   Turning it off requests reduced motion. Windows sends change notifications
+//!   only to windows and GPUI handles those messages. Base checks again
+//!   whenever a window with a Base [`crate::Root`] becomes active, so changes
+//!   in Settings take effect when the user returns.
+//! - On Linux, Base reads `reduced-motion` in the `org.freedesktop.appearance`
+//!   namespace of the XDG desktop portal's Settings interface. GNOME and KDE
+//!   use their own animation switches for this setting. The D-Bus reply arrives
+//!   shortly after `init` returns. Base listens for the portal's change signal
+//!   throughout the application's lifetime.
 //!
-//! An application owns the flag once it sets it. Base writes the
-//! flag only while it still holds what Base last wrote (or GPUI's initial
-//! `false`), so an application that calls [`App::set_reduce_motion`] after
-//! `init` is never overridden by a later reading, and one that wants to follow
-//! the system again calls [`apply_system_reduce_motion`].
+//! Base updates the flag only if it still matches the last value Base applied
+//! or GPUI's initial `false` before the first update. Setting a different value
+//! with [`App::set_reduce_motion`] after `init` prevents subsequent readings
+//! from overriding it. To resume tracking, restore the last value and call
+//! [`apply_system_reduce_motion`].
 //!
-//! Under GPUI's test scheduler the platform is never consulted, whichever
-//! crate's tests are running: a probe that answers from another thread would
-//! break the scheduler's determinism, and a test wanting reduced motion sets
-//! the flag itself.
+//! Under GPUI's test scheduler, Base skips platform queries in every crate's
+//! tests. A response from another thread would make the scheduler
+//! nondeterministic. Tests that need reduced motion set the flag directly.
 
 use gpui::{App, Global};
 
@@ -61,11 +58,10 @@ pub(crate) fn init(cx: &mut App) {
 /// changes on its own on macOS and on Linux. Call this to re-read the
 /// preference at other moments, such as on Windows without a Base root.
 ///
-/// The application wins over the system: when the flag no longer holds what
-/// Base last wrote, the application set it, and this call leaves it alone.
-/// Where the platform cannot say (wasm, an unsupported desktop, a Linux
-/// session without the portal) the flag is left as it is, and under GPUI's
-/// test scheduler the platform is not asked at all.
+/// If the application has changed the flag since Base last set it, this call
+/// leaves it alone. The flag also stays unchanged on wasm, unsupported desktops,
+/// and Linux sessions without the portal. Under GPUI's test scheduler this call
+/// skips the platform query entirely.
 pub fn apply_system_reduce_motion(cx: &mut App) {
     if is_test_scheduler(cx) {
         #[cfg(test)]
@@ -186,7 +182,8 @@ mod platform {
     use futures::StreamExt as _;
     use gpui::App;
 
-    /// The portal answers asynchronously; [`follow`] applies the first reading.
+    /// The portal responds asynchronously. [`follow`] applies the first
+    /// reading.
     pub(super) fn read() -> Option<bool> {
         None
     }
@@ -230,8 +227,8 @@ pub(crate) mod tests {
     use super::{apply_preference, apply_system_reduce_motion};
 
     thread_local! {
-        /// What the system answers in a test, once a test says: under the
-        /// test scheduler the platform is never asked.
+        /// Simulated system preference for tests. The test scheduler skips the
+        /// platform query.
         static SYSTEM_PREFERENCE: Cell<Option<Option<bool>>> = const { Cell::new(None) };
     }
 
@@ -256,9 +253,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// A window with a Base root reads the preference again when it becomes
-    /// active, so a change made in the system's settings while the
-    /// application was in the background applies when the user comes back.
+    /// Checks that a window with a Base root reloads the preference on
+    /// activation. This picks up changes made in system settings while the app
+    /// was in the background.
     #[gpui::test]
     fn a_root_window_reads_the_preference_when_activated(cx: &mut TestAppContext) {
         let window = cx.open_window(gpui::size(gpui::px(200.), gpui::px(100.)), |window, cx| {

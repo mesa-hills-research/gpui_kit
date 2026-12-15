@@ -1,9 +1,6 @@
-/// WrapMap: Soft-wrapping layer (Buffer → Wrap rows).
-///
-/// This module wraps the existing TextWrapper and provides:
-/// - BufferPoint ↔ WrapPoint mapping
-/// - Efficient buffer_line → wrap_row queries via prefix sum cache
-/// - Incremental updates when text or layout changes
+/// `WrapMap` uses `TextWrapper` to soft-wrap buffer lines and convert between
+/// `BufferPoint` and `WrapPoint`. It caches prefix sums for fast line-to-row
+/// queries and updates incrementally when the text or layout changes.
 use std::ops::Range;
 
 use gpui::{App, Font, Pixels};
@@ -94,7 +91,8 @@ impl WrapMap {
         self.wrapper.buffer_line_to_first_wrap_row(line)
     }
 
-    /// Get the wrap row range for a buffer line: [start, end)
+    /// Return the range of wrap rows for a buffer line, from `start` up to but
+    /// excluding `end`.
     pub(super) fn buffer_line_to_wrap_row_range(&self, line: usize) -> Range<usize> {
         self.wrapper.buffer_line_to_wrap_row_range(line)
     }

@@ -1,15 +1,13 @@
 //! A menu rendered natively by the operating system.
 //!
-//! Unlike [`crate::menu::PopupMenu`], which is drawn by GPUI and therefore
-//! clipped to the window bounds, [`NativeMenu`] is rendered by the OS. It can
-//! extend beyond the window — useful for small windows where a GPUI-drawn popup
-//! menu would otherwise be cut off.
+//! GPUI clips a [`crate::menu::PopupMenu`] to the window bounds. The operating
+//! system can draw a [`NativeMenu`] beyond those bounds so it fits even when
+//! the window is small.
 //!
-//! Items carry a GPUI [`Action`], dispatched via [`Window::dispatch_action`]
-//! when selected — the same mechanism the application menu bar and key bindings
-//! use. A [`NativeMenu`] can therefore be built directly from GPUI
-//! [`gpui::MenuItem`]s (see [`NativeMenu::from_menu_items`] /
-//! [`From<gpui::Menu>`]).
+//! Selecting an item dispatches its GPUI [`Action`] via
+//! [`Window::dispatch_action`]. Menu bars and key bindings dispatch actions the
+//! same way. You can build a [`NativeMenu`] directly from [`gpui::MenuItem`]s
+//! with [`NativeMenu::from_menu_items`] or [`From<gpui::Menu>`].
 //!
 //! ```ignore
 //! use gpui_kit::component::native_menu::NativeMenu;
@@ -41,8 +39,8 @@ mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
-// The drawn menu: the fallback on platforms without an OS-native popup (e.g.
-// Linux), and what `NativeMenu::show_drawn` shows everywhere.
+// Use the drawn menu on platforms without a native popup, including Linux.
+// `NativeMenu::show_drawn` uses it everywhere.
 mod fallback;
 pub(crate) use fallback::FallbackMenuOverlay;
 
@@ -110,14 +108,14 @@ impl NativeMenu {
     /// and every other path through the application [`gpui::AssetSource`].
     /// Icons created with [`Icon::data`] use their SVG bytes directly, without an asset lookup.
     /// [`crate::IconName`] resolves as an asset and works across all backends.
-    /// - **macOS**: loaded into an `NSImage` as a template image, so it tints with the item
-    /// text and assigned to the item ([`NSMenuItem::image`]).
-    /// - **Windows**: loaded into an `HBITMAP` and set as the item's
-    /// content bitmap (`MENUITEMINFOW::hbmpItem`), shown beside the label. SVG files are
-    /// rasterized, with `resvg`; other formats (PNG, JPEG, BMP, ...) are decoded by GDI+.
-    /// **Other platforms** (fallback): rendered as the menu item's [`crate::Icon`].
+    /// - macOS assigns a template `NSImage` to the item ([`NSMenuItem::image`]) so the icon takes
+    ///   the text colour.
+    /// - Windows displays an `HBITMAP` beside the label as the content bitmap
+    ///   (`MENUITEMINFOW::hbmpItem`). `resvg` rasterizes SVG files. GDI+ decodes other formats
+    ///   including PNG, JPEG, and BMP.
+    /// - On other platforms the fallback menu draws the item's [`crate::Icon`].
     ///
-    /// Note: this is the menu item's *content* icon, not its state/check-mark indicator.
+    /// This is the item's content icon, separate from its checkmark or state indicator.
     pub fn menu_with_icon(
         self,
         label: impl Into<SharedString>,
@@ -188,8 +186,8 @@ impl NativeMenu {
         self
     }
 
-    /// The items as text, for tests: a label, with " (disabled)" when it is,
-    /// and "-" for a separator.
+    /// Return item labels for tests. Append " (disabled)" to disabled items and
+    /// use "-" for separators.
     #[cfg(test)]
     pub(crate) fn item_labels(&self) -> Vec<String> {
         self.items
@@ -235,9 +233,10 @@ impl NativeMenu {
 
     /// Pop up the menu at `position` (window coordinates, in logical pixels).
     ///
-    /// The menu is shown without blocking the caller: the OS tracking loop runs
-    /// off GPUI's call stack, so GPUI is not borrowed while it is open. When an
-    /// item is selected, its action is dispatched via [`Window::dispatch_action`].
+    /// Shows the menu without blocking the caller. The OS tracking loop runs
+    /// outside GPUI's call stack, so GPUI is not borrowed while the menu is
+    /// open. Selecting an item dispatches its action via
+    /// [`Window::dispatch_action`].
     pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         if self.items.is_empty() {
             return;
@@ -378,9 +377,9 @@ fn is_svg_bytes(bytes: &[u8]) -> bool {
 
 /// Reuse an existing GPUI menu definition as a native menu.
 ///
-/// `Action`s, separators, submenus, `checked`, and `disabled` are mapped over;
-/// system menus (e.g. macOS Services) have no native popup equivalent and are
-/// skipped.
+/// Map actions, separators, and submenus along with their `checked` and
+/// `disabled` states. Skip system menus like macOS Services because native
+/// popups have no equivalent.
 impl From<gpui::Menu> for NativeMenu {
     fn from(menu: gpui::Menu) -> Self {
         let mut native = Self::new();

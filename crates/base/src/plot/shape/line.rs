@@ -219,11 +219,11 @@ impl<T> Line<T> {
     }
 
     /// Paint the Line, reusing the stroke tessellated by an earlier paint
-    /// while the projected points, stroke width and curve style are unchanged.
+    /// while the projected points, stroke width, and curve style are unchanged.
     ///
-    /// Use this from a [`Plot`](crate::plot::Plot) that keeps a
-    /// [`PathCache`] per line: the plot repaints on every frame it is on
-    /// screen, and tessellating the stroke is most of what a line costs.
+    /// Use this from a [`Plot`](crate::plot::Plot) with one [`PathCache`] per
+    /// line. Visible plots repaint every frame and tessellating the stroke
+    /// accounts for most of the cost of drawing a line.
     pub fn paint_cached(
         &self,
         bounds: &Bounds<Pixels>,
@@ -238,7 +238,7 @@ impl<T> Line<T> {
         if let Some(path) = cache.get(key.finish(), bounds.origin, || self.build_path(&dots)) {
             window.paint_path(path, self.stroke);
         }
-        // Dots are quads: cheap, and positioned at this frame's origin.
+        // Draw dots as inexpensive quads at this frame's origin.
         for dot in paint_dots {
             let mut dot = dot;
             dot.bounds.origin = dot.bounds.origin + bounds.origin;

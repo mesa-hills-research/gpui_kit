@@ -1,34 +1,15 @@
-//! `OtpInput` — a fixed-length code whose cells are drawn by the shell.
+//! Base handles focus and keyboard input for `OtpInput`. The shell builds one
+//! cell per digit from `value()`, `len()`, `is_masked()`, and
+//! `cursor_visible()`.
 //!
-//! Base's `OtpInput` is the keyboard and the focus and nothing else: "unstyled
-//! OTP interaction root. Applications provide the visual cells as children." A
-//! `gpui-component` application does exactly that, building one box per digit
-//! from `value()`, `len()`, `is_masked()` and `cursor_visible()` on every
-//! frame.
+//! Cells in a `RenderSnapshot` would show only the digits and caret from the
+//! last script render. `OtpState` emits `Change` for each keyboard edit, but
+//! the script receives no event when the caret blinks. `BlinkCursor` notifies
+//! `OtpState` twice a second. Its `render` returns `Empty` and does not mark
+//! the script view dirty.
 //!
-//! # Why the cells are not the script's
-//!
-//! A script renders once; what it produced is frozen into a `RenderSnapshot`
-//! and replayed by every frame after, without the VM. That is what makes an
-//! `Input` work — the glyphs are drawn by the `InputState` entity, so typing
-//! repaints without anyone asking the script for a new description.
-//!
-//! Cells described by the script are the opposite arrangement, and two separate
-//! things break:
-//!
-//! * **Digits appear all at once, or not at all.** For the screen to change as
-//!   a digit lands, the script would have to render again, which needs a
-//!   callback. `OtpState` now emits `Change` for each keyboard edit, but a
-//!   script render still does not own the native cell repaint or caret blink.
-//!   Typing the first five digits of a six-digit code would leave the screen
-//!   exactly as it was, and the sixth would fill every cell at once.
-//! * **The caret never blinks.** `BlinkCursor` notifies `OtpState` twice a
-//!   second, but `OtpState::render` returns `Empty`: the notification repaints
-//!   an empty entity and never marks the script view dirty. There is no event
-//!   at all for a script to hang the blink on.
-//!
-//! So the cells are built here, from the state, on every frame — and what they
-//! look like comes from style templates the script declares once:
+//! The shell reads the state as it builds the cells. The script supplies three
+//! style templates:
 //!
 //! ```js
 //! OtpInput.new(this.code)
@@ -39,29 +20,14 @@
 //!   .caret_style((caret) => caret.w(2).h(18).bg(`#111111`))
 //! ```
 //!
-//! This is the arrangement `Slider` already uses for its fill: the script says
-//! how a box *looks* and the shell says *when and where* there is one. It costs
-//! the script the ability to put arbitrary elements in a cell — a badge on the
-//! third digit, say — which is the same price [`Component::SliderIndicator`]'s
-//! `range_style` pays, and for the same reason.
+//! As with `range_style` on [`Component::SliderIndicator`], a script can style
+//! the cells but cannot insert arbitrary elements into them.
+//! `cell_active_style` overrides `cell_style` for the active cell just as
+//! `hover` overrides the base style. Only the differences need to be
+//! specified.
 //!
-//! # Why three templates rather than one with a state argument
-//!
-//! The shell already has one method per named template — `hover`, `active`,
-//! `focus`, `range_style` — all built on the same detached-node op, and all
-//! *layered* onto the style underneath rather than replacing it. A
-//! `cell_style(state, declare)` taking the state as an argument would be a
-//! second grammar for the thing the first grammar already spells, and its
-//! declarations would have to be complete rather than layered: every state
-//! repeating the width, the height and the border. So `cell_active_style` is
-//! declared and applied exactly as `hover` is, on top of `cell_style`.
-//!
-//! # What masking means here
-//!
-//! Base stores the flag and draws nothing, so the glyph is the shell's to
-//! choose. It is [`MASK_CHAR`], the same bullet base's own masked text editors
-//! use — not `gpui-component`'s asterisk icon, because the shell has no icon
-//! set it can count on.
+//! Base stores the masking flag. The shell displays [`MASK_CHAR`] in place of
+//! each masked digit.
 
 use std::rc::Rc;
 
@@ -81,23 +47,14 @@ use crate::{
     },
 };
 
-/// What a masked cell shows in place of its digit.
-///
-/// The bullet rather than an asterisk: it is what `gpui_base`'s own masked text
-/// editors draw, and unlike `*` it sits on the centre line, which is where a
-/// box the size of a digit expects it. `gpui-component` uses an asterisk icon,
-/// but an icon is an asset, and the shell cannot assume a script has one.
+/// The same centered bullet as in Base's masked text editors. The shell cannot
+/// assume the script has an asterisk icon.
 const MASK_CHAR: char = '\u{2022}';
 
-/// The interaction root, plus one cell per digit.
-///
-/// Its identity is the state's — base builds it from `state.entity_id()` — so
-/// `id()` has nowhere to go.
-///
-// Eight arguments: the window and the app on top of the usual six, because
-// unlike every other component this one reads the state while it is being
-// built — the digits from the app, and whether the code holds the keyboard
-// from the window.
+/// Builds the interaction root and one cell per digit. Base uses
+/// `state.entity_id()` for the root, so `id()` is ignored.
+// Read the digits from the app and check focus in the window while building
+// the control.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::materialize) fn otp_input(
     runtime: &Rc<ShellRuntime>,
@@ -110,8 +67,7 @@ pub(in crate::materialize) fn otp_input(
     cx: &App,
 ) -> AnyElement {
     warn_ignored_key(&behavior, "OtpInput");
-    // The keyboard belongs to the `OtpState`: base's root tracks that handle
-    // itself and has no builder to override any of it.
+    // Base tracks the `OtpState` focus handle and offers no override.
     warn_unhonoured_a11y(&behavior, "OtpInput", &[]);
     warn_unsupported(
         "OtpInput",
@@ -123,9 +79,7 @@ pub(in crate::materialize) fn otp_input(
             ),
         ],
     );
-    // Named separately from the two above because the call has somewhere to go,
-    // just not here: the code is state, so what changed is the state's to
-    // report.
+    // Report changes through the state that holds the code.
     if behavior.on_change.is_some() {
         tracing::warn!(
             "`on_change` is not an OtpInput method: the code is reported by the state it lives \
@@ -139,10 +93,8 @@ pub(in crate::materialize) fn otp_input(
         return div().into_any_element();
     };
 
-    // `OtpInput` is a `RenderOnce` over a `Div` and implements neither
-    // `InteractiveElement` nor `StatefulInteractiveElement`, so a state style
-    // here has nowhere to land. As with `Switch` and `Slider`, saying so beats
-    // dropping it without a word.
+    // `OtpInput` renders a plain `Div` without an interactive target for state
+    // styles.
     if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
         tracing::warn!(
             "state styles on an OtpInput are ignored: it is not an interactive element, and \
@@ -150,8 +102,7 @@ pub(in crate::materialize) fn otp_input(
              around it, and use `cell_active_style` for the cell taking the next digit"
         );
     }
-    // Without it every cell is a zero-sized box: the control renders, reports
-    // nothing wrong, and is invisible.
+    // Without `cell_style` the cells have zero size.
     if behavior.cell_style.is_none() {
         tracing::warn!(
             "this OtpInput has no `cell_style`, so its cells have no size, no border and no \
@@ -165,9 +116,7 @@ pub(in crate::materialize) fn otp_input(
     let length = read.len();
     let masked = read.is_masked();
     let caret_visible = read.cursor_visible(cx);
-    // Only while the control holds the keyboard, and only while it can take a
-    // digit: a highlighted cell on a blurred or disabled code says the next
-    // keystroke goes there, and it does not.
+    // Highlight the next cell only when the control can receive keystrokes.
     let active = (!behavior.disabled && read.focus_handle(cx).is_focused(window))
         .then(|| cursor_index(value.chars().count(), length));
 
@@ -213,12 +162,9 @@ fn refine<E: Styled>(mut element: E, style: Option<&StyleRefinement>) -> E {
     element
 }
 
-/// Which cell the next digit lands in.
-///
-/// Clamped to the last cell rather than running off the end: a complete code
-/// still has to say where a backspace would take effect, and base accepts a
-/// programmatic value longer than the code — `set_value` is deliberately
-/// unfiltered — so `filled` is not bounded by `length`.
+/// Returns the index of the next digit. Keep the cursor on the last cell of a
+/// complete code to show where Backspace takes effect. `set_value` accepts
+/// unfiltered input, so `filled` can exceed `length`.
 fn cursor_index(filled: usize, length: usize) -> usize {
     filled.min(length.saturating_sub(1))
 }
@@ -233,11 +179,7 @@ enum CellContent {
     Empty,
 }
 
-/// Resolves one cell against the state as it is this frame.
-///
-/// Masking is decided here because base decides nothing about it: `OtpState`
-/// holds the flag and draws no cells, so what a masked cell shows is the
-/// shell's answer to give.
+/// Chooses the digit, mask, caret, or empty content for this frame.
 fn cell_content(
     value: &str,
     index: usize,
@@ -257,22 +199,17 @@ fn cell_content(
 mod tests {
     use super::*;
 
-    /// The caret sits where the next digit goes — except on a complete code,
-    /// which has no such cell and would otherwise point past the last one.
     #[test]
     fn the_cursor_stops_at_the_last_cell() {
         assert_eq!(cursor_index(0, 6), 0);
         assert_eq!(cursor_index(3, 6), 3);
         assert_eq!(cursor_index(6, 6), 5);
-        // `set_value` is unfiltered by design, so an over-length code reaches
-        // here rather than being refused on the way in.
         assert_eq!(cursor_index(9, 6), 5);
         assert_eq!(cursor_index(0, 0), 0);
     }
 
-    /// The three things a cell can be, and the one the script cannot reach:
-    /// masking replaces the glyph rather than the value, so the code stays
-    /// readable through `value()` while the screen does not show it.
+    /// Masking hides the digit on screen but leaves it available through
+    /// `value()`.
     #[test]
     fn a_cell_shows_its_digit_masked_or_the_caret() {
         let active = Some(2);
@@ -288,7 +225,8 @@ mod tests {
             cell_content("12", 2, false, active, true),
             CellContent::Caret
         );
-        // Half of every blink, and every cell that is not the active one.
+        // A cell without a digit shows the caret only if it's active and the
+        // caret is visible.
         assert_eq!(
             cell_content("12", 2, false, active, false),
             CellContent::Empty

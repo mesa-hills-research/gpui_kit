@@ -1,12 +1,8 @@
-//! Descriptor helpers shared by every component family.
-//!
-//! These exist because the same three or four shapes — a boolean setter, a
-//! string setter, a component that rejects style — recur in nearly every
-//! family. Writing them once keeps one error message and one documentation
-//! contract for all of them, instead of a dozen copies that drift apart.
+//! Shared component descriptors keep error messages and method documentation
+//! consistent across families.
 
-// An integration test `#[path]`-includes one family beside this module, so a
-// helper the chosen family happens not to use is dead only in that build.
+// An integration test includes just one family with `#[path]`. Helpers for
+// other families can appear unused in that build.
 #![allow(dead_code)]
 
 use std::any::Any;
@@ -16,14 +12,12 @@ use gpui_shell::{
     anyhow, gpui,
 };
 
-/// The payload of a component whose constructor takes no arguments.
+/// Payload for a constructor that takes no arguments.
 #[derive(Clone, Copy)]
 pub(super) struct Empty;
 
-/// A `name(value: boolean)` method recording `make(value)`.
-///
-/// `component` prefixes the error a script sees, so a rejected call names the
-/// component it was made on rather than a bare method name.
+/// Defines `name(value: boolean)` and records `make(value)`. Errors include
+/// both the component and method names.
 pub(super) fn bool_method<T: Any + Send + Sync>(
     component: &'static str,
     name: &'static str,
@@ -41,7 +35,7 @@ pub(super) fn bool_method<T: Any + Send + Sync>(
     .with_documentation(documentation)
 }
 
-/// A `name(value: string)` method recording `make(value)`.
+/// Defines `name(value: string)` and records `make(value)`.
 pub(super) fn string_method<T: Any + Send + Sync>(
     component: &'static str,
     name: &'static str,
@@ -59,18 +53,15 @@ pub(super) fn string_method<T: Any + Send + Sync>(
     .with_documentation(documentation)
 }
 
-/// The marker a common-behavior method records.
+/// Marker for a method the shell handles on behalf of the adapter.
 ///
-/// The value itself is read by the shell, not by the adapter: declaring the
-/// method is what makes the engine accept the call and resolve it into the
-/// `MaterializeRequest`. Without the declaration the engine refuses the call
-/// outright, so a materializer that reads `request.on_click()` gets `None`
-/// forever and the component simply cannot be clicked.
+/// The shell rejects undeclared methods. For example, a component must declare
+/// `on_click` before the shell can pass a callback to the materializer through
+/// `MaterializeRequest`.
 #[derive(Clone, Copy)]
 pub(super) struct CommonBehavior;
 
-/// `on_click(callback)`, for a component whose materializer honours
-/// `MaterializeRequest::on_click`.
+/// Declares `on_click(callback)` for components that use `MaterializeRequest::on_click`.
 pub(super) fn on_click_method(component: &'static str) -> MethodDescriptor {
     MethodDescriptor::new(
         "on_click",
@@ -88,8 +79,7 @@ pub(super) fn on_click_method(component: &'static str) -> MethodDescriptor {
     .with_documentation("Invokes the callback when this component is activated.")
 }
 
-/// `disabled(value)`, for a component whose materializer honours
-/// `MaterializeRequest::disabled`.
+/// Declares `disabled(value)` for components that use `MaterializeRequest::disabled`.
 pub(super) fn disabled_method(component: &'static str) -> MethodDescriptor {
     MethodDescriptor::new(
         "disabled",
@@ -102,8 +92,7 @@ pub(super) fn disabled_method(component: &'static str) -> MethodDescriptor {
     .with_documentation("Controls whether this component accepts interaction.")
 }
 
-/// `selected(value)`, for a component whose materializer honours
-/// `MaterializeRequest::selected`.
+/// Declares `selected(value)` for components that use `MaterializeRequest::selected`.
 pub(super) fn selected_method(component: &'static str) -> MethodDescriptor {
     MethodDescriptor::new(
         "selected",
@@ -116,11 +105,9 @@ pub(super) fn selected_method(component: &'static str) -> MethodDescriptor {
     .with_documentation("Marks this component as the selected one among its siblings.")
 }
 
-/// Refuses style on a component that has nowhere to put it.
-///
-/// A data-carrying component such as `MenuItem` or `TableCell` renders no box
-/// of its own. Silently dropping a script's `.bg(…)` would look like a shell
-/// bug; saying so names the component that cannot honour it.
+/// Rejects styles on components that carry data but draw no box of their own.
+/// Name the component in the error so the script author knows why a call like
+/// `.bg(…)` has no effect on a `MenuItem` or `TableCell`.
 pub(super) fn reject_style(style: gpui::StyleRefinement, name: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         style == gpui::StyleRefinement::default(),
@@ -129,10 +116,8 @@ pub(super) fn reject_style(style: gpui::StyleRefinement, name: &str) -> anyhow::
     Ok(())
 }
 
-/// Requires a typed child to be one of the components `parent` accepts.
-///
-/// `actual` is `None` for an ordinary element, which is the common script
-/// mistake, so it is named in the message rather than reported as "no child".
+/// Checks whether `parent` accepts the typed child. If `actual` is `None`, the
+/// child is an ordinary element, not a missing child. Say so in the error.
 pub(super) fn require_child(
     parent: &str,
     actual: Option<&'static str>,

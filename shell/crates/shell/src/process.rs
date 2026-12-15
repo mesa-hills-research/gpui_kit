@@ -78,9 +78,8 @@ pub(crate) fn run_bounded(
     let executable = resolve_executable(command, std::env::var_os("PATH").as_deref())?;
     let mut command_builder = Command::new(&executable);
     command_builder
-        // A process grant authorizes one executable, not the host's ambient
-        // credentials. Keep the child environment empty until the public API
-        // grows an explicit, capability-reviewed environment allowlist.
+        // The grant covers the executable, not the host's credentials. Start
+        // the child with an empty environment.
         .env_clear()
         .args(args)
         .stdin(Stdio::null())

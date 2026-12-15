@@ -176,9 +176,8 @@ impl RenderOnce for Tab {
             .id(self.id)
             .test_support()
             .role(Role::Tab)
-            // Match Button's neutral control geometry: a fixed-size tab
-            // centers ordinary content, while callers still own its size,
-            // spacing and visual treatment.
+            // Center content in fixed-size tabs as Button does. Callers control
+            // size, spacing, and appearance.
             .flex()
             .items_center()
             .justify_center()

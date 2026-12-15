@@ -620,7 +620,7 @@ fn format_colors(
         .map(|(name, entries)| ColorCategory { name, entries })
         .collect();
 
-    // Custom sort: Global first, then Primary, then others
+    // Put priority categories first and sort the rest by name.
     categories_vec.sort_by(|a, b| {
         let priority_order = [
             "Global",
@@ -759,8 +759,10 @@ impl Render for ThemeColorsStory {
                                                 .map(|theme| {
                                                     ThemeItem::new(
                                                         theme.name.clone(),
-                                                        // Note: we need to handle case sensitivity if names differ,
-                                                        // but usually accurate.
+                                                        // Match case exactly
+                                                        // even though the list
+                                                        // sorts names without
+                                                        // regard to case.
                                                         theme.name == active_theme_name,
                                                     )
                                                 })

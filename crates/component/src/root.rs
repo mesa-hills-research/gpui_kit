@@ -26,20 +26,18 @@ pub(crate) fn init(cx: &mut App) {
     }
 }
 
-/// Marks the app-wide menu bar listeners as installed, so a second `init`
-/// adds no second set.
+/// Prevents repeated calls to `init` from installing duplicate menu bar listeners.
 struct MenuBarKeysWithoutFocus;
 
 impl gpui::Global for MenuBarKeysWithoutFocus {}
 
-/// F10, a tap of Alt and Alt with a menu's letter, pressed while nothing in
-/// the window has focus.
+/// Handles F10, a tap of Alt, and Alt with a menu's access key when nothing
+/// in the window has focus.
 ///
-/// Keys then go only to the window's root view, past the root surface whose
-/// listeners route them to the menu bar, so these listen app-wide and act in
-/// the window the key went to. The key bindings still decide what F10 and a
-/// lone Alt do, so an application that binds them to something else keeps
-/// its binding.
+/// In that case only the root view receives keystrokes. They bypass the root
+/// surface that normally routes them to the menu bar. These listeners run
+/// app-wide but act only in the window that received the key. Applications
+/// can still rebind F10 and the Alt tap.
 fn menu_bar_keys_without_focus(cx: &mut App) {
     if cx.has_global::<MenuBarKeysWithoutFocus>() {
         return;
@@ -72,8 +70,8 @@ fn menu_bar_keys_without_focus(cx: &mut App) {
                 bar.update(cx, |bar, cx| bar.toggle_focus(window, cx));
             }
         });
-        // The tap is also Alt let go, which the window's modifier listeners
-        // must see.
+        // The tap also releases Alt. The window's modifier listeners need that
+        // event.
         cx.propagate();
     });
     cx.observe_keystrokes(|event, window, cx| {
@@ -93,8 +91,7 @@ fn menu_bar_keys_without_focus(cx: &mut App) {
     .detach();
 }
 
-/// The letter of a key pressed with Alt alone, which opens the menu whose
-/// access key it is.
+/// Return the character pressed with Alt to open the menu with that access key.
 fn alt_letter(keystroke: &gpui::Keystroke) -> Option<char> {
     let modifiers = keystroke.modifiers;
     let alt_only =
@@ -106,7 +103,8 @@ fn alt_letter(keystroke: &gpui::Keystroke) -> Option<char> {
     }
 }
 
-/// Component-owned window state and presentation; Base owns the actual root.
+/// The component manages window state and presentation. `gpui_base` supplies
+/// the root.
 pub(crate) struct WindowState {
     pub(crate) active_sheet: Option<ActiveSheet>,
     pub(crate) active_dialogs: Vec<ActiveDialog>,
@@ -118,23 +116,23 @@ pub(crate) struct WindowState {
     sheet_size: Option<DefiniteLength>,
     pending_focus_restore: Option<WeakFocusHandle>,
     pub(crate) active_image_viewer: Option<ActiveImageViewer>,
-    /// The window's menu bar, which F10, Alt and Alt with a letter reach.
+    /// The window menu bar. F10, Alt, and Alt with a letter activate it.
     app_menu_bar: Option<WeakEntity<AppMenuBar>>,
-    /// Whether Alt went down alone and nothing has happened since that makes
-    /// its release something other than a tap: no pointer press or wheel,
-    /// no loss of focus. GPUI's lone-Alt keystroke already rules out keys.
+    /// Whether releasing Alt would count as a tap. Alt must have been pressed
+    /// alone, with no pointer press, wheel event, or loss of focus since. GPUI
+    /// already excludes other keys from a lone Alt keystroke.
     alt_tap_pending: bool,
-    /// Whether a pointer press, release or wheel came with Alt held since the
-    /// last key. While nothing has focus the root surface hears no modifier
-    /// changes, so this, rather than `alt_tap_pending`, decides whether a
-    /// lone Alt was a tap.
+    /// Whether a pointer press, release, or wheel event occurred with Alt held
+    /// since the last keystroke. When nothing has focus, the root surface
+    /// receives no modifier changes. In that case the tap check uses this
+    /// flag instead of `alt_tap_pending`.
     alt_spoiled: bool,
     /// Whether the root surface handled the last lone Alt, with something
     /// focused, so the app-wide listener leaves it alone.
     surface_heard_alt_tap: bool,
-    /// Whether the window gained focus moments ago: an Alt reported down
-    /// now was held from before, as in Alt+Tab, or a tiling compositor's
-    /// Alt+key to switch windows.
+    /// Whether the window just gained focus. Treat Alt reported down now as
+    /// already held during a window switch (for example, Alt+Tab or a tiling
+    /// compositor's Alt+key shortcut).
     focus_just_gained: bool,
     /// Whether the Alt down now was held when the window gained focus, so
     /// its release is no tap. Cleared once every modifier is let go.
@@ -432,8 +430,8 @@ impl WindowState {
             selection_scope,
             build,
         ));
-        // Opening a modal confines selection to it; drop any background
-        // selection so it cannot linger (or be copied) under the modal.
+        // A modal confines selection to its content. Clear any background
+        // selection so it can't linger or be copied under the modal.
         gpui_base::TextSelection::clear(window, cx);
         cx.notify();
     }
@@ -446,8 +444,9 @@ impl WindowState {
             .and_then(|d| d.previous_focused_handle);
         let under_viewer = self.viewer_covers_dialog(self.active_dialogs.len());
         self.keep_viewer_over_closed_dialogs();
-        // A dialog under the image viewer closes without taking focus from
-        // it: the viewer gives focus back where the dialog would have.
+        // Closing a dialog underneath the viewer must leave focus on the
+        // viewer. When the viewer closes, restore focus to the dialog's
+        // original target.
         if under_viewer && let Some(viewer) = self.active_image_viewer.as_mut() {
             viewer.previous_focused_handle = target;
             return None;
@@ -455,16 +454,16 @@ impl WindowState {
         target.and_then(|h| h.upgrade())
     }
 
-    /// Whether the image viewer is open over the dialog at `ix`, which was
-    /// open when the viewer opened.
+    /// Check whether the dialog at `ix` was already open when the image viewer
+    /// opened above it.
     fn viewer_covers_dialog(&self, ix: usize) -> bool {
         self.active_image_viewer
             .as_ref()
             .is_some_and(|viewer| ix < viewer.dialogs_below)
     }
 
-    /// A dialog the image viewer covered may close while it is open: the
-    /// next dialog to open shows over the viewer all the same.
+    /// If a dialog under the viewer closes, keep the next dialog above the
+    /// viewer.
     fn keep_viewer_over_closed_dialogs(&mut self) {
         if let Some(viewer) = self.active_image_viewer.as_mut() {
             viewer.dialogs_below = viewer.dialogs_below.min(self.active_dialogs.len());
@@ -554,8 +553,8 @@ impl WindowState {
             selection_scope,
             builder: Rc::new(build),
         });
-        // Opening a modal confines selection to it; drop any background
-        // selection so it cannot linger (or be copied) under the modal.
+        // A modal confines selection to its content. Clear any background
+        // selection so it can't linger or be copied under the modal.
         gpui_base::TextSelection::clear(window, cx);
         cx.notify();
     }
@@ -582,11 +581,9 @@ impl WindowState {
         }
     }
 
-    /// The window's menu bar, unless a dialog, sheet or image viewer is
-    /// open over the window: the bar's keys must not reach past a modal
-    /// layer.
-    /// Runs `f` in the window a key went to once the key has been handled,
-    /// for a listener that hears the key app-wide, without the window.
+    /// Run `f` after the window handles the key. An app-wide listener gets the
+    /// key without its window, so capture the active window before deferring
+    /// the callback.
     fn after_key(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
         let Some(window) = cx.active_window() else {
             return;
@@ -596,6 +593,7 @@ impl WindowState {
         });
     }
 
+    /// Return the window's menu bar unless a modal layer blocks its shortcuts.
     fn app_menu_bar(window: &Window, cx: &App) -> Option<Entity<AppMenuBar>> {
         let state = Self::entity(window, cx)?;
         let state = state.read(cx);
@@ -605,16 +603,15 @@ impl WindowState {
         state.app_menu_bar.as_ref()?.upgrade()
     }
 
-    /// Whether a dialog, sheet or image viewer is open over the window.
+    /// Return whether a dialog, sheet, or image viewer covers the window.
     pub(crate) fn has_modal_layer(&self) -> bool {
         !self.active_dialogs.is_empty()
             || self.active_sheet.is_some()
             || self.active_image_viewer.is_some()
     }
 
-    /// Note whether Alt alone is down. A later release of it is a tap only
-    /// while this holds, and never for an Alt held when the window gained
-    /// focus.
+    /// Track a press of Alt alone. Releasing Alt counts as a tap only while
+    /// this flag is set. Ignore Alt held before the window gained focus.
     fn set_alt_tap_pending(window: &mut Window, cx: &mut App, modifiers: gpui::Modifiers) {
         let alt_only = modifiers.alt && modifiers.number_of_modifiers() == 1;
         Self::try_update(window, cx, |state, _, _| {
@@ -687,9 +684,8 @@ impl WindowState {
         let viewer = root.read(cx).active_image_viewer.clone()?;
         let element =
             ImageViewer::new(&viewer.state).on_close(|window, cx| window.close_image_viewer(cx));
-        // Dialogs paint deferred, one priority step per layer. A viewer
-        // opened from a dialog paints in that order too, over the dialogs
-        // open then and under those opened since, which come after it.
+        // Dialogs defer painting at successive priorities. Paint the viewer
+        // above the dialogs open when it appeared and below those opened later.
         Some(if viewer.dialogs_below > 0 {
             gpui::deferred(element)
                 .with_priority(10 + viewer.dialogs_below)
@@ -795,9 +791,9 @@ impl gpui_base::RootPlugin for WindowState {
                 if pending && let Some(bar) = Self::app_menu_bar(window, cx) {
                     bar.update(cx, |bar, cx| bar.toggle_focus(window, cx));
                 }
-                // The tap is also Alt let go: the modifier listeners, this
-                // root's and the content's, must see it (access keys stop
-                // being underlined, a text area's column cursor goes).
+                // The tap also releases Alt. Notify the root and content
+                // modifier listeners so access keys lose their underlines and
+                // the textarea hides its column cursor.
                 cx.propagate();
             });
             interactivity.on_key_down(|event, window, cx| {

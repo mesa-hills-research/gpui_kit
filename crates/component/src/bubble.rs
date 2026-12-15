@@ -147,8 +147,8 @@ impl RenderOnce for Bubble {
 
 /// The visible surface inside a [`Bubble`].
 ///
-/// This part owns padding, radius, border, typography, and semantic colors so
-/// callers can refine the surface without changing the bubble's row layout.
+/// You can change the padding, corner radius, and border without changing the
+/// row layout. The same applies to typography and semantic colors.
 #[derive(IntoElement)]
 pub struct BubbleContent {
     style: StyleRefinement,
@@ -194,8 +194,8 @@ impl RenderOnce for BubbleContent {
         div()
             .min_w_0()
             .max_w_full()
-            // A ghost bubble has no surface to clip against; clipping would
-            // only cut the shadows and overhanging controls of rich content.
+            // A ghost bubble has no surface to clip against. Clipping would cut
+            // off shadows and any controls that extend past the content.
             .when(self.variant != BubbleVariant::Ghost, |this| {
                 this.overflow_hidden()
             })
@@ -214,10 +214,10 @@ impl RenderOnce for BubbleContent {
                 BubbleVariant::Filled => this
                     .bg(tokens.colors.primary)
                     .text_color(tokens.colors.primary_foreground),
-                // The theme's `secondary` role is tuned for buttons and sits a
-                // tier darker than shadcn's conversation secondary; the
-                // near-background `muted` tier matches shadcn's value in both
-                // light and dark themes.
+                // The theme's `secondary` color suits buttons but is a shade
+                // darker than shadcn's secondary bubble color. `muted` is
+                // closer to the background and matches shadcn in both light and
+                // dark themes.
                 BubbleVariant::Secondary => this
                     .bg(tokens.colors.muted)
                     .text_color(tokens.colors.secondary_foreground),
@@ -340,11 +340,11 @@ impl BubbleReactions {
 
     /// Add an interactive action that shares the reaction surface.
     ///
-    /// Typed actions remove the reaction region's decorative content padding
-    /// and use the theme's full radius so the button reads as part of one
-    /// surface. The typed action owns that pill geometry; use `.child(...)`
-    /// for emoji, labels, and arbitrary elements when the child should retain
-    /// its own styling, including a custom button radius.
+    /// A button added here uses the theme's full corner radius and removes the
+    /// padding around the reaction content. This gives the button and its
+    /// background a single pill shape. Use `.child(...)` for emoji, labels, and
+    /// other elements that should keep their own styling, including buttons
+    /// with a custom radius.
     pub fn action(mut self, action: Button) -> Self {
         self.children
             .push(BubbleReactionChild::Action(Box::new(action)));
@@ -400,8 +400,8 @@ impl RenderOnce for BubbleReactions {
             .text_color(tokens.colors.foreground)
             .when(!has_action, |this| this.px_1p5().py_0p5())
             .text_sm()
-            // Approximates shadcn's `translate-y-3/4`: GPUI cannot offset by a
-            // fraction of the pill's own height, so this fixed value leaves
+            // GPUI can't offset the pill by a fraction of its own height. This
+            // fixed offset approximates shadcn's `translate-y-3/4` by leaving
             // about three quarters of the default pill outside the bubble.
             .when(self.side == BubbleReactionSide::Top, |this| {
                 this.top(-rems(1.25))

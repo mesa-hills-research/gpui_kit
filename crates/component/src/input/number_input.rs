@@ -281,8 +281,8 @@ mod tests {
             some("0.25")
         );
 
-        // Stepping must move the value in the pressed direction:
-        // no-op at the boundary
+        // Stepping past a bound should do nothing. A step must never move the
+        // value in the opposite direction.
         assert_eq!(
             step_value("10", StepAction::Decrement, 1., Some(10.), None),
             None

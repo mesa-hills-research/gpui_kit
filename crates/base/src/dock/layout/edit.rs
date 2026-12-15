@@ -26,11 +26,11 @@ pub enum InsertTarget {
 
 /// What one edit changed.
 ///
-/// Only whether anything changed, for now. An earlier revision also carried
-/// the created and removed nodes, the removed panels, and the activation
-/// edges — but nothing outside tests ever read them, and computing them meant
-/// cloning the whole tree on every edit to diff against. Fields are private, so
-/// any of them can come back the day something needs one.
+/// The result currently reports only whether the layout changed. It used to
+/// list created and removed nodes, removed panels, and activation changes. Only
+/// tests read those details and computing them required cloning the entire tree
+/// before each edit for comparison. The private fields allow those details to
+/// return if needed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EditResult {
     changed: bool,
@@ -96,11 +96,10 @@ impl PaneTree {
 
     /// Replace a split's slot sizes wholesale.
     ///
-    /// A no-op, like every other operation given input it cannot resolve, if
-    /// `new_sizes.len()` does not match the split's child count: no rule in
-    /// `normalize` repairs a length mismatch, so applying it would otherwise
-    /// leave `children.len() != sizes.len()` and trip `normalize`'s
-    /// `debug_assert!`.
+    /// Like other unresolvable edits, this does nothing if `new_sizes.len()`
+    /// differs from the split's child count. `normalize` can't repair a length
+    /// mismatch. Applying the edit would leave `children.len() != sizes.len()`
+    /// and trigger its `debug_assert!`.
     pub fn set_sizes(&mut self, node: NodeId, new_sizes: Vec<Option<Pixels>>) -> EditResult {
         self.edit(|tree| {
             let Some(path) = tree.path_of_node(node) else {
@@ -122,16 +121,10 @@ impl PaneTree {
 }
 
 impl PaneTree {
-    /// Replace every split's slot sizes with what that split is actually drawn
-    /// at.
-    ///
-    /// A layout is usually built with unconstrained slots, and `None` stays
-    /// `None` in the tree no matter how the split is later measured or
-    /// dragged. That is fine until an edit has to divide space — dropping a
-    /// panel beside another one has to halve *something*, and it cannot halve
-    /// an unknown. Adopting the measured sizes first turns the question into
-    /// arithmetic on real pixels, and it matches what the person dragging
-    /// sees: the layout on screen is the layout being divided.
+    /// Copy measured sizes into the split slots before dividing space. A slot
+    /// can remain `None` in the tree even after layout or dragging. When the
+    /// user drops a panel next to another, we need the measured size to halve
+    /// the space the user actually sees.
     pub(crate) fn adopt_measured_sizes(&mut self, measured: &HashMap<NodeId, Vec<Pixels>>) {
         fn walk(node: &mut PaneNode, measured: &HashMap<NodeId, Vec<Pixels>>) {
             let id = node.id();
@@ -257,16 +250,12 @@ impl PaneTree {
                 else {
                     return false;
                 };
-                // The new group splits the slot it landed beside, rather
-                // than the whole row being re-divided: drop a panel next to
-                // one neighbour and it is that neighbour's space you take.
-                // A caller that named a size gets exactly it, and the
-                // neighbour is left alone.
+                // A drop takes half the neighboring slot rather than a share of
+                // the whole row. If the caller specifies a size, use it and
+                // leave the neighbor alone.
                 //
-                // An unconstrained neighbour halves to another `None`, which
-                // is right for the same reason — the two of them go on
-                // sharing whatever the fixed slots leave over, now between
-                // themselves.
+                // Halving an unconstrained slot gives two `None` sizes. The two
+                // slots then share the space left by the fixed slots.
                 let share = match size {
                     Some(size) => Some(size),
                     None => {
@@ -282,9 +271,9 @@ impl PaneTree {
             }
         }
 
-        // Wrap the target in a new split of the placement's axis. The target
-        // is swapped out rather than cloned: it can be a whole subtree, and
-        // the placeholder left behind is overwritten two statements later.
+        // Wrap the target in a split along the placement axis. Move the target
+        // out and overwrite the placeholder below to avoid cloning a whole
+        // subtree.
         let wrapper_id = self.allocate_node_id();
         let target = std::mem::replace(
             self.node_at_mut(&path),

@@ -111,7 +111,8 @@ fn selection(host: &Entity<SettingsHost>, cx: &mut VisualTestContext) -> (usize,
 }
 
 fn click_nav(y: f32, cx: &mut VisualTestContext) {
-    // Fixed-size fixture with a 16px rem; click the label area, away from carets.
+    // The fixture has a fixed size and a 16px rem. Click the label away from
+    // the carets.
     cx.simulate_click(point(px(50.), px(y)), Default::default());
     draw(cx);
 }
@@ -125,7 +126,7 @@ fn search_preserves_the_page_and_clicks_use_original_indices(cx: &mut TestAppCon
     assert!(cx.debug_bounds("setting-1-1-0").is_some());
     assert!(cx.debug_bounds("setting-2-0-0").is_none());
 
-    // Only Appearance matches; the old implementation renders a blank page.
+    // Only Appearance matches. Show that page instead of a blank one.
     search(&host, "font", cx);
     assert_eq!(selection(&host, cx), (1, None));
     assert!(cx.debug_bounds("setting-1-2-1").is_some());
@@ -138,7 +139,7 @@ fn search_preserves_the_page_and_clicks_use_original_indices(cx: &mut TestAppCon
     assert_eq!(selection(&host, cx), (2, None));
     assert!(cx.debug_bounds("setting-2-0-0").is_some());
 
-    // The current page disappears: choose the first matching page.
+    // If the current page disappears, select the first matching page.
     search(&host, "font", cx);
     assert_eq!(selection(&host, cx), (1, None));
     assert!(cx.debug_bounds("setting-1-2-1").is_some());
@@ -282,7 +283,7 @@ fn group_variant_overrides_the_settings_default(cx: &mut TestAppContext) {
         )
     };
 
-    // Baseline: no global variant, so both groups present their items directly.
+    // Without a global variant, both groups display their items directly.
     let (baseline_first, baseline_second) = open_window(variant_pages(false), false, cx);
     // A global Outline default with the first group overriding back to Normal.
     let (overridden_first, inherited_second) = open_window(variant_pages(true), true, cx);
@@ -293,8 +294,8 @@ fn group_variant_overrides_the_settings_default(cx: &mut TestAppContext) {
         0.,
         "the overridden group must lose the global Outline chrome"
     );
-    // A group without the override keeps the global Outline chrome:
-    // a 1px border and 16px padding above its items.
+    // Without an override the group keeps the global Outline style. Expect a
+    // 1px border and 16px of padding above the items.
     assert_eq!(
         f64::from(inherited_second.top() - baseline_second.top()),
         17.,
@@ -325,7 +326,8 @@ fn selecting_a_group_from_another_page_scrolls_to_it(cx: &mut TestAppContext) {
         draw(cx);
     };
 
-    // Leaving the page drops its list state; the jump back must not land at the top.
+    // Leaving the page drops its list state. Jumping back should still show the
+    // requested group rather than the top of the page.
     select(0, None, cx);
     select(1, Some(2), cx);
     let target = cx.debug_bounds("setting-1-2-1").unwrap();
@@ -335,7 +337,7 @@ fn selecting_a_group_from_another_page_scrolls_to_it(cx: &mut TestAppContext) {
 #[path = "narrow_tests.rs"]
 mod narrow;
 
-/// Presses and releases `key`, which a focused control's click handler hears.
+/// Presses and releases `key` to trigger the focused control's click handler.
 fn press(key: &str, cx: &mut VisualTestContext) {
     let keystroke = gpui::Keystroke::parse(key).unwrap();
     cx.simulate_event(gpui::KeyDownEvent {
@@ -354,8 +356,8 @@ fn wide_page_list_supports_keyboard_navigation(cx: &mut TestAppContext) {
     let search_input = cx.update(|_, cx| state.read(cx).search_input.clone());
     cx.update(|window, cx| gpui::Focusable::focus_handle(&search_input, cx).focus(window, cx));
 
-    // Tab reaches the list on the selected page, Appearance, whose groups
-    // Colors and Fonts follow it.
+    // Tab enters the list at the selected page (Appearance). Its Colors and
+    // Fonts groups follow.
     cx.simulate_keystrokes("tab down");
     press("enter", cx);
     assert_eq!(selection(&host, cx), (1, Some(1)));

@@ -1,8 +1,6 @@
-//! Script-level contracts for small host APIs.
-//!
-//! These deliberately render a real `ScriptView`: success means the API was
-//! installed in the `gpui-kit` module, ran inside a live host scope, and produced
-//! state JavaScript could publish to a snapshot.
+//! Tests for the host APIs that scripts call through `gpui-kit` and imported
+//! host modules. Each test uses a `ScriptView` to run the call in the script's
+//! host scope and reads the result from the rendered snapshot.
 
 use std::ops::Deref;
 
@@ -162,12 +160,10 @@ fn javascript_imports_a_host_registered_module(cx: &mut TestAppContext) {
     crate::clear_exported_modules();
 }
 
-/// An asynchronous host function answers with a promise, and its work runs off
-/// the main thread.
-///
-/// End-to-end because that is where the parts have to agree: the registry's
-/// two-half closure, the generated arrow rather than a bound stub, the
-/// scheduler's promise, and the scope the continuation is resumed in.
+/// Checks that the generated arrow function returns a promise. The registry
+/// runs the first half of the call on the main thread and returns a future
+/// that runs in the background. The scheduler resumes the script in the
+/// caller's scope when the promise settles.
 #[gpui::test]
 fn javascript_awaits_an_asynchronous_host_function(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -177,8 +173,8 @@ fn javascript_awaits_an_asynchronous_host_function(cx: &mut TestAppContext) {
                 let value = arguments.number(0)?;
                 Ok(async move { Ok(HostValue::from(value * 2.)) })
             })
-            // A failure inside the future rejects the promise, so the script
-            // catches it the way it catches any other async refusal.
+            // An error in the future should reject the promise so the script can
+            // catch it at the `await`.
             .async_function("refuse", |arguments| {
                 let reason = arguments.string(0)?.to_owned();
                 Ok(async move { Err(HostError::new(format!("refused: {reason}"))) })
@@ -218,12 +214,9 @@ fn javascript_awaits_an_asynchronous_host_function(cx: &mut TestAppContext) {
     crate::clear_exported_modules();
 }
 
-/// An import fixes the *names* a module exports, not the functions behind them.
-///
-/// This is the one semantic an import could plausibly have cost, so it is the
-/// one worth pinning: a script holding a function it imported before the host
-/// withdrew the module gets a refusal on the next call, not the withdrawn
-/// closure. Every export is a stub that resolves through the registry.
+/// Checks that withdrawing a module also blocks calls through existing
+/// imports. An import binds a name to a stub that looks up the function in
+/// the registry on every call.
 #[gpui::test]
 fn withdrawing_a_module_refuses_a_call_through_an_already_imported_name(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -251,8 +244,8 @@ fn withdrawing_a_module_refuses_a_call_through_an_already_imported_name(cx: &mut
     );
 
     crate::clear_exported_modules();
-    // The view redraws from its cached snapshot unless something asks it to
-    // describe itself again; withdrawing a module is a host act it cannot see.
+    // Withdrawing a module doesn't invalidate the cached snapshot. Request a
+    // fresh render so the script calls the imported function again.
     context.update(|_, cx| view.update(cx, |view, cx| view.refresh(cx)));
     draw(&mut context, &view);
     let rendered = snapshot_text(&mut context, &view);

@@ -1,24 +1,17 @@
-//! Whether a rebuild produces the structure it replaced, and what that would
-//! be worth.
+//! Tests for how much of a view stays the same between renders.
 //!
-//! §20.7 of `docs/gpui-shell.md` proposes a template cache: a description split
-//! into a reusable structure and the dynamic slots inside it, so that a
-//! value-only change writes slots instead of running the builder again. The
-//! whole idea rests on an assumption nothing had measured — that a dirty render
-//! usually produces the shape the previous one produced — and on a bound nobody
-//! had counted: how much of a description is values a template could fill,
-//! against handlers it could not.
-//!
-//! These tests answer both, in that order:
+//! The template cache proposed in §20.7 of `docs/gpui-shell.md` reuses a view's
+//! structure. If only values change, the runtime can fill slots instead of
+//! running the builder again. These tests measure how often the structure
+//! repeats and how much work remains when it does:
 //!
 //! ```text
 //! does the shape repeat?   ── StructureFingerprint, counted by RuntimeMetrics
 //! how much would it save?  ── the slot census below
 //! ```
 //!
-//! The census is a `println!` rather than an assertion. It is a reading of a
-//! synthetic panel, not a property of the runtime, and pinning it would make an
-//! unrelated change to the panel look like a regression.
+//! The census prints the counts instead of asserting them. They depend on the
+//! synthetic panel and can change without a regression in the runtime.
 
 use std::ops::Deref;
 
@@ -30,7 +23,7 @@ use gpui::{AppContext as _, Entity, IntoElement as _, TestAppContext, VisualTest
 
 const ENTRY: &str = "structure.js";
 
-/// A view whose every render changes a value and nothing else.
+/// A view that changes only a value on each render.
 const VALUES_ONLY: &str = r#"
 import { View } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -50,9 +43,9 @@ export default class Quote extends View {
 }
 "#;
 
-/// The same, with a handler on every row: the `CallbackId` behind each one is
-/// minted fresh on every render and retired with the snapshot generation, so a
-/// fingerprint that kept it would report a change every single time.
+/// The same view with a handler per row. Each render assigns a new `CallbackId`
+/// to each handler. The IDs expire with the snapshot generation. Including them
+/// in the fingerprint would make the structure look different on every render.
 const VALUES_ONLY_WITH_HANDLERS: &str = r#"
 import { View } from "gpui-kit";
 import { v_flex, h_flex, Button } from "gpui-base";
@@ -113,8 +106,8 @@ export default class Growing extends View {
 }
 "#;
 
-/// The census panel: a watchlist of the shape §20.7 names as the best case —
-/// repeated rows, a handler each, and only the numbers moving.
+/// A watchlist for the slot census in §20.7. Each row has one handler, and
+/// only prices change.
 const WATCHLIST: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button } from "gpui-base";
@@ -150,10 +143,8 @@ export default class Watchlist extends View {
 }
 "#;
 
-/// The census panel with the one thing a template cannot fill removed, and
-/// nothing else changed: the difference between rebuilding this and rebuilding
-/// [`WATCHLIST`] is what minting forty closures and registering forty callbacks
-/// costs.
+/// The same panel as [`WATCHLIST`] without the click handlers. Comparing rebuild
+/// times estimates the cost of creating 40 closures and registering 40 callbacks.
 const WATCHLIST_WITHOUT_HANDLERS: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button } from "gpui-base";
@@ -266,12 +257,9 @@ fn a_row_appearing_changes_the_structure(cx: &mut TestAppContext) {
     );
 }
 
-/// What a template could and could not fill, counted on a 40-row watchlist
-/// whose prices move and whose structure does not.
-///
-/// Prints rather than asserts — see this module's comment. The three numbers
-/// are §20.7's step 2: the slot ceiling (`arena.len()` against the positions
-/// that actually differ), and the handler share that bounds it.
+/// Counts changes between two renders of the 40-row watchlist (§20.7, step 2).
+/// Compare the changed positions with the total number of nodes and operations.
+/// The handler count shows how many of those positions need fresh callbacks.
 #[gpui::test]
 fn the_slot_census_of_a_repeating_panel(cx: &mut TestAppContext) {
     let (runtime, mut context, object) = script_object(cx, WATCHLIST);
@@ -282,8 +270,7 @@ fn the_slot_census_of_a_repeating_panel(cx: &mut TestAppContext) {
                 .build_snapshot(&object, None, crate::policy::default(), window, cx)
                 .expect("render")
         };
-        // Three builds, comparing the last two: the first pays for lazily
-        // initialized module state and is not representative of a steady tick.
+        // The first build initializes module state. Compare the next two.
         build();
         let before = census(&build());
         let after = census(&build());
@@ -330,8 +317,8 @@ fn percent(part: usize, whole: usize) -> f64 {
     part as f64 * 100.0 / whole as f64
 }
 
-/// One description, flattened into owned data so two of them can be compared
-/// after both borrows have ended.
+/// An owned copy of a description. Two copies can be compared after the
+/// snapshot borrows end.
 struct Census {
     structure: crate::spec::StructureFingerprint,
     root: crate::spec::SpecId,
@@ -339,7 +326,7 @@ struct Census {
     children: Vec<Vec<crate::spec::SpecId>>,
 }
 
-/// How many positions two descriptions of the same shape disagree on.
+/// Counts of differing positions in two descriptions with the same structure.
 struct Diff {
     components: usize,
     value_ops: usize,
@@ -359,9 +346,8 @@ impl Census {
                 diff.components += 1;
             }
             for (left, right) in mine.1.iter().zip(&theirs.1) {
-                // Handlers are counted apart from values rather than among
-                // them: a `CallbackId` differs on every render by construction,
-                // so folding it in would overstate what a template could fill.
+                // Each render assigns new callback IDs. Count them separately so
+                // they don't inflate the number of changed values.
                 if matches!(right, SpecOp::Callback(..) | SpecOp::ActionCallback(..)) {
                     diff.handler_ops += 1;
                 } else if left != right {
@@ -451,20 +437,16 @@ pub(super) fn render_once(context: &mut VisualTestContext, view: &Entity<ScriptV
     );
 }
 
-/// Marks the view dirty the way `cx.notify()` does, then draws — which is the
-/// only thing that runs the script again.
+/// Marks the view dirty as a script's `cx.notify()` would. Drawing the next
+/// frame runs the script again.
 pub(super) fn invalidate(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
     context.update(|_, cx| view.update(cx, |view, _| view.invalidate()));
     render_once(context, view);
 }
 
-/// What the boundary is worth, in the units the rest of this file uses.
-///
-/// §20.4 says the unit that decides cost is the view that was invalidated, and
-/// the Performance page draws it. This is the number under that drawing: the
-/// same forty-row watchlist described whole, against one of its rows described
-/// alone — which is what a price tick costs when the row is a retained view of
-/// its own rather than part of the panel's description.
+/// Compares the cost of rebuilding the 40-row watchlist with the cost of
+/// rebuilding a single row (§20.4). If each row has its own retained view,
+/// a price change need only invalidate that row.
 #[gpui::test]
 fn one_row_against_the_panel_that_holds_it(cx: &mut TestAppContext) {
     const ITERATIONS: usize = 50;
@@ -489,7 +471,7 @@ fn one_row_against_the_panel_that_holds_it(cx: &mut TestAppContext) {
     );
 }
 
-/// One row of [`WATCHLIST`], as a view of its own.
+/// One row of [`WATCHLIST`] in its own view.
 const ONE_ROW: &str = r#"
 import { View, div } from "gpui-kit";
 import { h_flex, Button } from "gpui-base";
@@ -541,25 +523,17 @@ fn time_source(
     })
 }
 
-/// What level 2 would cost, if the surface existed to reach it.
+/// Estimates the minimum cost of filling a template (§20.7, level 2). Reusing
+/// an arena alone would still leave the JavaScript interpreter running builder
+/// calls like `div().flex().gap(4)`.
 ///
-/// §20.7's second problem is that a template cache only pays if the *builder
-/// calls are not made* — reusing the arena on the Rust side while JavaScript
-/// still runs `div().flex().gap(4)` removes the smaller half of a recorded
-/// call and leaves the interpreter cost untouched. That is an argument, not a
-/// number, and the number is what decides whether the surface is worth
-/// designing.
+/// Replay a recorded description in a fresh arena with `push`, `push_op`, and
+/// `attach`. This copies the recorded values without running JavaScript,
+/// crossing the bridge, or converting `Bridged` values.
 ///
-/// So this replays one description into a fresh arena through the arena's own
-/// API — `push`, `push_op`, `attach`, the exact calls an instantiation would
-/// make — with this render's values written into the positions the census
-/// found varying. No JavaScript runs, nothing crosses the bridge, and no
-/// `Bridged` is converted. It is the fill path with the surface left out.
-///
-/// It is a floor rather than a promise. A real instantiation carries costs
-/// this does not — resolving which template and which variant, and minting the
-/// handlers §20.7's third problem says stay — and the census above says half of
-/// what a watchlist row writes is exactly those handlers.
+/// The timing excludes template and variant selection. It also omits the cost
+/// of creating fresh handlers. They account for half the positions that change
+/// in this watchlist, so we estimate their cost separately.
 #[gpui::test]
 fn the_fill_path_against_the_rebuild_it_would_replace(cx: &mut TestAppContext) {
     const ITERATIONS: usize = 50;
@@ -578,9 +552,7 @@ fn the_fill_path_against_the_rebuild_it_would_replace(cx: &mut TestAppContext) {
         let template = census(&build());
         let ops: usize = template.nodes.iter().map(|node| node.1.len()).sum();
 
-        // Best of several batches rather than one average, for the reason
-        // `benchmark.rs` gives: every source of noise on a shared machine adds
-        // time and none removes it.
+        // Use the fastest batch to reduce the effect of other work on the machine.
         let mut rebuild = std::time::Duration::MAX;
         for _ in 0..ROUNDS {
             let started = std::time::Instant::now();
@@ -602,10 +574,8 @@ fn the_fill_path_against_the_rebuild_it_would_replace(cx: &mut TestAppContext) {
         (rebuild, fill, template.nodes.len(), ops)
     });
 
-    // The same panel with `.on_click(...)` removed and nothing else changed.
-    // The gap between the two rebuilds is the cost a template keeps paying:
-    // forty closures allocated and forty callbacks registered, which happen
-    // whether or not the structure around them was reused.
+    // Removing `.on_click(...)` isolates the cost of creating and registering
+    // handlers. A template still needs fresh ones on every render.
     let (bare_runtime, mut bare_context, bare) = script_object(cx, WATCHLIST_WITHOUT_HANDLERS);
     let handlerless = bare_context.update(|window, cx| {
         let runtime = &bare_runtime;
@@ -645,9 +615,8 @@ fn the_fill_path_against_the_rebuild_it_would_replace(cx: &mut TestAppContext) {
         rebuild.as_secs_f64() / realistic.as_secs_f64().max(f64::MIN_POSITIVE),
     );
 
-    // A smoke bound rather than the real reading, which is the printed number:
-    // the assertion has to hold in a debug build too, where both sides are
-    // slower by different factors.
+    // Debug builds slow the two paths by different amounts. Compare only their
+    // order here and use the printed release timings for the size of the gap.
     assert!(
         fill < rebuild,
         "replaying a description in Rust should not cost more than describing it \
@@ -655,12 +624,9 @@ fn the_fill_path_against_the_rebuild_it_would_replace(cx: &mut TestAppContext) {
     );
 }
 
-/// Rebuilds one description into a fresh arena, through the calls an
-/// instantiation would make.
-///
-/// Nodes first, then their operations, then the tree — because the arena
-/// refuses an operation on a node that has already been attached, which is the
-/// same rule that stops a script reusing an element.
+/// Replays a description in a fresh arena. Create all nodes and record their
+/// operations before attaching them. The arena rejects new operations on an
+/// attached node to prevent scripts from reusing elements.
 fn replay(template: &Census) -> crate::spec::SpecArena {
     let mut arena = crate::spec::SpecArena::new();
 
@@ -675,11 +641,9 @@ fn replay(template: &Census) -> crate::spec::SpecArena {
         }
     }
 
-    // The tree, bottom up. The arena refuses an attachment to a node that has
-    // already been attached itself — the same rule that stops a script reusing
-    // an element — so a parent has to receive all of its children before its
-    // own parent receives it. A post-order walk from the root is exactly that
-    // order, and it is the order the builder produces naturally.
+    // An attached node can't accept more children either. Use a postorder
+    // traversal to finish each parent before attaching it to its own parent,
+    // just as the builder does.
     attach_below(&mut arena, template, template.root);
 
     arena

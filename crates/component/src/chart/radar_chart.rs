@@ -33,10 +33,10 @@ const DEFAULT_LABEL_GAP: f32 = 10.;
 /// The default number of concentric grid rings.
 const DEFAULT_GRID_LEVELS: usize = 4;
 
-/// The label of one radar dimension, returned by [`RadarChart::label`].
+/// The label returned by [`RadarChart::label`] for one dimension.
 pub enum RadarLabel {
-    /// Plain text, drawn by the plot's own text layer: honors
-    /// [`RadarChart::label_color`] and supplies the tooltip title.
+    /// Plain text drawn by the plot in [`RadarChart::label_color`]. The text
+    /// also serves as the tooltip title.
     Text(SharedString),
     /// A custom element, measured at its natural size and anchored like a text
     /// label. [`RadarChart::label_color`] does not apply, and it supplies no
@@ -70,9 +70,9 @@ impl From<AnyElement> for RadarLabel {
 
 /// A radar (spider) chart.
 ///
-/// Each datum is one dimension (a spoke), placed clockwise around the center
-/// starting at 12 o'clock. Add one series per [`RadarChart::value`] call; each
-/// series is drawn as a closed polygon connecting its values on every spoke.
+/// Each datum represents a dimension on one spoke. Spokes run clockwise from 12
+/// o'clock. Each call to [`RadarChart::value`] adds a series drawn as a closed
+/// polygon connecting the values on all spokes.
 #[derive(IntoPlot)]
 pub struct RadarChart<T, Y>
 where
@@ -86,9 +86,9 @@ where
     names: Vec<SharedString>,
     tooltip_content: TooltipContent<T>,
     label: Option<Rc<dyn Fn(&T) -> RadarLabel + 'static>>,
-    /// The text of each dimension's label, resolved once per frame in `prepaint`;
-    /// element labels leave `None`. Read by `paint` (to draw them) and `tooltip`
-    /// (as the title), so the label closure runs once per dimension per frame.
+    /// The text of each dimension label or `None` for element labels.
+    /// `prepaint` calls the label closure once per dimension per frame. `paint`
+    /// draws the result and `tooltip` uses it as the title.
     label_texts: Vec<Option<SharedString>>,
     label_color: Option<Hsla>,
     label_gap: f32,
@@ -133,12 +133,10 @@ where
         }
     }
 
-    /// Name this chart's [`ElementId`], replacing the default taken from the
-    /// construction site.
+    /// Sets the chart's [`ElementId`] instead of deriving it from the call site.
     ///
-    /// Pass one where a single construction site renders several of these
-    /// charts as siblings: they share the default id, and with it one hover
-    /// state and one path cache. The id must be unique among those siblings.
+    /// Give sibling charts created at the same call site unique IDs. Otherwise
+    /// they share the default ID, hover state, and path cache.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -146,31 +144,32 @@ where
 
     /// Turn this chart's interactive layer on or off. On by default.
     ///
-    /// The layer is the hitbox under the cursor and what it drives: a dot per
-    /// series marks the hovered dimension, and a tooltip shows a row each. Turn
-    /// it off for a chart that only decorates, or one an element above it wants
-    /// the cursor for: without a hitbox it neither answers the mouse nor takes
-    /// the hover from what sits over it.
+    /// One dot per series marks the hovered dimension. The tooltip shows one
+    /// row per series.
+    ///
+    /// Disable this layer for decorative charts or when an element above the
+    /// chart needs the pointer. This removes the hitbox so the chart ignores
+    /// the mouse and leaves hover to the element above it.
     pub fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
         self
     }
 
-    /// Draw the data in the first time this chart is painted. On by default.
+    /// Animates the data on first paint. Enabled by default.
     ///
-    /// The theme sets how long it takes, and the system's reduced-motion
-    /// setting skips it. Turn it off for a chart that is painted again and
-    /// again as it scrolls in and out of view, such as one in each row of a
-    /// long list, where it would draw in every time.
+    /// The theme sets the animation duration. The system's reduced-motion
+    /// setting skips the animation. Consider disabling it for charts in long
+    /// lists. Otherwise the animation starts again each time a chart scrolls
+    /// back into view.
     pub fn appear(mut self, appear: bool) -> Self {
         self.appear.set_enabled(appear);
         self
     }
 
-    /// Draw the data in again whenever `key` changes, such as the symbol or
-    /// period a chart shows.
+    /// Replays the animation when `key` changes. For example, use the symbol or
+    /// period shown in the chart as the key.
     ///
-    /// Without one the data draws in once, and later data paints in place.
+    /// Without a key, only the initial data animates. Later data appears in place.
     pub fn appear_key(mut self, key: impl Hash) -> Self {
         self.appear.set_key(key);
         self
@@ -191,10 +190,10 @@ where
         self
     }
 
-    /// Set the text of each tooltip row's value; the raw number by default.
+    /// Formats the value in each tooltip row. Defaults to the raw number.
     ///
-    /// The closure receives the datum, the row's index (the series' index in the order `value`
-    /// added them) and the value the row reads.
+    /// The closure receives the datum, the row index, and the numeric value for that row. The index
+    /// follows the order in which you added series with `value`.
     pub fn tooltip_value(
         mut self,
         value: impl Fn(&T, usize, f64) -> SharedString + 'static,
@@ -203,8 +202,9 @@ where
         self
     }
 
-    /// Color each tooltip row's value, such as green or red by its sign; the
-    /// tooltip's text color by default.
+    /// Sets the color of the value in each tooltip row. For example, use green
+    /// for positive values and red for negative ones. Defaults to the tooltip
+    /// text color.
     ///
     /// The closure receives the same arguments as
     /// [`tooltip_value`](Self::tooltip_value).
@@ -216,12 +216,13 @@ where
         self
     }
 
-    /// Draw the tooltip box's content for a datum yourself, in place of the
-    /// title and rows, for a layout they cannot express such as a table.
+    /// Sets custom tooltip content for each datum. Use it to replace the
+    /// standard title and rows with another layout, for example a table.
     ///
-    /// The dots and where the box sits stay the chart's, and
-    /// [`tooltip_title`](Self::tooltip_title), [`tooltip_value`](Self::tooltip_value)
-    /// and [`tooltip_value_color`](Self::tooltip_value_color) no longer apply.
+    /// The chart still draws the dots and positions the tooltip. Custom content
+    /// ignores [`tooltip_title`](Self::tooltip_title),
+    /// [`tooltip_value`](Self::tooltip_value), and
+    /// [`tooltip_value_color`](Self::tooltip_value_color).
     pub fn tooltip_content<E>(
         mut self,
         content: impl Fn(&T, &mut Window, &mut App) -> E + 'static,
@@ -260,8 +261,8 @@ where
 
     /// Set the label for each dimension, shown outside the outer ring.
     ///
-    /// Return a string for a plain text label, or `element.into_any_element()`
-    /// for a custom one; see [`RadarLabel`] for how the two differ.
+    /// Return a string for a plain text label or `element.into_any_element()`
+    /// for a custom one. See [`RadarLabel`] for the differences.
     ///
     /// ```ignore
     /// RadarChart::new(data).label(|d| d.month.clone())
@@ -284,7 +285,8 @@ where
 
     /// Set the text label color (defaults to `cx.theme().muted_foreground`).
     ///
-    /// Element labels style themselves; this does not apply to them.
+    /// This setting does not affect element labels. They supply their own
+    /// styles.
     pub fn label_color(mut self, color: impl Into<Hsla>) -> Self {
         self.label_color = Some(color.into());
         self
@@ -371,9 +373,10 @@ where
     /// Where the label of dimension `ix` attaches, in bounds-relative coordinates,
     /// plus the outward radial direction at that dimension (a unit vector).
     ///
-    /// The anchor sits on the label ring at the dimension's angle; callers offset
-    /// their own box from it along `direction`. Shared by `prepaint` and `paint`
-    /// so element and text labels land in the same place.
+    /// Place the anchor on the label ring at the dimension's angle. Callers
+    /// offset their boxes from it along `direction`. Sharing this calculation
+    /// between `prepaint` and `paint` keeps element and text labels in the same
+    /// place.
     fn label_anchor(
         &self,
         ix: usize,
@@ -445,7 +448,7 @@ where
     ) -> Vec<AnyElement> {
         self.label_texts.clear();
 
-        // Same guard as `paint`: without a series nothing is drawn at all.
+        // Skip layout if `paint` has no series to draw.
         let n = self.data.len();
         if n == 0 || self.values.is_empty() {
             return vec![];
@@ -558,8 +561,8 @@ where
             line.paint(&bounds, window);
         }
 
-        // Draw the text labels outside the outer ring; `prepaint` resolved them and
-        // already placed the element ones.
+        // Draw the text labels outside the outer ring. `prepaint` resolved the
+        // labels and positioned the ones that are elements.
         let label_color = self.label_color.unwrap_or(cx.theme().muted_foreground);
         let labels = self
             .label_texts
@@ -655,8 +658,8 @@ where
 
         let dot_stroke = cx.theme().background;
 
-        // No crosshair: a radar has no cartesian axis to snap to; the dots mark
-        // the hovered dimension's vertices instead.
+        // A radar chart has no Cartesian axis for a crosshair to follow. Use
+        // dots to mark the vertices of the dimension under the cursor.
         let tooltip =
             Tooltip::new(cursor, bounds.size)
                 .gap(px(8.))
@@ -672,9 +675,9 @@ where
         let tooltip = self.tooltip_content.apply(
             tooltip,
             d,
-            // Filled by `prepaint`, which runs first; element labels leave no title.
+            // `prepaint` records the text labels. Element labels have no title.
             || self.label_texts.get(state.index).cloned().flatten(),
-            // One row per series: swatch + label + value.
+            // Each series gets a row with a swatch, a label, and a value.
             || {
                 self.values
                     .iter()
@@ -756,8 +759,8 @@ mod tests {
         assert_eq!(values, (80., 60.));
     }
 
-    /// Every string form the `label` closure may return lands on the text path,
-    /// which is what keeps `label_color` and the tooltip title working.
+    /// Checks that all string types returned by `label` produce text labels.
+    /// Both `label_color` and the tooltip title depend on that.
     #[test]
     fn test_radar_label_from_text() {
         let labels = [
@@ -792,7 +795,7 @@ mod tests {
         let chart: RadarChart<Item, f64> = RadarChart::new(data).value(|d| d.a);
         let bounds = gpui::Bounds::new(point(px(0.), px(0.)), gpui::size(px(200.), px(200.)));
 
-        // The four spokes point at 12, 3, 6 and 9 o'clock.
+        // The four spokes point at 12, 3, 6, and 9 o'clock.
         assert_eq!(
             chart.hovered_index(point(px(100.), px(30.)), bounds),
             Some(0)

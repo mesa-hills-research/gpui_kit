@@ -19,8 +19,8 @@ const MAX_MENU_WIDTH: Pixels = px(320.);
 /// The menu a textarea offers its suggestions in, styled like the editor's
 /// completion menu. `None` while the menu is closed.
 ///
-/// Base owns the menu's behavior and placement; this gives it the popover
-/// surface and, unless the application renders them itself, the rows.
+/// `gpui_base` handles behavior and placement. This component draws the popover
+/// and its rows unless the application draws the rows itself.
 pub(crate) fn suggestion_menu(
     state: &Entity<TextareaState>,
     render_item: Option<SuggestionItemRenderer>,
@@ -46,13 +46,13 @@ pub(crate) fn suggestion_menu(
     )
 }
 
-/// A suggestion as the menu shows it by default: its label, with what was
-/// typed of it highlighted, and its detail after it.
+/// Render the default suggestion row. Highlight the typed part of the label and
+/// show the detail after it.
 fn render_suggestion(item: &SuggestionItemContext, _: &mut Window, cx: &App) -> impl IntoElement {
     let suggestion = item.suggestion();
     let label = suggestion.label().clone();
-    // What was typed is highlighted when the label starts with it, ignoring
-    // case: "hel" in "Hello".
+    // Highlight a matching prefix without regard to case, like "hel" in
+    // "Hello".
     let query = item.query();
     let matched = label
         .get(..query.len())

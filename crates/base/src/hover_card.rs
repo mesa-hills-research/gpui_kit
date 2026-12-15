@@ -178,9 +178,8 @@ impl HoverCardState {
 
         self.open = open;
         cx.notify();
-        // The change is announced from here rather than from the element,
-        // because the delay timers outlive the `HoverCard` that carried the
-        // handler: by the time the state flips, that element is long gone.
+        // Announce the change here. By the time a delay timer fires, the
+        // `HoverCard` element that carried the handler is gone.
         if let Some(on_open_change) = self.on_open_change.clone() {
             on_open_change(&open, window, cx);
         }

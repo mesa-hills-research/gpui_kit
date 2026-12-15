@@ -203,8 +203,8 @@ impl InputBaseState<EditorMode> {
     }
 }
 
-/// These read the editor's own state; they sit here rather than on the element
-/// because the element has nothing to do with the answer.
+/// These queries belong to the editor because they depend only on editor state,
+/// not on the element.
 impl InputBaseState<EditorMode> {
     /// The range highlighted while Cmd-hovering a symbol, with its style.
     pub(crate) fn hover_definition_style(&self) -> Option<(Range<usize>, HighlightStyle)> {

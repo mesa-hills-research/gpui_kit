@@ -165,7 +165,7 @@ where
         let state = SearchableListState::new(
             delegate,
             selected_indices,
-            // on_confirm — commit the selection
+            // Commit the confirmed selection.
             move |selected_index, _secondary, window, cx| {
                 cx.defer_in(window, {
                     let weak_confirm = weak_confirm.clone();
@@ -188,8 +188,8 @@ where
                             changes
                         };
 
-                        // on_will_change is called directly — entity-handle access would
-                        // re-enter the ListState lock that defer_in holds for this callback.
+                        // Call `on_will_change` directly. An entity handle would reenter the
+                        // `ListState` lock that `defer_in` holds for this callback.
                         list_state
                             .delegate_mut()
                             .delegate
@@ -209,11 +209,10 @@ where
                             (this.state.selection.clone(), final_value)
                         });
 
-                        // Clear the query through list_state directly — an entity-handle
-                        // update here would re-enter the ListState lock held above.
-                        // The committed index pointed into the filtered view, so resolve
-                        // the confirmed value in the restored full list; otherwise the
-                        // cursor and the mark would disagree on the next open.
+                        // Clear the query directly through `list_state` to avoid reentering the
+                        // `ListState` lock. The committed index referred to the filtered list. Look
+                        // up the value again in the full list so the cursor and check mark agree
+                        // next time the list opens.
                         if let Ok((mut new_selection, final_value)) = confirmed {
                             if !list_state.query_input.read(cx).value().is_empty() {
                                 list_state.set_query("", window, cx);
@@ -246,7 +245,8 @@ where
                     }
                 });
             },
-            // on_cancel — clear the query, restore cursor to committed index, close
+            // On cancellation, clear the query, restore the committed cursor
+            // position, and close.
             move |_final_selected_index, window, cx| {
                 cx.defer_in(window, {
                     let weak_cancel = weak_cancel.clone();
@@ -661,13 +661,13 @@ where
         self
     }
 
-    /// Set the width of the dropdown menu, default: `Length::Auto`.
+    /// Sets the dropdown width. Defaults to `Length::Auto`.
     pub fn menu_width(mut self, width: impl Into<Length>) -> Self {
         self.options.menu_width = width.into();
         self
     }
 
-    /// Set the max height of the dropdown menu, default: 20rem.
+    /// Sets the maximum dropdown height. Defaults to 20rem.
     pub fn menu_max_h(mut self, max_h: impl Into<Length>) -> Self {
         self.options.menu_max_h = max_h.into();
         self
@@ -696,7 +696,8 @@ where
 
     /// Set a label prefix shown before the selected title in the trigger.
     ///
-    /// e.g. `title_prefix("Country: ")` → "Country: United States"
+    /// For example, `title_prefix("Country: ")` displays "Country: United
+    /// States".
     pub fn title_prefix(mut self, prefix: impl Into<SharedString>) -> Self {
         self.options.title_prefix = Some(prefix.into());
         self

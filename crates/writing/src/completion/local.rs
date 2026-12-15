@@ -1,19 +1,19 @@
-//! The words of the open document, kept up to date edit by edit.
+//! Tracks the words in the open document after each edit.
 //!
-//! In code they are all the suggestions draw on. In prose they add the
-//! document's own words to the shared vocabulary, such as names in a pasted
-//! email. A word's count there is its occurrences in the document that the
-//! vocabulary can't already hold: occurrences this document taught it don't
-//! count, and neither do occurrences the document opened with, up to the
-//! vocabulary's own count of the word, since an earlier session may have
-//! learned them. That way no text counts twice.
+//! In code, suggestions use only the document's words. In prose, they also use
+//! the shared vocabulary. The document can supply words missing from that
+//! vocabulary, like names in a pasted email.
 //!
-//! Learnable words and their runs never cross a sentence terminator, a
-//! line break included, so the counts of a document are the sum of its
-//! sentences' counts. An edit takes back the counts of the sentences it
-//! touches, as they were, and adds them as they are, so a key typed into a
-//! long paragraph recounts one sentence rather than the paragraph. The word
-//! at the caret, being typed, isn't counted.
+//! To avoid double counting, exclude occurrences this document taught the
+//! shared vocabulary. Also exclude occurrences present when the document
+//! opened, up to the vocabulary's count of the word. An earlier session may
+//! have learned them.
+//!
+//! Neither a learnable word nor a run of words crosses a sentence terminator,
+//! including a line break. The document's counts are therefore the sum of its
+//! sentence counts. For each sentence an edit touches, subtract the old counts
+//! and add the new ones. A keystroke in a long paragraph then recounts just one
+//! sentence. Exclude the word being typed at the caret.
 
 use super::vocabulary::{Counts, fold};
 use super::{
@@ -23,8 +23,8 @@ use gpui_base::input::Rope;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-/// What a document added to the shared vocabulary, or opened with: folded
-/// words with counts.
+/// Counts of folded words the document taught the shared vocabulary or
+/// contained when it opened.
 pub(crate) type WordTally = HashMap<Box<str>, u32>;
 
 /// How many occurrences of a folded word the shared vocabulary may hold
@@ -133,7 +133,7 @@ pub(crate) struct LocalIndex {
     extra_total: u64,
     /// The text counted, once it is.
     text: Option<Rope>,
-    /// Where the caret was, whose word isn't counted.
+    /// Previous caret position. The counts exclude the word at this position.
     caret: Option<usize>,
 }
 
@@ -172,8 +172,8 @@ impl LocalIndex {
         self.install(count(text, caret), text.clone(), caret, held);
     }
 
-    /// Takes `counts`, which [`count`] made of `text` with `caret`, perhaps
-    /// on another thread.
+    /// Install the `counts` that [`count`] computed for `text` and `caret`,
+    /// possibly on another thread.
     pub fn install(&mut self, counts: Counts, text: Rope, caret: Option<usize>, held: Held) {
         self.counts = counts;
         self.text = Some(text);
@@ -199,9 +199,8 @@ impl LocalIndex {
         *self = Self::new();
     }
 
-    /// Follows an edit of the counted text: `range` of it replaced by
-    /// `new_text`. The word at the caret counts from then until the next
-    /// [`Self::move_caret`].
+    /// Update the counts after replacing `range` with `new_text`. Include the
+    /// word at the caret until the next [`Self::move_caret`].
     pub fn edit(&mut self, range: Range<usize>, new_text: &str, held: Held) {
         let Some(mut text) = self.text.take() else {
             return;
@@ -342,9 +341,9 @@ mod tests {
         }
     }
 
-    /// After many edits that add and take away words, sentence terminators
-    /// and line breaks, on long lines of several sentences, with the caret
-    /// moving between them, the counts are those of the text counted afresh.
+    /// Compares incremental word counts with a full recount after many edits.
+    /// Move the caret between long lines of several sentences each. Add and
+    /// remove words, sentence terminators, and line breaks.
     #[test]
     fn edits_across_sentences_keep_the_counts_of_the_text() {
         let sentence = "Ferns grow slowly in shade. Mosses spread fast! Lichens wait? ";
@@ -394,8 +393,7 @@ mod tests {
         }
     }
 
-    /// A key typed into a long line of many sentences recounts the words
-    /// of its own sentence, not the line's.
+    /// Checks that typing on a long line recounts only the edited sentence.
     #[test]
     fn a_key_recounts_its_sentence_alone() {
         let words: Vec<String> = (0..300).map(|n| format!("word{n}x")).collect();

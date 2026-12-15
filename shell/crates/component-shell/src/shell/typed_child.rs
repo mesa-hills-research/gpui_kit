@@ -1,11 +1,9 @@
-//! Handing a typed native value from a child materializer to its parent.
+//! Passes a typed child value to its native parent.
 //!
-//! The shell materializes a child into an erased [`gpui::AnyElement`], but a
-//! native parent such as `Menu`, `Settings`, or `Table` needs the concrete Rust
-//! value its builder takes, not an element. [`Carrier`] is the one element type
-//! that carries such a value through that erasure, and [`take`] is the only way
-//! back out. Every family that needs typed children shares this, so the
-//! contract — and the message a mismatch produces — is written once.
+//! The shell materializes children as [`gpui::AnyElement`], but builders for
+//! `Menu`, `Settings`, and `Table` need concrete Rust values. [`Carrier`] wraps a
+//! value in an element. The parent retrieves it with [`take`]. Using the same
+//! helper keeps type errors consistent across component families.
 
 use gpui_shell::{
     anyhow, gpui,
@@ -15,7 +13,7 @@ use gpui_shell::{
     },
 };
 
-/// An element that renders nothing and exists to carry `T` to its parent.
+/// An invisible element that carries a value of type `T` to its parent.
 pub(super) struct Carrier<T: 'static>(Option<T>);
 
 impl<T: 'static> Carrier<T> {
@@ -82,10 +80,8 @@ impl<T: 'static> Element for Carrier<T> {
     }
 }
 
-/// Takes the typed value a child carried, exactly once.
-///
-/// `name` names the child the parent expected, so a script that nests the
-/// wrong component reads which one was wrong rather than a downcast failure.
+/// Takes the value from a typed child exactly once. Use `name` to identify the
+/// expected child in errors about a wrong type or a second attempt to take it.
 pub(super) fn take<T: 'static>(element: &mut gpui::AnyElement, name: &str) -> anyhow::Result<T> {
     element
         .downcast_mut::<Carrier<T>>()

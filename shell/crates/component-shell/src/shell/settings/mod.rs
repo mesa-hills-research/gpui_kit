@@ -1,7 +1,7 @@
-//! Native typed settings hierarchy.
+//! Bindings for native settings pages, groups, and items.
 //!
-//! Value fields and reset callbacks are deferred: native getters accept only
-//! `&App`, while shell callbacks currently require live `Window` + `App` authority.
+//! The adapter omits value fields and reset callbacks. Native getters receive
+//! only `&App`, but shell callbacks need both a live window and the app.
 
 use super::support::{Empty, bool_method, reject_style, require_child};
 

@@ -18,7 +18,8 @@ links = "gpui-kit-default-icons"
 name = "gpui_kit_assets"
 
 [features]
-# Work Sans and JetBrains Mono, embedded as variable fonts: `gpui_kit::assets::fonts`.
+# Embeds Work Sans and JetBrains Mono as variable fonts in
+# `gpui_kit::assets::fonts`.
 fonts = []
 
 [dependencies]

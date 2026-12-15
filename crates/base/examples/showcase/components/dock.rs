@@ -16,9 +16,8 @@ const DROP_TARGET: u32 = 0x2563eb33;
 const TAB_BAR_HEIGHT: gpui::Pixels = px(26.);
 const RESIZE_STRIP: gpui::Pixels = px(4.);
 
-/// One dockable view. Its only obligation to base is a stable name; the title
-/// and body are this example's own, and reach the skin through a downcast of
-/// the handle base was given.
+/// A dockable view. Base requires only a stable name. The skin downcasts the
+/// handle passed to Base to get this example's title and body.
 struct ShowcasePanel {
     name: &'static str,
     title: SharedString,
@@ -121,8 +120,8 @@ struct ShowcaseDockSkin {
 }
 
 impl ShowcaseDockSkin {
-    /// The strip on a dock's inner edge that resizes it: a wide hit area with
-    /// a hairline inside, so the edge reads as a line rather than a bar.
+    /// Resize strip on the inner edge of a dock. A hairline marks the edge
+    /// within a wider hit area.
     fn render_resize_strip(&self, dock: &DockContext) -> impl IntoElement {
         let placement = dock.placement();
         let dock = dock.clone();
@@ -212,7 +211,7 @@ impl DockAreaRenderer for ShowcaseDockSkin {
             .overflow_hidden()
     }
 
-    /// Only the paint: base keeps the hit area, the cursor and the drag.
+    /// Override only the paint. Base handles the hit area, cursor, and drag.
     fn render_split_handle(
         &self,
         handle: &ResizeHandleContext,
@@ -241,7 +240,7 @@ impl DockAreaRenderer for ShowcaseDockSkin {
         _: &mut Window,
         _: &mut App,
     ) -> AnyElement {
-        // A closed dock takes no space; the toolbar is what brings it back.
+        // A closed dock takes no space. Reopen it from the toolbar.
         if !dock.is_open() {
             return div().into_any_element();
         }
@@ -303,8 +302,8 @@ impl TabGroupRenderer for ShowcaseDockSkin {
                     .panels()
                     .iter()
                     .enumerate()
-                    // A hidden panel keeps its place in the tree and its tab
-                    // slot; it is the skin that leaves it undrawn.
+                    // Hidden panels keep their positions in the tree and their
+                    // tab slots. The skin skips drawing them.
                     .filter(|(_, panel)| panel.visible(cx))
                     .map(|(ix, panel)| {
                         let selected = ix == group.active_ix();
@@ -341,7 +340,7 @@ impl TabGroupRenderer for ShowcaseDockSkin {
             .into_any_element()
     }
 
-    /// Base resolves where a drop would land; painting it is all that is left.
+    /// Base computes the drop target. The skin only paints it.
     fn render_drop_indicator(
         &self,
         indicator: DropIndicator,
@@ -362,8 +361,8 @@ impl TabGroupRenderer for ShowcaseDockSkin {
     }
 }
 
-/// Build the area once, at showcase construction: a `DockArea` is an entity,
-/// and rebuilding it every frame would discard the layout the viewer arranged.
+/// Create the `DockArea` entity once when building the showcase. Recreating it
+/// every frame would discard the user's layout.
 pub(in super::super) fn build_dock(window: &mut Window, cx: &mut App) -> Entity<DockArea> {
     let explorer = ShowcasePanel::new(
         "Explorer",

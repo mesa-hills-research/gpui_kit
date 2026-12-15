@@ -1,25 +1,23 @@
-//! The smooth caret: the caret glides along its row to where it moves instead
-//! of jumping there, and the text typed at it is uncovered as it passes.
+//! The smooth caret glides along a row and reveals typed text as it passes.
 //!
-//! Only drawing is animated. The text, the selection, the undo history and
-//! everything that reads them change at once, and the frame draws the
-//! difference between where the caret is and where it is shown:
+//! Only drawing is animated. The text, selection, and undo history change
+//! immediately for all readers. To draw the caret between positions, the
+//! renderer tracks each movement:
 //!
-//! - The handlers of the movements that glide (typing, Backspace, the arrow
-//!   keys and the word motions of each keybinding scheme) run inside
-//!   [`InputBaseState::caret_motion`], which records the caret before and
-//!   after them and the edits they made, as a [`Step`].
-//! - The next frame's prepaint turns the steps since the frame before into one
-//!   [`Change`]. A change no recorded step explains, such as a click, a paste
-//!   or an undo, puts the caret where it is at once and ends a glide in
-//!   progress. So does a change of row: the caret never slides between rows.
-//! - The glide is a critically damped spring along the row ([`Glide`]). A
-//!   movement made before it arrives aims it at the new place and keeps its
-//!   position and velocity.
-//! - A [`CaretPlan`] says how the frame draws the caret's row: the caret's x,
-//!   where the text before it stops (typed text the caret has not reached is
-//!   not drawn), where the text after it starts (it follows the caret), and the
-//!   glyphs Backspace deleted that the caret has not yet passed back over.
+//! - [`InputBaseState::caret_motion`] wraps the handlers for typing, Backspace,
+//!   arrow keys, and each keybinding scheme's word motions. It records the edits
+//!   and the caret's initial and final positions in a [`Step`].
+//! - During prepaint, the next frame combines the steps since the previous
+//!   frame into one [`Change`]. A change without a corresponding step (a click,
+//!   paste, or undo) ends any glide and moves the caret immediately. Moving to
+//!   another row does the same.
+//! - A critically damped spring ([`Glide`]) moves the caret along the row. If
+//!   the target changes mid-glide, the spring keeps its current position and
+//!   velocity.
+//! - A [`CaretPlan`] gives the caret's x coordinate and the bounds of the text
+//!   on either side. The text after the caret follows it. Typed characters stay
+//!   hidden and glyphs deleted by Backspace stay visible until the caret passes
+//!   them.
 
 use std::{ops::Range, rc::Rc, time::Duration};
 
@@ -38,13 +36,12 @@ pub(crate) struct AppSmoothCaret(bool);
 
 impl Global for AppSmoothCaret {}
 
-/// Turn the smooth caret on or off in every input, textarea and code editor
-/// that doesn't choose for itself with `smooth_caret` or `set_smooth_caret`.
+/// Enables or disables the smooth caret for every input, textarea, and code
+/// editor without its own `smooth_caret` or `set_smooth_caret` setting.
 ///
-/// This reaches the fields that other components build for themselves, such
-/// as the search field of Settings, a number input or the filter of a
-/// searchable Select, which an application can't reach one by one. Fields
-/// already on screen follow at once, so a setting can call this whenever it
+/// This includes fields the application can't configure individually, like the
+/// Settings search field, a number input, or a searchable Select's filter.
+/// Visible fields update immediately, so you can call this whenever a setting
 /// changes.
 ///
 /// ```ignore
@@ -57,8 +54,8 @@ pub fn set_app_smooth_caret(enabled: bool, cx: &mut App) {
     }
 }
 
-/// What [`set_app_smooth_caret`] chose, or `None` when the application chose
-/// nothing.
+/// Returns the value set by [`set_app_smooth_caret`] or `None` if the
+/// application hasn't set one.
 pub fn app_smooth_caret(cx: &App) -> Option<bool> {
     cx.try_global::<AppSmoothCaret>().map(|caret| caret.0)
 }
@@ -76,20 +73,19 @@ pub(crate) const WORD_DURATION: Duration = Duration::from_millis(120);
 const TYPING_DURATION: Duration = Duration::from_millis(100);
 /// The most movements kept for the next frame.
 const MAX_STEPS: usize = 64;
-/// How far behind its target the caret falls before its glide is hurried, at
-/// least: the cap is this or two of the characters being typed, whichever is
-/// wider. A glide further behind than the cap is hurried, so it catches up.
-/// Hurrying sooner would stiffen the spring on most keystrokes of a fast
-/// burst, and the caret would lurch with the rhythm of the keys.
+/// The caret speeds up when its lag exceeds twice the distance of the movement
+/// or this minimum, whichever is larger. When typing a single character the
+/// limit is at least two character widths. A smaller threshold would stiffen
+/// the spring on most keystrokes during fast typing and make the caret lurch
+/// with each key.
 const MIN_LAG_CAP: f32 = 24.;
 
 /// How the caret moves when the smooth caret is on.
 ///
-/// The defaults glide the caret to a typed character in 100 ms, glide it back
-/// over a character Backspace deletes in the same time, and glide it along
-/// with the arrow keys and the word motions. Every other movement is instant:
-/// up and down, Home and End, a click, a paste, an undo, and any move to
-/// another row.
+/// By default, typing or deleting a character with Backspace moves the caret
+/// over that character in 100 ms. The caret also glides along the row for arrow
+/// keys and word motions. All other movements are instant, including Up, Down,
+/// Home, End, clicks, pastes, undo, and any change of row.
 ///
 /// ```
 /// use std::time::Duration;
@@ -185,8 +181,8 @@ impl CaretMotion {
 pub(crate) struct CaretStamp {
     pub(crate) revision: u64,
     pub(crate) caret: usize,
-    /// One caret, nothing selected and no input-method composition: the only
-    /// state a glide starts from or ends in.
+    /// A glide can start or end only with a single caret, an empty selection,
+    /// and no input method composition.
     pub(crate) simple: bool,
     pub(crate) text_len: usize,
 }
@@ -197,8 +193,8 @@ pub(crate) struct Step {
     motion: CaretMotion,
     before: CaretStamp,
     after: CaretStamp,
-    /// The edits the movement made: a range of the text before the edit, and
-    /// the length of the text put there.
+    /// Each edit records the range in the original text and the length of its
+    /// replacement.
     edits: Vec<(Range<usize>, usize)>,
 }
 
@@ -207,7 +203,7 @@ pub(crate) struct Step {
 pub(crate) enum Change {
     /// Nothing.
     None,
-    /// Anything that does not glide: the caret is drawn where it is.
+    /// Draw the caret at its current position without animating it.
     Instant,
     /// Text was typed at `at`, and the caret is now at `caret`.
     Insert { at: usize, caret: usize },
@@ -316,8 +312,8 @@ pub(crate) fn classify(drawn: CaretStamp, current: CaretStamp, steps: &[Step]) -
     change
 }
 
-/// One stretch of a glide: a critically damped spring along the row, from
-/// the moment it was last aimed at a target.
+/// One segment of a glide along a row. The critically damped spring starts when
+/// the target was last set.
 ///
 /// The position is in closed form, so a frame samples it at any time and the
 /// frame rate only decides how many samples are drawn.
@@ -353,9 +349,9 @@ fn hurried(duration: Duration, distance: f64, cap: f64) -> f64 {
 }
 
 impl Glide {
-    /// A glide from rest at `from` to `target`, easing out: fastest at the
-    /// start, slowing to a stop. `None` when the two are already within
-    /// [`SETTLED`].
+    /// Start a glide from rest at `from` to `target`. The caret moves fastest
+    /// at the start and slows to a stop. Return `None` if the two positions are
+    /// already within [`SETTLED`].
     pub(crate) fn from_rest(
         now: Instant,
         from: f32,
@@ -424,8 +420,9 @@ fn settling_omega(offset: f64, velocity: f64, duration: f64) -> f64 {
         1e-3
     };
     let remaining = |omega: f64| {
-        // The offset grows while the caret still moves away, and shrinks
-        // from its peak on: the furthest it is after `duration`.
+        // The distance grows until the caret turns back, then shrinks. Sample
+        // at the later of the peak and `duration` to find the largest remaining
+        // offset.
         let b = velocity + omega * offset;
         let peak = if b != 0. { velocity / (omega * b) } else { 0. };
         let (offset, _) = spring(offset, velocity, omega, duration.max(peak));
@@ -451,8 +448,8 @@ fn settling_omega(offset: f64, velocity: f64, duration: f64) -> f64 {
     high
 }
 
-/// A visual row of a visible line: the line, which of its wrapped rows, and
-/// the byte the row starts at within the line.
+/// A visible line, its wrapped row index, and the row's starting byte within
+/// the line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RowKey {
     pub(crate) buffer_line: usize,
@@ -558,8 +555,8 @@ impl RowSpot {
     }
 }
 
-/// Whether `c` is a strongly right-to-left letter: Hebrew, Arabic and the
-/// other scripts written right to left.
+/// Whether `c` is a strongly right-to-left letter in Hebrew, Arabic, or another
+/// right-to-left script.
 fn is_right_to_left(c: char) -> bool {
     matches!(
         c,
@@ -571,8 +568,8 @@ fn is_right_to_left(c: char) -> bool {
     )
 }
 
-/// Deleted text still drawn while the caret passes back over it: glyphs of a
-/// row as an earlier frame laid it out.
+/// Glyphs from an earlier layout keep deleted text visible as the caret moves
+/// back over it.
 #[derive(Clone)]
 struct Ghost {
     lines: Rc<Vec<LineLayout>>,
@@ -605,7 +602,7 @@ struct Drawn {
     x: Pixels,
 }
 
-/// The smooth caret of one input: its options and the glide in progress.
+/// Settings and active caret animation for one input.
 #[derive(Default)]
 pub(crate) struct SmoothCaret {
     /// Whether the caret glides, by the input's own choice or else the
@@ -672,29 +669,28 @@ pub(crate) struct CaretPlan {
     pub(crate) caret_x: Pixels,
     /// Where the caret is going.
     pub(crate) target_x: Pixels,
-    /// The text before the caret is drawn up to here and no further: typed
-    /// text from here on is hidden until the caret reaches it.
+    /// Draw text before the caret up to this point. Keep later typed text
+    /// hidden until the caret reaches it.
     pub(crate) head_end: Pixels,
     /// The text after the caret is drawn from here on.
     pub(crate) tail_start: Pixels,
-    /// How far the text after the caret is moved from where it is laid out:
-    /// left by the typed text still hidden, right by the deleted text still
-    /// shown.
+    /// Shift text after the caret to the left by the width of hidden typed text
+    /// or to the right by the width of deleted text still visible.
     pub(crate) tail_shift: Pixels,
     /// Deleted glyphs still drawn.
     pub(crate) ghosts: Vec<GhostPlan>,
 }
 
 impl CaretPlan {
-    /// Whether the row is drawn in parts: something on it is hidden or
-    /// moved. A glide made with the arrow keys moves only the caret.
+    /// Draw the row in parts when some text is hidden or shifted. Arrow keys
+    /// move only the caret.
     pub(crate) fn splits_row(&self) -> bool {
         self.head_end < self.target_x || self.tail_shift != px(0.) || !self.ghosts.is_empty()
     }
 }
 
-/// Deleted glyphs to draw: a row of an earlier frame's layout, moved by
-/// `shift` and shown only across `visible`.
+/// Deleted glyphs from an earlier frame. Translate the row by `shift` and draw
+/// only the part within `visible`.
 #[derive(Clone)]
 pub(crate) struct GhostPlan {
     pub(crate) lines: Rc<Vec<LineLayout>>,
@@ -751,9 +747,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         let result = f(self);
         let edits = self.smooth_caret.recording.take().unwrap_or_default();
         let after = self.caret_stamp();
-        // Movements no frame drew, such as in an input that is not on
-        // screen, are not kept for long: the next frame moves the caret at
-        // once.
+        // If the input stays off screen, pending movements expire. The next
+        // frame places the caret immediately instead of replaying them.
         if self.smooth_caret.steps.len() >= MAX_STEPS {
             self.smooth_caret.steps.clear();
             self.smooth_caret.drawn = None;
@@ -867,8 +862,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
     }
 
-    /// The glide after `change`: the one in progress aimed anew, a new one,
-    /// or none.
+    /// After `change`, retarget the current glide, start a new one, or leave
+    /// the caret unanimated.
     fn apply_caret_change(
         &mut self,
         change: Change,
@@ -889,8 +884,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             .drawn
             .filter(|drawn| drawn.row == spot.key);
         let target = target_x.as_f32();
-        // How far behind the caret falls before it is hurried: two of the
-        // characters this movement crossed, or the minimum.
+        // Allow up to twice the width of the movement, subject to a minimum.
         let lag_cap = |width: f32| MIN_LAG_CAP.max(2. * width.abs());
 
         // A zero duration moves the caret at once.
@@ -917,9 +911,9 @@ impl<M: InputModeKind> InputBaseState<M> {
                     return None;
                 }
                 let cap = lag_cap((target_x - reveal_from).as_f32());
-                // A glide that is right of where the text went in, such as
-                // one still covering deleted text, ends first: a typed
-                // character is always uncovered from its own left edge.
+                // Always reveal a typed character from its left edge. End any
+                // glide already to the right of the insertion, for example one
+                // covering deleted text.
                 let running = running.filter(|animation| {
                     animation.glide.at(now).0 <= reveal_from.as_f32() + SETTLED
                 });
@@ -986,8 +980,8 @@ impl<M: InputModeKind> InputBaseState<M> {
                 let drawn = drawn?;
                 let cap = lag_cap((target_x - drawn.x).as_f32());
                 match running {
-                    // Text still hidden or deleted text still shown settles
-                    // at once: only typing and Backspace uncover and cover.
+                    // Only typing and Backspace animate the text. Finish
+                    // revealing typed text or hiding deleted text immediately.
                     Some(mut animation) => {
                         animation.glide = animation.glide.retarget(now, target, duration, cap);
                         animation.reveal_from = None;
@@ -1009,11 +1003,10 @@ impl<M: InputModeKind> InputBaseState<M> {
 /// How to draw the caret's row with the caret at `x` in the content, for a
 /// content whose left edge is at window x `text_x`.
 ///
-/// The caret is drawn on a device pixel, and the edges that hide typed text
-/// and deleted text are that same value, so the caret and the reveal never
-/// disagree by a fraction of a pixel. The text after the caret moves with the
-/// glide itself, unrounded, so it moves smoothly and lands where it is laid
-/// out.
+/// Snap the caret and both clipping edges to the same device pixel. Otherwise a
+/// fraction of a pixel could separate the caret from the text it reveals or
+/// hides. Use the unrounded position to move the following text smoothly into
+/// its final position.
 fn caret_plan(animation: &Animation, x: f32, text_x: Pixels, scale_factor: f32) -> CaretPlan {
     let snap = |x: Pixels| px((x.as_f32() * scale_factor).round() / scale_factor);
     let shown = text_x + px(x);

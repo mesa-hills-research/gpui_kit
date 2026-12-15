@@ -38,8 +38,8 @@ const MAX_LABEL_MARGIN_RATIO: f32 = 0.6;
 /// their opacity.
 const HOVER_DIM: f32 = 0.7;
 
-/// The placement of a sankey chart for one bounds size: the graph plus the
-/// label lines and margins it was laid out with.
+/// Layout of the Sankey graph for one bounds size. Includes the label lines and
+/// margins used to place it.
 ///
 /// Placing the graph relaxes the node order over several iterations, and the
 /// label margins need every label measured, so a chart keeps the frame in
@@ -110,8 +110,8 @@ fn block_height(lines: &[SankeyLabel]) -> f32 {
 
 /// A Sankey diagram, layout modeled after [d3-sankey](https://github.com/d3/d3-sankey).
 ///
-/// Links reference nodes by their index in the node list; map string ids to
-/// indices before constructing.
+/// Links refer to nodes by index. Convert string IDs to indices before
+/// constructing the chart.
 #[derive(IntoPlot)]
 pub struct SankeyChart<T: 'static> {
     nodes: Vec<T>,
@@ -141,8 +141,8 @@ pub struct SankeyChart<T: 'static> {
 }
 
 impl<T> SankeyChart<T> {
-    /// Create a chart from nodes and links; links reference nodes by their
-    /// index in `nodes` (map string ids to indices before constructing).
+    /// Creates a chart from nodes and links. Links use indices into `nodes`, so
+    /// convert string IDs to indices first.
     #[track_caller]
     pub fn new<I, L>(nodes: I, links: L) -> Self
     where
@@ -175,12 +175,10 @@ impl<T> SankeyChart<T> {
         }
     }
 
-    /// Name this chart's [`ElementId`], replacing the default taken from the
-    /// construction site.
+    /// Sets the chart's [`ElementId`] instead of deriving it from the call site.
     ///
-    /// Pass one where a single construction site renders several of these
-    /// charts as siblings: they share the default id, and with it one hover
-    /// state and one path cache. The id must be unique among those siblings.
+    /// Give sibling charts created at the same call site unique IDs. Otherwise
+    /// they share the default ID, hover state, and path cache.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -188,31 +186,32 @@ impl<T> SankeyChart<T> {
 
     /// Turn this chart's interactive layer on or off. On by default.
     ///
-    /// The layer is the hitbox under the cursor and what it drives: the hovered
-    /// node's links stand out from the rest, and a tooltip shows its label and
-    /// throughput. Turn it off for a chart that only decorates, or one an element
-    /// above it wants the cursor for: without a hitbox it neither answers the
-    /// mouse nor takes the hover from what sits over it.
+    /// Hovering over a node highlights its links. The tooltip shows the node's
+    /// label and throughput.
+    ///
+    /// Disable this layer for decorative charts or when an element above the
+    /// chart needs the pointer. This removes the hitbox so the chart ignores
+    /// the mouse and leaves hover to the element above it.
     pub fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
         self
     }
 
-    /// Draw the data in the first time this chart is painted. On by default.
+    /// Animates the data on first paint. Enabled by default.
     ///
-    /// The theme sets how long it takes, and the system's reduced-motion
-    /// setting skips it. Turn it off for a chart that is painted again and
-    /// again as it scrolls in and out of view, such as one in each row of a
-    /// long list, where it would draw in every time.
+    /// The theme sets the animation duration. The system's reduced-motion
+    /// setting skips the animation. Consider disabling it for charts in long
+    /// lists. Otherwise the animation starts again each time a chart scrolls
+    /// back into view.
     pub fn appear(mut self, appear: bool) -> Self {
         self.appear.set_enabled(appear);
         self
     }
 
-    /// Draw the data in again whenever `key` changes, such as the symbol or
-    /// period a chart shows.
+    /// Replays the animation when `key` changes. For example, use the symbol or
+    /// period shown in the chart as the key.
     ///
-    /// Without one the data draws in once, and later data paints in place.
+    /// Without a key, only the initial data animates. Later data appears in place.
     pub fn appear_key(mut self, key: impl Hash) -> Self {
         self.appear.set_key(key);
         self
@@ -245,8 +244,8 @@ impl<T> SankeyChart<T> {
     /// Set how flow values map to node heights.
     ///
     /// Defaults to [`SankeyValueScale::Linear`]. Use [`SankeyValueScale::Sqrt`]
-    /// to keep a dominant flow from dwarfing the small ones without
-    /// pre-transforming the data; labels still receive the raw values.
+    /// to make small flows easier to see beside a dominant one without
+    /// transforming the input data. Labels still receive raw values.
     pub fn value_scale(mut self, value_scale: SankeyValueScale) -> Self {
         self.value_scale = value_scale;
         self
@@ -286,9 +285,9 @@ impl<T> SankeyChart<T> {
         self
     }
 
-    /// Set fully custom node labels, one [`SankeyLabel`] per line, top to
-    /// bottom. Takes precedence over `node_label`/`value_label` when set;
-    /// unset by default.
+    /// Sets custom node labels with one [`SankeyLabel`] per line from top to
+    /// bottom. When set, these override `node_label` and `value_label`. Unset
+    /// by default.
     ///
     /// The closure receives the datum and the node's raw computed throughput
     /// (max of incoming and outgoing flow, in unscaled units).
@@ -297,24 +296,22 @@ impl<T> SankeyChart<T> {
         self
     }
 
-    /// Name the node under the cursor in the hover tooltip's row, beside its
-    /// throughput. Unset, the row carries no name at all.
+    /// Show the name of the node under the cursor next to its throughput in the
+    /// tooltip. By default, the row has no name.
     ///
-    /// A sankey shows one number per node, so the node's own name is what the
-    /// row wants; without it the row reads as a swatch and a number with a gap
-    /// between them. The alternative was to title the tooltip from
-    /// `node_label`, but that also draws the name beside the node — and a chart
-    /// drawing its text through `labels` sets neither.
+    /// Each node has one throughput value. Its name goes between the swatch and
+    /// the number. Using `node_label` for the tooltip title would also show the
+    /// name beside the node. If you draw the text with `labels` and set neither
+    /// `node_label` nor `value_label`, use this method to name the row.
     pub fn tooltip_name(mut self, name: impl Fn(&T) -> SharedString + 'static) -> Self {
         self.tooltip_name = Some(Rc::new(name));
         self
     }
 
-    /// Set the text of the hover tooltip's row, the node's throughput.
+    /// Set how the tooltip displays the node's throughput.
     ///
-    /// `value_label` supplies it when this is unset, and the raw number when
-    /// neither is set — which is what a chart drawing its text through `labels`
-    /// gets, however carefully it formats the value it draws.
+    /// If unset, the tooltip uses `value_label`. If neither is set, it shows
+    /// the raw number even when `labels` formats the value on the chart.
     pub fn tooltip_value(mut self, value: impl Fn(&T, f64) -> SharedString + 'static) -> Self {
         self.tooltip_value = Some(Rc::new(value));
         self
@@ -347,9 +344,9 @@ impl<T> SankeyChart<T> {
             .value_scale(self.value_scale)
     }
 
-    /// Raw per-node throughput (max of raw incoming and outgoing sums), for
-    /// labels — the layout's `node.value` is in scaled units under a
-    /// non-linear value scale, so labels must not use it.
+    /// Use the larger of the raw incoming and outgoing sums as the node's
+    /// throughput for labels. Don't use `node.value` because a nonlinear scale
+    /// puts it in scaled units.
     fn raw_throughput(&self) -> Vec<f64> {
         let mut incoming = vec![0f64; self.nodes.len()];
         let mut outgoing = vec![0f64; self.nodes.len()];
@@ -370,9 +367,9 @@ impl<T> SankeyChart<T> {
 }
 
 impl<T> SankeyChart<T> {
-    /// Each node's label lines: the custom `labels` closure wins, otherwise the
-    /// value/name lines with the default styles. Labels get the raw throughput,
-    /// not the layout's (possibly scaled) value.
+    /// Build each node's label lines with the custom `labels` closure if
+    /// present. Otherwise use the default value and name lines and styles. Pass
+    /// raw throughput to labels even when the layout scales it.
     fn node_labels(&self, cx: &App) -> Vec<Vec<SankeyLabel>> {
         let raw_value = self.raw_throughput();
         self.nodes
@@ -397,8 +394,8 @@ impl<T> SankeyChart<T> {
             .collect()
     }
 
-    /// The key a placement is reused under: everything that shapes it, which is
-    /// the bounds size, the graph, the placement settings and the label lines.
+    /// Key the cached placement by bounds size, graph, placement settings, and
+    /// label lines.
     fn frame_key(&self, bounds: Bounds<Pixels>, node_labels: &[Vec<SankeyLabel>]) -> u64 {
         let mut hasher = DefaultHasher::new();
         bounds.size.width.as_f32().to_bits().hash(&mut hasher);
@@ -438,8 +435,7 @@ impl<T> SankeyChart<T> {
         let width = bounds.size.width.as_f32();
         let height = bounds.size.height.as_f32();
 
-        // First pass: only the topology (each node's `layer`) is needed to
-        // measure the label margins.
+        // Measuring the label margins only requires the `layer` of each node.
         let topology = self.sankey().topology(self.nodes.len(), &self.links).ok()?;
         let layer_count = topology.layer_count();
         let has_labels = node_labels.iter().any(|lines| !lines.is_empty());
@@ -498,8 +494,8 @@ impl<T> SankeyChart<T> {
             bottom *= k;
         }
 
-        // Second pass: complete the placement on the final extent, reusing
-        // the first pass's topology.
+        // Reuse the layers from the first pass to position the nodes at the
+        // final size.
         let graph = self
             .sankey()
             .extent(
@@ -526,9 +522,9 @@ impl<T> SankeyChart<T> {
 }
 
 impl<T> Plot for SankeyChart<T> {
-    /// Resolve the placement for the frame, reusing the last one while nothing
-    /// that shapes it has changed. Measuring the labels needs the window, which
-    /// `tooltip_state` does not have, so this runs here rather than in `paint`.
+    /// Compute placement for the frame or reuse the last placement if the
+    /// inputs match. Measuring labels requires a window. Do it here rather than
+    /// in `paint` so `tooltip_state` can use the result without a window.
     fn prepaint(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -596,12 +592,12 @@ impl<T> Plot for SankeyChart<T> {
         // Links first, under the nodes. The links of the hovered node keep their
         // opacity while the rest fade behind them.
         //
-        // Hovering changes only a ribbon's opacity, so the chart keeps each
-        // tessellated ribbon, slotted by the link's index in the graph so a
-        // skipped zero-value link doesn't shift the others.
+        // Hovering changes only the opacity of each ribbon, so cache the
+        // tessellated paths. Index them by link position in the graph to keep
+        // the slots stable when we skip a link with zero value.
         //
-        // Links and nodes draw in from the left under a mask as the chart
-        // appears, which leaves the cached ribbons whole; the labels fade in.
+        // A mask reveals links and nodes from left to right without changing
+        // the cached paths. The labels fade in.
         let min_width = self.min_link_width;
         let caches = PathCaches::for_paint("links", window, cx);
         let appear = self.appear.get().progress();
@@ -664,12 +660,10 @@ impl<T> Plot for SankeyChart<T> {
 
             let is_first = node.layer == 0;
             let is_last = node.layer + 1 == layer_count;
-            // `x`/`align` place the label beside (first/last) or centered above
-            // (middle) the node, and `max_width` bounds it so a long label is
-            // truncated with an ellipsis instead of drawn outside the plot:
-            // first/last to their reserved margin, middle to twice the smaller
-            // gap to the plot edge (generous for interior nodes, only bites a
-            // label long enough to actually run off-plot).
+            // Put labels beside the first and last layers in the reserved
+            // margins. Center other labels above their nodes. For these labels,
+            // twice the distance to the nearer edge is the widest text that
+            // fits. Truncate longer text with an ellipsis.
             let (x, align, max_width) = if is_first {
                 (
                     node.x0 - self.label_gap,
@@ -785,7 +779,8 @@ impl<T> Plot for SankeyChart<T> {
         };
 
         Some(
-            // Follow the cursor; the node's links mark it.
+            // The tooltip follows the cursor. The highlighted links identify
+            // the node.
             Tooltip::new(cursor, bounds.size)
                 .gap(px(8.))
                 .when_some(self.node_label.as_ref(), |this, label| {
@@ -880,7 +875,8 @@ mod tests {
 
     #[test]
     fn test_sankey_chart_raw_throughput() {
-        // A(out 30) -> B, B -> C(20) + D(10): B's throughput is max(in, out).
+        // A sends 30 to B. B sends 20 to C and 10 to D. Its throughput is the
+        // larger of total inflow and total outflow.
         let chart = SankeyChart::new(
             vec!["a", "b", "c", "d"],
             vec![
@@ -892,14 +888,14 @@ mod tests {
         let raw = chart.raw_throughput();
         assert_eq!(raw, vec![30., 30., 20., 10.]);
 
-        // Under Sqrt the layout's node value is scaled, but raw_throughput
-        // (used for labels) must stay in raw units — the two must differ.
+        // `Sqrt` scales the layout value. Labels must still use the original
+        // units from `raw_throughput`.
         let sqrt = chart
             .value_scale(SankeyValueScale::Sqrt)
             .sankey()
             .layout(4, &chart_links())
             .unwrap();
-        // Node A: layout value is sqrt-scaled (30 -> sqrt(30)), raw is 30.
+        // Node A has layout value sqrt(30) and raw value 30.
         assert!((sqrt.nodes[0].value - 30f64.sqrt()).abs() < 1e-6);
         assert!((raw[0] - 30.).abs() < 1e-6);
         assert!(raw[0] != sqrt.nodes[0].value);

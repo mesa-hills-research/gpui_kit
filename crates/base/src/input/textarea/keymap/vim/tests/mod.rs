@@ -1,7 +1,6 @@
-//! Vim's tests, by area. Text is marked as [`KeymapTest`] reads it: in
-//! normal mode `ˇ` stands before the character under the block caret, and
-//! a visual selection is written `«…»`, which holds the character under
-//! the caret.
+//! Vim tests use [`KeymapTest`] markers. In normal mode `ˇ` precedes the
+//! character under the block caret. A visual selection `«…»` includes the
+//! character under the caret.
 
 mod editing;
 mod ex;

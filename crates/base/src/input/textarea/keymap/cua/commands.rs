@@ -1,6 +1,6 @@
-//! The commands CUA binds beyond the engine's own, for keys whose meaning
-//! differs between the platforms: Windows's word stops, macOS's Fn keys that
-//! scroll without moving the caret, its kill buffer, and moving by line.
+//! CUA adds platform-specific commands to the engine's own commands. They
+//! cover word boundaries on Windows, scrolling without moving the caret using
+//! Fn keys on macOS, the macOS kill buffer, and line movement.
 //!
 //! Every input follows CUA, so these work in single-line inputs and editors
 //! as well as textareas. Each acts on every cursor, and an edit is one step in
@@ -78,28 +78,28 @@ actions!(
     ]
 );
 
-/// What macOS's Ctrl-K cut, for Ctrl-Y to put back: one for the app, apart
-/// from the clipboard, as Cocoa keeps it.
+/// On macOS, Ctrl-K cuts text for Ctrl-Y to restore. Like Cocoa, the
+/// application keeps one buffer separate from the clipboard.
 #[derive(Default)]
 struct KillBuffer {
     text: String,
-    /// Where the last kill left the caret: the input, the revision of its
-    /// text and the offset. A kill from there adds to the text.
+    /// The input, text revision, and caret offset after the last kill. A kill
+    /// from the same position adds to the text.
     end: Option<(EntityId, u64, usize)>,
 }
 
 impl Global for KillBuffer {}
 
-/// Whether a word-boundary segment is a word: anything but white space,
-/// punctuation included.
+/// Any word-boundary segment other than whitespace counts as a word, including
+/// punctuation.
 fn is_word(segment: &str) -> bool {
     !segment.trim_start().is_empty()
 }
 
 impl<M: InputModeKind> InputBaseState<M> {
-    /// Where Windows stops when moving by word on `row`, in order: the line's
-    /// start, the start of each word and the line's end, before a CRLF's
-    /// `\r`. Words are split as the engine's other word commands split them.
+    /// Windows word movement stops at the start of `row`, the start of each
+    /// word, and the line end before the `\r` of a CRLF. This uses the same
+    /// word boundaries as the engine's other word commands.
     fn word_stops(&self, row: usize) -> Vec<usize> {
         let start = self.text.line_start_offset(row);
         let line = self.text.slice_line(row).to_string();

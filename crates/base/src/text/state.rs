@@ -79,9 +79,9 @@ pub enum SelectionFormat {
     Plain,
     /// The source of the selection.
     ///
-    /// Select-all returns the original source verbatim, a partial selection is
-    /// reconstructed as Markdown from the parsed nodes (e.g. selecting inside
-    /// a `**bold**` run yields `**bold**`).
+    /// Select All returns the original source verbatim. For a partial selection
+    /// the view reconstructs Markdown from the parsed nodes. For example,
+    /// selecting the text inside a `**bold**` run yields `**bold**`.
     Source,
 }
 
@@ -110,8 +110,8 @@ pub struct TextViewState {
     pub(super) max_lines: Option<usize>,
     /// See [`crate::text::TextView::code_block_max_lines`].
     pub(super) code_block_max_lines: Option<usize>,
-    /// Line spans reported by `Inline` during prepaint (collected only while
-    /// [`Self::max_lines`] is set); cleared by `TextView` at each frame start.
+    /// Line spans `Inline` reports during prepaint when [`Self::max_lines`] is
+    /// set. `TextView` clears them at the start of each frame.
     pub(super) line_spans: Arc<Mutex<Vec<LineSpan>>>,
     /// Whether the last painted frame clipped content due to `max_lines`.
     pub(super) clamped: bool,
@@ -172,12 +172,11 @@ pub struct TextViewState {
     finished: Option<usize>,
 }
 
-/// The background parse of a [`TextViewState`]'s text, and the task that
-/// commits its results.
+/// Background parser for [`TextViewState`] and the task that commits its
+/// results.
 struct BackgroundParser {
-    /// Updates go boxed. A channel keeps room for 31 messages of the size it
-    /// carries once it has had one, which for every text view was about 12 KB
-    /// of unused slots at the size of an update.
+    /// After the first message, the channel reserves space for 31 messages.
+    /// Boxing updates saves about 12 KB of unused space per text view.
     tx: Sender<Box<UpdateOptions>>,
     _parse_task: Task<()>,
     _receive_task: Task<()>,
@@ -236,7 +235,7 @@ pub enum TextBlockContent {
     Paragraph,
     /// A heading of the given level, 1 to 6.
     Heading(u8),
-    /// A bulleted, numbered or task list.
+    /// A bulleted, numbered, or task list.
     List,
     /// A fenced or indented code block, with the language its fence names.
     CodeBlock(Option<SharedString>),
@@ -492,11 +491,11 @@ impl TextViewState {
         self.parsed_content.document.blocks.len()
     }
 
-    /// Marks the text finished. Nothing more will be appended, so the last
-    /// block is complete too, a table row the text stopped in shows, and a
-    /// [`Self::block_range`] view of it is left alone from then on like the
-    /// others. Appending text, or setting text that replaces it, opens it
-    /// again.
+    /// Marks the text and its last block as complete. Call this when you've
+    /// finished appending text so the view shows any unfinished table row. A
+    /// [`Self::block_range`] view of the last block then stays unchanged like
+    /// views of earlier blocks. Appending or replacing text reopens the
+    /// document.
     ///
     /// Text given just before, in the same frame or the same update, is
     /// parsed first, and the last block counts as complete once that parse
@@ -535,10 +534,10 @@ impl TextViewState {
         self.finished.is_some()
     }
 
-    /// Whether text is still being appended: it was appended since it was
-    /// last set, and isn't finished. A table's last row then shows once it
-    /// is whole. Text a `TextView` element hands over has nothing to finish
-    /// it, so it never counts.
+    /// Returns whether text is streaming. Text must have been appended since
+    /// the last replacement and must still be unfinished. While streaming, a
+    /// table's last row stays hidden until complete. Text supplied by a
+    /// `TextView` element has no finish signal and doesn't count as a stream.
     fn streams(&self) -> bool {
         match &self.block_range {
             Some(block_range) => block_range.streams,
@@ -550,8 +549,8 @@ impl TextViewState {
         }
     }
 
-    /// Has the last block measured again, which a row held back while the
-    /// text streamed changes the height of.
+    /// Remeasures the last block in case a table row hidden during streaming
+    /// changes its height.
     fn remeasure_last_block(&self) {
         let count = self.list_state.item_count();
         if count > 0 {
@@ -745,19 +744,18 @@ impl TextViewState {
         self.clamped
     }
 
-    /// Set the text content.
+    /// Sets the text content.
     ///
-    /// Markdown that extends the current non-empty text is appended like
-    /// [`Self::push_str`], keeping the selection; any other text replaces it.
-    /// With a streamed fade-in enabled, extended text fades in; a replacement
-    /// shows at once.
+    /// If Markdown extends the current non-empty text, the view appends the new
+    /// part as [`Self::push_str`] would and keeps the selection. Other changes
+    /// replace the text. When streamed fade-in is enabled, only appended text
+    /// fades in. Replacements appear immediately.
     ///
-    /// Text that differs from the current text only in the spaces, tabs and
-    /// line breaks before its first line or after its last, such as the
-    /// current text trimmed, shows the same and leaves the view as it is. The
-    /// blocks keep their [`TextBlockId`]s, views of them aren't touched, and
-    /// the selection stays. The view keeps the current text, so a code block
-    /// left open at its end keeps the blank lines it ends with.
+    /// The view ignores changes limited to spaces, tabs, and line breaks before
+    /// the first line or after the last (for example, trimming the text). The
+    /// blocks keep their [`TextBlockId`]s, block views stay unchanged, and the
+    /// selection remains in place. Keeping the original text also preserves
+    /// blank lines at the end of an unclosed code block.
     ///
     /// A [`Self::block_range`] view stops following its document and shows
     /// the text from then on.
@@ -788,10 +786,9 @@ impl TextViewState {
         self.increment_update(text, false, cx);
     }
 
-    /// [`Self::set_text`] for the text a `TextView` element hands over every
-    /// frame: the string it handed over last time (the same allocation, not
-    /// merely equal bytes) is recognized without a comparison, as long as the
-    /// state still holds a text of its length.
+    /// Calls [`Self::set_text`] for the text a `TextView` supplies each frame.
+    /// Skips the byte comparison if the element reuses the same allocation and
+    /// length and the stored text still has its previous length.
     pub(super) fn set_element_text(&mut self, text: &SharedString, cx: &mut Context<Self>) {
         let unchanged = self
             .element_text
@@ -833,13 +830,13 @@ impl TextViewState {
         self.increment_update(new_text, true, cx);
     }
 
-    /// Set the motion policy; see [`TextViewMotion`].
+    /// Sets the motion policy. See [`TextViewMotion`].
     pub fn motion(mut self, motion: TextViewMotion) -> Self {
         self.set_motion(motion);
         self
     }
 
-    /// Set the motion policy; see [`TextViewMotion`].
+    /// Sets the motion policy. See [`TextViewMotion`].
     pub fn set_motion(&mut self, motion: TextViewMotion) {
         self.stream_fade.set_motion(motion);
     }
@@ -943,9 +940,9 @@ impl TextViewState {
         self.parsed_content.document.selected_source_range()
     }
 
-    /// Where this view is in its document, for the window's selection: the
-    /// position its element set, else the document and the first block a
-    /// [`Self::block_range`] view shows.
+    /// Returns this view's position for window selection. Uses the position set
+    /// by the element or, for a [`Self::block_range`] view, the document and
+    /// the first block shown.
     pub(super) fn document_position(&self) -> Option<(u64, u64)> {
         if let Some(position) = self.document_position_override {
             return Some(position);
@@ -970,15 +967,13 @@ impl TextViewState {
         ))
     }
 
-    /// The format to copy in, which is [`SelectionFormat::Plain`] whenever the
-    /// requested one cannot be produced.
+    /// Returns the copy format. HTML views always use
+    /// [`SelectionFormat::Plain`].
     ///
-    /// Only a Markdown view can return source. Reconstructing HTML would mean
-    /// spelling every attribute back out — a mark's color, an image's
-    /// dimensions, a cell's alignment — with a new way to lose one at each
-    /// step, and html5ever records no source offsets to fall back on (it
-    /// reports only line numbers), so there is no original text to copy from
-    /// either.
+    /// Only Markdown views support copying the source. Reconstructing HTML
+    /// could lose attributes like mark colors, image dimensions, and cell
+    /// alignment. html5ever reports line numbers rather than source offsets, so
+    /// we can't copy the original span either.
     fn effective_format(&self) -> SelectionFormat {
         match self.format {
             TextViewFormat::Markdown => self.selection_format,
@@ -986,8 +981,8 @@ impl TextViewState {
         }
     }
 
-    /// The range of the source the view shows, which is all of it, or the
-    /// blocks of a [`Self::block_range`] view.
+    /// Returns the source range for the whole view or the blocks shown by a
+    /// [`Self::block_range`] view.
     fn shown_source_range(&self) -> Range<usize> {
         let source = self.source();
         if self.block_range.is_none() {
@@ -1008,11 +1003,10 @@ impl TextViewState {
         }
     }
 
-    /// Return the selected text, with `blocks` bounding which top-level blocks
-    /// the selection covers.
+    /// Returns the selected text within the top-level range `blocks`.
     ///
-    /// The range comes from the selection endpoints, which know their block
-    /// even after it scrolls out of view; see
+    /// Selection endpoints keep their block indices even after scrolling out of
+    /// view. See
     /// [`ParsedDocument::selected_text`](crate::text::document::ParsedDocument).
     pub(super) fn selected_text_in(&self, blocks: Option<RangeInclusive<usize>>) -> String {
         let format = self.effective_format();
@@ -1025,10 +1019,8 @@ impl TextViewState {
             return self.parsed_content.document.text();
         }
 
-        // A multi-click stores the plain text it selected, which is a shortcut
-        // past the block walk. Source mode cannot take it: the word it stored
-        // has lost its markup. The click also set the inline selection it came
-        // from, so the walk reconstructs the same range with the markup intact.
+        // A multi-click saves the selected plain text and sets the inline
+        // selection. Source mode must walk the blocks to restore the markup.
         if format != SelectionFormat::Source
             && let Some(text) = &self.selected_text_override
         {
@@ -1147,14 +1139,13 @@ impl TextViewState {
             .get_or_insert_with(|| BackgroundParser::new(format, cx))
     }
 
-    /// Commit a result of the background parser.
+    /// Commits a background parse result.
     ///
-    /// A stream that appends faster than a parse completes has always moved
-    /// past the revision the result was parsed from, so only discarding
-    /// results of an older revision would show nothing until the stream
-    /// stops. A result parsed since the text was last replaced is a prefix of
-    /// the current text and is committed; one from before that replacement,
-    /// or older than what is already committed, is discarded.
+    /// A fast stream may append text before every parse finishes. Waiting for
+    /// the latest revision would leave the view blank until the stream stops.
+    /// Results since the last replacement still describe a prefix of the
+    /// current text. Discard results from before that replacement and revisions
+    /// no newer than the last committed one.
     fn commit_parsed_update(&mut self, parsed_update: ParsedUpdate, cx: &mut Context<Self>) {
         if parsed_update.revision < self.full_update_revision
             || parsed_update.revision <= self.committed_revision
@@ -1198,19 +1189,18 @@ impl TextViewState {
                 self.landed_revision = parsed_update.revision;
             }
         }
-        // Don't interrupt an active drag-selection; the stored
-        // positions remain valid for append-only updates and will
-        // self-correct on the next mouse-move event.
+        // Keep an active drag selection. Appending preserves the stored
+        // positions, and the next mouse move updates them.
         if !parsed_update.selection_compatible && !self.is_selecting {
             self.reset_selection_and_adapter(cx);
         }
         cx.notify();
     }
 
-    /// The text this view renders, which [`RangeHighlight`] ranges index.
+    /// Returns the rendered text indexed by [`RangeHighlight`] ranges.
     ///
-    /// This is the string plain copy produces, as of the last parse that
-    /// landed; text set since then is not in it until its parse lands.
+    /// This is the plain text you can copy from the last completed parse. New
+    /// text appears here once parsing finishes.
     pub fn rendered_text(&self) -> RenderedText {
         RenderedText::new(
             self.entity_id,
@@ -1230,11 +1220,13 @@ impl TextViewState {
     /// Text outside every block (separators, custom blocks, HTML blocks, and
     /// inline objects) is left unpainted. Any invalid range rejects the set.
     ///
-    /// Highlights follow unchanged text through updates. Text appended while
-    /// streaming keeps earlier highlights; after a table edit, cells in and
-    /// after the edited row lose theirs because cells are known by position.
-    /// Text backgrounds such as `<mark>` paint over a highlight; inline code
-    /// backgrounds paint under it.
+    /// Highlights follow unchanged text through updates. Appending streamed
+    /// text preserves earlier highlights. A table edit clears highlights from
+    /// the edited row and all later rows because cells are identified by
+    /// position.
+    ///
+    /// Text backgrounds like `<mark>` paint over highlights. Inline code
+    /// backgrounds paint underneath.
     pub fn set_range_highlights(
         &mut self,
         highlights: impl IntoIterator<Item = RangeHighlight>,
@@ -1249,28 +1241,30 @@ impl TextViewState {
         Ok(())
     }
 
-    /// Scroll the line `range` starts on into view, `range` indexing the
-    /// current rendered text, as with [`Self::set_range_highlights`].
+    /// Scrolls the line containing the start of `range` into view. As with
+    /// [`Self::set_range_highlights`], the range indexes the current rendered
+    /// text.
     ///
     /// A [`Self::scrollable`] view scrolls itself. Otherwise the nearest
-    /// enclosing `gpui::list` scrolls, as long as the row holding the view is
-    /// laid out, so scroll to that row first when it may be off screen. Any
-    /// other scroll container scrolls through
-    /// [`TextView::on_reveal`](crate::text::TextView::on_reveal). An empty
-    /// range reveals the line of its position; a range in text that belongs
-    /// to no block's text, such as a custom block's, scrolls its whole block
-    /// into a scrollable view.
+    /// enclosing `gpui::list` scrolls if the row containing the view has been
+    /// laid out. Scroll to that row first if it might be off screen. For other
+    /// containers use
+    /// [`TextView::on_reveal`](crate::text::TextView::on_reveal).
     ///
-    /// Only the latest reveal is carried out. It follows the content as
-    /// [range highlights](Self::set_range_highlights) do, and it is dropped
-    /// when its text changes, when the view clamps its lines, or when it
-    /// cannot be shown within a second, so it never scrolls long after it
-    /// was asked for. A whole block taller than the view, scrolled to from
-    /// below, shows its end.
+    /// An empty range reveals the line at that position. If the range falls
+    /// outside the text of any block (for example, in a custom block), a
+    /// scrollable view reveals the entire block. When scrolling up to a block
+    /// taller than the view, the view shows its end.
     ///
-    /// Revealing is best effort: `Ok(())` means the range is valid for the
-    /// current text and the request was taken, not that the view has
-    /// scrolled. A dropped request is not reported.
+    /// Only the latest request is kept. It tracks the content like [range
+    /// highlights](Self::set_range_highlights). The view drops the request if
+    /// its text changes, the view clamps its lines, or the target can't be shown
+    /// within one second. This prevents unexpected scrolling long after the
+    /// request.
+    ///
+    /// `Ok(())` means the range is valid for the current text and the view
+    /// accepted the request. Scrolling is best effort. The view doesn't report
+    /// dropped requests.
     pub fn reveal_range(
         &mut self,
         range: Range<usize>,
@@ -1326,15 +1320,12 @@ impl TextViewState {
         }
     }
 
-    /// Tell the scrollable list which blocks an append replaced, before `new`,
-    /// the appended document, replaces the current one.
+    /// Updates the scrollable list before `new` replaces the document.
     ///
-    /// An append parses only the current document's last block again, so the
-    /// blocks before it keep their spans and their measured heights. Without
-    /// this, `render_root` resets the list whenever the block count changes,
-    /// which scrolled a streaming view back to the top and measured every
-    /// block again on each new block. Only a grown block count is handled
-    /// here; anything else is left to that reset.
+    /// An append reparses the last block. Earlier blocks keep their spans and
+    /// measured heights. If the block count grows, splice in the changes so
+    /// `render_root` won't reset the list, scroll to the top, and remeasure
+    /// every block. Leave other count changes to `render_root`.
     fn splice_appended_blocks(&self, new: &ParsedDocument) {
         let old = &self.parsed_content.document.blocks;
         let (old_count, new_count) = (old.len(), new.blocks.len());
@@ -1342,8 +1333,7 @@ impl TextViewState {
             return;
         }
 
-        // The last block is always measured again: it was parsed again, and
-        // it is no longer the last one.
+        // Remeasure the old last block. It was reparsed and is no longer last.
         let unchanged = old
             .iter()
             .zip(new.blocks.iter())
@@ -1367,13 +1357,12 @@ impl TextViewState {
         self.bounds = bounds;
     }
 
-    /// The index of the top-level block at `content_y`, in this view's content
-    /// coordinates (the same space the base selection endpoint stores its point in).
+    /// Returns the index of the top-level block at `content_y`. The base
+    /// selection endpoint uses the same content coordinates.
     ///
-    /// Only laid-out blocks can be located, which is enough for a selection
-    /// endpoint: the user can only put one where they can see it. Returns
-    /// `None` for a view that is not virtualized, where every block paints and
-    /// the range is not needed.
+    /// The user can place an endpoint only on visible text, so we only need to
+    /// locate blocks that have a layout. Returns `None` for a non-virtualized
+    /// view because every block paints there.
     pub(super) fn block_ix_at(&self, content_y: Pixels) -> Option<usize> {
         if !self.scrollable {
             return None;
@@ -1514,9 +1503,7 @@ impl TextViewState {
     /// Return the window selection (anchor, cursor) in window coordinates if
     /// this view participates in it.
     ///
-    /// Single-view fast path: when both endpoints are anchored inside one
-    /// TextView, only that view participates (identical to the previous
-    /// per-view behavior).
+    /// If both endpoints are in the same TextView, only that view participates.
     pub(crate) fn selection_points(&self, cx: &App) -> Option<(Point<Pixels>, Point<Pixels>)> {
         if !self.selectable {
             return None;
@@ -1605,9 +1592,9 @@ pub(crate) enum TextViewMultiClickKind {
 }
 
 impl TextViewState {
-    /// Starts a frame of the pending reveal: the line to hand to rendering,
-    /// and the block a scrollable view has to scroll to first, because it is
-    /// off screen or the reveal is of a whole block.
+    /// Returns the reveal request for this frame and any block to scroll to
+    /// first. A scrollable view scrolls to an offscreen block for a whole-block
+    /// reveal or if the target hasn't had a layout yet.
     fn reveal_frame(
         &mut self,
         now: Instant,
@@ -1698,8 +1685,8 @@ impl Render for TextViewState {
 
         let content = v_flex()
             .w_full()
-            // Clamped content must keep its natural height: stretching it to
-            // the capped box would hide the overflow the clamp has to measure.
+            // Keep the natural height. Stretching content to fit the box would
+            // hide the overflow the clamp needs to measure.
             .when(self.max_lines.is_none(), |this| this.h_full())
             .map(|this| match &self.parsed_error {
                 None => this.child(self.parsed_content.document.render_root(
@@ -1877,7 +1864,7 @@ enum ParseMode {
 /// after its last, which shows the same. The first line's indentation
 /// counts, as four spaces make it code.
 ///
-/// Only spaces, tabs and line endings count, as in a Markdown blank line.
+/// Only spaces, tabs, and line endings count, as in a Markdown blank line.
 /// Another space, such as an ideographic or a no-break space, makes a line
 /// of a paragraph.
 fn differs_only_around(old: &str, new: &str) -> bool {
@@ -1919,11 +1906,10 @@ fn parse_content(
         ..NodeContext::default()
     };
 
-    // Re-parse the last block together with the appended text, so a block the
-    // new text continues (an unclosed list, a fenced code block) is not split
-    // in two. A block without a span cannot be located in `source` — the HTML
-    // parser never records spans — so it is left in place and only the
-    // appended text is parsed, positioned at the end of the current source.
+    // Reparse the last block with the new text to avoid splitting an unfinished
+    // list or a fenced code block. Without a span we can't locate the last
+    // block in `source`. Leave it in place and parse only the append at the end
+    // of the current source. HTML blocks always lack spans.
     let last_span = options
         .append
         .then(|| {
@@ -2231,9 +2217,9 @@ mod tests {
             });
         }
 
-        /// The fade goes by the clock of the frame, which a test moves by hand, not by the wall
-        /// clock, so it is the same on a machine that runs the test fast or slow. It ends on the
-        /// tick its time is up, and then no tick or frame is asked for.
+        /// Checks the fade against the frame clock. The test advances that
+        /// clock by hand so timing is independent of machine speed. At the tick
+        /// when the fade ends, it should stop requesting ticks and frames.
         #[gpui::test]
         fn a_fade_follows_the_frame_clock_and_ends_with_it(cx: &mut TestAppContext) {
             let fade = STREAM_FADE_TICK * 10;
@@ -2663,7 +2649,7 @@ mod tests {
         let streamed = cx.update(|cx| cx.new(|cx| TextViewState::markdown("# Title", cx)));
         cx.run_until_parked();
 
-        // Chunks continue a heading, a paragraph, an inline code span, a list
+        // Chunks continue a heading, a paragraph, an inline code span, a list,
         // and a fenced code block, and the text grows past the synchronous
         // parse limit.
         let filler = "word ".repeat(MAX_SYNC_FULL_REPLACE_BYTES / 5 + 1);
@@ -3401,7 +3387,7 @@ mod tests {
             assert_eq!(block.content(), &TextBlockContent::Paragraph);
         }
 
-        /// Only spaces, tabs and line breaks are blank in Markdown. A line of
+        /// Only spaces, tabs, and line breaks are blank in Markdown. A line of
         /// an ideographic or a no-break space belongs to the paragraph.
         #[gpui::test]
         fn text_set_with_other_spaces_around_it_replaces_the_text(cx: &mut TestAppContext) {
@@ -3655,7 +3641,7 @@ mod tests {
 
         /// A chat feed often ends a reply in the frame its last chunk arrives,
         /// before that chunk is parsed. It hands over the last chunk, the
-        /// reply's text trimmed and the end, in one update or in three.
+        /// reply's text trimmed, and the end, in one update or in three.
         #[gpui::test]
         fn finishing_before_the_last_chunk_is_parsed_keeps_the_chunk(cx: &mut TestAppContext) {
             let answer = "Here is the plan.\n\n- one\n- two\n\nDone, and the last words.\n";
@@ -3916,11 +3902,11 @@ mod tests {
             assert_eq!(copied(cx), "");
         }
 
-        /// Drags from inside the first of four rows to the end of the third,
-        /// scrolls the first two out of the list and Shift-clicks the last row,
-        /// or, with `control`, a control under the rows that takes the press.
-        /// Returns what was copied before the press, right after it (with a
-        /// control) and one frame after the click.
+        /// Drags from inside the first of four rows to the end of the third and
+        /// scrolls the first two out of view. Shift-clicks the last row or, if
+        /// `control` is set, a control below the rows that handles the press.
+        /// Returns the copied text before the press, immediately after it (with
+        /// a control), and one frame after the click.
         fn shift_click_after_the_start_scrolled_away(
             control: bool,
             cx: &mut TestAppContext,

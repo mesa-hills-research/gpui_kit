@@ -22,9 +22,9 @@ pub use markdown::mdast as markdown_ast;
 
 /// Type for a custom Markdown block parser.
 ///
-/// Parsers run during Markdown AST conversion, often on a background task. They
-/// must not depend on [`Window`] or [`App`]; return parsed, reusable data in a
-/// [`MarkdownNode`] and render it later with a block renderer.
+/// Parsers run during Markdown AST conversion, often in a background task. They
+/// must not depend on [`Window`] or [`App`]. Return reusable data in a
+/// [`MarkdownNode`] for a block renderer to draw later.
 pub type MarkdownBlockParserFn =
     dyn for<'a> Fn(&mdast::Node, &MarkdownParseContext<'a>) -> Option<MarkdownNode> + Send + Sync;
 
@@ -32,11 +32,12 @@ pub type MarkdownBlockParserFn =
 pub type MarkdownBlockRenderFn =
     dyn Fn(&MarkdownNode, &mut Window, &mut App) -> AnyElement + Send + Sync;
 
-/// Parser for a single inline AST node; follows the block parser contract.
+/// Parser for one inline AST node. It follows the same contract as a block
+/// parser.
 type MarkdownInlineParserFn = MarkdownBlockParserFn;
 
-/// Produces a native GPUI inline element, or `None` for atomic text fallback.
-/// Read prepared resources here; start asynchronous work outside rendering.
+/// Returns a native GPUI inline element or `None` to use atomic text. Read
+/// prepared resources here. Start asynchronous work outside rendering.
 type MarkdownInlineRenderFn = dyn Fn(&MarkdownNode, &InlineRenderContext, &mut Window, &mut App) -> Option<InlineElement>
     + Send
     + Sync;
@@ -345,9 +346,9 @@ impl MarkdownExtensions {
 
     /// Whether replacing these extension handles can change the parsed tree.
     ///
-    /// Render methods commonly rebuild equivalent plugin closures every frame.
-    /// Their globally unique revisions differ, but the parser shape remains
-    /// stable; render handles may be refreshed without reparsing the document.
+    /// Render methods often rebuild equivalent plugin closures every frame.
+    /// Each gets a unique revision, but the parser shape stays the same. We can
+    /// refresh render handles without reparsing the document.
     pub(crate) fn has_same_parser_configuration(&self, other: &Self) -> bool {
         self.parser_revision == other.parser_revision
             && self.enable_mdx == other.enable_mdx
@@ -393,9 +394,9 @@ impl MarkdownExtensions {
         let mut options = ParseOptions::gfm();
         options.constructs.frontmatter = self.enable_frontmatter;
         options.constructs.math_text = true;
-        // Both fences or neither: with only `math_text` on, the inline
-        // construct swallows a `$$` block, so a block plugin matching
-        // `Node::Math` never fires and the formula renders inline.
+        // Enable both fences or neither. With only `math_text`, the parser
+        // treats a `$$` block as inline math. A plugin that matches
+        // `Node::Math` then misses the formula.
         options.constructs.math_flow = true;
         if self.enable_mdx {
             options.constructs.html_flow = false;

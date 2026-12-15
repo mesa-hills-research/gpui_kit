@@ -65,17 +65,16 @@ const RADIUS_FULL: Pixels = px(9999.);
 
 /// How long a chart's data takes to draw in the first time it is painted.
 ///
-/// The mainstream chart libraries agree on about a second: ECharts, Chart.js
-/// and Highcharts all default to 1000 ms, ApexCharts to 800 ms and Recharts to
-/// 1500 ms.
+/// ECharts, Chart.js, and Highcharts default to 1000 ms. ApexCharts uses 800 ms
+/// and Recharts uses 1500 ms.
 const PLOT_APPEAR: Duration = Duration::from_millis(1000);
 
-/// The curve a chart's data draws in on: Chart.js' default `easeOutQuart`.
+/// Animate the initial chart drawing with `easeOutQuart`, the Chart.js default.
 ///
-/// Not the design system's enter curve. That one is an exponential ease-out
-/// built for a popover, done nine-tenths of the way in the first quarter, which
-/// makes a second of drawing in read as a flash. The quartic still leads with
-/// most of the motion but leaves the data a visible glide into place.
+/// The exponential ease-out for popovers completes 90% of the motion in the
+/// first quarter. That makes even a one-second chart animation look like a
+/// flash. The quartic curve still starts quickly but keeps the last part of the
+/// motion visible.
 fn plot_appear_easing(t: f32) -> f32 {
     1. - (1. - t).powi(4)
 }
@@ -106,13 +105,14 @@ const SCROLLBAR_THUMB_INSET: Pixels = px(4.);
 
 /// The plot hover motion this design system projects onto Base.
 ///
-/// A pointer chases the cursor across neighbouring data, so it has to arrive
-/// well within the time the cursor takes to reach the next datum: ECharts moves
-/// its axis pointer over 200 ms on an exponential ease-out, which is most of
-/// the way there in the first third. The fast tier as a critically damped
-/// response lands in the same place, and the tolerance is sub-pixel so the
-/// spring rests once nothing visible moves. The hover fades on the same tier.
-/// The data draws in over [`PLOT_APPEAR`] on [`plot_appear_easing`].
+/// The pointer must catch up before the cursor reaches the next datum. ECharts
+/// uses a 200 ms exponential ease-out that covers most of the distance in the
+/// first third. A critically damped spring on the fast tier gives a similar
+/// response. Subpixel tolerance stops the spring once movement is
+/// imperceptible.
+///
+/// The hover fade uses the same tier. The data appears over [`PLOT_APPEAR`]
+/// using [`plot_appear_easing`].
 fn plot_motion(motion: &MotionTokens) -> gpui_base::PlotMotion {
     gpui_base::PlotMotion::default()
         .with_pointer(gpui_base::Spring::new(motion.duration_fast).with_epsilon(0.1))
@@ -256,11 +256,11 @@ impl Theme {
 
     /// Returns the global theme mutable reference.
     ///
-    /// An edit made through this reference reaches nothing but the field it
-    /// touches: [`Theme::tokens`] keeps the colors it had, and so does the
-    /// Base projection until [`Theme::sync_base`] rebuilds it. Prefer
-    /// [`Theme::update`], which does both after the edit and refreshes every
-    /// window. Keep this for an edit that must not trigger any of that.
+    /// Direct edits affect only the field you change. Editing colors leaves
+    /// [`Theme::tokens`] unchanged. The Base layer also retains its old values
+    /// until [`Theme::sync_base`] rebuilds them. Prefer [`Theme::update`] to
+    /// synchronize both and refresh every window. Use a mutable reference only
+    /// to avoid these updates.
     #[inline(always)]
     pub fn global_mut(cx: &mut App) -> &mut Theme {
         cx.global_mut::<Theme>()
@@ -268,13 +268,13 @@ impl Theme {
 
     /// Edits the global theme and keeps every copy of it in step.
     ///
-    /// The theme holds the same colors twice — [`Theme::colors`] as solid
-    /// colors and [`Theme::tokens`] as renderable backgrounds that may carry a
-    /// gradient — and the Base layer keeps a projection of its own for the
-    /// scrollbar and resize handles. Editing one of them through
-    /// [`Theme::global_mut`] leaves the others where they were, so a sidebar
-    /// can paint its text from the new colors and its background from the old
-    /// tokens. This is the write path that cannot drift:
+    /// [`Theme::colors`] stores solid colors. [`Theme::tokens`] stores the same
+    /// colors as backgrounds that can include gradients. The Base layer keeps a
+    /// separate copy for scrollbars and resize handles.
+    ///
+    /// Editing one copy through [`Theme::global_mut`] leaves the others
+    /// unchanged. A sidebar could then use new colors for text and old tokens
+    /// for its background. Use `update` to keep the copies in sync:
     ///
     /// ```ignore
     /// Theme::update(cx, |theme| {
@@ -283,32 +283,35 @@ impl Theme {
     /// });
     /// ```
     ///
-    /// After the closure returns, a color edited on `colors` replaces its
-    /// token (dropping any gradient — the edit asked for that solid color), a
-    /// token edited on its own writes its solid color back to `colors`, an
-    /// untouched field keeps the gradient a theme file gave it, the Base
-    /// projection is rebuilt, and every window is refreshed.
+    /// After the closure returns, `update` reconciles the colors and tokens,
+    /// rebuilds the Base theme, and refreshes every window.
     ///
-    /// A field the closure sets to the value it already had counts as
-    /// untouched: assigning a whole palette keeps the gradient of any field
-    /// whose color did not change. Edit the token to replace one.
+    /// - Changing a color in `colors` replaces its token with the solid color
+    ///   and removes any gradient.
+    /// - Changing only the token writes its solid color back to `colors`.
+    /// - Unchanged fields keep their gradients from the theme file.
     ///
-    /// Setting [`Theme::mode`] loads that mode's registered theme, the same
-    /// as [`Theme::change`]; that load replaces the colors, so edit colors in
-    /// a second `update` after switching mode rather than in the same closure.
-    /// [`Theme::apply_config`] installs a theme file and switches to its mode
-    /// in one step, and the closure may go on editing after it — nothing is
-    /// loaded over its edits.
+    /// Assigning the existing value counts as leaving a field unchanged. Even
+    /// if you assign a whole palette, each unchanged color keeps its gradient.
+    /// Edit the token to replace the gradient.
+    ///
+    /// Changing [`Theme::mode`] loads the registered theme for that mode as
+    /// [`Theme::change`] does. Loading the theme replaces the colors, so make
+    /// color changes in a second `update`.
+    ///
+    /// With [`Theme::apply_config`] you can install a theme file and switch to
+    /// its mode in one step. The closure can then edit the theme without a
+    /// later load overwriting those edits.
     pub fn update<R>(cx: &mut App, edit: impl FnOnce(&mut Theme) -> R) -> R {
         Self::edit(cx, false, edit)
     }
 
     /// The write path behind [`Theme::update`] and [`Theme::change`].
     ///
-    /// `reload_mode` loads the current mode's registered theme even when the
-    /// mode did not change, which is what `change` promises: a caller that
-    /// swapped [`Theme::light_theme`] or [`Theme::dark_theme`] and then asks
-    /// for that mode gets the new theme applied.
+    /// With `reload_mode`, load the registered theme even if the mode hasn't
+    /// changed. This lets `change` apply a replacement [`Theme::light_theme`]
+    /// or [`Theme::dark_theme`] when the caller requests the current mode
+    /// again.
     fn edit<R>(cx: &mut App, reload_mode: bool, edit: impl FnOnce(&mut Theme) -> R) -> R {
         let theme = Theme::global_mut(cx);
         let colors_before = theme.colors;
@@ -332,7 +335,7 @@ impl Theme {
         // `apply_config` registers the file it applies and switches to its
         // mode, so a mode change that arrives with a newly registered config
         // has already loaded it. Loading it again would put the file's radius,
-        // fonts and colors back over whatever the closure edited after it.
+        // fonts, and colors back over whatever the closure edited after it.
         let installed_by_edit = mode_changed && !Rc::ptr_eq(config, config_before);
         if (mode_changed || reload_mode) && !installed_by_edit {
             let config = config.clone();
@@ -367,9 +370,8 @@ impl Theme {
     /// Set the application's font choices, applied over this and every later
     /// theme by [`Theme::apply_config`], until they are set again.
     ///
-    /// A field the overrides leave unset goes back to what the active theme
-    /// says, or the default. Call it inside [`Theme::update`], which resolves
-    /// the families and refreshes the windows:
+    /// Unset fields revert to the active theme or the default. Call this inside
+    /// [`Theme::update`] to resolve font families and refresh the windows:
     ///
     /// ```ignore
     /// Theme::update(cx, |theme| {
@@ -408,20 +410,19 @@ impl Theme {
         Self::set_scrollbar_mode(mode, cx);
     }
 
-    /// Changes the scrollbar display mode through [`Theme::update`], which
-    /// projects it onto the Base scrollbar and refreshes every window.
+    /// Changes the scrollbar display mode through [`Theme::update`]. This
+    /// updates the Base scrollbar and refreshes every window.
     pub fn set_scrollbar_mode(mode: ScrollbarMode, cx: &mut App) {
         Self::update(cx, |theme| theme.scrollbar_mode = mode);
     }
 
     /// Change the theme mode.
     ///
-    /// Loads the registered theme for `mode` — even when `mode` is already
-    /// current, so a caller that swapped [`Theme::light_theme`] or
-    /// [`Theme::dark_theme`] sees the new theme — through [`Theme::update`],
-    /// which keeps every copy of the theme in step and refreshes every
-    /// window. `window` is accepted for compatibility; every window is
-    /// refreshed either way, so it is not read.
+    /// Loads the registered theme even if `mode` is already active. This
+    /// applies a replacement [`Theme::light_theme`] or [`Theme::dark_theme`]
+    /// without a mode switch. As with [`Theme::update`], all copies stay in
+    /// sync and every window refreshes. The `window` parameter remains for
+    /// compatibility and is ignored.
     pub fn change(mode: impl Into<ThemeMode>, _window: Option<&mut Window>, cx: &mut App) {
         let mode = mode.into();
         if !cx.has_global::<Theme>() {
@@ -434,8 +435,8 @@ impl Theme {
         Self::edit(cx, true, |theme| theme.mode = mode);
     }
 
-    /// This theme projected onto the Base layer, which owns the scrollbar and
-    /// resize handles and reads the semantic tokens.
+    /// Pass semantic tokens to `gpui_base` for the scrollbar and resize
+    /// handles.
     fn base_theme(&self) -> gpui_base::Theme {
         gpui_base::Theme {
             appearance: if self.mode.is_dark() {
@@ -494,11 +495,11 @@ impl Theme {
 
     /// Push the current theme down to the Base layer.
     ///
-    /// The Base layer holds its own copy of the theme — the semantic tokens
-    /// plus the scrollbar and resize-handle styles — because it paints those
-    /// without going through `gpui-component`. [`Theme::change`] refreshes that
-    /// copy, but writing to the theme's public fields directly does not, so a
-    /// scrollbar keeps painting with the radius and colors it was last given.
+    /// Base draws scrollbars and resize handles without going through
+    /// `gpui-component`. It keeps its own copy of the semantic tokens and the
+    /// styles for these controls. [`Theme::change`] updates this copy. Editing
+    /// public fields directly leaves scrollbars with their previous radius and
+    /// colors.
     ///
     /// [`Theme::update`] and [`Theme::change`] call this after their edits.
     /// After editing through [`Theme::global_mut`], call it yourself, then
@@ -515,8 +516,8 @@ impl Theme {
 
     /// Get the input background color.
     ///
-    /// For dark, use a transparent color mixed with the input border: `cx.theme().input`,
-    /// otherwise use the `cx.theme().background` color.
+    /// In dark mode, mixes the input border color (`cx.theme().input`) with transparency. Otherwise
+    /// returns `cx.theme().background`.
     #[inline]
     pub fn input_background(&self) -> Hsla {
         if self.is_dark() {
@@ -539,8 +540,8 @@ impl Theme {
             .unwrap_or_else(|| self.input_background())
     }
 
-    /// Text in a code editor: the theme's `editor.foreground`, or its
-    /// `foreground` color when that is unset.
+    /// Use `editor.foreground` for editor text. Fall back to the theme's
+    /// `foreground`.
     #[inline]
     pub(crate) fn editor_foreground(&self) -> Hsla {
         self.highlight_theme
@@ -549,8 +550,8 @@ impl Theme {
             .unwrap_or(self.foreground)
     }
 
-    /// The line between an editor's line numbers and its text: the theme's
-    /// `editor.gutter.border`, or its `border` color when that is unset.
+    /// Use `editor.gutter.border` between line numbers and text. Fall back to
+    /// the theme's `border`.
     #[inline]
     pub(crate) fn editor_gutter_border(&self) -> Hsla {
         self.highlight_theme
@@ -600,8 +601,8 @@ impl Theme {
         }
     }
 
-    /// The radius of a shape that reads as a circle or a pill — an avatar, a
-    /// slider thumb, a badge dot, a pill tab.
+    /// Returns the corner radius for circular and pill-shaped elements like
+    /// avatars, slider thumbs, badge dots, and pill tabs.
     ///
     /// A theme whose [`Theme::radius`] is zero squares these off too, so one
     /// setting governs the whole UI instead of leaving a handful of
@@ -667,9 +668,9 @@ impl Theme {
         }
     }
 
-    /// Applies the subset of semantic tokens representable by the legacy
-    /// theme. Scale-only spacing and elevation details have no legacy storage;
-    /// legacy components therefore keep their existing behavior.
+    /// Applies the semantic tokens the legacy theme can store. Legacy
+    /// components keep their existing behavior for scale-only spacing and
+    /// elevation details because the legacy theme has no fields for them.
     pub fn apply_semantic_tokens(&mut self, tokens: &SemanticThemeTokens) {
         let colors = tokens.colors;
         self.background = colors.background;
@@ -891,7 +892,7 @@ impl ThemeMode {
         matches!(self, Self::Dark)
     }
 
-    /// Return lower_case theme name: `light`, `dark`.
+    /// Returns the lowercase mode name (`light` or `dark`).
     pub fn name(&self) -> &'static str {
         match self {
             ThemeMode::Light => "light",
@@ -959,8 +960,8 @@ mod update_tests {
         });
     }
 
-    /// A gradient a theme file gave a token survives edits to other fields;
-    /// editing that field's color replaces the gradient with the solid color.
+    /// Editing other fields preserves a gradient from the theme file. Editing
+    /// its color replaces the gradient with a solid color.
     #[gpui::test]
     fn a_gradient_survives_until_its_own_color_is_edited(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1007,9 +1008,9 @@ mod update_tests {
         });
     }
 
-    /// Applying a theme file through `update` keeps the gradients it
-    /// declares: the config sets `colors` and `tokens` to one color, which is
-    /// not a conflict to resolve.
+    /// Applying a theme file through `update` preserves gradients. The config
+    /// sets `colors` and `tokens` to the same color, so there's no conflict to
+    /// resolve.
     #[gpui::test]
     fn applying_a_config_keeps_its_gradients(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1037,9 +1038,9 @@ mod update_tests {
         });
     }
 
-    /// `apply_config` switches to the file's mode itself, so `edit` must not
-    /// load that mode's theme a second time over what the closure went on to
-    /// set — the same closure has to land the same result from either mode.
+    /// `apply_config` already selects the file's mode. If `edit` loaded that
+    /// mode's theme again, it would overwrite later changes in the closure. The
+    /// same closure should produce the same result from either mode.
     #[gpui::test]
     fn edits_after_applying_a_config_of_the_other_mode_survive(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1071,9 +1072,9 @@ mod update_tests {
         });
     }
 
-    /// Switching from a square, flat theme to one that sets neither radius
-    /// nor shadow brings the defaults back, through a mode change too, and
-    /// switching to the mode of the square theme brings its settings back.
+    /// Switching from a square, flat theme to one without radius or shadow
+    /// settings restores both defaults. This also works across modes. Switching
+    /// back to the original mode restores the square theme's settings.
     #[gpui::test]
     fn switching_themes_resets_what_the_next_theme_leaves_out(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1104,7 +1105,8 @@ mod update_tests {
             Theme::update(cx, |theme| theme.apply_config(&plain_light));
             assert_eq!(settings(cx), default_settings);
 
-            // Square is still the dark theme: changing to dark loads it again.
+            // Switching back to dark mode reloads Square because it's still the
+            // registered dark theme.
             Theme::change(ThemeMode::Dark, None, cx);
             assert_eq!(settings(cx), square_settings);
             Theme::change(ThemeMode::Light, None, cx);
@@ -1112,9 +1114,8 @@ mod update_tests {
         });
     }
 
-    /// The application's fonts survive every way a theme gets applied — a
-    /// theme switch, a mode change, a theme that names its own fonts — and
-    /// a field left unset follows the theme again.
+    /// Application font overrides survive theme switches and mode changes even
+    /// when a theme specifies fonts. Unset fields follow the theme again.
     #[gpui::test]
     fn font_overrides_outlast_theme_changes(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1234,9 +1235,8 @@ mod update_tests {
         });
     }
 
-    /// Applying a theme over font overrides is one update: observers of the
-    /// theme hear about it once, where re-setting fonts from an observer
-    /// made every switch two.
+    /// Applying a theme with font overrides should notify observers once.
+    /// Reapplying fonts from an observer would cause a second update.
     #[gpui::test]
     fn a_theme_switch_with_font_overrides_notifies_once(cx: &mut TestAppContext) {
         let notified = Rc::new(std::cell::Cell::new(0));

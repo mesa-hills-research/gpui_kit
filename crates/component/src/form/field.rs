@@ -85,7 +85,7 @@ pub struct Field {
     label: Option<FieldBuilder>,
     label_indent: bool,
     description: Option<FieldBuilder>,
-    /// Used to render the actual form field, e.g.: Input, Switch...
+    /// Controls in the field, such as an `Input` or `Switch`.
     children: Vec<AnyElement>,
     visible: bool,
     required: bool,

@@ -4,13 +4,14 @@ use super::{InputBaseState, InputModeKind, TextareaExtras, TextareaMode};
 
 /// State for editing ordinary multi-line text.
 ///
-/// This is the shared editing engine in its multi-line kind. Code-editor
-/// facilities such as languages, diagnostics, folding, and LSP do not exist on
-/// this type — those methods live on [`super::EditorState`]. What a textarea
-/// offers instead are suggestions from an application's provider (see
-/// [`super::SuggestionProvider`]), marks (see [`super::Mark`]), spell checking
-/// (see [`super::SpellChecker`]), keybinding schemes (see [`super::Keymap`])
-/// and a line-number gutter.
+/// The textarea uses the shared editing engine in multi-line mode. For
+/// languages, diagnostics, folding, and LSP support, use
+/// [`super::EditorState`].
+///
+/// A textarea supports suggestions from the application's
+/// [`super::SuggestionProvider`], marks ([`super::Mark`]), spell checking
+/// ([`super::SpellChecker`]), keybinding schemes ([`super::Keymap`]) and a
+/// line-number gutter.
 pub type TextareaState = InputBaseState<TextareaMode>;
 
 impl InputModeKind for TextareaMode {
@@ -91,10 +92,10 @@ impl InputModeKind for TextareaMode {
         state.close_suggestions(cx);
     }
 
-    // `is_context_menu_open` keeps its default, `false`, while the suggestion
-    // menu is open. The engine reads it to keep a menu open when the input
-    // loses focus to it, but the suggestion menu never takes focus: losing
-    // focus means the user went elsewhere, and the suggestions close.
+    // The engine checks `is_context_menu_open` to keep a menu open when the
+    // input loses focus to it. The suggestion menu never takes focus, so this
+    // method keeps its default of `false`. Losing focus means the user went
+    // elsewhere and closes the suggestions.
 
     fn handle_context_menu_action(
         state: &mut InputBaseState<Self>,
@@ -174,7 +175,8 @@ impl Textarea {
             presentation: Default::default(),
         }
     }
-    /// The element each atomic token renders as; the input keeps editing and history.
+    /// Sets the renderer for each atomic token. The input still handles editing
+    /// and history.
     pub fn token<R: IntoElement>(
         mut self,
         render: impl Fn(&super::InlineTokenContext, &mut Window, &mut App) -> R + 'static,
@@ -190,7 +192,7 @@ impl Textarea {
         self.presentation = self.presentation.on_token_click(listener);
         self
     }
-    /// Report pointer presence over a token; hover never selects or edits.
+    /// Reports pointer presence over a token without selecting or editing it.
     pub fn on_token_hover(
         mut self,
         listener: impl Fn(&super::InlineTokenHoverEvent, &mut Window, &mut App) + 'static,
@@ -331,11 +333,11 @@ mod tests {
         assert!(opened.borrow().is_empty());
     }
 
-    /// A right-click on a selection keeps it for the menu: on it, just past
-    /// its end, and after Select All past the end of the last line and in the
-    /// empty space below the text. So does the menu key, at the caret on the
-    /// selection's end. A right-click away from the selection moves the caret
-    /// there, and the menu's Paste replaces what stays selected.
+    /// A right-click on a selection or just past its end keeps it selected for
+    /// the menu. After Select All this includes space beyond the last line and
+    /// below the text. The menu key also preserves the selection when the caret
+    /// is at its end. A right-click elsewhere moves the caret. Paste replaces
+    /// any text that stays selected.
     #[gpui::test]
     fn a_right_click_on_the_selection_keeps_it(cx: &mut TestAppContext) {
         use gpui::{ClipboardItem, Modifiers, MouseButton, point};

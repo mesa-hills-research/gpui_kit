@@ -38,15 +38,16 @@ impl CrossLineAxis {
 #[derive(IntoElement)]
 pub struct CrossLine {
     point: Point<Pixels>,
-    /// Span `(start, length)` of the vertical line along the y axis; `length` of `None`
-    /// spans the full height.
+    /// The vertical span `(start, length)` along the y axis. A length of `None` uses the full
+    /// height.
     vertical: (f32, Option<f32>),
-    /// Span `(start, length)` of the horizontal line along the x axis; `length` of `None`
-    /// spans the full width.
+    /// The horizontal span `(start, length)` along the x axis. A length of `None` uses the full
+    /// width.
     horizontal: (f32, Option<f32>),
     /// Band thickness perpendicular to the line (solid band mode only).
     thickness: Pixels,
-    /// `true` (default) draws a dashed hairline; `false` a solid band of `thickness`.
+    /// Draws a dashed hairline by default. Set to `false` for a solid band of
+    /// width `thickness`.
     dashed: bool,
     direction: CrossLineAxis,
 }
@@ -118,9 +119,9 @@ impl From<Point<Pixels>> for CrossLine {
 }
 
 impl CrossLine {
-    /// Build a single line along one axis: `vertical` runs top→bottom at the data point's
-    /// `x`; otherwise left→right at its `y`. A dashed hairline draws a 1px dashed border; a
-    /// solid band fills a `thickness`-wide strip centered on the data point.
+    /// Draw one axis line. With `vertical`, draw from top to bottom at the data point's `x`.
+    /// Otherwise draw from left to right at its `y`. Use a 1px dashed border for a dashed hairline.
+    /// For a solid band, fill a strip of width `thickness` centered on the point.
     fn line(&self, vertical: bool, cx: &App) -> Div {
         let color = if self.dashed {
             cx.theme().border.mix(cx.theme().foreground, 0.8)
@@ -193,7 +194,7 @@ pub struct Dot {
     size: Pixels,
     stroke: Hsla,
     fill: Hsla,
-    /// Diameter of the translucent ring behind the dot; `None` draws no ring.
+    /// Diameter of the translucent ring behind the dot. `None` omits the ring.
     halo: Option<Pixels>,
 }
 
@@ -214,12 +215,10 @@ impl Dot {
         self
     }
 
-    /// Draw a translucent ring of the fill color, `size` across, behind the dot,
-    /// which marks the hovered point the way a chart marks its emphasized
-    /// symbol.
+    /// Marks the hovered point by drawing a translucent ring behind the dot.
+    /// The ring uses the fill color and has diameter `size`.
     ///
-    /// `size` is the ring at full hover progress: in a [`Tooltip`] the ring grows out of
-    /// the dot as the hover fades in.
+    /// In a [`Tooltip`], the ring grows from the dot to `size` as the hover fades in.
     pub fn halo(mut self, size: impl Into<Pixels>) -> Self {
         self.halo = Some(size.into());
         self
@@ -270,7 +269,7 @@ impl RenderOnce for Dot {
     }
 }
 
-/// A single labelled row in a [`Tooltip`]: an optional colored swatch, a muted label, and a value.
+/// One [`Tooltip`] row with an optional color swatch, a muted label, and a value.
 struct TooltipRow {
     color: Option<Hsla>,
     label: SharedString,
@@ -289,12 +288,13 @@ pub struct Tooltip {
     rows: Vec<TooltipRow>,
     /// Cursor position the box hugs (relative to the plot origin).
     cursor: Point<Pixels>,
-    /// Plot size, used to flip the box toward the center near each edge so it never
-    /// overflows the near side.
+    /// The plot size. Near an edge the box flips toward the center to stay
+    /// inside that edge.
     within: Size<Pixels>,
-    /// Opacity of the whole overlay when set; see [`Self::progress`].
+    /// Optional opacity for the whole overlay. See [`Self::progress`].
     progress: Option<f32>,
-    /// Whether the crosshair and dots glide between data; see [`Self::glide`].
+    /// Whether the crosshair and dots glide between data points. See
+    /// [`Self::glide`].
     glide: bool,
 }
 
@@ -302,9 +302,7 @@ impl Tooltip {
     /// Create a tooltip whose box follows the cursor at `cursor` within a `within`-sized plot.
     pub fn new(cursor: Point<Pixels>, within: Size<Pixels>) -> Self {
         Self {
-            // The same row rhythm the structured content lays out with, so a
-            // tooltip built from freeform children does not have to rediscover
-            // it — and does not read as one solid block when it forgets.
+            // Give custom children the same spacing as the built-in rows.
             base: v_flex().gap_y_1(),
             gap: px(0.),
             cross_line: None,
@@ -334,12 +332,12 @@ impl Tooltip {
         self
     }
 
-    /// Fade the whole overlay — crosshair, dots and box — to `progress` (`0..=1`).
+    /// Fades the crosshair, dots, and box together to `progress` (`0..=1`).
     ///
-    /// A tooltip returned from [`Plot::tooltip`](super::Plot::tooltip) already
-    /// follows the plot's hover, easing in when the cursor lands on a datum and
-    /// out after it leaves ([`PlotHover::progress`]); set this to override that,
-    /// or to fade a tooltip rendered outside a plot.
+    /// A tooltip returned by [`Plot::tooltip`](super::Plot::tooltip) follows
+    /// [`PlotHover::progress`] by default. It eases in when the cursor reaches
+    /// a data point and out when it leaves. Set this value to override the
+    /// default or fade a tooltip outside a plot.
     pub fn progress(mut self, progress: f32) -> Self {
         self.progress = Some(progress.clamp(0., 1.));
         self
@@ -356,7 +354,7 @@ impl Tooltip {
         self
     }
 
-    /// Append a series row: a colored swatch, a muted `label`, and a right-aligned `value`.
+    /// Appends a series row with a colored swatch, a muted `label`, and a right-aligned `value`.
     pub fn row(
         mut self,
         color: impl Into<Hsla>,
@@ -372,11 +370,11 @@ impl Tooltip {
         self
     }
 
-    /// Append a row without a swatch, for a figure no series on the plot draws,
-    /// such as a total or a ratio.
+    /// Appends a row without a swatch for a value outside the plotted series
+    /// (for example, a total or ratio).
     ///
-    /// Among series rows its label lines up with theirs; without any, the
-    /// labels sit at the start.
+    /// The label aligns with the series labels. If there are no series rows,
+    /// labels align with the start of the tooltip.
     pub fn plain_row(
         mut self,
         label: impl Into<SharedString>,
@@ -391,11 +389,12 @@ impl Tooltip {
         self
     }
 
-    /// Color the value of the row added last — by [`row`](Self::row) or
-    /// [`plain_row`](Self::plain_row) — such as green or red by its sign. The
-    /// value reads in the tooltip's text color otherwise.
+    /// Sets the value color in the last row added by [`row`](Self::row) or
+    /// [`plain_row`](Self::plain_row). For example, use green for positive
+    /// values and red for negative ones. Defaults to the tooltip text color.
     ///
-    /// Call it right after the row it colors; before any row it does nothing.
+    /// Call this immediately after adding the row. It has no effect before the
+    /// first row.
     pub fn value_color(mut self, color: impl Into<Hsla>) -> Self {
         if let Some(row) = self.rows.last_mut() {
             row.value_color = Some(color.into());
@@ -440,8 +439,8 @@ impl ParentElement for Tooltip {
     }
 }
 
-/// Whether the rows keep a swatch slot: when any has a swatch, so a plain row's
-/// label lines up with the series labels, and not when every row is plain.
+/// Reserve space for swatches if any row has one. This aligns plain labels with
+/// series labels. Omit the space if all rows are plain.
 fn has_swatches(rows: &[TooltipRow]) -> bool {
     rows.iter().any(|row| row.color.is_some())
 }
@@ -462,8 +461,8 @@ impl Tooltip {
 
 impl RenderOnce for Tooltip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // Rendered within the plot's element scope, so this is the fade the
-        // plot tracked for it this frame; fully opaque outside a plot.
+        // Use the plot's hover opacity for this frame by default. Outside a
+        // plot, the tooltip defaults to full opacity.
         let tracked_progress = hover_progress(window, cx);
         let entering = is_hover_entering(window, cx);
         let Tooltip {
@@ -555,10 +554,9 @@ impl RenderOnce for Tooltip {
         } else {
             base
         };
-        // One size for every tooltip, structured or freeform, boxed or bare: a
-        // transient overlay over dense data reads at the compact tier, and a
-        // per-call-site size is how a dozen charts end up at a dozen sizes.
-        // Content that wants a hierarchy sets it on its own children.
+        // Use compact text across charts for both built-in rows and custom
+        // content, with or without a box. Children can override the size to
+        // distinguish a heading from the rest.
         let content = content.text_xs();
 
         div()
@@ -569,10 +567,9 @@ impl RenderOnce for Tooltip {
             .opacity(progress)
             .when_some(cross_line, |this, cross_line| this.child(cross_line))
             .when_some(dots, |this, dots| this.children(dots))
-            // Only the box is deferred: it can overflow the plot bounds and must paint above
-            // sibling content, while the crosshair and dots stay in the plot's own layer so
-            // they don't cover elements drawn over the plot. A deferred draw paints outside
-            // this element's opacity, so the box carries the fade itself.
+            // Defer only the box so it can extend beyond the plot and paint above siblings. Keep
+            // the crosshair and dots in the plot's layer, below any overlays. The deferred box
+            // doesn't inherit this element's opacity, so apply the fade to the box too.
             .child(deferred(content.map(|mut this| {
                 if !appearance {
                     return this.size_full().relative().opacity(progress);

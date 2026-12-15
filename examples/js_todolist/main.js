@@ -1,9 +1,6 @@
-// A todo list.
-//
-// It exists to exercise the whole runtime rather than to be minimal: retained
-// input state, controlled checkboxes, a dialog, a toast, capability-gated
-// storage, and a filter that has to survive every mutation. If something in
-// gpui-shell is broken, this is where it shows.
+// A todo list for trying the gpui-shell runtime. It uses retained input state,
+// controlled checkboxes, a dialog, a toast, and storage that requires a host
+// grant. The active filter must survive every change to the list.
 //
 //   cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- examples/js_todolist
 
@@ -44,8 +41,7 @@ export default class TodoList extends View {
     // write `undefined` over everything set here.
     /** @type {InputState} */
     this.draft = InputState.new({ placeholder: "What needs doing?" });
-    // Enter is how a list like this is actually used; the Add button is for
-    // the pointer, not the primary path.
+    // Enter and the Add button should add items the same way.
     this.draft.on("submit", (_event, cx) => this.add(cx));
     /** @type {Todo[]} */
     this.items = load();

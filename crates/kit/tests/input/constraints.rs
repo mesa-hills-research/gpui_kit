@@ -1,6 +1,6 @@
-//! Application-facing constraints exercised through the rendered input.
-//! GPUI's `Window::handle_a11y_action` is private: native SetValue dispatch
-//! cannot currently be covered through the public test API.
+//! Tests constraints through the rendered input. The public test API can't
+//! dispatch a native SetValue action because GPUI keeps
+//! `Window::handle_a11y_action` private to the crate.
 
 use crate::{common, platform};
 use gpui_kit::{

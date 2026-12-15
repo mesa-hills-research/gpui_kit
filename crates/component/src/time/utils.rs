@@ -45,7 +45,7 @@ pub(crate) fn days_in_month(year: i32, month: u32, first_day: Weekday) -> Vec<Ve
     let start_weekday =
         (date.weekday().num_days_from_sunday() + 7 - first_day.num_days_from_sunday()) % 7;
 
-    // Get the days in the month, 2023-02 will returns
+    // With Sunday as the first day of the week, February 2023 looks like this:
     // "29|30|31| 1| 2| 3| 4",
     // " 5| 6| 7| 8| 9|10|11",
     // "12|13|14|15|16|17|18",
@@ -57,17 +57,18 @@ pub(crate) fn days_in_month(year: i32, month: u32, first_day: Weekday) -> Vec<Ve
         for weekday in 0..7 {
             let (mut y, mut m) = (year, month);
 
-            // If the day is less than the start weekday, we need to go back to the previous month.
+            // Fill the first week's leading cells with dates from the previous month.
             if n == 0 && weekday < start_weekday {
                 m = if m == 1 { 12 } else { m - 1 };
                 y = if m == 1 { year - 1 } else { y };
             }
 
-            // If start_weekday is 3, and n is 0 and weekday is 3, then day is 1.
-            // If start_weekday is 3, and n is 1 and weekday is 4, then day is 9.
+            // `day` counts days from the first of the month. For
+            // `start_weekday` 3, week 0 and weekday 3 give offset 0 (the 1st).
+            // Week 1 and weekday 4 give offset 8 (the 9th).
             let day = n * 7 + weekday as i32 - start_weekday as i32;
 
-            // If the day is greater than the number of days in the month, we need to go to the next month.
+            // Use the next month for offsets greater than `num_days`.
             if day > num_days {
                 m = if m == 12 { 1 } else { m + 1 };
                 y = if m == 1 { year + 1 } else { y };
@@ -183,8 +184,8 @@ mod tests {
             ],
         );
 
-        // Monday-first week: Feb 2023 starts on a Wednesday, so the grid
-        // shifts to start on Monday (column 0 = Mon 30 Jan).
+        // February 2023 starts on a Wednesday. A Monday-first grid begins on
+        // Monday, January 30, in column 0.
         assert_case(
             NaiveDate::from_ymd_opt(2023, 2, 1).unwrap(),
             Weekday::Mon,

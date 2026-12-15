@@ -1,37 +1,32 @@
-//! The one action type a script can name.
+//! GPUI dispatches every script action through [`ShellAction`].
 //!
-//! GPUI actions are Rust types: `actions!(editor, [Save])` generates a `Save`
-//! struct, and everything downstream — `on_action::<Save>`, a key binding, the
-//! dispatch itself — is keyed by that type. A script cannot produce a Rust
-//! type, so the whole family collapses into [`ShellAction`], one type carrying
-//! the script's own id.
+//! A GPUI action is a Rust type. For example, `actions!(editor, [Save])`
+//! generates a `Save` struct. GPUI uses that type for key bindings, dispatch,
+//! and listeners like `on_action::<Save>`. A script cannot define a Rust type,
+//! so all script actions use one type and carry a script-defined ID.
 //!
-//! That works because GPUI matches a dispatch by `TypeId` and hands the
-//! listener the action instance: every script action shares one `TypeId`, so
-//! one listener registration hears all of them, and the id inside decides
-//! which handler actually runs. The filtering moves from GPUI's dispatch table
-//! into one comparison at the listener, and nothing else about the model
-//! changes — the keymap, the context predicates, and the bubble up the focus
-//! path are GPUI's own.
+//! GPUI matches listeners by `TypeId` and passes them the action instance. One
+//! registration receives all script actions because they share a `TypeId`.
+//! Instead of relying on the dispatch table to distinguish them, the listener
+//! compares the ID to decide which handler to run. GPUI still handles the
+//! keymap, context predicates, and bubbling up the focus path.
 //!
 //! # Why this is not just `on_key_down`
 //!
-//! A keystroke handler hears a chord where the pointer of attention already
-//! is. An action says "this means Save" once, and lets the keymap decide which
-//! chord means it, in which context, on which platform — and lets a menu item
-//! or a button dispatch the same thing without pretending to be a keyboard.
-//! The two are different levels, and a script that only had the first would
-//! have to reimplement the second badly.
+//! A key handler receives a chord at the current focus. An action lets a
+//! script define Save once and leave the choice of chord to the keymap for
+//! each context and platform. Menus and buttons can dispatch the same action
+//! without simulating keystrokes. With key handlers alone, scripts would have
+//! to implement this dispatch logic themselves.
 
 use std::any::Any;
 
 use gpui::{Action, SharedString};
 
-/// One action named by a script.
+/// A script action identified by a string.
 ///
-/// The `id` is the script's own string — `"save"`, `"workspace::toggle-left"`
-/// — and it is the whole identity: two `ShellAction`s are equal when their ids
-/// are, and a listener runs when the id it was registered for matches.
+/// Two actions are equal if their IDs match. A listener runs only for the ID
+/// it registered, for example `"save"` or `"workspace::toggle-left"`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellAction {
     id: SharedString,
@@ -43,7 +38,7 @@ impl ShellAction {
         Self { id: id.into() }
     }
 
-    /// The script's own name for it.
+    /// Returns the ID assigned by the script.
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -54,13 +49,9 @@ impl Action for ShellAction {
         Box::new(self.clone())
     }
 
-    /// Compares the ids, not just the types.
-    ///
-    /// Every script action is a `ShellAction`, so comparing types would make
-    /// all of them equal to each other — which is exactly the question GPUI
-    /// asks when it looks up which keystroke currently triggers a given
-    /// action, and the answer would be the first binding in the keymap for
-    /// every action alike.
+    /// GPUI uses equality to look up the keystroke for an action. Compare IDs
+    /// so each script action gets its own binding instead of the first binding
+    /// for `ShellAction`.
     fn partial_eq(&self, action: &dyn Action) -> bool {
         action
             .as_any()
@@ -72,13 +63,9 @@ impl Action for ShellAction {
         Self::name_for_type()
     }
 
-    /// One name for the whole family, and it has to be: the trait returns
-    /// `&'static str`, and a script id is discovered at run time.
-    ///
-    /// Nothing downstream depends on the name distinguishing two script
-    /// actions — dispatch is by `TypeId` and the id is compared at the
-    /// listener — so what this name is for is the keymap's JSON form and
-    /// anything that displays an action to a person.
+    /// Keymap JSON and displays use a single static name because the script
+    /// supplies IDs at run time. GPUI dispatches by `TypeId`, and the listener
+    /// checks the ID.
     fn name_for_type() -> &'static str {
         "gpui_shell::ShellAction"
     }
@@ -97,11 +84,11 @@ impl Action for ShellAction {
     }
 }
 
-/// Reads the script id out of an action a listener was handed.
+/// Returns the script ID of an action delivered to a listener.
 ///
-/// A listener registered through GPUI's typed builder already receives a
-/// `&ShellAction`; this exists for the boxed path, where what arrives is a
-/// `&dyn Action` that may well be one of the host's own.
+/// GPUI's typed builder passes a `&ShellAction` directly. Use this function
+/// for boxed actions, where the listener receives a `&dyn Action` that might
+/// be a host action instead.
 pub fn script_id(action: &dyn Any) -> Option<&str> {
     action.downcast_ref::<ShellAction>().map(ShellAction::id)
 }

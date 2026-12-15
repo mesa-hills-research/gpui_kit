@@ -72,7 +72,7 @@ pub struct LanguageConfig {
     pub locals: SharedString,
 }
 
-/// Explicit name for grammar resources; editing rules use `input::language_config::LanguageConfig`.
+/// Alias for grammar resources. Editing rules use `input::language_config::LanguageConfig`.
 pub type GrammarConfig = LanguageConfig;
 
 impl LanguageConfig {
@@ -390,8 +390,8 @@ impl gpui_base::input::HighlightStyleResolver for HighlightTheme {
 pub type LanguageParserFactory =
     Arc<dyn Fn() -> Result<(tree_sitter::Parser, tree_sitter::Language)> + Send + Sync>;
 
-/// A registered language, an application's configuration or one of the
-/// kit's own, whose configuration is built the first time it is asked for.
+/// Build a registered language's configuration on first use. The application or
+/// the kit can supply it.
 #[derive(Clone)]
 enum Grammar {
     Config(GrammarConfig),
@@ -418,7 +418,7 @@ impl Grammar {
 pub struct LanguageRegistry {
     languages: Mutex<HashMap<SharedString, Grammar>>,
     parser_factories: Mutex<HashMap<SharedString, LanguageParserFactory>>,
-    /// Bumped by every registration; see [`Self::generation`].
+    /// Incremented on each registration. See [`Self::generation`].
     generation: AtomicU64,
     /// The generation at which each language name was last registered, by
     /// name, for [`Self::changes_since`].
@@ -443,9 +443,9 @@ impl LanguageRegistry {
 
     /// Registers a new language configuration to the registry.
     ///
-    /// The languages already prepared for highlighting stay prepared, apart
-    /// from the one the configuration replaces, which is prepared again from
-    /// it when next needed.
+    /// Only the language being replaced needs to be prepared again. The next
+    /// request for highlighting uses the new configuration. Other prepared
+    /// languages remain available.
     pub fn register(&self, lang: &str, config: &GrammarConfig) {
         let lang = SharedString::from(lang.to_string());
         let replaced = self.canonical_name(&lang);
@@ -479,8 +479,8 @@ impl LanguageRegistry {
         }
     }
 
-    /// The current generation, and the names of the languages registered
-    /// since `generation`, whose compiled queries may be out of date.
+    /// Return the current generation and the names of languages registered
+    /// since `generation`. Their compiled queries may be stale.
     pub(crate) fn changes_since(&self, generation: u64) -> (u64, Vec<SharedString>) {
         let changes = self.changes.lock().unwrap();
         let names = changes
@@ -504,12 +504,14 @@ impl LanguageRegistry {
     /// compiles their highlight queries, so the first code block in one of
     /// them is highlighted from its first frame.
     ///
-    /// Without this, a language is prepared on that thread the first time a
-    /// code block needs it, which takes from under a millisecond to about
-    /// 400 ms (Swift and F# take longest), and the block shows plain text
-    /// until it is ready. A prepared language stays in memory, from under a
-    /// megabyte to about 8 MB (SQL), so warm up the languages an application
-    /// is likely to show rather than every one it enables.
+    /// Without `warm_up`, the background thread prepares a language the first
+    /// time a code block needs it. The block shows plain text until preparation
+    /// finishes. Preparation takes from under a millisecond to about 400 ms.
+    /// Swift and F# take the longest.
+    ///
+    /// Each prepared language stays in memory and uses from under a megabyte to
+    /// about 8 MB (SQL). Warm up only the languages the application is likely
+    /// to display.
     ///
     /// ```no_run
     /// # mod gpui_kit { pub extern crate gpui_component as component; }
@@ -625,7 +627,7 @@ impl LanguageRegistry {
             Grammar::Config(config) => return Some(config),
             Grammar::Builtin(language) => language,
         };
-        // Decoded outside the lock: other languages stay available meanwhile.
+        // Decode outside the lock to keep other languages available.
         let config = language.config();
         let mut languages = self.languages.lock().unwrap();
         match languages.get(language.name()) {
@@ -820,8 +822,8 @@ mod tests {
 
         let registry = LanguageRegistry::singleton();
         let called = Arc::new(AtomicBool::new(false));
-        // No statically linked grammar: `language` is `None`, so the grammar can
-        // only come from the registered factory.
+        // With no statically linked grammar, `language` is `None`. Only the
+        // registered factory can supply the grammar.
         registry.register(
             "__dynamic_factory_only__",
             &GrammarConfig::plain("__dynamic_factory_only__"),

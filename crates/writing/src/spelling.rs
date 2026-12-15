@@ -1,45 +1,48 @@
-//! The spelling dictionary and the spell checker a textarea asks.
+//! Spelling dictionary and spell checker for textareas.
 //!
 //! # Dictionary
 //!
-//! A [`Dictionary`] holds the words of its [`WordList`]s and of the user's
-//! own word list in the data folder. When the lists hold too few words to be
-//! a dictionary it reports itself as not loaded, and every correctness query
-//! answers permissively.
+//! A [`Dictionary`] combines its [`WordList`]s with the user's word list in the
+//! data folder. If the lists contain too few words, the dictionary reports
+//! itself as unloaded and accepts every word.
 //!
-//! Words may be added at runtime with [`Dictionary::add_word`], which also
-//! appends them to the user's word list on a background thread, or ignored
-//! until the application quits with [`Dictionary::ignore_word`]. Both bump a generation counter so
-//! scanners know to drop caches computed against the old dictionary.
+//! Use [`Dictionary::add_word`] to add a word at runtime. A background thread appends it to the
+//! user's word list. To ignore a word until the application quits, use [`Dictionary::ignore_word`].
+//! Both methods increment a generation counter so scanners can discard results cached for the old
+//! dictionary.
 //!
 //! # Scanner
 //!
-//! The scanner finds the misspelled words of a text, designed to run
-//! debounced on the UI thread:
+//! The scanner is designed to run on the UI thread after a debounce delay. It
+//! finds misspellings as follows:
 //!
-//! - Results are cached per line, keyed by a hash of the line's content, so
-//!   an edit re-tokenizes only the changed line.
-//! - Code is skipped using the code/prose line classifier the word
-//!   suggestions share, Markdown fence tracking, and neighborhood smoothing.
-//! - Token rules follow a safe bias: identifiers, ALL-CAPS, camelCase,
-//!   digit-adjacent tokens, paths, URLs, inline-code and tag-adjacent tokens
-//!   are skipped rather than risk false squiggles.
+//! - It caches results by the hash of each line and only tokenizes changed
+//!   lines again.
+//! - To skip code it uses the same line classifier as word suggestions, tracks
+//!   fenced Markdown blocks and smooths scores over nearby lines.
+//! - To avoid false positives it skips identifiers, ALL-CAPS and camelCase
+//!   words, paths, URLs, and inline code. It also skips tokens next to digits or
+//!   tags.
 //!
 //! # Suggestion ranking
 //!
-//! Candidates are ranked by an edit distance weighted for typing mistakes:
-//! doubling or undoubling a letter, swapping two neighbours (two vowels
-//! least, as in "wierd") and confusing two vowels cost less than other edits,
-//! so "mispeled" suggests "misspelled" first. Changing the first letter
-//! (typos rarely do) and offering a proper noun for a lowercase word add to
-//! the cost, and a longer shared beginning and a closer length break ties.
-//! The word lists carry no word frequencies.
+//! The spell checker ranks corrections by edit distance. Common typing mistakes
+//! cost less than other edits. They include doubling or undoubling a letter,
+//! swapping adjacent letters, and confusing one vowel with another. Swapping two
+//! vowels (as in "wierd") costs less than swapping other letters. With these
+//! weights, "misspelled" is the first suggestion for "mispeled".
+//!
+//! Typos rarely affect the first letter, so changing it costs extra. A proper
+//! noun also costs extra if the original word is lowercase. A longer common
+//! prefix and a smaller difference in length break ties. The word lists contain
+//! no frequency data.
 //!
 //! # In a textarea
 //!
-//! [`DictionaryChecker`] is a textarea's [`SpellChecker`]: the textarea
-//! decides when to check and draws the underlines and the fixes, and the
-//! dictionary and scanner here decide what is misspelled and what to offer.
+//! [`DictionaryChecker`] implements [`SpellChecker`] for a textarea. The
+//! textarea decides when to check spelling and draws the underlines and
+//! corrections. The dictionary and scanner determine which words are misspelled
+//! and what corrections to offer.
 
 use crate::WordList;
 use crate::classify::line_code_score;
@@ -78,20 +81,21 @@ const MAX_SUGGESTION_COST: f32 = 2.0;
 /// suggestion.
 const MAX_SUGGESTION_LENGTH_DIFFERENCE: usize = 3;
 
-/// Cost of doubling or undoubling a letter: "untill", "ocured".
+/// Cost of adding or removing a repeated letter, as in "untill" or "ocured".
 const DOUBLED_LETTER_COST: f32 = 0.4;
 
-/// Cost of swapping two neighbouring letters: "teh", "hte".
+/// Cost of swapping adjacent letters, as in "teh" or "hte".
 const TRANSPOSITION_COST: f32 = 0.6;
 
-/// Cost of swapping two neighbouring vowels, as in "i before e": "wierd",
-/// "recieve".
+/// Cost of swapping adjacent vowels. Examples of reversing "i" and "e" include
+/// "wierd" and "recieve".
 const VOWEL_TRANSPOSITION_COST: f32 = 0.5;
 
-/// Cost of writing one vowel for another: "seperate", "definately".
+/// Cost of substituting one vowel for another, as in "seperate" or
+/// "definately".
 const VOWEL_COST: f32 = 0.75;
 
-/// Cost of a missing or extra apostrophe: "dont".
+/// Cost of a missing or extra apostrophe, as in "dont".
 const APOSTROPHE_COST: f32 = 0.5;
 
 /// Added when a suggestion changes the first letter.
@@ -100,14 +104,13 @@ const FIRST_LETTER_COST: f32 = 0.5;
 /// Added when a lowercase word would become a proper noun.
 const CASE_COST: f32 = 0.5;
 
-/// Cost of a suggestion that differs from the word only in case: "english".
+/// Cost of changing only the case of a word like "english".
 const CASE_ONLY_COST: f32 = 0.3;
 
 /// Documents larger than this are not spell checked.
 const MAX_SPELL_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
 
-/// Shortest token worth checking, which also leaves two-letter jargon such
-/// as cx and px alone.
+/// Shortest token to check. This excludes two-letter jargon like `cx` and `px`.
 const MIN_CHECK_TOKEN_CHARS: usize = 3;
 
 /// Longest token worth checking.
@@ -116,16 +119,17 @@ const MAX_CHECK_TOKEN_CHARS: usize = 48;
 /// A line whose own code score exceeds this is never spell checked.
 const LINE_CODE_SKIP_SCORE: f64 = 0.5;
 
-/// A line whose neighborhood-smoothed code score exceeds this is skipped,
-/// when a line near it reads as code.
+/// Skip a line if its smoothed code score exceeds this threshold and a nearby
+/// line looks like code.
 const SMOOTHED_CODE_SKIP_SCORE: f64 = 0.1;
 
-/// A spelling dictionary: the words of some word lists, the words the user
-/// added, and the words the user ignored this session.
+/// A spelling dictionary of words from word lists, user additions, and words
+/// ignored for this session.
 ///
-/// It is shared behind an `Rc` by every textarea's [`DictionaryChecker`] and
-/// by the word suggestions, which offer a word outside it only once the user
-/// has typed it a few times.
+/// Every textarea's [`DictionaryChecker`] and word suggestion provider share
+/// the dictionary through an `Rc`. With a dictionary loaded, suggestions in
+/// prose can include a word it rejects only after at least three occurrences in
+/// the shared vocabulary or two in the current document.
 pub struct Dictionary {
     words: RefCell<HashSet<Box<str>>>,
     /// The words again, by length and letter, for corrections.
@@ -135,12 +139,11 @@ pub struct Dictionary {
     loaded: Cell<bool>,
     has_apostrophe_entries: Cell<bool>,
     generation: Cell<u64>,
-    /// The user's word list, which [`Self::add_word`] appends to.
+    /// The user's word list. [`Self::add_word`] appends new words here.
     user_dictionary: Option<Arc<UserWordList>>,
 }
 
-/// The user's word list, which [`Dictionary::add_word`] appends to off the
-/// UI thread.
+/// [`Dictionary::add_word`] appends to this user word list off the UI thread.
 struct UserWordList {
     path: PathBuf,
     /// Words added but not appended yet, in the order they were added.
@@ -200,7 +203,7 @@ fn append(path: &Path, text: &str) -> io::Result<()> {
 }
 
 impl Dictionary {
-    /// An empty, unloaded dictionary that accepts every word.
+    /// Creates an empty, unloaded dictionary that accepts every word.
     pub fn empty() -> Self {
         Self::unloaded(None)
     }
@@ -226,8 +229,8 @@ impl Dictionary {
         }
     }
 
-    /// Loads `word_lists` and the user's word list at `user_dictionary`, which
-    /// [`Self::add_word`] then appends to, on this thread.
+    /// Load `word_lists` and the user dictionary at `user_dictionary` on this
+    /// thread. [`Self::add_word`] appends to the user dictionary.
     #[cfg(any(test, feature = "replay"))]
     pub(crate) fn load(word_lists: &[WordList], user_dictionary: Option<PathBuf>) -> Self {
         let words = Words::read(word_lists, user_dictionary.as_deref());
@@ -268,13 +271,13 @@ impl Dictionary {
         self.generation.set(self.generation.get() + 1);
     }
 
-    /// Whether a usable dictionary was loaded. An unloaded one accepts every
-    /// word.
+    /// Returns whether a usable dictionary was loaded. An unloaded dictionary
+    /// accepts every word.
     pub fn is_loaded(&self) -> bool {
         self.loaded.get()
     }
 
-    /// Number of entries in the dictionary.
+    /// Returns the number of entries in the dictionary.
     pub fn word_count(&self) -> usize {
         self.words.borrow().len()
     }
@@ -349,8 +352,8 @@ impl Dictionary {
         }
     }
 
-    /// Accepts `word`, in any case, until the application quits, without
-    /// saving it. Bumps the generation like [`Dictionary::add_word`].
+    /// Accepts `word` in any case until the application quits. Increments the
+    /// generation like [`Dictionary::add_word`] but does not save the word.
     pub fn ignore_word(&self, word: &str) {
         let word = word.trim().to_lowercase();
         if word.is_empty() {
@@ -363,10 +366,10 @@ impl Dictionary {
 
     /// Checks whether a word is spelled correctly.
     ///
-    /// Returns `true` when no dictionary is loaded so callers degrade
-    /// gracefully. Curly apostrophes are normalized. If the word list has no
-    /// apostrophe entries at all, contractions are treated as unknowable and
-    /// pass. Hyphenated compounds are validated part by part.
+    /// Returns `true` if no dictionary is loaded. The dictionary normalizes
+    /// curly apostrophes. If the word list has no entries with apostrophes, it
+    /// accepts contractions. It checks each part of a hyphenated compound
+    /// separately.
     pub fn is_correct(&self, word: &str) -> bool {
         if !self.is_loaded() || word.is_empty() {
             return true;
@@ -453,8 +456,8 @@ impl Dictionary {
             if target_is_lowercase && cand.chars().any(|c| c.is_uppercase()) {
                 cost += CASE_COST;
             }
-            // Tie-breaks, each smaller than any edit: a longer shared
-            // beginning and a closer length.
+            // Break ties with a longer shared prefix and a closer length. Both
+            // adjustments cost less than any edit.
             let shared_prefix = target
                 .iter()
                 .zip(&cand_chars)
@@ -481,8 +484,9 @@ impl Dictionary {
     }
 }
 
-/// Which letters a word in lower case has: a bit for each of `a` to `z`, one
-/// for the apostrophe, one for the hyphen and one for every other character.
+/// Encode the characters in a lowercase word as a bitmask. Use one bit per
+/// letter from `a` to `z`, one for apostrophes, and one for hyphens. All other
+/// characters share one bit.
 fn letters(word: &[char]) -> u32 {
     word.iter().fold(0, |letters, &c| {
         letters
@@ -495,12 +499,12 @@ fn letters(word: &[char]) -> u32 {
     })
 }
 
-/// How many [`letters`] apart rule a word out as a correction of another.
-/// Every edit changes the letters a word holds at a cost of at least 0.375
-/// a letter (a substitution changes two for 0.75 or more, an insertion or a
-/// deletion one for 0.4 or more), and each letter one word has and the other
-/// lacks takes one such change at least, so six of them cost at least 2.25,
-/// more than [`MAX_SUGGESTION_COST`].
+/// Reject a correction if the two [`letters`] masks differ in at least this
+/// many bits. A substitution can change two bits and costs at least 0.75.
+/// Insertion or deletion can change one and costs at least 0.4.
+///
+/// Each differing bit therefore costs at least 0.375 to change. Six differences
+/// cost at least 2.25, above [`MAX_SUGGESTION_COST`].
 const MAX_LETTERS_APART: u32 = 6;
 
 /// `word` in lower case, as characters, in `chars`.
@@ -516,9 +520,9 @@ fn lowercase_into(word: &str, chars: &mut Vec<char>) {
     }
 }
 
-/// A dictionary's words by length and by first and last letter, so that
-/// corrections look only at the words that could be one: about a
-/// twentieth of an English dictionary for a word of average length.
+/// Index dictionary words by length and by first and last letter. This narrows
+/// the search for corrections to about a twentieth of an English dictionary for
+/// a word of average length.
 #[derive(Default)]
 struct Candidates {
     /// The words, one after another.
@@ -558,8 +562,8 @@ impl Candidates {
         }
     }
 
-    /// Gives back the room its vectors grew into as the words were added:
-    /// for the English list, 7.8 MB of index becomes 5 MB.
+    /// Release unused vector capacity after indexing. For the English list this
+    /// shrinks the index from 7.8 MB to 5 MB.
     fn shrink_to_fit(&mut self) {
         self.text.shrink_to_fit();
         self.words.shrink_to_fit();
@@ -595,11 +599,14 @@ impl Candidates {
         )
     }
 
-    /// The words that could be within [`MAX_SUGGESTION_COST`] of `target`,
-    /// with their length in characters, each once: those within
-    /// [`MAX_SUGGESTION_LENGTH_DIFFERENCE`] characters of its length that
-    /// begin with its first letter or end with its last, and that are fewer
-    /// than [`MAX_LETTERS_APART`] [`letters`] apart from it.
+    /// Return each candidate within reach of [`MAX_SUGGESTION_COST`] of
+    /// `target` once, along with its length in characters.
+    ///
+    /// - The length difference must be at most
+    ///   [`MAX_SUGGESTION_LENGTH_DIFFERENCE`] characters.
+    /// - The first letters or the last letters must match.
+    /// - The [`letters`] masks must differ in fewer than [`MAX_LETTERS_APART`]
+    ///   bits.
     fn near<'a>(&'a self, target: &[char]) -> impl Iterator<Item = (&'a str, usize)> {
         let first = target.first().copied();
         let last = target.last().copied();
@@ -685,10 +692,10 @@ impl Words {
     }
 }
 
-/// One textarea's spell checker, against a shared [`Dictionary`].
+/// A spell checker for one textarea that uses a shared [`Dictionary`].
 ///
-/// Make one per textarea with [`crate::Writing::spell_checker`]: its line
-/// cache follows that textarea's text.
+/// Create one per textarea with [`crate::Writing::spell_checker`] so each has
+/// its own cache of results by line.
 pub struct DictionaryChecker {
     dictionary: Rc<Dictionary>,
     scanner: RefCell<SpellScanner>,
@@ -777,16 +784,18 @@ impl SpellScanner {
         }
     }
 
-    /// Checks the lines `ranges` cover, and the [`SMOOTHING_MARGIN`] lines
-    /// on each side, whose smoothed code score an edit in them changes.
+    /// Check the lines in `ranges` and the [`SMOOTHING_MARGIN`] lines on either
+    /// side. An edit can change the smoothed code scores of those neighbors.
     ///
-    /// The textarea asks for the lines edited since the last check, so the
-    /// others are as they were. Whether a line is inside a fenced code block
-    /// depends on every fence above it, so the whole text is checked when
-    /// the number of fences changed, when a requested line is a fence, when
-    /// the dictionary changed, and at the first check. It is also checked
-    /// whole when the request covers a quarter of it, and when the lines
-    /// edited away fill the cache.
+    /// The textarea reports lines edited since the last check. Usually the
+    /// other lines need no work. Check the whole text in these cases:
+    ///
+    /// - This is the first check or the dictionary changed.
+    /// - The number of fences changed or a requested line is a fence. Every
+    ///   fence affects whether later lines are inside code blocks.
+    /// - The requested spans including their margins cover more than a quarter
+    ///   of the lines.
+    /// - Lines removed by edits have filled the cache.
     pub(crate) fn check(
         &mut self,
         dictionary: &Dictionary,
@@ -1002,9 +1011,9 @@ fn is_fence(text: &Rope, row: usize) -> bool {
     (0..3).all(|_| chars.next() == Some('`'))
 }
 
-/// How many fence lines start in `range` of `text`, which starts a line:
-/// a search for backticks, which most lines lack, and a look at the start
-/// of each line that has one.
+/// Count fence lines starting in `range` of `text`. The range starts at a line
+/// boundary. Search for backticks first so we only inspect the beginnings of
+/// lines that contain them.
 fn fence_lines(text: &Rope, range: Range<usize>) -> usize {
     let mut count = 0;
     let mut offset = range.start;
@@ -1022,11 +1031,10 @@ fn fence_lines(text: &Rope, range: Range<usize>) -> usize {
     count
 }
 
-/// Whether a line reads as code from the lines around it, as a line inside
-/// a block of code does. That takes a line nearby that reads as code on its
-/// own, and a neighborhood that leans to code. A terse line, such as a note
-/// with a semicolon, would otherwise be skipped with no code anywhere near
-/// it, and a one-line message never checked.
+/// Check whether the surrounding lines suggest this line is code. Require both
+/// a nearby line that looks like code on its own and a neighborhood that favors
+/// code. Otherwise a short note ending in a semicolon might be skipped without
+/// any nearby code, leaving a one-line message unchecked.
 fn inherits_code(rows: &[LineRecord], row: usize) -> bool {
     let nearby = row.saturating_sub(SMOOTHING_MARGIN)..(row + SMOOTHING_MARGIN + 1).min(rows.len());
     nearby
@@ -1054,19 +1062,16 @@ fn smoothed_code_score(rows: &[LineRecord], row: usize) -> f64 {
     if weight == 0.0 { 0.0 } else { total / weight }
 }
 
-/// A line's code score for spell checking. A URL in a sentence and the
-/// Markdown markers around bold or italic words are no sign of code, so
-/// they are left out. Otherwise a line typed with one, such as a list item
-/// in bold or a sentence ending in a link, could read as code once the URL
-/// or the closing markers were typed, and the line's misspellings, typed
-/// before them, would lose their underlines.
+/// Score a line for the spell checker. Ignore URLs in sentences and Markdown
+/// markers for bold and italic text. Otherwise finishing a link or closing the
+/// markup on a bold list item could make the line look like code and remove
+/// underlines from earlier misspellings.
 ///
-/// A colon or a semicolon that ends a line that isn't indented is left out
-/// too. While a line is typed, the one just typed ends it, as in "Stay
-/// hydrated:" before its explanation or "Flights booked;" before the next
-/// clause, and the line would read as code until the next word came. An
-/// indented line keeps it, since blocks of code such as Python's and YAML's
-/// are indented and end their lines that way.
+/// On unindented lines, ignore a final colon or semicolon too. For example,
+/// typing `Stay hydrated:` before an explanation or `Flights booked;` before
+/// the next clause could mark the line as code until the next word. Keep this
+/// punctuation on indented lines because Python and YAML blocks often end lines
+/// this way.
 fn spelling_code_score(line: &str) -> f64 {
     let line = line.trim_end();
     let line = if line.starts_with([' ', '\t']) {
@@ -1124,9 +1129,7 @@ fn check_line(dictionary: &Dictionary, line: &str) -> Vec<Range<usize>> {
 
 /// Applies shape, adjacency, and dictionary checks to a single raw token.
 ///
-/// Every skip rule errs toward silence: a missed check is a soft failure,
-/// while a false squiggle on jargon or code is the failure mode that
-/// actually annoys.
+/// Prefer missing a check to underlining jargon or code as a spelling error.
 fn examine_token(
     dictionary: &Dictionary,
     chars: &[(usize, char)],
@@ -1242,9 +1245,8 @@ fn is_vowel(c: char) -> bool {
     matches!(c, 'a' | 'e' | 'i' | 'o' | 'u')
 }
 
-/// Cost of the character at `ix` (1-based) of `word` being missing from the
-/// other word: cheap when it doubles the letter before it, or is an
-/// apostrophe.
+/// Return the cost of omitting the character at `ix` in `word` from the other
+/// word. Indices start at 1. Repeated letters and apostrophes cost less.
 fn gap_cost(word: &[char], ix: usize) -> f32 {
     let c = word[ix - 1];
     if c == '\'' || c == '\u{2019}' {
@@ -1393,8 +1395,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// Corrections as `Dictionary::suggest` found them by trying every word
-    /// of the dictionary.
+    /// Returns the corrections `Dictionary::suggest` would find by trying every
+    /// word in the dictionary.
     fn suggest_by_scan(dictionary: &Dictionary, word: &str, limit: usize) -> Vec<String> {
         let target: Vec<char> = word.to_lowercase().chars().collect();
         let first = target.first().copied();
@@ -1452,9 +1454,9 @@ pub(crate) mod tests {
         suggestions
     }
 
-    /// A prose line among lines of code reads as code, until an edit two
-    /// lines away turns one of them into prose: checking that line checks
-    /// the prose line again.
+    /// Tests the effect of an edit two lines away. The classifier initially
+    /// treats a line of prose surrounded by code as code too. Changing one
+    /// nearby line to prose triggers a new spelling check.
     #[test]
     fn checking_a_line_checks_its_neighbours() {
         let dictionary = english();
@@ -1491,9 +1493,9 @@ pub(crate) mod tests {
         );
     }
 
-    /// After any edits, checking the edited lines as the textarea asks for
-    /// them, and keeping the underlines elsewhere, underlines what checking
-    /// the whole text does.
+    /// Compares the underlines after incremental edits with a full spelling
+    /// check. The textarea checks the edited lines and keeps the other
+    /// underlines.
     #[test]
     fn checking_the_edited_lines_finds_what_checking_everything_does() {
         let dictionary = english();
@@ -1520,8 +1522,8 @@ pub(crate) mod tests {
         let edits: Vec<Edit> = vec![
             // A misspelling typed into prose.
             Box::new(|text| (paragraph(text)..paragraph(text), "Wierd ")),
-            // A line of code above prose, which then reads as code too, and
-            // taken away again.
+            // Insert a line of code so the following prose also counts as code.
+            // Then remove the inserted line.
             Box::new(|text| {
                 let at = paragraph(text);
                 (at..at, "fn main() { let x = foo(bar); }\n")
@@ -1600,9 +1602,9 @@ pub(crate) mod tests {
         assert_eq!(partial, 8);
     }
 
-    /// Looking only at words of about the right length that share the first
-    /// or the last letter finds what trying every word finds, in the same
-    /// order, words added later included.
+    /// Compares the correction list and its order with an exhaustive search,
+    /// including words added later. The index only checks words of similar
+    /// length that share the first or last letter.
     #[test]
     fn corrections_are_those_of_trying_every_word() {
         let dictionary = english();
@@ -1673,9 +1675,9 @@ pub(crate) mod tests {
         assert!(typo_distance(&chars("abc"), &chars("xyz"), 2.0).is_none());
     }
 
-    /// A misspelling in a list item in bold, or in a sentence with a link,
-    /// is underlined, and stays underlined at every word typed after it.
-    /// Code with stars and underscores still reads as code.
+    /// Checks that misspellings stay underlined as the user types in a bold
+    /// list item or a sentence containing a link. The classifier still
+    /// recognizes code containing asterisks and underscores.
     #[test]
     fn links_and_bold_text_leave_a_line_prose() {
         let dictionary = english();
@@ -1703,9 +1705,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// A terse line leans a little to code, by its semicolon and its few
-    /// small words. On its own, or among lines like it, it is still prose
-    /// and its misspellings are underlined.
+    /// Tests a short line that resembles code because of a semicolon and a few
+    /// short words. The line still counts as prose and misspellings stay
+    /// underlined both in isolation and among similar lines.
     #[test]
     fn a_terse_line_away_from_code_is_checked() {
         let dictionary = english();
@@ -1730,10 +1732,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// A misspelling is underlined as soon as the colon or semicolon after
-    /// its word is typed, as in a list item before its explanation, and
-    /// stays underlined as each word after it is finished. Code that ends
-    /// in a semicolon or a colon still reads as code.
+    /// Checks that a colon or semicolon triggers an underline right after a
+    /// misspelled word, as in a list item followed by an explanation. The
+    /// underline stays as the user finishes more words. The classifier still
+    /// recognizes code ending in either character.
     #[test]
     fn a_colon_or_semicolon_just_typed_leaves_a_line_prose() {
         let dictionary = english();
@@ -1762,8 +1764,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// Indented lines that end in a colon, in a block of code or a config
-    /// file, still read as code, so the block's words aren't underlined.
+    /// Tests indented lines ending in a colon in code blocks and configuration
+    /// files. They still count as code, so the spell checker should skip them.
     #[test]
     fn indented_code_ending_in_colons_stays_unchecked() {
         let dictionary = english();
@@ -1830,8 +1832,9 @@ pub(crate) mod tests {
         assert!(reloaded.is_correct("Zbigniewski"));
     }
 
-    /// The index of corrections keeps no room to grow once it is read: for
-    /// the English list it takes about 5 MB, not the 7.8 MB it grew into.
+    /// Checks that the correction index releases spare capacity after loading.
+    /// The English list takes about 5 MB instead of the 7.8 MB needed as the
+    /// index grows.
     #[test]
     fn the_correction_index_keeps_no_spare_room() {
         let candidates = Words::read(&[WordList::English], None).candidates;
@@ -1848,8 +1851,8 @@ pub(crate) mod tests {
         assert!(bytes < 5_500_000, "{bytes} bytes");
     }
 
-    /// Too few words to be a dictionary, such as a user's word list alone,
-    /// accept every word.
+    /// Tests a list too small to serve as a dictionary. The checker accepts
+    /// every word in this case, as it might with just a user's own list.
     #[test]
     fn a_few_words_are_no_dictionary() {
         let dictionary = Dictionary::load(&[WordList::Text("alpha\nbeta\n".into())], None);

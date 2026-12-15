@@ -22,11 +22,11 @@ pub enum RovingStep {
 /// Keyboard focus for a composite control, such as a tab list or a sidebar
 /// menu, whose items share one Tab stop.
 ///
-/// The control keeps one focus handle per item. Tab and Shift-Tab reach the
-/// control on a single item, the current one (a selected tab, an active menu
-/// item) or else the first enabled item, and the arrow keys move focus between
-/// its items. A focused item that has a click handler activates with Enter or
-/// Space, as a focused [`crate::Button`] does. Disabled items are skipped.
+/// The control keeps one focus handle per item but has a single Tab stop. Tab
+/// and Shift-Tab focus the current item (such as the selected tab or active
+/// menu item) or the first enabled item if there's no current item. Arrow keys
+/// move focus between items and skip disabled ones. Enter or Space activates
+/// the focused item's click handler, just as on a focused [`crate::Button`].
 ///
 /// The owner renders the control with these steps.
 ///
@@ -39,12 +39,14 @@ pub enum RovingStep {
 ///
 /// [`crate::Tabs::roving_focus`] does step 4 for a tab list.
 ///
-/// A control in a scrolling container scrolls the item that takes focus into
-/// view. [`RovingFocus::track_scroll`] does it for a container with one child
-/// per item, [`RovingFocus::track_list_scroll`] for the items of a GPUI
-/// `list`, which may each be only a small part of a list item, and
-/// [`RovingFocus::track_container_scroll`] for a container that holds the
-/// control at any depth, among other content.
+/// A control in a scrolling container brings the focused item into view. Choose
+/// the method that matches the layout:
+///
+/// - [`RovingFocus::track_scroll`] for one child per item.
+/// - [`RovingFocus::track_list_scroll`] for a GPUI `list`. A focusable item can
+///   occupy just part of a list item.
+/// - [`RovingFocus::track_container_scroll`] for a container with the control
+///   at any depth alongside other content.
 #[derive(Clone, Default)]
 pub struct RovingFocus {
     state: Rc<RefCell<RovingFocusState>>,
@@ -129,13 +131,12 @@ impl RovingFocus {
     /// Call it from the prepaint of every enabled item, for example from a
     /// [`gpui::canvas`] that fills the item.
     ///
-    /// When the item has just taken focus from the keyboard, the list given
-    /// to [`RovingFocus::track_list_scroll`] and the container given to
-    /// [`RovingFocus::track_container_scroll`] scroll by the least distance
-    /// that brings the item into view, and don't scroll when the item is in
-    /// view already. They scroll once for each time the item takes focus,
-    /// so the user's own scrolling is left alone while it keeps focus. Focus
-    /// that a pointer press gave to the item scrolls nothing.
+    /// When the keyboard moves focus to an item, the list passed to
+    /// [`RovingFocus::track_list_scroll`] and the container passed to
+    /// [`RovingFocus::track_container_scroll`] scroll just enough to reveal it.
+    /// They stay put if the item is already visible or a pointer press gave it
+    /// focus. This happens once per focus change so the user can scroll freely
+    /// while the item keeps focus.
     pub fn item_prepainted(
         &self,
         ix: usize,

@@ -15,9 +15,8 @@ use crate::plot::shape::{Arc, ArcData};
 
 /// A circular progress indicator element.
 ///
-/// Draws one arc over a track, or several [`ProgressSegment`]s stacked along
-/// it, and optionally a tick mark at a fixed value, such as a limit the value
-/// is heading for.
+/// Draws one arc or a series of [`ProgressSegment`]s along a track. An optional
+/// tick marks a fixed value (for example, a limit).
 #[derive(IntoElement)]
 pub struct ProgressCircle {
     id: ElementId,
@@ -157,8 +156,8 @@ impl ProgressCircle {
         self
     }
 
-    /// The value the indicator reports: the sum of its segments when it has
-    /// any.
+    /// Return the indicator's own value unless it has segments. For a segmented
+    /// indicator, return the sum of its segments capped at 100%.
     fn total_value(&self) -> f32 {
         if self.segments.is_empty() {
             self.value
@@ -167,8 +166,9 @@ impl ProgressCircle {
         }
     }
 
-    /// The accessible value: the explicit text, else a description of the
-    /// segments, else none (the numeric percentage is read).
+    /// Return the explicit accessibility text or a description of the segments.
+    /// Without either, return `None` so the reader announces the numeric
+    /// percentage.
     fn spoken_value(&self) -> Option<SharedString> {
         self.accessibility_value
             .clone()
@@ -434,8 +434,8 @@ mod tests {
             ProgressSegment::new(40., color).with_label("Tool results"),
         ]);
         assert_eq!(circle.total_value(), 100.);
-        // The last segment is cut off at the end of the ring: it reads the
-        // part drawn.
+        // The last segment stops at the end of the ring. Announce only the
+        // portion drawn.
         assert_eq!(
             circle.spoken_value().as_deref(),
             Some("System 30%, Conversation 50%, Tool results 20%")

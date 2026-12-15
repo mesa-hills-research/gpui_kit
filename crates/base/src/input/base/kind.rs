@@ -1,7 +1,7 @@
 //! Compile-time input modes.
 //!
-//! The three input states are one engine seen through a mode marker, one per
-//! state:
+//! The three input states share one engine. A type parameter identifies the
+//! mode of each state:
 //!
 //! ```ignore
 //! pub type InputState    = InputBaseState<InputMode>;
@@ -9,12 +9,14 @@
 //! pub type EditorState   = InputBaseState<EditorMode>;
 //! ```
 //!
-//! A method that only makes sense for one mode lives in that mode's `impl`
-//! block, so it does not exist on the others: `InputState` has no `auto_grow`
-//! or `soft_wrap`, `TextareaState` has no `masked` or `line_number`, and only
-//! `EditorState` performs code actions. Methods shared by the two multi-line
-//! modes go on [`MultiLineMode`]. Reaching for the wrong one is a compile
-//! error rather than a debug assertion.
+//! Each mode has its own `impl` block for methods specific to that mode. For
+//! example, `InputState` has neither `auto_grow` nor `soft_wrap`,
+//! `TextareaState` has no `masked` method, and only `EditorState` performs code
+//! actions. Both the textarea and the editor can show line numbers.
+//!
+//! Methods shared by the two multi-line modes use [`MultiLineMode`]. Calling a
+//! method on the wrong mode fails at compile time rather than triggering a
+//! debug assertion.
 //!
 //! [`super::LayoutMode`] carries the same distinction at runtime, since the
 //! engine branches on it while editing. The marker only decides which API is
@@ -37,13 +39,14 @@ use gpui::Task;
 
 use super::InputBaseState;
 
-/// A single-line text field: the mode of [`crate::input::InputState`].
+/// The single-line text field mode for [`crate::input::InputState`].
 pub struct InputMode;
 
-/// Ordinary multi-line text: the mode of [`crate::input::TextareaState`].
+/// The plain multi-line text mode for [`crate::input::TextareaState`].
 pub struct TextareaMode;
 
-/// Source code, with language features: the mode of [`crate::input::EditorState`].
+/// The source code mode for [`crate::input::EditorState`]. It supports language
+/// features.
 pub struct EditorMode;
 
 mod sealed {
@@ -54,29 +57,26 @@ impl sealed::Sealed for InputMode {}
 impl sealed::Sealed for TextareaMode {}
 impl sealed::Sealed for EditorMode {}
 
-/// The modes whose layout spans more than one line: [`TextareaMode`] and
+/// A shared trait for the two multi-line modes, [`TextareaMode`] and
 /// [`EditorMode`].
 ///
-/// Soft wrap, wrapping indent and the search session are meaningless in a
-/// single-line field, but shared by the two multi-line modes. Bounding an
-/// `impl` block on this trait puts those methods on both without writing them
-/// twice, and keeps them off [`InputMode`].
+/// Use this trait as a bound on an `impl` block to define methods once for both
+/// modes. Soft wrap, wrapping indent, and search sessions are available in both
+/// but don't apply to [`InputMode`].
 pub trait MultiLineMode: InputModeKind {}
 
 impl MultiLineMode for TextareaMode {}
 impl MultiLineMode for EditorMode {}
 
-/// What the renderer may read out of a mode's extra state.
+/// Mode-specific data for the renderer. Unlike [`InputModeKind`], this trait
+/// provides access to state rather than edit callbacks.
 ///
-/// Kept apart from [`InputModeKind`] on purpose. This trait is *data*: the
-/// renderer is generic over the mode, so it cannot name `EditorExtras` and
-/// reach its fields directly, and these are the accessors it goes through
-/// instead. Every one of them has an empty answer, which is what a plain input
-/// and a textarea give.
+/// The renderer is generic over the mode, so it can't access `EditorExtras`
+/// fields directly. It uses these accessors instead. Each has an empty default
+/// for plain inputs and textareas.
 ///
-/// [`InputModeKind`] is *behavior*: points where the engine hands control back
-/// during an edit. Adding a field an editor renders belongs here and leaves
-/// the engine's callbacks alone.
+/// [`InputModeKind`] defines the callbacks the engine invokes during edits. Add
+/// fields for the editor to render here rather than changing those callbacks.
 pub trait InputExtras: Default + 'static {
     /// Decoration ranges to paint, innermost collection first.
     fn decoration_layers(&self) -> Vec<&[TextDecoration]> {
@@ -117,17 +117,18 @@ pub trait InputExtras: Default + 'static {
         None
     }
 
-    /// The text to paint as ghost text at the caret: what accepting the
-    /// offered completion would insert there.
+    /// Returns the text that accepting the completion would insert at the
+    /// caret. The renderer displays it as ghost text.
     ///
-    /// An editor's comes from its LSP inline completion, which is the default.
-    /// A textarea's comes from its suggestions, which are not LSP items.
+    /// By default the editor uses its LSP inline completion. A textarea uses
+    /// its own suggestions rather than LSP items.
     fn ghost_text(&self) -> Option<&str> {
         self.inline_completion_item()
             .map(|item| item.insert_text.as_str())
     }
 
-    /// What this mode can offer its context menu: go-to-definition, code actions.
+    /// Reports whether the context menu can offer go-to-definition and code
+    /// actions.
     fn context_menu_capabilities(&self) -> (bool, bool) {
         (false, false)
     }
@@ -138,8 +139,8 @@ pub trait InputExtras: Default + 'static {
         false
     }
 
-    /// Add the mode's entries to the input's key context: the keybinding
-    /// scheme, `keymap = cua` unless a textarea follows another.
+    /// Adds the keybinding scheme to the input's key context. The default is
+    /// `keymap = cua` unless a textarea uses another scheme.
     fn key_context(&self, context: &mut gpui::KeyContext) {
         context.set("keymap", crate::input::Keymap::Cua.name());
     }
@@ -177,20 +178,20 @@ impl InputExtras for () {}
 
 /// Hooks the shared engine calls back into for mode-specific work.
 ///
-/// The engine's render path is generic over the mode, so it cannot name a
-/// specific state type. This hook is the seam: each implementation is written
-/// for one concrete mode, so inside it `Entity<InputBaseState<Self>>` is that
-/// mode's own state type.
-/// Sealed: the engine branches on a closed set of runtime modes, so the
-/// markers are a closed set too. The three above are all of them.
+/// The engine's rendering code is generic over the mode. Each implementation of
+/// this trait handles one concrete mode, so `Entity<InputBaseState<Self>>`
+/// refers to that mode's own state.
+///
+/// The engine handles exactly three modes at runtime. This trait is sealed to
+/// restrict the markers to those same three modes.
 pub trait InputModeKind: sealed::Sealed + Sized + 'static {
     /// Whether this kind of input spans more than one line.
     ///
-    /// The kind decides this, not the layout: [`super::LayoutMode`] carries
-    /// how many rows to show and how to grow, which is a different question
-    /// from whether the input is a text field or a document. Deriving it from
-    /// the layout let the two disagree — an auto-growing textarea capped at
-    /// one row used to report itself as single-line.
+    /// The input mode determines whether this is a single-line field or a
+    /// document. [`super::LayoutMode`] controls how many rows to show and how
+    /// the input grows. Using the layout to decide the input type used to
+    /// misclassify an auto-growing textarea capped at one row as a single-line
+    /// field.
     const MULTI_LINE: bool;
 
     /// Whether this kind of input is a source-code editor.
@@ -198,10 +199,11 @@ pub trait InputModeKind: sealed::Sealed + Sized + 'static {
 
     /// State only this mode needs.
     ///
-    /// The engine is shared, but its parts are not: a single-line field has no
-    /// use for an LSP client or a search session, and an editor has no use for
-    /// number stepping. Keeping those here means a form full of text fields
-    /// does not carry an editor's worth of machinery.
+    /// `Extras` holds the editor's LSP client only in code editor mode, so a
+    /// form full of single-line fields allocates no space for those clients.
+    /// The shared state still holds the search session and number step even
+    /// though a single-line field doesn't need search and an editor doesn't
+    /// need number stepping.
     type Extras: InputExtras;
 
     /// Drives the syntax highlighter after the text changed.
@@ -255,8 +257,8 @@ pub trait InputModeKind: sealed::Sealed + Sized + 'static {
 
     /// Syntax context at `offset` for editing decisions.
     ///
-    /// Only a code editor can have a provider installed; the default answer
-    /// is `Code`, which preserves character-heuristic behavior.
+    /// Only code editors support a provider. The default `Code` preserves the
+    /// character-based heuristics.
     fn editing_syntax_context(_state: &InputBaseState<Self>, _offset: usize) -> SyntaxContext {
         SyntaxContext::Code
     }
@@ -271,11 +273,12 @@ pub trait InputModeKind: sealed::Sealed + Sized + 'static {
 
     /// Observes one edit right after it was applied.
     ///
-    /// `range` is in the text as it stood before the edit, and the `new_len`
-    /// bytes now at `range.start` replaced it. Every path that changes the
-    /// text calls this once per replacement, in the order they are applied:
-    /// typing, deleting, pasting, IME composition, undo and redo, and
-    /// replacing the whole value.
+    /// `range` refers to the text before the edit. The replacement occupies
+    /// `new_len` bytes starting at `range.start`.
+    ///
+    /// Every text change calls this once per replacement in the order applied.
+    /// This includes typing, deletion, pasting, IME composition, undo, redo,
+    /// and replacing the entire value.
     fn did_edit(
         _state: &mut InputBaseState<Self>,
         _range: &std::ops::Range<usize>,
@@ -373,8 +376,8 @@ pub trait InputModeKind: sealed::Sealed + Sized + 'static {
 
     /// Highlights the symbol under the pointer for go-to-definition.
     ///
-    /// Separate from [`Self::on_mouse_move`]: this runs on paths that have no
-    /// mouse event to hand over, such as opening the context menu.
+    /// Unlike [`Self::on_mouse_move`], this can run without a mouse event, for
+    /// example when the context menu opens.
     fn on_hover_definition(
         _state: &mut InputBaseState<Self>,
         _offset: usize,
@@ -426,21 +429,20 @@ pub trait InputModeKind: sealed::Sealed + Sized + 'static {
 impl InputModeKind for InputMode {
     const MULTI_LINE: bool = false;
 
-    /// A single-line field needs nothing beyond the shared engine. Masking,
-    /// validation and number stepping live there: together they are ~120 bytes
-    /// and their access sites sit inside the shared edit path, so separating
-    /// them would cost more in dispatch than it saves.
+    /// Single-line fields use only the shared engine. Masking, validation, and
+    /// number stepping together take about 120 bytes. The shared edit path uses
+    /// them directly, so moving them out would cost more in dispatch than it
+    /// saves.
     type Extras = ();
 }
 // `TextareaMode`'s and `EditorMode`'s implementations live with the textarea
 // and editor code, next to the features they dispatch to.
 
-/// What ordinary multi-line text adds on top of the shared engine:
-/// suggestions from an application's provider, marks, spell checking, a
-/// keybinding scheme and an optional line-number gutter.
+/// Textarea state for suggestions from the application's provider, marks, spell
+/// checking, a keybinding scheme, and an optional line-number gutter.
 ///
-/// A textarea that offers these stays a textarea: it keeps its own font and
-/// parses nothing, where [`EditorExtras`] carries a language's machinery.
+/// The textarea keeps its own font and doesn't parse the text. Language
+/// features belong to [`EditorExtras`].
 #[derive(Default)]
 pub struct TextareaExtras {
     pub(crate) suggestions: super::suggestions::Suggestions,
@@ -450,7 +452,7 @@ pub struct TextareaExtras {
     pub(crate) keymap: super::keymap::KeymapSettings,
 }
 
-/// What a code editor adds on top of multi-line text: language features.
+/// State for language features specific to the code editor.
 pub struct EditorExtras {
     pub(crate) lsp: Lsp,
     pub(crate) decorations: DecorationCollections,

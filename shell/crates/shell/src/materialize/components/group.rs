@@ -1,23 +1,12 @@
-//! `RadioGroup` and `ToggleGroup` — the two grouping containers.
+//! `RadioGroup` and `ToggleGroup` group controls for accessibility. The script
+//! tracks the selection, sets `checked(...)` on each radio or `pressed(...)`
+//! on each toggle, and handles changes on the children.
 //!
-//! Neither knows what is selected. A `RadioGroup` does not pick the checked
-//! radio and a `ToggleGroup` does not pick the pressed toggle; the state lives
-//! on each child, told in through `checked(...)` / `selected(...)` and reported
-//! back through its own handler. The container contributes the grouping
-//! semantics and nothing else, which is why a script keeps the chosen value in
-//! its own state exactly as it does for a lone `Checkbox`.
-//!
-//! `axis` is semantic only. It sets what a screen reader announces about the
-//! group's orientation and does *not* lay the children out: a group is still a
-//! plain block until the script says `.flex().flex_row()` or `.flex_col()`. The
-//! two are independent on purpose — a wrapped toolbar is announced horizontal
-//! while laying out as a wrapping row — but a script that sets one and expects
-//! the other gets a group that reads correctly and looks wrong.
-//!
-//! The only other difference between the two is the default each carries when
-//! the script says nothing: a radio group is announced vertical, a toggle group
-//! horizontal. That is base's choice, so `axis` is applied only when the script
-//! actually asked for one.
+//! `axis` sets the orientation a screen reader announces. By default a radio
+//! group is vertical and a toggle group is horizontal. Set layout separately
+//! with `.flex().flex_row()` or `.flex().flex_col()`. Without layout styles
+//! the group remains a block. A toolbar can wrap across rows while still
+//! announcing a horizontal orientation.
 
 use gpui::{AnyElement, SharedString, StyleRefinement};
 use gpui_base::{RadioGroup, ToggleGroup};
@@ -27,7 +16,7 @@ use crate::materialize::{
     with_active_and_focus, with_hover,
 };
 
-/// A set of radios. Its identity comes from `new(id)`, so `id()` is ignored.
+/// Builds a radio group with the id from `new(id)`. Ignores `id()`.
 pub(in crate::materialize) fn radio_group(
     id: String,
     refinement: StyleRefinement,

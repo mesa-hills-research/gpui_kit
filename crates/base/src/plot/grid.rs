@@ -72,11 +72,11 @@ impl Grid {
 
     /// Paint the Grid.
     ///
-    /// Grid lines are axis-aligned, so each one (or each dash of one) is a
-    /// 1px quad rather than a stroked path: a chart repaints its grid on
-    /// every frame while it scrolls, and tessellating each line — measuring
-    /// and sampling it first when dashed — was the largest cost of painting a
-    /// chart card.
+    /// A chart repaints its grid every frame while scrolling. Tessellating each
+    /// stroke was the most expensive part of painting a chart card, especially
+    /// for dashes that required measuring and sampling the line first. Grid
+    /// lines are axis-aligned, so we can draw each line or dash as a 1px quad
+    /// instead.
     pub fn paint(&self, bounds: &Bounds<Pixels>, window: &mut Window) {
         for (start, end) in self.points(bounds) {
             for (start, end) in dash_segments(start, end, self.dash_array.as_deref()) {
@@ -86,8 +86,8 @@ impl Grid {
     }
 }
 
-/// The box a 1px stroke of the axis-aligned line `start`–`end` covers:
-/// centred on the coordinate, as `PathBuilder::stroke(px(1.))` draws it.
+/// Returns the bounds of a 1px stroke from `start` to `end` along an axis.
+/// Center the stroke on the coordinate as `PathBuilder::stroke(px(1.))` does.
 fn line_bounds(start: Point<Pixels>, end: Point<Pixels>) -> Bounds<Pixels> {
     let half = px(0.5);
     if start.x == end.x {
@@ -105,10 +105,10 @@ fn line_bounds(start: Point<Pixels>, end: Point<Pixels>) -> Bounds<Pixels> {
     }
 }
 
-/// Splits the line `start`–`end` into the dashes of `dash_array`, walked from
-/// `start` with the SVG `stroke-dasharray` rules `PathBuilder` follows: values
-/// alternate dash and gap, and an odd-length array repeats to an even one.
-/// Without a dash array the whole line is one segment.
+/// Splits the line into dashes from `start` to `end`. As in SVG
+/// `stroke-dasharray` and `PathBuilder`, values alternate between dashes and
+/// gaps. Repeat an odd-length array to make its length even. Without a dash
+/// array, return the line as one segment.
 fn dash_segments(
     start: Point<Pixels>,
     end: Point<Pixels>,

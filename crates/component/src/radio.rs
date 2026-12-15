@@ -113,10 +113,11 @@ impl Radio {
 
     /// Handle a requested checked value from pointer or keyboard activation.
     ///
-    /// This is a controlled value: the owner must write the requested value and
-    /// call `cx.notify()` to render it. Disabled controls do not call the handler.
-    /// This and [`Self::on_click`] share one callback; chaining them replaces
-    /// the previous handler instead of calling both.
+    /// The owner controls the value. Store the requested value and call
+    /// `cx.notify()` to render it. Disabled controls skip the handler.
+    ///
+    /// This method and [`Self::on_click`] share one callback. If you call both,
+    /// the last handler replaces the first.
     pub fn on_change(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
@@ -321,10 +322,11 @@ impl RadioGroup {
 
     /// Handle a requested selected index from pointer or keyboard activation.
     ///
-    /// This is a controlled value: the owner must write the requested value and
-    /// call `cx.notify()` to render it. Disabled controls do not call the handler.
-    /// This and [`Self::on_click`] share one callback; chaining them replaces
-    /// the previous handler instead of calling both.
+    /// The owner controls the value. Store the requested value and call
+    /// `cx.notify()` to render it. Disabled controls skip the handler.
+    ///
+    /// This method and [`Self::on_click`] share one callback. If you call both,
+    /// the last handler replaces the first.
     pub fn on_change(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(handler));
         self

@@ -1,6 +1,6 @@
-//! A chat composer shared by the Input and Textarea stories. Commands, images,
-//! skills and people are inserted as atomic inline tokens; the application
-//! maps a token's ID back to the resource it names.
+//! The Input and Textarea stories share this chat composer. It inserts
+//! commands, images, skills, and people as atomic inline tokens. The
+//! application maps each token ID back to the resource it names.
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
@@ -67,8 +67,8 @@ impl Reference {
         }
     }
 
-    /// The sample the story inserts. A real composer resolves this from a
-    /// picker or completion; the ID is what the application looks up later.
+    /// Sample token to insert. A composer normally gets it from a picker or
+    /// completion and uses the ID for later lookups.
     fn sample(self) -> InlineToken {
         match self {
             Self::Command => InlineToken::new("command:commit-pr", "/commit-pr"),
@@ -172,8 +172,8 @@ impl TokenExample {
         dispatch!(&self.state, |input| input.read(cx).content())
     }
 
-    /// Insert a reference the way a picker would: separated from the
-    /// surrounding words, with the caret ready for the next one.
+    /// Separate the inserted reference from surrounding words and leave the
+    /// caret ready for the next one, as a picker would.
     fn insert(&mut self, reference: Reference, window: &mut Window, cx: &mut Context<Self>) {
         let result = dispatch!(&self.state, |input| input.update(cx, |input, cx| {
             let start = input.selected_range().start;

@@ -14,12 +14,12 @@ use super::{Button, ButtonVariant, ButtonVariants};
 /// Group name shared by both halves, so hovering one can style the other.
 const HALVES_GROUP: &str = "dropdown-button";
 
-/// A split button: an action button with an attached menu trigger.
+/// A split button combines an action button and a menu trigger.
 ///
-/// The two halves stay visually joined. A `ghost` split is transparent at
-/// rest; hovering either half surfaces the whole control with the hovered half
-/// emphasized, and it stays surfaced while the menu is open, so the pair reads
-/// as one control rather than two buttons.
+/// The two halves always look like one control. A `ghost` button is transparent
+/// at rest. Hovering over either half shows the background of the whole button
+/// and highlights the half under the pointer. The background stays visible
+/// while the menu is open.
 ///
 #[derive(IntoElement)]
 pub struct DropdownButton {
@@ -30,8 +30,8 @@ pub struct DropdownButton {
         Option<Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static>>,
     selected: bool,
     disabled: bool,
-    // The button props, applied to both halves. Unset means the inner
-    // [`Button`] keeps whatever it was given.
+    // Apply these settings to both halves. The inner [`Button`] keeps its own
+    // values for any settings we leave unset.
     outline: bool,
     variant: Option<ButtonVariant>,
     size: Option<Size>,
@@ -69,7 +69,7 @@ impl DropdownButton {
 
     /// Set the left button of the dropdown button.
     ///
-    /// The button keeps its own label, icon, tooltip and click handler. A
+    /// The button keeps its own label, icon, tooltip, and click handler. A
     /// variant or size set on the [`DropdownButton`] applies to both halves and
     /// overrides the one set here. When either outer value is unset, this
     /// button's value becomes the shared value for both halves.
@@ -100,7 +100,7 @@ impl DropdownButton {
 
     /// Set the button to outline style.
     ///
-    /// See also: [`Button::outline`]
+    /// See [`Button::outline`].
     pub fn outline(mut self) -> Self {
         self.outline = true;
         self

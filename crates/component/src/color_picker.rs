@@ -532,10 +532,11 @@ impl RenderOnce for ColorPicker {
 
 /// A color picker drawn as a framed field, like a [`Select`](crate::select::Select).
 ///
-/// The field shows a swatch of the current color and its hex value; clicking
-/// anywhere on it opens the same popover as [`ColorPicker`]. Use it in forms,
-/// where a control is expected to share the height and frame of the inputs
-/// around it; use [`ColorPicker`] for a compact swatch in a toolbar.
+/// The field shows a swatch of the current color and its hex value. Click
+/// anywhere in the field to open the same popover as [`ColorPicker`].
+///
+/// Use this field in forms to match the height and frame of the surrounding
+/// inputs. For a compact swatch in a toolbar, use [`ColorPicker`].
 #[derive(IntoElement)]
 pub struct ColorSelect {
     picker: ColorPicker,
@@ -713,7 +714,8 @@ mod tests {
         let open = cx.update(|_, cx| view.read(cx).state.read(cx).is_open());
         assert!(!open, "the picker starts closed");
 
-        // Far from the swatch, where only the field frame can take the click.
+        // Click far enough from the swatch that only the field frame can
+        // receive the click.
         cx.simulate_click(
             gpui::point(gpui::px(300.), gpui::px(16.)),
             Default::default(),
@@ -757,8 +759,8 @@ impl Sizable for ColorPickerButton {
 }
 
 impl ColorPickerButton {
-    /// The framed trigger of a [`ColorSelect`]: the swatch, the hex value and
-    /// a caret, laid out like a [`Select`](crate::select::Select) trigger.
+    /// Renders the framed [`ColorSelect`] trigger. Lay out the swatch, hex
+    /// value, and caret like a [`Select`](crate::select::Select) trigger.
     fn render_field(self, window: &mut Window, cx: &mut App) -> AnyElement {
         let (bg, fg) = input_style(false, cx);
         let outline_visible = self.selected || self.focused;

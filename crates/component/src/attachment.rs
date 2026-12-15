@@ -97,12 +97,13 @@ struct SlotLayout {
 
 /// How far the remove control rides outside the card's upper trailing corner.
 const REMOVE_OVERHANG: Pixels = px(6.);
-/// The remove control: a small surface-colored disc with a hairline border.
+/// The remove button is a small disc in the surface color with a hairline
+/// border.
 const REMOVE_BUTTON_SIZE: Pixels = px(20.);
 /// The retry control over an image preview.
 const RETRY_BUTTON_SIZE: Pixels = px(24.);
-/// The hover group the remove control appears for. Siblings may share the
-/// name: a group resolves to its nearest ancestor.
+/// Hover group that reveals the remove button. Siblings can share a name
+/// because each group resolves to the nearest ancestor.
 const REMOVE_GROUP: &str = "attachment-remove";
 /// How much an image preview is darkened while it uploads or processes.
 const PROGRESS_SCRIM: f32 = 0.35;
@@ -117,8 +118,8 @@ struct CardMetrics {
     chip_width: AbsoluteLength,
     /// The side of the square media slot of a horizontal card.
     media: AbsoluteLength,
-    /// The glyph size inside the media slot: an icon child without its own size,
-    /// and the status glyphs.
+    /// The size of status glyphs and icons without an explicit size in the
+    /// media slot.
     media_glyph: AbsoluteLength,
     /// The padding before the media slot.
     padding_start: AbsoluteLength,
@@ -246,8 +247,8 @@ impl Attachment {
         }
     }
 
-    /// Set a stable identity for the built-in controls: the whole-card click
-    /// layer, the remove control, and the retry control.
+    /// Sets a stable ID for the built-in controls. These handle clicks on the
+    /// whole card, removal, and retries.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
         self
@@ -279,9 +280,9 @@ impl Attachment {
         self
     }
 
-    /// Offer a retry control while the attachment is [`AttachmentStatus::Failed`]:
-    /// a round button over an image preview, or a link after the typed
-    /// description. It takes effect only together with [`Self::id`].
+    /// Offers a retry control when the status is [`AttachmentStatus::Failed`].
+    /// It appears as a round button over an image preview or a link after the
+    /// typed description. Requires [`Self::id`].
     pub fn on_retry(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -358,8 +359,8 @@ impl Styled for Attachment {
 }
 
 impl Attachment {
-    /// The retry control the slots may render: only while failed, and only
-    /// with an identity to key its state on.
+    /// Offer retry only after failure. The control needs a retry handler and
+    /// an ID to key its state.
     fn retry_control(&self) -> Option<Control> {
         if !self.status.is_failed() {
             return None;
@@ -372,12 +373,11 @@ impl Attachment {
             size: self.size,
             status: self.status,
             axis: self.axis,
-            // A vertical card without content is an image tile: the media
-            // fills the card flush with its border.
+            // A vertical card without content is an image tile. The media fills
+            // it up to the border.
             flush: self.axis == Axis::Vertical && self.content.is_none(),
             retry: self.retry_control(),
-            // Progress is only meaningful while uploading; processing is
-            // indeterminate.
+            // Only uploads report progress. Processing is indeterminate.
             progress: self.progress.filter(|_| self.status.is_uploading()),
             id: self.id.clone(),
         };
@@ -430,8 +430,8 @@ impl RenderOnce for Attachment {
             .when(status.is_pending(), |this| this.border_dashed())
             .bg(tokens.colors.background)
             .text_color(tokens.colors.foreground)
-            // Register `hover` unconditionally: a conditionally registered
-            // hover style stays cached when the condition later flips off.
+            // Always register `hover` because a conditional hover style stays
+            // cached after the condition becomes false.
             .hover(move |style| {
                 if clickable {
                     style.bg(tokens.colors.muted.opacity(0.5))
@@ -442,8 +442,8 @@ impl RenderOnce for Attachment {
             .line_height(relative(1.25))
             .text_size(metrics.text)
             .map(|this| match axis {
-                // A chip: fixed height, fixed width once it carries content, the
-                // media slot flush to the leading padding.
+                // Chips have a fixed height and, with content, a fixed width.
+                // Align the media slot with the leading padding.
                 Axis::Horizontal => this
                     .items_center()
                     .h(metrics.height)
@@ -454,9 +454,9 @@ impl RenderOnce for Attachment {
                     .when(!has_content && !has_media, |this| {
                         this.pl(metrics.padding_end)
                     }),
-                // An image tile: a square the media fills edge to edge.
+                // Fill the square tile edge to edge.
                 Axis::Vertical if flush => this.size(metrics.height),
-                // A preview card: media above the metadata.
+                // Place the preview above its metadata.
                 Axis::Vertical => this
                     .w(rems(7.5))
                     .flex_col()
@@ -523,12 +523,13 @@ impl RenderOnce for Attachment {
 
 /// The upload bar's thickness.
 const UPLOAD_BAR_THICKNESS: f32 = 2.;
-/// The card's border width; the padding box's corners are this much tighter.
+/// Subtract the card's border width from the outer corner radius to get the
+/// padding box radius.
 const CARD_BORDER: f32 = 1.;
 
-/// The upload bar along a card's bottom edge. gpui clips rectangularly, so a
-/// plain rectangle could not follow the corner curve; the bar is a filled path
-/// whose ends trace the inner corner arcs, as CSS `overflow: hidden` would.
+/// Draw the upload bar along the bottom of the card. GPUI clips to rectangles,
+/// so a rectangular bar would miss the corner curves. Fill a path that follows
+/// the inner corner arcs at both ends to match CSS `overflow: hidden`.
 fn upload_bar(percent: f32, radius: Pixels, color: Hsla) -> impl IntoElement {
     canvas(
         |_: Bounds<Pixels>, _: &mut Window, _: &mut App| (),
@@ -542,10 +543,10 @@ fn upload_bar(percent: f32, radius: Pixels, color: Hsla) -> impl IntoElement {
     .inset_0()
 }
 
-/// The bar as the intersection of its rectangle with the card's inner rounded
-/// rectangle: both ends are sampled along the corner arcs. An absolutely
-/// positioned child is laid out in the card's padding box, so `bounds` already
-/// sits inside the border; only the corner radius shrinks by the border width.
+/// Intersect the bar's rectangle with the card's rounded interior by sampling
+/// both corner arcs. An absolutely positioned child uses the card's padding
+/// box, so `bounds` already excludes the border. Only the corner radius needs
+/// to shrink by the border width.
 fn upload_bar_path(bounds: Bounds<Pixels>, percent: f32, radius: Pixels) -> Option<Path<Pixels>> {
     const STEPS: usize = 6;
     let width = bounds.size.width.as_f32();
@@ -561,7 +562,7 @@ fn upload_bar_path(bounds: Bounds<Pixels>, percent: f32, radius: Pixels) -> Opti
     if end <= inner_left || top <= 0. {
         return None;
     }
-    // The corner circles' centre line; rows below it lie in the arcs.
+    // Rows below the corner circles' centerline intersect the arcs.
     let centre_y = inner_bottom - radius;
     let arc_dx = |y: f32| {
         if radius > 0. && y > centre_y {
@@ -589,16 +590,16 @@ fn upload_bar_path(bounds: Bounds<Pixels>, percent: f32, radius: Pixels) -> Opti
     builder.build().ok()
 }
 
-/// The corner remove control: a surface-colored disc with a hairline border
-/// and the foreground glyph, the way a card's close control usually looks.
+/// Draw the remove button in the corner like a card's close button. Use a disc
+/// in the surface color with a hairline border and a foreground glyph.
 ///
-/// The glyphs go in as children: an icon-only `Button` scales its icon with
-/// the button, and this disc wants a glyph much smaller than that.
+/// Pass the glyph as a child. An icon-only `Button` scales its icon with the
+/// button, but this disc needs a much smaller glyph.
 fn remove_button(id: ElementId, on_remove: ControlHandler, cx: &App) -> Button {
     let tokens = cx.theme().semantic_tokens();
     Button::new((id, "remove"))
-        // The custom variant thins its color to 20%; the disc must stay
-        // opaque, so the surface is set on the instance instead.
+        // The custom variant reduces opacity to 20%. Set the background on this
+        // instance to keep the disc opaque.
         .custom(
             ButtonCustomVariant::new(cx)
                 .hover(tokens.colors.muted)
@@ -621,8 +622,8 @@ fn remove_button(id: ElementId, on_remove: ControlHandler, cx: &App) -> Button {
         .on_click(move |event, window, cx| on_remove(event, window, cx))
 }
 
-/// The retry control over a failed image preview: a surface-colored disc
-/// with the destructive refresh glyph.
+/// Draw the retry button over a failed image preview. Use a disc in the surface
+/// color and a refresh glyph in the destructive color.
 fn retry_button(id: ElementId, on_retry: ControlHandler, cx: &App) -> Button {
     let tokens = cx.theme().semantic_tokens();
     Button::new((id, "retry"))
@@ -784,8 +785,8 @@ impl RenderOnce for AttachmentMedia {
             Some(id) => (id, "progress").into(),
             None => "attachment-progress".into(),
         };
-        // In progress: a determinate ring while uploading with a known
-        // percentage, a spinner otherwise.
+        // Show a determinate ring for uploads with a known percentage and a
+        // spinner otherwise.
         let busy = |color: Hsla| -> AnyElement {
             match self.progress {
                 Some(percent) => ProgressCircle::new(ring_id.clone())
@@ -799,8 +800,7 @@ impl RenderOnce for AttachmentMedia {
                     .into_any_element(),
             }
         };
-        // An icon slot shows the status itself; children come back with
-        // `Complete`.
+        // An icon slot shows the status until `Complete` restores its children.
         let glyph = if has_source {
             None
         } else if status.is_in_progress() {
@@ -859,9 +859,9 @@ impl RenderOnce for AttachmentMedia {
                 tokens.colors.foreground
             })
             .when_some(source, |this, source| {
-                // gpui clips rectangularly, so the slot's `overflow_hidden` cannot
-                // round the image: it carries the slot's radius itself, including
-                // a caller's `.rounded()` refinement.
+                // GPUI clips to rectangles. The slot's `overflow_hidden` can't
+                // round the image, so give the image the same radius, including
+                // any `.rounded()` override.
                 let mut image = img(source)
                     .absolute()
                     .inset_0()
@@ -997,8 +997,8 @@ impl Styled for AttachmentContent {
 impl RenderOnce for AttachmentContent {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = cx.theme().semantic_tokens();
-        // The retry link follows the first typed description while failed;
-        // the percentage joins it while uploading.
+        // After the first typed description, show a retry link on failure or
+        // the percentage during upload.
         let mut retry = self.retry.filter(|_| self.status.is_failed());
         let progress = self.progress.filter(|_| self.status.is_uploading());
         v_flex()
@@ -1221,11 +1221,10 @@ impl RenderOnce for AttachmentActions {
             .when(self.vertical_layout, |this| {
                 this.absolute().top_3().right_3()
             })
-            // The actions cluster owns its presses: an action (or the gap
-            // between actions) must not also arm the whole-card click layer
-            // below, mirroring the shadcn stacking where actions sit above
-            // the trigger. Buttons run first in the bubble phase, so they
-            // are unaffected.
+            // Keep presses on actions and gaps between them from also
+            // triggering the whole card. This matches shadcn's stacking of
+            // actions above the trigger. The buttons run first in the bubble
+            // phase, so their handlers still run.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(self.children)
             .refine_style(&self.style)
@@ -1238,8 +1237,8 @@ const EDGE_FADE_TRANSITION: Duration = Duration::from_millis(200);
 /// The scroll state a group keeps for itself when the caller passes none.
 struct AttachmentGroupScroll {
     handle: ScrollHandle,
-    /// Whether the frame after the first layout has been requested: the
-    /// scroll extent is unknown until then, so the fades need one more pass.
+    /// Whether a frame has been requested after the first layout. The scroll
+    /// extent is unknown until then, so the fades need another pass.
     primed: bool,
 }
 
@@ -1276,9 +1275,9 @@ impl AttachmentGroup {
 
     /// Fade the row's edges into `color` while attachments continue past them.
     ///
-    /// Pass the color of the surface behind the row. Each fade shows only while
-    /// its edge still hides content, so a row that fits shows none; the fades
-    /// sit above the attachments and do not take pointer events.
+    /// Pass the color of the surface behind the row. A fade appears only at an
+    /// edge that hides content. If the row fits, neither fade appears. Fades
+    /// sit above the attachments and ignore pointer events.
     pub fn with_edge_fade(mut self, color: impl Into<Hsla>) -> Self {
         self.edge_fade = Some(color.into());
         self
@@ -1300,9 +1299,8 @@ impl Styled for AttachmentGroup {
 impl RenderOnce for AttachmentGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
-        // Element-local state keyed on the id: the fades read the offset across
-        // frames, and the first layout must be followed by one more render
-        // before the scroll extent is known.
+        // Key the offset by element ID so fades can read it across frames. The
+        // first layout needs a second render to establish the scroll extent.
         let scroll =
             window.use_keyed_state((id.clone(), "scroll"), cx, |_, _| AttachmentGroupScroll {
                 handle: ScrollHandle::new(),
@@ -1350,15 +1348,16 @@ impl RenderOnce for AttachmentGroup {
             .overflow_x_scroll()
             .lock_scroll_axis()
             .track_scroll(&handle)
-            // Scrolling only moves the offset; the fades need a render to follow.
+            // Scrolling updates only the offset. Render again to move the
+            // fades.
             .when(fades.is_some(), |this| {
                 this.on_scroll_wheel(move |_, _, cx| cx.notify(view_id))
             })
             .refine_style(&self.style)
             .children(self.children);
 
-        // Gradient angle: 0 points up and increases clockwise, so 90 runs from
-        // the leading edge to the trailing edge.
+        // Angles increase clockwise from zero at the top. A 90-degree gradient
+        // runs from the leading edge to the trailing edge.
         let fade = |color: Hsla, opacity: f32, leading: bool| {
             let (from, to) = if leading {
                 (color, color.opacity(0.))

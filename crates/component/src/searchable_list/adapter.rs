@@ -12,16 +12,15 @@ use super::{
 
 /// Bridges a [`SearchableListDelegate`] into the [`ListDelegate`] protocol.
 ///
-/// Parent states (`SelectState`, `ComboBoxState`) create one of these, supplying closures that
-/// encode parent-specific confirm / cancel / empty-render behaviour. All state mutation stays in
-/// the parent; the adapter only handles item layout.
+/// `SelectState` and `ComboboxState` each supply closures to confirm, cancel, and render the empty
+/// view. The parent updates the state. The adapter handles item layout.
 pub(crate) struct SearchableListAdapter<D: SearchableListDelegate + 'static> {
     pub(crate) delegate: D,
-    /// Keyboard cursor row — updated by `ListDelegate::set_selected_index`.
+    /// `ListDelegate::set_selected_index` updates the keyboard cursor row.
     selected_index: Option<IndexPath>,
-    /// Snapshot of the parent's committed selection, kept in sync by the parent state after every
-    /// selection change. `render_item` reads this directly so it never touches the parent entity
-    /// (which would panic — the `ListState` entity is already locked during render).
+    /// The parent copies the committed selection here after each change. `render_item` reads this
+    /// copy because `ListState` is already locked during rendering. Accessing the parent entity
+    /// then would panic.
     pub(crate) selection_snapshot: Vec<(IndexPath, D::Item)>,
     /// Called when the user confirms an item (click or Enter).
     on_confirm:
@@ -31,7 +30,7 @@ pub(crate) struct SearchableListAdapter<D: SearchableListDelegate + 'static> {
     /// Renders the empty-state placeholder.
     on_render_empty: Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>,
     pub(crate) size: Size,
-    /// Override the trailing check icon; defaults to `IconName::Check`.
+    /// Override the trailing check icon. Defaults to `IconName::Check`.
     pub(crate) check_icon: Option<Icon>,
 }
 
@@ -107,8 +106,8 @@ impl<D: SearchableListDelegate + 'static> ListDelegate for SearchableListAdapter
         use gpui::IntoElement as _;
 
         let item = self.delegate.item(ix)?;
-        // Read check state from the snapshot — never from an external entity, which would panic
-        // because the ListState entity is already locked for this render pass.
+        // Read the check state from the snapshot. This render pass already holds the lock on
+        // `ListState`, so accessing the parent entity would panic.
         let is_checked = self
             .delegate
             .is_item_checked(ix, item, &self.selection_snapshot, cx);

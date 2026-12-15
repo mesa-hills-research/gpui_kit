@@ -11,9 +11,8 @@ type Lookup<'a> = &'a dyn Fn(&str) -> Result<FoundCrate, proc_macro_crate::Error
 
 /// Looks up a package by its name in the manifest of the crate where a macro is expanded.
 ///
-/// A dependency that keeps its package's name has no rename to read the crate name from, and
-/// the crate is reached by its library name instead (`gpui_kit` for `mhr-gpui-kit`), which
-/// the lookup would otherwise get wrong.
+/// If the dependency has no alias, use the library name rather than the package
+/// name. For example, `mhr-gpui-kit` exports `gpui_kit`.
 fn find(
     lookup: Lookup,
     package: &str,
@@ -65,10 +64,10 @@ fn found_crate_path(found: FoundCrate) -> TokenStream {
     }
 }
 
-/// Resolve the `mhr-gpui-kit-component` API exposed to the crate where a macro is
-/// expanded, mirroring [`gpui`]: `mhr-gpui-kit` consumers reach it as
-/// `gpui_kit::component`, standalone consumers as `gpui_component`, and the
-/// crate itself as `crate`.
+/// Resolves `mhr-gpui-kit-component` at the macro call site using the same
+/// lookup as [`gpui`]. The usual paths are `gpui_kit::component` for kit users,
+/// `gpui_component` for standalone users, and `crate` inside the component
+/// crate.
 pub(crate) fn component() -> syn::Result<TokenStream> {
     component_with(&crate_name)
 }

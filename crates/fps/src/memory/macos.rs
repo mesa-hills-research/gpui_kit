@@ -1,18 +1,16 @@
-//! Reads `ri_phys_footprint` through `proc_pid_rusage`, the counter behind
-//! Activity Monitor's Memory column and the one the kernel judges a process
-//! against under memory pressure — the number that decides whether this
-//! application is the one that gets jetsammed.
+//! Reads `ri_phys_footprint` through `proc_pid_rusage`. Activity Monitor shows
+//! this value in the Memory column. Under memory pressure the kernel uses it to
+//! decide which process to terminate (jetsam).
 //!
-//! It is the dirty and compressed memory the task owns, so unlike its resident
-//! size it does not count the clean pages of the frameworks, the Metal stack
-//! and the drivers it maps, which every other application on the machine maps
-//! at the same time.
+//! The footprint counts dirty and compressed memory the task owns. Unlike
+//! resident size, it excludes clean pages that other applications also map from
+//! frameworks, the Metal stack, and drivers.
 //!
-//! `proc_pid_rusage` rather than `task_info(TASK_VM_INFO)`, which carries the
-//! same footprint: the rusage flavors are a stable public interface with a
-//! versioned layout, while `task_vm_info_data_t` is a Mach structure whose size
-//! is the version, so reading it means hard-coding a layout that has grown
-//! across releases.
+//! `task_info(TASK_VM_INFO)` reports the same footprint, but the size of the
+//! Mach structure `task_vm_info_data_t` serves as its version. Using it would
+//! mean hard-coding a layout that has grown across releases. The
+//! `proc_pid_rusage` flavors provide a stable public interface with versioned
+//! layouts.
 
 use std::mem::MaybeUninit;
 
@@ -25,9 +23,9 @@ impl Probe {
         let probe = Self {
             pid: std::process::id() as libc::c_int,
         };
-        // Doubles as the support check, though there is no macOS this call is
-        // absent from; it is here so a refusal shows up as a missing reading
-        // rather than as a HUD stuck at zero.
+        // All macOS versions provide the call, but it can refuse a request.
+        // Check now so the HUD can treat the reading as missing rather than
+        // zero.
         probe.read()?;
         Some(probe)
     }
@@ -36,9 +34,8 @@ impl Probe {
         self.read()
     }
 
-    /// `V2` is the oldest flavor carrying `ri_phys_footprint`, so it is the one
-    /// asked for: a later flavor would only add fields this does not read while
-    /// narrowing the range of systems that answer.
+    /// `V2` is the oldest flavor with `ri_phys_footprint`. Later flavors
+    /// support fewer systems and add only fields we don't use.
     fn read(&self) -> Option<u64> {
         let mut info = MaybeUninit::<libc::rusage_info_v2>::uninit();
         // SAFETY: `info` is a live buffer of exactly the layout `RUSAGE_INFO_V2`

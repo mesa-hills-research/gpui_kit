@@ -1,28 +1,20 @@
-//! The `Table` family — a semantic table, composed the way HTML composes one.
+//! The script builds the rows, cells, and click handlers directly without a
+//! delegate or item callback. Nest `TableHeader` and `TableBody` in `Table`.
+//! Both contain `TableRow` elements with `TableHead` or `TableCell` children.
 //!
-//! There is no delegate, no row source and no per-item callback here. Base's
-//! table is seven container types that a script nests by hand: a `Table` around
-//! a `TableHeader` and a `TableBody`, each holding `TableRow`s, each holding
-//! `TableHead`s or `TableCell`s. Everything a script would ask a delegate for —
-//! which rows exist, what a cell says, what a click means — it already knows,
-//! because it wrote the loop that built them.
+//! The components supply accessibility roles. These constructors also require
+//! one-based indices so a screen reader can announce the correct position:
 //!
-//! What the family does add is the part a nest of `div`s cannot express: the
-//! accessibility tree. Each type contributes its role, and three of them carry
-//! a one-based index — `TableRow::new(id, row_index)`,
-//! `TableHead::new(id, column_index)`, `TableCell::new(id, column_index)` —
-//! which is why those three constructors take a second argument rather than a
-//! builder method. An index is not optional decoration on a table cell; a cell
-//! that does not know its column announces itself out of place.
+//! * `TableRow::new(id, row_index)`
+//! * `TableHead::new(id, column_index)`
+//! * `TableCell::new(id, column_index)`
 //!
-//! `row_count` and `column_count` on the root are the other half of that: they
-//! describe the *whole* table, including rows a script chose not to render, so
-//! a screen reader can say "row 5 of 200" for a window onto a long list. A
-//! table that renders everything it has can leave them out.
+//! When rendering part of the table, set `row_count` and `column_count` on the
+//! root to the full dimensions. A screen reader can then announce “row 5 of
+//! 200” even when only a few rows are visible. Omit the counts if the script
+//! renders the whole table.
 //!
-//! `TableCaption` is here for composition rather than semantics: base gives it
-//! no role today, so it is a plain identified container that happens to be
-//! where a caption belongs.
+//! `TableCaption` is an identified container without a caption role.
 
 use std::rc::Rc;
 
@@ -40,7 +32,7 @@ use crate::{
     },
 };
 
-/// The table root. Its identity comes from `new(id)`, so `id()` is ignored.
+/// Builds the table with the id from `new(id)`. Ignores `id()`.
 pub(in crate::materialize) fn table(
     runtime: &Rc<ShellRuntime>,
     id: String,
@@ -140,8 +132,8 @@ pub(in crate::materialize) fn table_cell(
     part(runtime, cell, refinement, behavior, states, children)
 }
 
-/// A visual caption container. Base gives it no accessibility relationship to
-/// the table; name the `Table` itself with `accessibility_label(...)`.
+/// Builds a visual caption. Base provides no accessibility relationship to the
+/// table. Name the `Table` with `accessibility_label(...)`.
 pub(in crate::materialize) fn table_caption(
     runtime: &Rc<ShellRuntime>,
     id: String,
@@ -156,18 +148,10 @@ pub(in crate::materialize) fn table_caption(
     part(runtime, caption, refinement, behavior, states, children)
 }
 
-/// The tail every member of the family shares.
-///
-/// All seven are `Stateful<Div>` underneath, so all seven take pointer
-/// handling and the full set of state styles; the only thing that differs
-/// between them is the constructor and the role it carries. `on_click` is
-/// wired here rather than left to the script's own wrapper because a row is
-/// where a table's click naturally lands, and dropping it would make the one
-/// interaction a table has unreachable.
-///
-/// The `disabled` guard mirrors `flex_element` rather than base: no table part
-/// has a disabled state of its own, so `disabled(true)` would otherwise report
-/// a dead control that still answers clicks.
+/// Applies click handling and state styles to all seven table parts. Each
+/// wraps a `Stateful<Div>`, so scripts can handle clicks directly on a row.
+/// Base has no disabled state for table parts. As in `flex_element`, skip the
+/// click handler when the script sets `disabled(true)`.
 fn part<E>(
     runtime: &Rc<ShellRuntime>,
     element: E,

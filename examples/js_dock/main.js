@@ -1,9 +1,9 @@
-// A workspace: a dockable layout drawn entirely by script.
+// A dockable workspace drawn entirely in JavaScript.
 //
-// `gpui-base` supplies the behaviour — splits, tab groups, docks, drag and
-// drop, zoom, and a layout that is pure data — and draws no chrome at all. An
-// area with no chrome still docks, drags, resizes and persists; it simply
-// paints nothing but the panels. Everything you can see here is in `ui.js`.
+// `gpui-base` provides splits, tab groups, docks, drag and drop, zoom, and a
+// layout you can save as data. By default it draws only the panels. Docking,
+// dragging, resizing, and persistence work even without the surrounding
+// controls. `ui.js` defines their appearance.
 //
 //   cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- examples/js_dock
 
@@ -40,7 +40,7 @@ class Document extends View {
     this.edits = 0;
   }
 
-  // Runs without a host call: return a value and touch nothing else.
+  // Return the data without side effects or host calls.
   serialize() {
     return { caption: this.caption, edits: this.edits };
   }
@@ -114,9 +114,8 @@ class Outline extends View {
 export default class Workspace extends View {
   /** @param {unknown} _props @param {AsyncContext} cx */
   init(_props, cx) {
-    // Registered before anything is loaded: this is what lets a saved layout
-    // find the class again. Both panels are registered, including the one with
-    // no serialize() — a panel with no payload still needs a way back.
+    // Register every panel class before loading a layout so the saved names
+    // resolve. Even a panel without a `serialize()` method must be registered.
     DockArea.register_panel("document", Document);
     DockArea.register_panel("files", Files);
     DockArea.register_panel("outline", Outline);
@@ -126,21 +125,19 @@ export default class Workspace extends View {
 
     const saved = localStorage.getItem(LAYOUT);
     if (saved) {
-      // Restores the tree, the dock sizes and every panel's own payload.
+      // Restore the tree, dock sizes, and each panel's saved data.
       this.dock.load(JSON.parse(saved));
     } else {
-      // One of each: a left dock, a centre holding two tabs, and a right dock.
-      // Both side docks are here on purpose -- they are laid out on opposite
-      // sides of the same row, and a left-only example cannot tell a dock that
-      // is placed correctly from one that merely happens to be first.
+      // Place docks on both sides of the two center tabs in the same row. With
+      // only a left dock, even a layout that always put the dock first would
+      // look correct.
       this.dock.add_panel(cx.new(Files), { name: "files", placement: "left", size: 200 });
       this.dock.add_panel(cx.new(Document, { caption: "main.js" }), { name: "document" });
       this.dock.add_panel(cx.new(Document, { caption: "ui.js" }), { name: "document" });
       this.dock.add_panel(cx.new(Outline), { name: "outline", placement: "right", size: 220 });
     }
 
-    // Fires on every edit, so the write is on a
-    // timer rather than on the event.
+    // Changes arrive on every edit, so a timer batches the writes.
     this.dock.on("layout_changed", (cx) => {
       cx.notify();
       if (this.saving) return;
@@ -176,12 +173,10 @@ export default class Workspace extends View {
           )
           .empty_group((_group, cx) => emptyGroup(cx))
           .drop_indicator((drop, cx) => dropHint(drop, cx))
-          // Whatever this returns replaces the dock's content, so the panels go
-          // where `dock_content()` is.
-          // Chrome only: base sizes the dock itself, so this decorates the
-          // box rather than declaring it. The border is on the side the dock
-          // faces the centre from, so the seam between them is one line and not
-          // two, and so it is obvious at a glance which column is which.
+          // This callback replaces the dock's content. Put `dock_content()`
+          // where the panels should appear. Base sizes the dock, so this code
+          // only styles it. A single border on the side facing the center
+          // separates the columns.
           .dock((dock, cx) =>
             v_flex()
               .size_full()
@@ -250,9 +245,8 @@ export default class Workspace extends View {
       .px(10)
       .gap(10)
       .items_center()
-      // The window's own surface, not the tab bars': this row is the
-      // application's chrome and the row below it is the dock's, and a shared
-      // fill made the two read as one strip.
+      // Use the window background here to distinguish the application controls
+      // from the dock's tab bars below.
       .bg(cx.theme().colors.background)
       .border_b(1)
       .border_color(cx.theme().colors.border)

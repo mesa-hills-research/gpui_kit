@@ -693,9 +693,8 @@ fn index_callback_method<T: Send + Sync + 'static>(
         "on_change",
         vec![ArgumentDescriptor::new(
             "callback",
-            // The runtime appends the call context to every component
-            // callback, so the declared signature has to name it — otherwise a
-            // script that wants to `cx.notify()` has no typed way to.
+            // The runtime appends the context to each component callback.
+            // Declare it so typed scripts can call `cx.notify()`.
             ArgumentSchema::Callback("(index: number, cx: Context) => void"),
         )],
         move |arguments| index_callback_payload(arguments, component, &make),

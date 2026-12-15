@@ -1,31 +1,19 @@
-/// A compatibility bridge for mapping theme color keys.
-///
-/// This module provides a way to translate between the legacy snake_case keys
-/// used in `ThemeColor` and the logical categories/names expected by the
-/// Color Theme Viewer.
+/// A theme key with a category, a display name, and a canonical dot-notation
+/// key. The Color Theme Viewer uses this mapping for the legacy snake_case keys
+/// in `ThemeColor`.
 ///
 /// ### How to eliminate this mapper
 ///
-/// If the project decides to unify the theme schema project-wide (using dot-notation),
-/// follow these steps to remove this "temporary bridge":
+/// If all themes switch to dot notation:
 ///
-/// 1. **Update `ThemeColor`**:
-///    In `crates/component/src/theme/theme_color.rs`, add `#[serde(rename = "...")]` attributes
-///    to all fields of the `ThemeColor` struct to match their canonical dot-notation
-///    names (e.g., `accent_foreground` -> `#[serde(rename = "accent.foreground")]`).
-///
-/// 2. **Update JSON Themes**:
-///    Ensure `crates/component/src/theme/default-theme.json` and any files in `themes/`
-///    strictly use the dot-notation keys.
-///
-/// 3. **Refactor the Viewer**:
-///    In `crates/story/src/stories/theme_story/color_theme_story.rs`, remove the call
-///    to `super::mapper::parse_theme_key` and replace it with a simple split on the '.' character.
-///
-/// 4. **Delete this file**:
-///    Remove `mapper.rs` and its module declaration in `mod.rs`.
-///
-/// Represents a parsed theme key with a category, a display name, and a canonical dot-notation key.
+/// 1. In `crates/component/src/theme/theme_color.rs`, add a
+///    `#[serde(rename = "...")]` attribute to each `ThemeColor` field.
+///    For example, use `accent.foreground` for `accent_foreground`.
+/// 2. Use the same keys in `crates/component/src/theme/default-theme.json` and
+///    every file in `themes/`.
+/// 3. In `crates/story/src/stories/theme_story/color_theme_story.rs`, split
+///    keys on `.` instead of calling `super::mapper::parse_theme_key`.
+/// 4. Remove `mapper.rs` and its module declaration in `mod.rs`.
 pub struct ParsedKey {
     pub category: String,
     pub name: String,

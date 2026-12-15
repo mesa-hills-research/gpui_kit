@@ -123,7 +123,7 @@ impl PopupMenuItem {
 
     /// Set the icon for the menu item.
     ///
-    /// Only works for [`PopupMenuItem::Item`], [`PopupMenuItem::ElementItem`] and [`PopupMenuItem::Submenu`].
+    /// Only works for [`PopupMenuItem::Item`], [`PopupMenuItem::ElementItem`], and [`PopupMenuItem::Submenu`].
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         match &mut self {
             PopupMenuItem::Item { icon: i, .. } => {
@@ -158,7 +158,7 @@ impl PopupMenuItem {
 
     /// Set the disabled state for the menu item.
     ///
-    /// Only works for [`PopupMenuItem::Item`], [`PopupMenuItem::ElementItem`] and [`PopupMenuItem::Submenu`].
+    /// Only works for [`PopupMenuItem::Item`], [`PopupMenuItem::ElementItem`], and [`PopupMenuItem::Submenu`].
     pub fn disabled(mut self, disabled: bool) -> Self {
         match &mut self {
             PopupMenuItem::Item { disabled: d, .. } => {
@@ -177,7 +177,7 @@ impl PopupMenuItem {
 
     /// Set checked state for the menu item.
     ///
-    /// NOTE: If `check_side` is [`Side::Left`], the icon will replace with a check icon.
+    /// If `check_side` is [`Side::Left`], a checkmark replaces the icon.
     pub fn checked(mut self, checked: bool) -> Self {
         match &mut self {
             PopupMenuItem::Item { checked: c, .. } => {
@@ -283,11 +283,11 @@ impl PopupMenuItem {
 pub struct PopupMenu {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) menu_items: Vec<PopupMenuItem>,
-    /// The focus handle of Entity to handle actions.
+    /// Focus handle of the entity that handles actions.
     pub(crate) action_context: Option<FocusHandle>,
-    /// The focus to restore on dismiss. Unlike `action_context`, this does not
-    /// change where actions are dispatched: they still bubble from the menu's
-    /// own focus path (through the trigger element's ancestors).
+    /// Restore this focus on dismissal. Unlike `action_context`, this handle
+    /// doesn't redirect actions. They still bubble from the menu's focus path
+    /// through the trigger's ancestors.
     pub(crate) previous_focus_handle: Option<FocusHandle>,
     /// A focus handle on the trigger's dispatch path, so shortcut hints can
     /// resolve against the key contexts the menu's actions bubble through on
@@ -313,11 +313,10 @@ pub struct PopupMenu {
     // This will update on render
     submenu_anchor: (Anchor, Pixels),
 
-    /// Paint priority for this menu layer. The top-level menu starts at 1 and
-    /// each nested submenu increments it, so deeper levels are always drawn on
-    /// top of shallower ones. This fixes background content (e.g. the
-    /// underlying list) bleeding through multi-level submenus, which happens
-    /// when nested `anchored` popovers share the same paint order.
+    /// The paint priority of this menu layer. Priority starts at 1 for the
+    /// top-level menu and increases with each submenu, so deeper menus appear
+    /// on top. If nested `anchored` popovers share a paint order, background
+    /// content like the underlying list can show through.
     ///
     /// The top-level menu relies on its container (e.g. `Popover`,
     /// `ContextMenu`) to `deferred`-draw it, and each submenu is deferred once
@@ -325,10 +324,10 @@ pub struct PopupMenu {
     /// per level matters because GPUI caps nested deferred depth (see
     /// `prepaint_deferred_draws`).
     ///
-    /// Deferring is also what lets a submenu open from a `scrollable` menu:
-    /// GPUI paints a deferred draw at the window level with no inherited
-    /// content mask, so the items container's `overflow_y_scroll` clip never
-    /// reaches it, while the scroll offset is still baked into its anchor.
+    /// Deferring also lets submenus open from a `scrollable` menu. GPUI paints
+    /// them at window level without an inherited content mask. The anchor
+    /// includes the scroll offset but the items container's `overflow_y_scroll`
+    /// does not clip the submenu.
     priority: usize,
 
     _subscriptions: Vec<Subscription>,
@@ -1130,14 +1129,14 @@ impl PopupMenu {
     ) -> Option<Kbd> {
         let action = action?;
 
-        // Each handle names a dispatch path GPUI can resolve in the previously
-        // rendered frame: the explicit action target, the trigger the menu
-        // opened from (already rendered when the menu first draws), the focus
-        // the menu interrupted, then the menu's own path once it has been
-        // rendered. A binding registered without a key context applies on
-        // every path, so it is the last resort rather than the window's
-        // leftover context stack, which only holds the path of whatever
-        // element happened to paint last.
+        // Resolve shortcuts against dispatch paths from the previous frame. Try
+        // the explicit action target first, then the trigger, then the focus
+        // interrupted by the menu. The trigger is available even when the menu
+        // first opens. Once the menu has rendered, try its own path too.
+        //
+        // A binding without a key context works on every path. Use it as the
+        // fallback instead of the window's remaining context stack. The stack
+        // describes only the last element painted.
         [
             self.action_context.as_ref(),
             self.trigger_focus_handle.as_ref(),
@@ -1242,8 +1241,8 @@ impl PopupMenu {
                     this.selected_index = Some(ix);
                 } else if !is_submenu
                     && this.selected_index == Some(ix)
-                    // A key press ends hover under a still pointer; keep the
-                    // highlight so the next arrow key moves on from this item.
+                    // A key press ends hover under a stationary pointer. Keep
+                    // the highlight so the next arrow key moves from this item.
                     && !window.last_input_was_keyboard()
                 {
                     // TODO: Better handle the submenu unselection when hover out
@@ -1436,7 +1435,7 @@ impl Render for PopupMenu {
         // Submenus attached via the public `item()` + `PopupMenuItem::submenu()`
         // path (from contexts that only have the menu value, e.g. a table
         // delegate's `context_menu`) have no parent wired at construction time.
-        // Wire them here so the dismiss chain, click-outside checks and keyboard
+        // Wire them here so the dismiss chain, click-outside checks, and keyboard
         // navigation treat them the same as `submenu()`-built children.
         let parent = cx.entity().downgrade();
         let parent_priority = self.priority;

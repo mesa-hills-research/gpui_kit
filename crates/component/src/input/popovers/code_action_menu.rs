@@ -145,9 +145,9 @@ pub struct CodeActionMenu {
 }
 
 impl CodeActionMenu {
-    /// Creates a new `CompletionMenu` with the given offset and completion items.
+    /// Create a code action menu for this editor.
     ///
-    /// NOTE: This element should not call from EditorState::new, unless that will stack overflow.
+    /// Calling this from `EditorState::new` would overflow the stack.
     pub(crate) fn new(
         state: Entity<EditorState>,
         window: &mut Window,

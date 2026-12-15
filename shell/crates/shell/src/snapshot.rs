@@ -1,10 +1,9 @@
-//! What a script render produces, and what many GPUI frames consume.
+//! A script render produces a snapshot that GPUI can reuse across frames.
 //!
-//! A GPUI render is not a script render. GPUI repaints for reasons the script
-//! knows nothing about — a cursor blink, a hover, a scroll, an animation frame —
-//! and none of those are a reason to enter the VM. So a script `render()` no
-//! longer describes *this frame*; it describes the current interface, once, into
-//! a [`RenderSnapshot`] that stays valid until script state says otherwise.
+//! GPUI can repaint for a cursor blink, hover, scroll, or animation without
+//! rerunning the script's `render()` method. That method describes the current
+//! interface in a [`RenderSnapshot`] that remains valid until script state
+//! invalidates it.
 //!
 //! ```text
 //! script state changes ──▶ build snapshot ──▶ ┌───────────┐
@@ -16,19 +15,17 @@
 //!                                              (no VM) ◀─┘
 //! ```
 //!
-//! The snapshot owns everything materialization needs: the element descriptions,
-//! the root, and — indirectly, through its generation — the handlers the script
-//! registered while building it. That ownership is the point. When the snapshot
-//! is dropped its callbacks are retired with it, which is what lets several
-//! views share one runtime without one view's render invalidating another's
-//! buttons.
+//! The snapshot owns the root and the element descriptions needed for
+//! materialization. Its generation also identifies the handlers registered
+//! while building it. Dropping a snapshot retires those callbacks so one view
+//! can render without invalidating buttons in another view on the same
+//! runtime.
 //!
-//! # Where the diagram is not the whole truth
+//! # Virtualized lists
 //!
-//! One component breaks the right-hand column: a virtualized list. Its rows
-//! depend on where it has been scrolled, which GPUI only knows during layout,
-//! so its item renderer is called from there — twice a frame, per list — and
-//! those calls do enter the VM:
+//! GPUI knows the scroll position and visible rows only during layout. For
+//! each virtualized list, layout calls the item renderer twice per frame. Both
+//! calls enter the VM:
 //!
 //! ```text
 //!                                             ┌───────────┐
@@ -40,13 +37,12 @@
 //!                                                  └──▶ VirtualList rows ──▶ VM
 //! ```
 //!
-//! What it does not break is the claim the arrangement was built for. The VM is
-//! entered for the *visible window* rather than for the collection, so a
-//! ten-thousand-row list costs what a twenty-row one costs — and the
-//! alternative, describing every row into the snapshot up front, is precisely
-//! the cost virtualization exists to remove. Nothing else in an interface
-//! repaints through script. [`crate::materialize`] states the exception in
-//! full, along with the three things that confine it.
+//! Only visible rows need to be described. With the same visible range, a
+//! 10,000-row list costs as much to render as a 20-row list. Describing every
+//! row in the snapshot would defeat virtualization. See [`crate::materialize`]
+//! for the three restrictions on the item renderer.
+//!
+//! Dock chrome and component callbacks can also enter the VM during layout.
 
 use std::rc::{Rc, Weak};
 
@@ -55,11 +51,11 @@ use crate::{
     spec::{SpecArena, SpecId, StructureFingerprint},
 };
 
-/// One frozen description of a script view's interface.
+/// An immutable description of a script view's interface.
 ///
-/// Built by the engine and read by the native materializer; nothing mutates one
-/// after it is published. A replacement is built beside it and swapped in whole,
-/// so a script render that fails leaves the previous snapshot untouched.
+/// The engine builds the snapshot and the native materializer reads it. The
+/// engine builds each replacement separately and publishes it only after
+/// rendering succeeds. A failed render leaves the previous snapshot intact.
 #[derive(Clone)]
 pub struct RenderSnapshot {
     inner: Rc<SnapshotInner>,
@@ -70,8 +66,8 @@ struct SnapshotInner {
     generation: u64,
     root: SpecId,
     arena: SpecArena,
-    /// Weak so a snapshot never keeps the VM alive; a snapshot outliving its
-    /// runtime has nothing to retire, and says so by failing to upgrade.
+    /// A snapshot mustn't keep the VM alive. If the runtime has dropped, there
+    /// are no callbacks left to retire.
     runtime: Weak<ShellRuntime>,
     application: Option<Rc<crate::runtime::ApplicationGeneration>>,
     view: Option<gpui::WeakEntity<crate::ScriptView>>,
@@ -125,14 +121,14 @@ impl RenderSnapshot {
         self.inner.arena.structure()
     }
 
-    /// The description as text. Rendering never needs a GPU to be verified, and
-    /// reading a published snapshot never needs the VM.
+    /// Returns the description as text. You can check the rendered tree
+    /// without a GPU and read the published snapshot without entering the VM.
     pub fn debug_tree(&self) -> String {
         self.inner.arena.debug_tree(self.inner.root)
     }
 
-    /// How many nodes the script described. Used by benchmarks to report cost
-    /// per node rather than per view.
+    /// Returns the number of nodes the script described. Benchmarks use this
+    /// to report cost per node rather than per view.
     pub fn len(&self) -> usize {
         self.inner.arena.len()
     }
@@ -146,8 +142,8 @@ impl RenderSnapshot {
     }
 }
 
-/// Retiring on drop is what keeps callback lifetime tied to snapshot lifetime
-/// rather than to a frame or to a global render counter.
+/// Retire callbacks when the last copy of the snapshot is dropped, not at the
+/// end of a frame or when another view renders.
 impl Drop for SnapshotInner {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.upgrade() {

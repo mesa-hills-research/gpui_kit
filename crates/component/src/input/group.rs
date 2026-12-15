@@ -1,12 +1,15 @@
 //! A shared frame around one text control and its addons.
 //!
-//! The parts follow shadcn's input group: [`InputGroup`] is the frame,
-//! [`InputGroupInput`] and [`InputGroupTextarea`] are the ordinary [`Input`]
-//! and [`Textarea`] placed in it, [`InputGroupAddon`] holds text, icons and
-//! buttons on one of its four sides, [`InputGroupButton`] is a [`Button`] with
-//! compact input-group presentation and [`InputGroupText`] is muted text. The
-//! caller keeps the `InputState` or `TextareaState`; the group owns only
-//! composition and the frame.
+//! The parts follow shadcn's input group. The caller retains the `InputState`
+//! or `TextareaState`. The group handles only layout and the frame.
+//!
+//! - [`InputGroup`] draws the frame.
+//! - [`InputGroupInput`] and [`InputGroupTextarea`] place a standard [`Input`]
+//!   or [`Textarea`] inside it.
+//! - [`InputGroupAddon`] holds text, icons, and buttons on any of the four
+//!   sides.
+//! - [`InputGroupButton`] is a compact [`Button`] for the group.
+//! - [`InputGroupText`] displays muted text.
 
 use gpui_base::TestSupportExt as _;
 
@@ -27,9 +30,9 @@ use crate::{
 
 /// A shared frame around one text control and any number of explicitly aligned addons.
 ///
-/// The caller retains the `InputState` or `TextareaState`. The group owns only
-/// composition and presentation; the control keeps every `Input` capability
-/// and renders without its own frame. `input` replaces the slot.
+/// The caller retains the `InputState` or `TextareaState`. The group handles
+/// only layout and presentation. The control keeps all `Input` capabilities and
+/// draws without its own frame. Use `input` to replace the control.
 #[derive(IntoElement)]
 pub struct InputGroup {
     id: ElementId,
@@ -254,9 +257,9 @@ impl RenderOnce for InputGroup {
     }
 }
 
-/// The control rendered without its own frame: the group draws the border,
-/// background and ring. An inline addon takes over part of the control's
-/// horizontal inset, as in shadcn; the caller's own style still wins.
+/// Render the control without a frame. The group draws the border, background,
+/// and ring. As in shadcn, an inline addon takes over part of the horizontal
+/// inset. The caller's own style still takes precedence.
 fn render_control(
     mut input: Input,
     presentation: GroupPresentation,
@@ -365,10 +368,10 @@ impl InputGroupAddon {
             .border_widths
             .bottom
             .is_some_and(|width| width.to_pixels(window.rem_size()) > px(0.));
-        // An inline addon keeps the same clearance from the frame's edge that
-        // a compact button has from its top and bottom; block addons share the
-        // control's horizontal inset so a leading icon or a trailing button
-        // lines up with the text.
+        // Keep as much space between an inline addon and the frame as a compact
+        // button has above and below it. Block addons use the control's
+        // horizontal inset to align leading icons and trailing buttons with the
+        // text.
         let block_px = presentation.size.input_px();
         h_flex()
             .id(self.id)
@@ -425,12 +428,12 @@ impl RenderOnce for InputGroupAddon {
     }
 }
 
-/// The single-line control of a group: an [`Input`] placed in the frame, with
-/// every `Input` capability.
+/// A single-line [`Input`] inside the group frame. All `Input` features are
+/// available.
 pub type InputGroupInput = Input;
 
-/// The multi-line control of a group: a [`Textarea`] placed in the frame,
-/// with every `Textarea` capability.
+/// A multiline [`Textarea`] inside the group frame. All `Textarea` features are
+/// available.
 pub type InputGroupTextarea = Textarea;
 
 /// A single-line input or textarea accepted by [`InputGroup::input`].
@@ -450,8 +453,9 @@ impl From<Textarea> for InputGroupControl {
 
 /// A [`Button`] with compact input-group presentation and disabled inheritance.
 ///
-/// Ghost and extra-small by default, as in shadcn; `xsmall` and `small` are
-/// the two compact sizes, and a button with only an icon is square at either.
+/// Defaults to the ghost variant and extra-small size, as in shadcn. The two
+/// compact sizes are `xsmall` and `small`. Icon-only buttons are square at
+/// either size.
 pub struct InputGroupButton {
     button: Button,
     size: Size,
@@ -693,8 +697,7 @@ fn addon_child(mut child: AnyElement) -> AnyElement {
         .downcast_mut::<ViewElement<Icon>>()
         .is_some()
     {
-        // An icon without an explicit size follows the addon's one-rem
-        // default; an explicit size stays with the icon.
+        // Keep an explicit icon size or inherit the addon's one-rem default.
         div()
             .flex_none()
             .text_base()

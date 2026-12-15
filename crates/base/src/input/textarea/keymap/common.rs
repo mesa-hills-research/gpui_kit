@@ -1,6 +1,6 @@
-//! Keys with the same meaning in every scheme while it edits text: the
-//! arrows, Home and End, Page Up and Down, Backspace, Delete, Enter, Tab and
-//! Escape, with Shift to select.
+//! All schemes share these keys for text editing. The arrows, Home, End, Page
+//! Up, and Page Down move the caret. Hold Shift to select. Backspace, Delete,
+//! Enter, Tab, and Escape also have the same meaning across schemes.
 
 use gpui::KeyBinding;
 

@@ -85,10 +85,10 @@ impl Switch {
 
     /// Handle a requested checked value from pointer or keyboard activation.
     ///
-    /// This is a controlled value: the owner must write the requested value and
-    /// call `cx.notify()` to render it. Disabled controls do not call the handler.
-    /// This and [`Self::on_click`] share one callback; chaining them replaces
-    /// the previous handler instead of calling both.
+    /// The owner controls the value and must store the requested change and
+    /// call `cx.notify()` to render it. Disabled controls skip the handler.
+    /// This method shares a callback with [`Self::on_click`]. If you call both,
+    /// only the last handler runs.
     pub fn on_change<F>(mut self, handler: F) -> Self
     where
         F: Fn(&bool, &mut Window, &mut App) + 'static,
@@ -174,10 +174,10 @@ impl RenderOnce for Switch {
             .map(Background::from)
             .unwrap_or(cx.theme().tokens.primary.into());
         let unchecked_bg: Background = cx.theme().tokens.switch.into();
-        // GPUI's element opacity multiplies each primitive's alpha instead of
-        // compositing the subtree as one group, so fading the whole control
-        // would let the track show through the thumb. Fading the track alone
-        // lands on the pixels a grouped fade would: the thumb is `background`.
+        // GPUI applies opacity to individual primitives instead of compositing
+        // the group. Fading the entire control would show the track through the
+        // thumb. Fade only the track. Since the thumb uses `background`, this
+        // gives the same pixels as a grouped fade.
         let disabled_bg = if checked { checked_bg } else { unchecked_bg }.opacity(0.5);
         let toggle_bg: Background = cx.theme().tokens.switch_thumb.into();
         let disabled_label_color = cx.theme().muted_foreground;
@@ -199,11 +199,10 @@ impl RenderOnce for Switch {
             cx.theme().radius
         };
 
-        // The thumb's position is geometry, not a semantic state style: a
-        // `checked` style setting `left` outranks the instance style by the
-        // documented precedence, which left the travel visible in one direction
-        // only. The spring owns it end to end and reverses from wherever the
-        // thumb is when the switch is toggled again mid-travel.
+        // Let the spring control the thumb position throughout the animation. A
+        // `checked` style setting `left` overrides instance styles and would
+        // hide the motion in one direction. Toggling mid-animation reverses the
+        // spring from the current position.
         let thumb_x = spring(
             (self.id.clone(), "thumb"),
             if checked {
@@ -252,12 +251,11 @@ impl RenderOnce for Switch {
                         .rounded(radius)
                         .flex()
                         .items_center()
-                        // The thumb inset is a 1px border plus 1px padding,
-                        // not a 2px border: the focus ring tints the border
-                        // solid, and that 1px line is what keeps the ring
-                        // visible on an unchecked track. Its 50% halo alone
-                        // lands within a few values of `switch.background`
-                        // in both default modes.
+                        // Inset the thumb with a 1px border and 1px padding
+                        // instead of a 2px border. The focus ring tints the
+                        // border solid. That thin line keeps focus visible on
+                        // an unchecked track because the 50% halo is close to
+                        // `switch.background` in both default modes.
                         .border_1()
                         .border_color(cx.theme().transparent)
                         .p(inset - px(1.))

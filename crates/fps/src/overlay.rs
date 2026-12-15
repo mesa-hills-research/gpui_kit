@@ -52,9 +52,9 @@ impl FpsOverlay {
         self
     }
 
-    /// The per-frame budget used for chart grading and its vertical scale.
-    /// Set, it holds regardless of the display; left alone, the HUD grades
-    /// against one refresh of the panel the window is on.
+    /// Sets the per-frame budget for grading and scaling the chart. By default
+    /// it tracks the refresh period of the window's display. An explicit budget
+    /// stays in effect across displays.
     pub fn frame_budget(mut self, budget: Duration) -> Self {
         self.frame_budget = Some(budget);
         self

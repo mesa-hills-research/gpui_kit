@@ -1,6 +1,6 @@
 //! Simulated IME protocol coverage through GPUI's public ElementInputHandler.
 //!
-//! Focus, ordinary typing and history commands use Window events. Composition
+//! Focus, ordinary typing, and history commands use Window events. Composition
 //! calls use a public bridge to the rendered control's retained state because
 //! GPUI keeps the installed platform handler private. These tests do not drive
 //! a native OS IME, candidate window, or platform event translation.

@@ -1,7 +1,7 @@
-//! How a spinner turns, measured on the frames a window draws. Each frame is rendered by
-//! Mesa's software Vulkan driver (see `screenshots.rs`) and the angle of an icon that has a
-//! gap in it is read from where its ink lies, so a spinner that speeds up and slows down, or
-//! jumps where a turn ends, shows as a number.
+//! Measures spinner rotation in frames drawn by Mesa's software Vulkan driver
+//! (see `screenshots.rs`). The icon has a gap, so the position of its ink
+//! reveals its angle. Changes in angle between frames expose speed variations
+//! and jumps at the end of a turn.
 #![cfg(target_os = "linux")]
 
 use std::{cell::Cell, rc::Rc, time::Duration};

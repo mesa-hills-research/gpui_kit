@@ -43,39 +43,27 @@ struct ScriptTokens {
     colors: HashMap<String, String>,
     spacing: HashMap<String, f32>,
     radius: HashMap<String, f32>,
-    /// The type scale, and the only block a theme may leave out.
-    ///
-    /// Colours, spacing and radius are required because a script that names
-    /// them names all of them: a palette with half its roles missing is a
-    /// window drawn in two themes. Typography is different -- it arrived after
-    /// themes were already being written, and a theme that says nothing about
-    /// type is not incomplete, it is one that accepts the scale it was given.
+    /// Optional typography overrides. A theme must supply colors, spacing, and
+    /// radii in full. Omitting typography preserves the existing type scale.
     #[serde(default)]
     typography: TypographyOverride,
 }
 
-/// What a script changes about the type scale, rather than what the scale is.
-///
-/// `ScriptTheme` and `ScriptTokens` above are whole shapes: a script sends all
-/// of one. This is the other kind, and is named for it -- every field is
-/// optional, and every one left out keeps the token it would have replaced.
-/// That is what lets an application state the one size it has an opinion about
-/// -- usually `md`, the window's base text size -- without restating a line
-/// height, a weight, and two font families it does not.
+/// Changes to individual typography tokens. Every field is optional. For
+/// example, a script can set `md`, the window's base text size, without
+/// specifying line height, weight, or font families.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct TypographyOverride {
-    /// The face the scale below is set in, and the scale itself.
+    /// The font family used for the text scale.
     sans: Option<String>,
     xs: TextStyleOverride,
     sm: TextStyleOverride,
     md: TextStyleOverride,
     lg: TextStyleOverride,
     xl: TextStyleOverride,
-    /// Code, which is a face and one size rather than a scale. `mono_md` is
-    /// not a sixth step of the one above -- it is the size `mono` is set at,
-    /// and the two are read together. They default apart for that reason:
-    /// 13px against the scale's 16px.
+    /// The font family for code. Its `mono_md` size defaults to 13px
+    /// independently of the regular `md` size of 16px.
     mono: Option<String>,
     mono_md: TextStyleOverride,
 }
@@ -208,11 +196,8 @@ fn apply_scale(
     }
     Ok(())
 }
-/// Applies whatever a script stated about type, and leaves the rest.
-///
-/// Font families are taken as written -- a family name this platform does not
-/// have falls back the way every other missing family does, and refusing one
-/// here would mean this module deciding which fonts exist.
+/// Applies only the typography fields the script supplied. Pass font family
+/// names through unchanged and let the platform handle missing fonts.
 fn apply_typography(
     typography: &mut gpui_base::TypographyTokens,
     supplied: &TypographyOverride,
@@ -241,9 +226,8 @@ fn apply_text_style(
     supplied: &TextStyleOverride,
     token: &mut gpui_base::TextStyleToken,
 ) -> Result<(), String> {
-    // Above zero, not merely non-negative: a size or a line height of zero is
-    // text that cannot be read, and it would be applied silently. The scales
-    // above allow zero because a gap of zero is a real answer.
+    // A gap can be zero, but text size and line height must be positive for
+    // the text to be readable.
     if let Some(size) = supplied.size {
         if !size.is_finite() || size <= 0. {
             return Err(format!("theme typography `{name}.size` must be above zero"));
@@ -259,7 +243,7 @@ fn apply_text_style(
         token.line_height = gpui::px(line_height);
     }
     if let Some(weight) = supplied.weight {
-        // The CSS range, which is what `FontWeight`'s own constants span.
+        // Accept the CSS weight range.
         if !weight.is_finite() || !(1. ..=1000.).contains(&weight) {
             return Err(format!(
                 "theme typography `{name}.weight` must be between 1 and 1000"
@@ -366,8 +350,7 @@ fn build_snapshot_json(
         appearance == ThemeAppearance::Dark
     )
 }
-/// A font family name as a JSON string. Families are author-supplied, so the
-/// two characters JSON cannot carry raw are escaped rather than assumed absent.
+/// Quotes a font family name and escapes backslashes and double quotes.
 fn json_string(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }

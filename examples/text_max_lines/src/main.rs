@@ -1,9 +1,9 @@
 //! Clamp rendered Markdown to a number of whole lines with
 //! `TextView::max_lines`.
 //!
-//! - Drag the slider to change the line budget: a line of text is never cut in
-//!   half, and nothing is shown with less than a line of itself to show.
-//! - The photo crossing the edge is cut there, keeping the part that fits.
+//! - Drag the slider to change the line limit. Text stops at a whole line and
+//!   content with less than one line of room stays hidden.
+//! - A photo that crosses the limit shows only the part that fits.
 //! - "Show more" appears only while `TextViewState::is_clamped()` reports that
 //!   the previous painted frame clipped something.
 //!
@@ -73,8 +73,8 @@ impl MaxLinesExample {
     fn new(cx: &mut Context<Self>) -> Self {
         let long = cx.new(|cx| TextViewState::markdown(LONG_MARKDOWN, cx));
         let short = cx.new(|cx| TextViewState::markdown(SHORT_MARKDOWN, cx));
-        // `is_clamped` is written while the view paints; observe the states so
-        // the button follows it without the caller measuring the text again.
+        // The view sets `is_clamped` during paint. Observing the states keeps
+        // the button in sync without measuring the text again.
         cx.observe(&long, |_, _, cx| cx.notify()).detach();
         cx.observe(&short, |_, _, cx| cx.notify()).detach();
 
@@ -239,8 +239,8 @@ fn main() {
         // This must be called before using any GPUI Component features.
         gpui_kit::init(cx);
 
-        // The document embeds remote images; without an HTTP client they
-        // silently never load.
+        // Without an HTTP client the document's remote images silently fail to
+        // load.
         let http_client = reqwest_client::ReqwestClient::user_agent("gpui-component/example")
             .expect("Failed to create the HTTP client");
         cx.set_http_client(std::sync::Arc::new(http_client));

@@ -51,7 +51,7 @@ impl WindowBorder {
 
     /// Set the shadow size for typical Linux client-side decorations.
     ///
-    /// Default: [`SHADOW_SIZE`]
+    /// Defaults to [`SHADOW_SIZE`].
     pub fn shadow_size(mut self, size: impl Into<Pixels>) -> Self {
         self.shadow_size = size.into();
         self
@@ -59,7 +59,7 @@ impl WindowBorder {
 
     /// Set the resize hit band half-width around the visible inner frame edge.
     ///
-    /// Default: [`RESIZE_HIT_SIZE`]
+    /// Defaults to [`RESIZE_HIT_SIZE`].
     pub fn resize_hit_size(mut self, size: impl Into<Pixels>) -> Self {
         self.resize_hit_size = size.into();
         self
@@ -95,9 +95,9 @@ pub fn window_paddings(window: &Window) -> Edges<Pixels> {
 
 /// Per-side inset from the window bounds to the visible frame's content area.
 ///
-/// This is [`window_paddings`] plus the frame's own border, which the window
-/// wrapper draws on every side it is not tiled against. Allows to lay an element
-/// flush against the inside of the window frame.
+/// Add the frame border to [`window_paddings`] to place an element flush with
+/// the inside of the frame. The window wrapper draws this border on each
+/// untiled side.
 pub(crate) fn window_content_insets(window: &Window) -> Edges<Pixels> {
     let shadow_size = window.client_inset().unwrap_or(SHADOW_SIZE);
     match window.window_decorations() {
@@ -235,8 +235,8 @@ impl RenderOnce for WindowBorder {
                                     l: 0.,
                                     a: 0.18 * opacity,
                                 },
-                                // GNOME-style ambient shadow: horizontally centered
-                                // with only a slight downward bias.
+                                // Center the GNOME-style ambient shadow
+                                // horizontally and offset it slightly downward.
                                 blur_radius: px(10.),
                                 spread_radius: px(-1.),
                                 offset: point(px(0.0), px(2.0)),
@@ -318,7 +318,7 @@ fn resize_hit_zones(
     let inner_right = window_size.width - insets.right;
     let inner_top = insets.top;
     let inner_bottom = window_size.height - insets.bottom;
-    // Overlay is laid out in the padded content box; convert from window coords.
+    // Convert window coordinates to the overlay's padded content box.
     let frame_origin = point(insets.left, insets.top);
     let band = hit_size + hit_size;
     let span_x = inner_right - inner_left + band;
@@ -415,7 +415,8 @@ fn resize_edge(
     let inner_top = insets.top;
     let inner_bottom = size.height - insets.bottom;
 
-    // Each edge only applies along its corresponding inner-frame segment; it does not extend along the "extension lines" of the shadow padding.
+    // Keep each edge within `hit_size` of the corresponding inner-frame segment. The rest of the
+    // shadow padding shouldn't trigger a resize.
     let on_left = pos.x >= inner_left - hit_size
         && pos.x <= inner_left + hit_size
         && pos.y >= inner_top - hit_size

@@ -14,13 +14,13 @@ use crate::dock::panel::{Panel, PanelView};
 /// an entity. Now a layout is data, and `DockArea` reconciles it into entities
 /// when it is installed.
 ///
-/// Misuse — a panel added to a split, a child container added to a tab group,
-/// an active index on anything but a tab group — trips a `debug_assert!` and
-/// is otherwise ignored, matching how the old `DockItem::active_index` guarded
-/// itself. A type-state builder would reject the same mistakes at compile
-/// time, but it needs four marker types and leaks into every consumer
-/// signature; the runtime assertion is proportionate for a builder whose
-/// misuse shows up on the first debug run.
+/// Adding a panel to a split, adding a container to a tab group, or setting an
+/// active index outside a tab group triggers `debug_assert!`. Other builds
+/// ignore these mistakes, as `DockItem::active_index` did.
+///
+/// A typestate builder could catch them at compile time but would need four
+/// marker types in caller signatures. The assertion catches them on the first
+/// debug run.
 pub struct DockLayout {
     kind: BuilderKind,
 }
@@ -47,7 +47,8 @@ impl DockLayout {
         Self::split(Axis::Vertical)
     }
 
-    /// A tab group: panels stacked one at a time, selected from a tab bar.
+    /// Creates a tab group that displays one panel at a time. The tab bar
+    /// selects the panel.
     pub fn tabs() -> Self {
         Self {
             kind: BuilderKind::Tabs {
@@ -66,8 +67,8 @@ impl DockLayout {
         }
     }
 
-    /// Add a child container to a split. `size` is the child's slot along the
-    /// split's axis; `None` leaves it unconstrained.
+    /// Adds a child container to a split. `size` sets its span along the split
+    /// axis. Use `None` to leave it unconstrained.
     pub fn child(mut self, child: DockLayout, size: Option<Pixels>) -> Self {
         debug_assert!(
             matches!(self.kind, BuilderKind::Split { .. }),
@@ -91,13 +92,12 @@ impl DockLayout {
         self
     }
 
-    /// Add an already-wrapped panel handle to a tab group.
+    /// Adds a wrapped panel handle to a tab group.
     ///
-    /// The companion to [`Self::panel`], for a layer that hands base its own
-    /// concrete handle — see [`PanelView::as_any`] — rather than a bare
-    /// entity. `cx` is here because the id has to come from
-    /// [`PanelView::panel_id`]: unlike [`Self::panel`], there is no entity in
-    /// hand to take it from.
+    /// Use this instead of [`Self::panel`] to supply a concrete handle rather
+    /// than a bare entity (see [`PanelView::as_any`]). The builder needs `cx`
+    /// to get the ID from [`PanelView::panel_id`]. [`Self::panel`] gets it
+    /// directly from the entity.
     pub fn panel_view(mut self, panel: Arc<dyn PanelView>, cx: &App) -> Self {
         debug_assert!(
             matches!(self.kind, BuilderKind::Tabs { .. }),
@@ -124,10 +124,9 @@ impl DockLayout {
 
     /// Lower into a tree plus the panel views the area must register.
     ///
-    /// The views come back paired with the ids the tree was built from rather
-    /// than as bare views: recovering an id from a view means calling
-    /// [`PanelView::panel_id`], and nothing here would notice if a `PanelView`
-    /// implementation ever answered with something other than its entity id.
+    /// Pair each view with the ID used to build the tree. Calling
+    /// [`PanelView::panel_id`] again could silently produce a different ID if a
+    /// view returned something other than its entity ID.
     pub(crate) fn build(
         self,
         tree: &mut PaneTree,
@@ -178,10 +177,9 @@ impl DockLayout {
 impl PaneTree {
     /// Build a whole tree from a described layout.
     ///
-    /// The `RootKind::Split` wrap mirrors the one in
-    /// [`PaneTree::from_state`](crate::dock::PaneTree::from_state): a
-    /// center whose described root is a tab group still has to serialize as a
-    /// `StackPanel`.
+    /// Wrap the center in `RootKind::Split` as in
+    /// [`PaneTree::from_state`](crate::dock::PaneTree::from_state). Even when
+    /// its root is a tab group, the center must serialize as a `StackPanel`.
     pub(crate) fn from_layout(
         layout: DockLayout,
         root_kind: RootKind,

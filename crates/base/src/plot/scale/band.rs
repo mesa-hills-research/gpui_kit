@@ -14,9 +14,10 @@ pub struct ScaleBand<T> {
     /// keeps the index of its first occurrence and the band count follows the
     /// distinct values, not the entry count.
     indices: HashMap<T, usize>,
-    /// The bands laid out when more than the domain's; see [`Self::band_count`].
+    /// Number of bands to lay out if larger than the domain. See
+    /// [`Self::band_count`].
     band_count: usize,
-    /// The widest a band may be; see [`Self::max_band_width`].
+    /// Maximum band width. See [`Self::max_band_width`].
     max_band_width: Option<f32>,
     range_start: f32,
     range_diff: f32,
@@ -48,23 +49,23 @@ impl<T> ScaleBand<T> {
         }
     }
 
-    /// The width of a band: the range divided among the bands, less the inner
-    /// padding, and no wider than [`Self::max_band_width`] when set.
+    /// Each band gets an equal share of the range minus the inner padding.
+    /// [`Self::max_band_width`] limits the result when set.
     pub fn band_width(&self) -> f32 {
         let width = self.avg_width() * (1. - self.padding_inner);
         self.max_band_width
             .map_or(width, |max_band_width| width.min(max_band_width))
     }
 
-    /// Cap the band width at `width`, so a few bands in a wide range stay
-    /// narrow; a band still starts where it would uncapped. Unset by default.
+    /// Limit the band width to `width` without moving the start of any band.
+    /// This keeps a few bands narrow in a wide range. The default is uncapped.
     pub fn max_band_width(mut self, width: f32) -> Self {
         self.max_band_width = Some(width);
         self
     }
 
-    /// The distance between the starts of two adjacent bands: the band width
-    /// plus the inner padding. The whole range for a single band.
+    /// Distance between the starts of adjacent bands. It includes the band
+    /// width and inner padding. For a single band it spans the whole range.
     pub fn step(&self) -> f32 {
         if self.len() <= 1 {
             self.range_diff
@@ -73,28 +74,26 @@ impl<T> ScaleBand<T> {
         }
     }
 
-    /// Lay the range out for `count` bands, the domain taking the leading ones
-    /// in order and the rest staying empty. A `count` below the domain's length
-    /// has no effect.
+    /// Lay out `count` bands. The domain fills them in order and any remaining
+    /// bands stay empty. A `count` below the domain length has no effect.
     pub fn band_count(mut self, count: usize) -> Self {
         self.band_count = count;
         self
     }
 
-    /// Set the padding inner of the band.
+    /// Set the inner padding of the band.
     pub fn padding_inner(mut self, padding_inner: f32) -> Self {
         self.padding_inner = padding_inner;
         self
     }
 
-    /// Set the padding outer of the band.
+    /// Set the outer padding of the band.
     pub fn padding_outer(mut self, padding_outer: f32) -> Self {
         self.padding_outer = padding_outer;
         self
     }
 
-    /// The number of bands: one per distinct domain value, or the
-    /// [`Self::band_count`] when larger.
+    /// One band per distinct domain value, or [`Self::band_count`] if larger.
     fn len(&self) -> usize {
         self.indices.len().max(self.band_count)
     }

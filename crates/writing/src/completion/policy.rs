@@ -1,7 +1,6 @@
-//! The judgements behind what the suggestions offer, gathered behind one
-//! trait so that a replay can try others. Eager makes them by [`Ungated`],
-//! and Quiet by [`ConfidenceGate`], which also holds back a suggestion's
-//! first word when it is more likely wrong than right.
+//! Group suggestion decisions in one trait so a replay can compare policies.
+//! Eager uses [`Ungated`]. Quiet uses [`ConfidenceGate`] to withhold a
+//! suggestion's first word if it's more likely wrong than right.
 
 use super::local::LocalIndex;
 use super::model::{ADD_WORD_THRESHOLD, SHOW_THRESHOLD};
@@ -166,34 +165,34 @@ pub(crate) trait SuggestionPolicy {
     }
 }
 
-/// The rules without a gate, which Eager follows.
+/// Eager's policy skips the confidence gate.
 pub(crate) struct Ungated;
 
 impl SuggestionPolicy for Ungated {}
 
-/// Word frequency alone. The most frequent known word that fits the prefix
-/// shows when it holds at least half the count of the words that fit, or
-/// whatever its share with `always`, with no next word and no words after
-/// it.
+/// Use word frequency alone. Complete a prefix with the most frequent matching
+/// word if it accounts for at least half the matching occurrences. With
+/// `always`, show it regardless of its share. This policy neither predicts the
+/// next word nor extends the completion with more words.
 #[cfg(any(test, feature = "replay"))]
 pub(crate) struct FrequencyOnly {
     pub always: bool,
 }
 
-/// The completion gate. A completion shows in prose when the chance that it
-/// is the word coming, allowing for a word the vocabulary hasn't seen, is at
-/// least one half, or `long_bar`'s lower bar for a completion that adds at
-/// least that many characters.
+/// In prose, show a completion if its probability is at least one half after
+/// allowing for unseen words. `long_bar` sets a lower threshold for completions
+/// that add at least the configured number of characters.
 ///
-/// A completion's probability is spread over the known words that fit the
-/// prefix and leaves nothing for a new word, so a young vocabulary's
-/// completions are overconfident. The gate estimates how often a word that
-/// starts this way is new as Witten and Bell estimate an unseen
-/// continuation. That is the number of known words that fit, times
-/// `scale`, over their count plus that number, with `prior` occurrences of
-/// the writer's overall rate of new words added to both. The writer's rate
-/// is the number of different words in the vocabulary over the number of
-/// times it saw them.
+/// Normalizing over known words that match the prefix leaves no probability for
+/// a new word. This makes a small vocabulary overconfident. The gate estimates
+/// the probability of a new word using the Witten–Bell approach for unseen
+/// continuations.
+///
+/// Let `n` be the number of distinct matches times `scale`, and `count` their
+/// total occurrences. The writer's new-word rate is the number of distinct
+/// words in the vocabulary divided by their total occurrences. Use 1 for an
+/// empty vocabulary and cap the rate at 1. The estimate is
+/// `(n + prior * rate) / (count + n + prior)`.
 pub(crate) struct CompletionGate {
     pub prior: f64,
     pub scale: f64,
@@ -202,18 +201,17 @@ pub(crate) struct CompletionGate {
 }
 
 impl CompletionGate {
-    /// The gate whose chance [`CompletionConfidence`] starts from, its two
-    /// numbers set by reasoning. The prior weighs two occurrences of the
-    /// writer's own rate of new words, and each known word that fits counts
-    /// once towards a new one, as Witten and Bell have it.
+    /// Starting point for [`CompletionConfidence`]. The prior gives the
+    /// writer's new-word rate the weight of two observations. Each distinct
+    /// match contributes one count toward an unseen word, as in Witten–Bell
+    /// estimation.
     pub const QUIET: Self = Self {
         prior: 2.0,
         scale: 1.0,
         long_bar: None,
     };
 
-    /// The probability that `candidate` is the word coming, allowing for a
-    /// new word.
+    /// Returns the probability of `candidate` after allowing for a new word.
     pub fn chance(&self, candidate: &Candidate<'_>, fitting: &Fitting<'_>) -> f64 {
         let rate = if fitting.seen > 0.0 {
             (fitting.known as f64 / fitting.seen).min(1.0)
@@ -240,32 +238,29 @@ impl SuggestionPolicy for CompletionGate {
     }
 }
 
-/// The chance that a completion in prose is right, from the completion
-/// gate's chance in log-odds and a step for each sign the gate doesn't
-/// weigh. Each number was set by reasoning from replays of real writing.
+/// An estimate of the probability that a prose completion is correct. Start
+/// with the completion gate's log odds and adjust for evidence the gate omits.
+/// The weights come from replays of real writing.
 pub(crate) struct CompletionConfidence;
 
 impl CompletionConfidence {
-    /// The log-odds taken off every completion. The gate's chance is right
-    /// on average only because the words with a step of their own below
-    /// pull the average up.
+    /// The amount to subtract from every completion's log odds. The gate is
+    /// accurate on average because the words that earn bonuses below raise the
+    /// average.
     const BELOW_CHANCE: f64 = 0.4;
-    /// The log-odds added for a word the document holds. The document's
-    /// words are the writer's own recent vocabulary, which the gate's
-    /// chance, read from the shared vocabulary, leaves out.
+    /// Add to the log odds for a word in the document. The shared vocabulary
+    /// alone misses this evidence of the writer's recent usage.
     const IN_DOCUMENT: f64 = 0.7;
-    /// The log-odds taken off for each character of rest beyond
-    /// `CALIBRATED_REST`, for a word the document doesn't hold. The more is
-    /// left to type, the more room there is for another word. At a rest of
-    /// two the gate's chance is right.
+    /// The penalty per character beyond `CALIBRATED_REST` for words outside the
+    /// document. The gate is accurate with two characters left. With more
+    /// letters to go, the writer is more likely to mean another word.
     const PER_CHAR: f64 = 0.17;
     const CALIBRATED_REST: usize = 2;
-    /// The log-odds added for a word that followed the words before the
-    /// caret before, which the gate's chance, read from word frequency
-    /// alone, leaves out.
+    /// Add to the log odds if the word has followed this context before.
+    /// Frequency alone misses that evidence.
     const FOLLOWED_CONTEXT: f64 = 0.6;
 
-    /// The chance that `candidate` is the word coming.
+    /// Returns the estimated probability that `candidate` is correct.
     pub fn chance(candidate: &Candidate<'_>, fitting: &Fitting<'_>) -> f64 {
         let mut odds = logit(CompletionGate::QUIET.chance(candidate, fitting)) - Self::BELOW_CHANCE;
         if fitting.in_document() {
@@ -281,24 +276,24 @@ impl CompletionConfidence {
     }
 }
 
-/// The chance that a predicted next word is right, from the model's
-/// probability in log-odds and a step for each sign the model doesn't
-/// weigh. Each number was set by reasoning from replays of real writing.
+/// An estimate of the probability that a next-word prediction is correct.
+/// Adjust the model's log odds for evidence it omits. The weights come from
+/// replays of real writing.
 pub(crate) struct PredictionConfidence;
 
 impl PredictionConfidence {
-    /// The log-odds taken off a word whose count after its context is two
-    /// or more, and more again when the last word alone is its context, as
-    /// when nothing followed the two words before. At a count of one
-    /// the model is already backing off to shorter contexts, and its
-    /// probability is right.
+    /// The penalty in log odds for a word seen at least twice after this
+    /// context. Apply an extra penalty if the context consists of only the
+    /// preceding word. This happens when nothing followed the preceding pair.
+    /// With one observation the model already backs off to shorter contexts and
+    /// its probability is accurate.
     const OVERCONFIDENCE: f64 = 0.5;
     const BIGRAM_ONLY: f64 = 0.35;
-    /// The log-odds taken off a word the document doesn't hold, which comes
-    /// from an earlier document, where the writer was on another subject.
+    /// Subtract from the log odds for a word absent from the document. It may
+    /// come from an earlier document on another subject.
     const NOT_IN_DOCUMENT: f64 = 0.7;
 
-    /// The chance that `candidate` is the word coming.
+    /// Returns the estimated probability that `candidate` is correct.
     pub fn chance(candidate: &Candidate<'_>, predicted: &Predicted<'_>) -> f64 {
         let mut odds = logit(candidate.probability);
         if predicted.context_count() >= 2 {
@@ -323,19 +318,21 @@ fn sigmoid(odds: f64) -> f64 {
     1.0 / (1.0 + (-odds).exp())
 }
 
-/// The rules Quiet follows when a suggestion first shows. A completion in
-/// prose shows when [`CompletionConfidence`] puts its chance at one half or
-/// more, and a predicted next word when [`PredictionConfidence`] does. The
-/// bar is one half whatever the word's length, because a word held back
-/// can still show at the next key, so showing it now weighs one key saved
-/// against one wrong offer.
+/// The rules Quiet uses to show a new suggestion. Both the model probability
+/// and the adjusted probability must reach one half. For prose completions use
+/// [`CompletionConfidence`]. For next-word predictions use
+/// [`PredictionConfidence`].
+///
+/// The threshold is independent of word length. A suggestion held back now can
+/// still appear after the next keystroke, so the trade-off is one saved
+/// keystroke against one wrong suggestion.
 pub(crate) struct ConfidenceGate;
 
 impl SuggestionPolicy for ConfidenceGate {
     fn shows_completion(&self, candidate: &Candidate<'_>) -> bool {
-        // Only what the model's own bar shows is judged. The steps could lift
-        // a word under that bar, but the replays they were set from hold
-        // nothing there.
+        // Score only candidates that meet the model threshold. The adjustments
+        // could lift a candidate above it, but the replays used to set the
+        // weights contain no examples below the threshold.
         candidate.probability >= SHOW_THRESHOLD
             && candidate
                 .fitting
@@ -347,8 +344,8 @@ impl SuggestionPolicy for ConfidenceGate {
     }
 
     fn shows_prediction(&self, candidate: &Candidate<'_>) -> bool {
-        // The steps only lower the chance, so a word under the model's own
-        // bar needs no judging.
+        // The adjustments can only reduce the probability. Skip candidates
+        // already below the model threshold.
         candidate.probability >= SHOW_THRESHOLD
             && candidate.predicted.as_ref().is_none_or(|predicted| {
                 PredictionConfidence::chance(candidate, predicted) >= SHOW_THRESHOLD
@@ -385,10 +382,10 @@ mod tests {
         (a - b).abs() < 0.0005
     }
 
-    /// Cases worked by hand, with the arithmetic beside each. "building",
-    /// seen three times and the only word that fits its prefix, in a
-    /// vocabulary of 100 words seen 500 times. New words are
-    /// (1 + 2 × 0.2) / (3 + 1 + 2) = 0.233 of the words that start so.
+    /// Compares completion confidence with hand calculations. The vocabulary
+    /// has 100 distinct words in 500 observations. Only "building" matches the
+    /// prefix and it appears three times. The estimated probability of a new
+    /// word is (1 + 2 × 0.2) / (3 + 1 + 2) = 0.233.
     #[test]
     fn completion_confidence_weighs_each_completion() {
         let outside = LocalIndex::new();
@@ -417,27 +414,29 @@ mod tests {
             CompletionConfidence::chance(&candidate, candidate.fitting.as_ref().unwrap())
         };
 
-        // At p 1 the gate's chance is 0.767, log-odds 1.19, less 0.4 = 0.79.
-        // After four letters, a rest of four outside the document takes off
-        // 0.17 × 2, leaving 0.45, a chance of 0.611. After one letter, a rest
-        // of seven takes off 0.85, leaving -0.06, a chance of 0.485.
+        // At p = 1 the gate gives 0.767. Adjust the log odds to 1.19 - 0.4 =
+        // 0.79. The word is absent from the document. After four letters,
+        // four remain, so subtract 0.17 × 2 to get 0.45 (probability 0.611).
+        // After one letter, seven remain. Subtract 0.85 to get -0.06
+        // (probability 0.485).
         assert!(close(chance(1.0, 4, &outside, None), 0.6105));
         assert!(close(chance(1.0, 1, &outside, None), 0.4849));
-        // At p 0.6 the gate's chance is 0.46, log-odds -0.16, less 0.4 =
-        // -0.56. A rest of two outside the document stays there, a chance of
-        // 0.363. In the document it gains 0.7, to 0.14, a chance of 0.535.
+        // At p = 0.6 the gate gives 0.46. Adjust the log odds to -0.16 - 0.4 =
+        // -0.56. Two letters left cost nothing extra outside the document
+        // (probability 0.363). Inside the document, add 0.7 to get 0.14
+        // (probability 0.535).
         assert!(close(chance(0.6, 6, &outside, None), 0.3635));
         assert!(close(chance(0.6, 6, &holding, None), 0.5349));
-        // At p 0.8 the gate's chance is 0.613, log-odds 0.46, less 0.4 =
-        // 0.06. A rest of four outside the document leaves -0.28, a chance of
-        // 0.431. Having followed the word before gains 0.6, to 0.32, a chance
-        // of 0.580.
+        // At p = 0.8 the gate gives 0.613. Adjust the log odds to 0.46 - 0.4 =
+        // 0.06. With four letters left and the word outside the document, the
+        // score falls to -0.28 (probability 0.431). If it has followed this
+        // context before, add 0.6 to get 0.32 (probability 0.580).
         assert!(close(chance(0.8, 4, &outside, None), 0.4308));
         assert!(close(chance(0.8, 4, &outside, followed), 0.5797));
 
-        // Quiet shows a completion at a chance of one half, and only one the
-        // model's own bar shows. At p 0.45 the document and the words before
-        // lift the chance to 0.564, but it stays hidden.
+        // Quiet requires both probabilities to reach one half. At p = 0.45 the
+        // document and context raise the estimate to 0.564, but the model
+        // probability is still too low.
         let shows = |probability, prefix_chars, local, context| {
             ConfidenceGate.shows_completion(&candidate(probability, prefix_chars, local, context))
         };
@@ -447,7 +446,7 @@ mod tests {
         assert!(!shows(0.45, 6, &holding, followed));
     }
 
-    /// Cases worked by hand, with the arithmetic beside each.
+    /// Compares prediction confidence with hand calculations.
     #[test]
     fn prediction_confidence_weighs_each_prediction() {
         let outside = LocalIndex::new();
@@ -475,22 +474,24 @@ mod tests {
             PredictionConfidence::chance(&candidate, candidate.predicted.as_ref().unwrap())
         };
 
-        // "the" at p 0.6 (log-odds 0.41), after a context of two words it
-        // followed once, in the document, keeps its chance of 0.6.
+        // "the" is in the document and has followed this two-word context once.
+        // Its probability stays at 0.6 (log odds 0.41).
         assert!(close(chance(0.6, "the", after("in"), 2, &holding), 0.6));
-        // Followed three times, it falls to 0.41 - 0.5 = -0.09, a chance of
-        // 0.476. At p 0.7 (0.85) it falls to 0.35, a chance of 0.586.
+        // After three occurrences the log odds fall to 0.41 - 0.5 = -0.09
+        // (probability 0.476). At p = 0.7 they fall from 0.85 to 0.35
+        // (probability 0.586).
         assert!(close(chance(0.6, "the", after("on"), 2, &holding), 0.4764));
         assert!(close(chance(0.7, "the", after("on"), 2, &holding), 0.5860));
-        // "building" after a one-word context it followed three times,
-        // outside the document, is at 0.41 - 0.5 - 0.35 - 0.7 = -1.14, a
-        // chance of 0.241.
+        // "building" is absent from the document and has followed this one-word
+        // context three times. Its log odds are 0.41 - 0.5 - 0.35 - 0.7 = -1.14
+        // (probability 0.241).
         assert!(close(
             chance(0.6, "building", after("at"), 1, &outside),
             0.2415
         ));
-        // At p 0.9 (2.20) after two words it followed three times, outside
-        // the document, it is at 2.20 - 0.5 - 0.7 = 1.0, a chance of 0.731.
+        // At p = 0.9 the log odds start at 2.20. The word is absent from the
+        // document and has followed this two-word context three times. That
+        // leaves 2.20 - 0.5 - 0.7 = 1.0 (probability 0.731).
         assert!(close(chance(0.9, "the", after("on"), 2, &outside), 0.7305));
 
         let shows = |probability, word, context, context_words, local| {

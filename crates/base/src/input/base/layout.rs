@@ -21,7 +21,7 @@ pub(super) struct LastLayout {
     pub(super) line_height: Pixels,
     pub(super) wrap_width: Option<Pixels>,
     pub(super) wrapping_indent: WrappingIndent,
-    /// Where the line numbers, the fold markers and the text sit.
+    /// Where the line numbers, the fold markers, and the text sit.
     pub(super) gutter: GutterLayout,
     /// Width of one space in the editor font.
     ///

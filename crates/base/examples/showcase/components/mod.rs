@@ -49,9 +49,9 @@ mod tooltip;
 mod tree;
 mod virtual_list;
 
-/// A disclosure chevron drawn as a path in the current text color. The `⌄` and
-/// `⌃` glyphs sit at the baseline and cap height, so a centered row still shows
-/// them off center; a path is centered in its own box.
+/// A disclosure chevron in the current text color. The `⌄` and `⌃` glyphs sit
+/// at the baseline and cap height, respectively. Drawing a path instead centers
+/// the chevron in its box.
 fn chevron(up: bool) -> impl IntoElement {
     gpui::canvas(
         |_, _, _| {},

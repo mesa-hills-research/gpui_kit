@@ -1,9 +1,5 @@
-/// FoldMap: Folding projection layer (Wrap rows → Display rows).
-///
-/// This module manages code folding by:
-/// - Filtering out wrap rows that belong to folded regions
-/// - Maintaining bidirectional mapping: wrap_row ↔ display_row
-/// - Handling fold state changes and rebuilding the projection
+/// `FoldMap` hides folded wrap rows and maps the remaining rows to and from
+/// display rows. It rebuilds the mapping when the folds change.
 use std::ops::Range;
 
 use super::folding::FoldRange;
@@ -26,11 +22,11 @@ impl HiddenRows {
 
 /// FoldMap projects wrap rows to display rows by hiding folded regions.
 pub(super) struct FoldMap {
-    /// The wrap rows hidden by folding: sorted, disjoint and non-adjacent.
+    /// Sorted runs of hidden wrap rows. Runs neither overlap nor touch.
     ///
-    /// The projection is kept as these runs rather than a table per wrap row,
-    /// so rebuilding it after an edit costs the number of folds, not the
-    /// length of the document, and both directions are a binary search.
+    /// Storing runs instead of a table per row makes the cost of rebuilding
+    /// after an edit depend on the number of folds rather than the document
+    /// length. Both directions use binary search.
     hidden: Vec<HiddenRows>,
 
     /// How many wrap rows `hidden` hides in total.
@@ -294,13 +290,11 @@ impl FoldMap {
         self.needs_rebuild = true;
     }
 
-    /// Rebuild the fold mapping after wrap_map or fold state changes
-    ///
-    /// This is the core algorithm that projects wrap rows to display rows.
+    /// Rebuild the mapping from wrap rows to display rows after `wrap_map` or
+    /// the fold state changes.
     pub(super) fn rebuild(&mut self, wrap_map: &WrapMap) {
         let wrap_row_count = wrap_map.wrap_row_count();
 
-        // Performance optimization: skip rebuild if nothing changed
         if !self.needs_rebuild && wrap_row_count == self.cached_wrap_row_count {
             return;
         }
@@ -308,7 +302,6 @@ impl FoldMap {
         self.cached_wrap_row_count = wrap_row_count;
 
         if self.folded.is_empty() {
-            // Fast path: no folds, all wrap rows are visible
             self.set_hidden_rows(wrap_row_count, Vec::new());
             self.needs_rebuild = false;
             return;
@@ -379,8 +372,8 @@ impl FoldMap {
 mod tests {
     use super::*;
 
-    /// The per-row tables the projection used to be stored as: display row to
-    /// wrap row, and wrap row to display row.
+    /// Reference tables mapping display rows to wrap rows and back, with one
+    /// entry per row.
     fn dense_projection(
         wrap_row_count: usize,
         hidden: &[Range<usize>],

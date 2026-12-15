@@ -1,14 +1,7 @@
-//! `Toggle` — a button that stays down.
-//!
-//! Controlled like every other base control: `pressed(...)` in,
-//! `on_change(...)` out, carrying the value the script would have to flip
-//! anyway. Nothing about it draws — a toggle with no styling is an invisible
-//! hit target with a button role — so the pressed look is the script's, usually
-//! through `.when(pressed, el => …)`.
-//!
-//! `pressed` rather than `checked` because that is what base calls it, and
-//! because the distinction is real to a screen reader: this announces as a
-//! button in a toggled state, not as a checkbox.
+//! The script sets `pressed(...)` and receives the next value through
+//! `on_change(...)`. A screen reader announces a button in a toggled state
+//! rather than a checkbox. The button is invisible without styling. Use
+//! `.when(pressed, el => …)` to style the pressed state.
 
 use std::rc::Rc;
 
@@ -23,7 +16,7 @@ use crate::{
     },
 };
 
-/// One toggle button. Controlled: `pressed(...)` in, `on_change(...)` out.
+/// Builds a toggle button with the state supplied by the script.
 pub(in crate::materialize) fn toggle(
     runtime: &Rc<ShellRuntime>,
     id: String,
@@ -33,8 +26,8 @@ pub(in crate::materialize) fn toggle(
     children: Children,
 ) -> AnyElement {
     warn_ignored_key(&behavior, "Toggle");
-    // `Toggle::render` announces `Role::Button` itself; the pressed state
-    // reaches a screen reader through `pressed`, not through `aria_selected`.
+    // `Toggle::render` supplies `Role::Button`. Screen readers get the pressed
+    // state from `pressed` rather than `aria_selected`.
     warn_unhonoured_a11y(
         &behavior,
         "Toggle",

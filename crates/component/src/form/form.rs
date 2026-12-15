@@ -45,17 +45,19 @@ impl Form {
         Self::new().layout(Axis::Vertical)
     }
 
-    /// Sets label/control orientation within each field, default is `Axis::Vertical`.
+    /// Set where each label appears relative to its control. Defaults to
+    /// `Axis::Vertical`.
     ///
     /// This is an alias for [`Self::label_layout`]. Use [`Self::columns`] to arrange fields.
     pub fn layout(self, layout: Axis) -> Self {
         self.label_layout(layout)
     }
 
-    /// Sets label/control orientation within each field.
+    /// Set where each label appears relative to its control.
     ///
-    /// `Axis::Vertical` (default) places labels above controls; `Axis::Horizontal`
-    /// places labels beside controls. This does not change the field grid columns.
+    /// By default, `Axis::Vertical` places labels above controls. Use
+    /// `Axis::Horizontal` to put them beside controls. This setting leaves the
+    /// grid columns unchanged.
     pub fn label_layout(mut self, layout: Axis) -> Self {
         self.props.layout = layout;
         self
@@ -85,7 +87,7 @@ impl Form {
         self
     }
 
-    /// Sets content in a full-width footer after all fields, aligned to the trailing edge.
+    /// Add a full-width footer after all fields and align its content to the trailing edge.
     ///
     /// The caller owns action composition, state, and callbacks. Calling this again
     /// replaces the footer. No footer row is rendered unless content is supplied.

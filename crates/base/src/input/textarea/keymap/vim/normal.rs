@@ -1,5 +1,5 @@
-//! Normal mode: counts, operators waiting for their motion, the commands
-//! that change text directly, undo, and `.`.
+//! Normal mode handles counts, pending operators, commands that edit text
+//! directly, undo, and `.`. Operators wait for a motion.
 //!
 //! Every command that changes text is a [`Command`], so `.` runs it again
 //! with the count and register it had, and types again what was typed
@@ -35,7 +35,7 @@ pub(super) enum Command {
     Join { spaces: bool },
     /// `p`, `P`, `gp`, `gP`
     Put { before: bool, move_past: bool },
-    /// `i`, `a` and the other ways into insert mode.
+    /// `i`, `a`, and the other ways into insert mode.
     Insert(InsertAt),
     /// `R`
     Replace,
@@ -51,7 +51,8 @@ pub(super) enum Target {
         object: Object,
         around: bool,
     },
-    /// The caret's line, and more for a count: `dd`, `yy`, `>>`.
+    /// `dd`, `yy`, and `>>` apply to the current line or to as many lines as
+    /// the count specifies.
     Line,
     /// As much text as a visual selection held.
     Visual(VisualExtent),
@@ -86,7 +87,7 @@ impl VimState {
         self.count = Some(count.min(MAX_COUNT));
     }
 
-    /// Forget a half-typed command: its count, register and operator.
+    /// Discard the count, register, and operator of a partial command.
     pub(super) fn reset_pending(&mut self) {
         self.count = None;
         self.operator_count = None;
@@ -150,8 +151,8 @@ impl VimState {
         };
     }
 
-    /// A motion key: move the caret, extend the selection, or give an
-    /// operator its text.
+    /// A motion moves the caret, extends the selection, or determines the text
+    /// an operator acts on.
     pub(super) fn motion(
         &mut self,
         motion: Motion,
@@ -220,9 +221,8 @@ impl VimState {
         }
     }
 
-    /// Remember what a motion needs before it runs: the character `f`
-    /// looks for, the word `*` searches. Returns the motion and where it
-    /// starts.
+    /// Capture the motion's input before it runs, such as the character for `f`
+    /// or the word for `*`. Return the motion and its starting point.
     fn prepare_motion(
         &mut self,
         motion: Motion,
@@ -255,8 +255,8 @@ impl VimState {
         }
     }
 
-    /// An operator key: wait for the motion in normal mode, act on the
-    /// selection in visual mode.
+    /// In normal mode an operator waits for a motion. In visual mode it acts on
+    /// the selection.
     pub(super) fn push_operator(
         &mut self,
         operator: Operator,
@@ -277,7 +277,7 @@ impl VimState {
         }
     }
 
-    /// A text object: select it in visual mode, or give it to the operator.
+    /// Select the text object in visual mode or pass it to the operator.
     pub(super) fn object(
         &mut self,
         object: Object,
@@ -397,7 +397,7 @@ impl VimState {
         }
     }
 
-    /// Run a command: from its key, or again for `.`.
+    /// Run a command from a keystroke or repeat it with `.`.
     pub(super) fn execute(
         &mut self,
         command: Command,
@@ -424,7 +424,7 @@ impl VimState {
         }
     }
 
-    /// `.`: the last change again, with a new count if one was typed.
+    /// `.` repeats the last change with a new count if the user supplied one.
     pub(super) fn repeat(
         &mut self,
         state: &mut TextareaState,
@@ -613,8 +613,8 @@ impl VimState {
                 {
                     joined.push(' ');
                 } else if next.is_empty() || joined.is_empty() {
-                    // Nothing joined after the line: the caret stays on its
-                    // last character.
+                    // If nothing followed the line to join, leave the caret on
+                    // the last character.
                     caret = joined.len().saturating_sub(1);
                 }
                 joined.push_str(next);
@@ -637,7 +637,7 @@ impl VimState {
         }
     }
 
-    /// `p`, `P`, `gp` and `gP`.
+    /// `p`, `P`, `gp`, and `gP`.
     fn put(
         &mut self,
         before: bool,
@@ -780,9 +780,9 @@ impl VimState {
     }
 }
 
-/// The number at or after `column` in `line` with `delta` added: its range
-/// in the line and its new text. Decimal numbers, negative after a `-`, and
-/// hexadecimal ones after `0x`.
+/// Add `delta` to the number at or after `column` in `line`. Return the range
+/// to replace and its new text. Decimal numbers can start with `-`. A `0x` or
+/// `0X` prefix introduces a hexadecimal number.
 pub(super) fn increment_number(
     line: &str,
     column: usize,

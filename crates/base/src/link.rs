@@ -15,11 +15,10 @@ type OpenHandler = Rc<dyn Fn(&str, &ClickEvent, &mut Window, &mut App)>;
 
 /// An unstyled link that owns focus, activation, and accessibility semantics.
 ///
-/// `href` is target data, not an instruction to launch a browser. Applications
-/// inject navigation through [`Link::open_with`], allowing internal routes,
-/// embedded web views, and external browsers to share the same behavior module.
-/// `href` is also not rendered as text; applications provide visible content
-/// through the element's child slot.
+/// `href` identifies the destination. It doesn't open a browser or set the
+/// visible text. Use [`Link::open_with`] to handle navigation to an internal
+/// route, an embedded web view, or an external browser. Put the visible content
+/// in the element's child slot.
 #[derive(IntoElement)]
 pub struct Link {
     id: ElementId,

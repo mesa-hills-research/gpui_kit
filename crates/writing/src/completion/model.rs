@@ -1,24 +1,24 @@
-//! What to suggest at the caret: the calibrated n-gram scorer.
+//! Scores word suggestions at the caret with a calibrated n-gram model.
 //!
-//! The scorer estimates the probability that a word is the one the user is
-//! about to write, from the one or two words before it in the same sentence
-//! (the start of the sentence counting as a word), with interpolated absolute
-//! discounting: each context's counts, less [`DISCOUNT`] each, plus the
-//! discounted mass spread by the next shorter context, down to a word's own
-//! frequency. Given a typed prefix, the probability is renormalized over the
-//! words that fit it.
+//! Estimate the probability of the next word from the preceding one or two
+//! words in the same sentence. The start of a sentence counts as a word.
 //!
-//! Being a probability, it means the same for a word completed and a word
-//! predicted, after one word or two, so one threshold serves every case. A
-//! word shows when its probability is at least [`SHOW_THRESHOLD`]. Words
-//! after it join the suggestion while the probability that all of them are
-//! right stays at least [`ADD_WORD_THRESHOLD`], and the length offered is
-//! the one that saves the most keystrokes on average. A suggestion of one
-//! character never shows, since Tab is a keystroke too.
+//! The model uses interpolated absolute discounting. Subtract [`DISCOUNT`] from
+//! each count for the current context. Distribute that probability mass
+//! according to the next shorter context and repeat down to the word's overall
+//! frequency. If the user typed a prefix, renormalize over the words that match
+//! it.
 //!
-//! What decides each of these is a [`SuggestionPolicy`]. In Quiet it also
-//! weighs signs the probability leaves out, such as whether the document
-//! holds the word, and holds back a first word more likely wrong than right.
+//! The same probability threshold works for completions and predictions with
+//! either one or two words of context. Show a word if its probability reaches
+//! [`SHOW_THRESHOLD`]. Add more words only while the probability that the whole
+//! suggestion is right stays at or above [`ADD_WORD_THRESHOLD`]. Choose the
+//! length that saves the most keystrokes on average. Skip one-character
+//! suggestions because Tab also takes a keystroke.
+//!
+//! A [`SuggestionPolicy`] makes these decisions. In Quiet mode, it also
+//! considers evidence outside the model, like whether the word appears in the
+//! document. It withholds the first word if it's more likely wrong than right.
 
 use super::local::LocalIndex;
 use super::policy::{Candidate, Fitting, Predicted, SuggestionPolicy, Word};
@@ -37,15 +37,15 @@ pub(super) const DISCOUNT: f64 = 0.75;
 /// The probability a word needs to show.
 pub(super) const SHOW_THRESHOLD: f64 = 0.5;
 
-/// The probability that a suggestion is right in full, which each word added
-/// after the first must keep it at.
+/// Minimum probability that the entire suggestion is correct after adding
+/// another word.
 pub(super) const ADD_WORD_THRESHOLD: f64 = 0.7;
 
 /// The shortest suggestion shown, in characters.
 pub(super) const MIN_GHOST_CHARS: usize = 2;
 
-/// Where the counts come from. In prose: the shared vocabulary, with the
-/// document's own words that it doesn't hold. In code: the document alone.
+/// In prose, use the shared vocabulary and any document words it lacks. In
+/// code, use only the current document.
 struct Evidence<'a> {
     shared: &'a Vocabulary,
     local: &'a LocalIndex,
@@ -94,9 +94,9 @@ impl<'a> Evidence<'a> {
             .collect()
     }
 
-    /// Whether a word may be offered: in prose, a word shaped like prose and
-    /// known well enough not to be a typo. Code offers any word of the
-    /// document.
+    /// Check whether to offer a word. Prose requires a word that looks like
+    /// prose and has enough evidence to rule out likely typos. Code allows any
+    /// word in the document.
     fn offers(&self, form: &str, folded: &str) -> bool {
         !self.prose
             || self.policy.admits(&Word::new(
@@ -107,8 +107,8 @@ impl<'a> Evidence<'a> {
             ))
     }
 
-    /// The form to show for `folded` after `levels`: the one it most often
-    /// took after the longest context it followed.
+    /// Choose the most frequent form of `folded` in the longest matching
+    /// context in `levels`.
     fn form(&self, levels: &[&Successors], folded: &str) -> String {
         let forms = self
             .counts()
@@ -121,12 +121,13 @@ impl<'a> Evidence<'a> {
     }
 }
 
-/// Interpolated absolute-discounting probabilities of `candidates`, given
-/// each one's probability from word frequency alone, after `levels`.
+/// Compute probabilities for `candidates` after `levels` using interpolated
+/// absolute discounting. Start with probabilities based on word frequency
+/// alone.
 ///
-/// With `restricted`, the candidates are every word that fits a typed
-/// prefix, and the probabilities are renormalized over them: `mass` starts
-/// as their summed frequency probability.
+/// With `restricted`, consider all words that match the typed prefix and
+/// renormalize over them. Initialize `mass` to the sum of their frequency-based
+/// probabilities.
 fn interpolate(
     levels: &[&Successors],
     candidates: &[&str],
@@ -139,10 +140,10 @@ fn interpolate(
         let backoff = DISCOUNT * level.types() as f64 / total;
         let mut kept_sum = 0.0;
         if restricted && level.types() < candidates.len() {
-            // Many words fit a short prefix, and few of them followed the
-            // context: look those up among the candidates, which are in
-            // order. Kept counts are multiples of a quarter, so they add up
-            // to the same sum in any order.
+            // Many words match a short prefix, but few have followed this
+            // context. Look up those few in the sorted candidates. The retained
+            // counts are multiples of a quarter, so the sum is independent of
+            // order.
             for probability in probabilities.iter_mut() {
                 *probability *= backoff;
             }
@@ -169,8 +170,9 @@ fn interpolate(
     }
 }
 
-/// The probability that punctuation ends the clause after `levels`, such as
-/// a comma, interpolated as a word's is. Word frequency alone gives it none.
+/// Estimate the probability that punctuation such as a comma ends the clause
+/// after `levels`. Interpolate as for a word, but assign zero probability from
+/// word frequency alone.
 fn clause_end_probability(levels: &[&Successors]) -> f64 {
     levels.iter().fold(0.0, |lower, level| {
         let total = f64::from(level.total());
@@ -182,11 +184,11 @@ fn clause_end_probability(levels: &[&Successors]) -> f64 {
 /// Whether the clause may still end before the next word.
 #[derive(Clone, Copy, PartialEq)]
 enum Clause {
-    /// Punctuation may still come: the word's probability counts the times
-    /// it did, as for a word added to a suggestion.
+    /// Punctuation may still follow the word. Include those cases when
+    /// computing the probability, as when extending a suggestion.
     MayEnd,
-    /// The user typed a space after the last word, so no punctuation comes
-    /// between it and the next: the probability leaves out the times it did.
+    /// A typed space rules out punctuation between this word and the next.
+    /// Exclude cases with intervening punctuation from the probability.
     Goes,
 }
 
@@ -246,14 +248,13 @@ fn best_next<'a>(evidence: &Evidence<'a>, context: &[String], clause: Clause) ->
     })
 }
 
-/// The words before `prefix_start` in its sentence that predict the next
-/// one, folded: the last two at most, after the sentence start when the
-/// sentence opens there. A number or another token that isn't learned right
-/// before leaves none, since nothing before it helps.
+/// Return up to two folded words before `prefix_start` in this sentence.
+/// Include the sentence start when the context reaches it. If the immediately
+/// preceding token is a number or another unlearnable token, return no context.
 ///
-/// In prose, with `clauses`, the words before punctuation, such as a comma,
-/// predict nothing either, as learning never counts a word after them: none
-/// after "UI/UX, ", and "UX" alone after "UI/UX ".
+/// In prose, `clauses` also excludes words before punctuation because the model
+/// never learns transitions across it. For example, "UI/UX, " gives no context
+/// and "UI/UX " gives only "UX".
 fn context_words(text: &str, prefix_start: usize, clauses: bool) -> Vec<String> {
     let before = &text[..prefix_start];
     let sentence_start = before
@@ -315,8 +316,8 @@ fn rest_after<'a>(form: &'a str, folded_prefix: &str) -> Option<&'a str> {
     (folded_len == folded_prefix.len()).then_some("")
 }
 
-/// The rest of a word to show after `prefix`: the stored form's letters, in
-/// capitals after a prefix typed in capitals.
+/// Return the rest of the stored form after `prefix`. Capitalize the rest if
+/// the prefix contains at least two letters and all its letters are uppercase.
 fn shown_rest(prefix: &str, form: &str, folded_prefix: &str) -> Option<String> {
     let rest = rest_after(form, folded_prefix)?;
     let letters: Vec<char> = prefix.chars().filter(|c| c.is_alphabetic()).collect();
@@ -327,16 +328,15 @@ fn shown_rest(prefix: &str, form: &str, folded_prefix: &str) -> Option<String> {
     }
 }
 
-/// A candidate completion: its folded word, how often it was seen, and its
-/// forms.
+/// A candidate completion stores the folded word, occurrence count, and forms.
 struct Completion<'a> {
     folded: &'a str,
     count: f64,
     forms: &'a Forms,
 }
 
-/// The completions of `folded_prefix`: the vocabulary's words, and in prose
-/// the document's words it doesn't hold, merged in order.
+/// Merge completions of `folded_prefix` in order. In prose, include document
+/// words missing from the vocabulary.
 fn completions<'a>(evidence: &Evidence<'a>, folded_prefix: &'a str) -> Vec<Completion<'a>> {
     let mut completions: Vec<Completion<'a>> = Vec::new();
     if !evidence.prose {
@@ -542,8 +542,8 @@ pub(super) fn generate_suggestion(
         }
     }
 
-    // The length that saves the most keystrokes on average: the characters
-    // past the Tab that takes it, times the chance it is right.
+    // Maximize expected keystrokes saved. Subtract one character for Tab and
+    // multiply by the probability of a correct suggestion.
     let (ghost, _) = options.into_iter().max_by(|a, b| {
         let value = |(ghost, probability): &(String, f64)| {
             probability * (ghost.chars().count() as f64 - 1.0)
@@ -562,7 +562,8 @@ mod tests {
         (a - b).abs() < 1e-9
     }
 
-    /// The probabilities of a small, known set of counts, worked by hand.
+    /// Compares model probabilities with a hand calculation for a small set of
+    /// counts.
     #[test]
     fn probabilities_interpolate_the_contexts() {
         let mut counts = Counts::default();
@@ -575,14 +576,17 @@ mod tests {
                 .iter()
                 .map(|context| counts.successors(context).unwrap())
                 .collect();
-        // Words seen 12 times: thanks 4, for 4, the 3, your 1. Plus one.
+        // Count 12 occurrences plus one. "thanks" and "for" occur four times
+        // each, "the" three times, and "your" once.
         let total = 13.0;
         let candidates = ["the", "your", "thanks"];
         let mut probabilities: Vec<f64> = [3.0, 1.0, 4.0].iter().map(|c| c / total).collect();
         interpolate(&levels, &candidates, &mut probabilities, false, 1.0);
-        // After "for": the 3, your 1, of 4, with 2 types: backoff 0.75 * 2 / 4.
+        // "for" precedes "the" three times and "your" once. Two distinct
+        // successors in four observations give a backoff weight of 0.75 * 2 /
+        // 4.
         let bigram = |count: f64, unigram: f64| (count - 0.75f64).max(0.0) / 4.0 + 0.375 * unigram;
-        // After "thanks for": the same counts.
+        // The same counts apply after "thanks for".
         let the = bigram(3.0, bigram(3.0, 3.0 / total));
         let your = bigram(1.0, bigram(1.0, 1.0 / total));
         let thanks = bigram(0.0, bigram(0.0, 4.0 / total));
@@ -591,7 +595,7 @@ mod tests {
         assert!(close(probabilities[2], thanks));
         assert!(the >= SHOW_THRESHOLD && your < SHOW_THRESHOLD);
 
-        // Renormalized over the words that fit a prefix: "t" fits "the" and
+        // Renormalize over the two words that start with "t", "the" and
         // "thanks".
         let candidates = ["thanks", "the"];
         let mut probabilities: Vec<f64> = [4.0, 3.0].iter().map(|c| c / total).collect();
@@ -645,8 +649,8 @@ mod tests {
         );
     }
 
-    /// A word the dictionary doesn't know, perhaps a typo, needs to be typed
-    /// three times before it is offered.
+    /// Tests a possible typo outside the dictionary. With no local evidence,
+    /// the shared vocabulary needs three occurrences before it offers the word.
     #[test]
     fn a_word_outside_the_dictionary_needs_repeated_use() {
         let dictionary = std::rc::Rc::new(crate::spelling::tests::english());
@@ -677,8 +681,8 @@ mod tests {
         );
     }
 
-    /// "Thanks" opening a sentence and "thanks" inside one are one word: the
-    /// casing typed stays, and what follows either one follows both.
+    /// Tests "Thanks" at the start of a sentence and "thanks" in the middle.
+    /// Keep the typed case and share predictions across both forms.
     #[test]
     fn words_match_in_any_case() {
         let mut sentences = vec!["Thanks for the update"; 4];
@@ -692,8 +696,8 @@ mod tests {
         assert_eq!(suggest(&vocabulary, "THA").as_deref(), Some("NKS for the"));
     }
 
-    /// Folding the context's few successors into many candidates gives the
-    /// probabilities that weighing every candidate gives, to the bit.
+    /// Compares probabilities from iterating over a context's few successors
+    /// and scoring every candidate. The results should match bit for bit.
     #[test]
     fn interpolating_sparsely_changes_nothing() {
         let mut sentences = vec!["Thanks for the work".to_string(); 3];
@@ -763,9 +767,9 @@ mod tests {
         assert!(sparse_cases >= 8, "{sparse_cases}");
     }
 
-    /// The completion gate keeps back a completion seen once in a young
-    /// vocabulary, which is as likely a new word, and lets it show once the
-    /// word has been written a few times.
+    /// Tests the completion gate on a small vocabulary. A word seen only once
+    /// may be no more likely than a new word. The gate should wait for more
+    /// evidence before showing the completion.
     #[test]
     fn the_completion_gate_waits_for_evidence() {
         use super::super::policy::CompletionGate;
@@ -785,9 +789,9 @@ mod tests {
         assert_eq!(suggest(&often, &gate).as_deref(), Some("nk"));
     }
 
-    /// "UI/UX design" was written before. After "UI/UX, " the comma ended
-    /// the clause, so nothing learned after "UI/UX" is offered. After
-    /// "UI/UX " it is.
+    /// Tests a clause boundary after "UI/UX". Having learned "UI/UX design",
+    /// the model suggests "design" after a space but not after a comma and a
+    /// space.
     #[test]
     fn punctuation_ends_the_words_a_prediction_follows() {
         let vocabulary = vocabulary(&["We want better UI/UX design"; 4]);

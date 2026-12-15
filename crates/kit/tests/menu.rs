@@ -216,7 +216,7 @@ mod menu_bar_keys {
 
     actions!(menu_bar_test, [NewFile, Undo]);
 
-    /// A window with a menu bar in its title bar, a focusable document and a
+    /// A window with a menu bar in its title bar, a focusable document, and a
     /// text field.
     struct MenuBarWindow {
         menu_bar: gpui_kit::Entity<gpui_kit::component::menu::AppMenuBar>,
@@ -348,8 +348,8 @@ mod menu_bar_keys {
         );
     }
 
-    /// Alt down and up with nothing between: GPUI turns the release into the
-    /// lone `alt` keystroke.
+    /// Presses and releases Alt alone. GPUI turns the release into an `alt`
+    /// keystroke.
     fn tap_alt(cx: &mut TestAppContext, handle: AnyWindowHandle) {
         act(cx, handle, |window, cx| {
             modifiers(window, cx, Modifiers::alt());
@@ -362,9 +362,9 @@ mod menu_bar_keys {
             .unwrap()
     }
 
-    /// F10 or a tap of Alt focuses the first menu's title, Left and Right
-    /// move between titles, Down opens one, Escape goes back to the document,
-    /// and Alt with a menu's letter opens that menu.
+    /// F10 or a tap of Alt focuses the first menu title. Left and Right move
+    /// between titles, Down opens the menu, and Escape returns to the document.
+    /// Alt plus a menu's letter opens it directly.
     #[gpui_kit::test]
     fn the_menu_bar_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
@@ -405,9 +405,9 @@ mod menu_bar_keys {
             .unwrap()
     }
 
-    /// With nothing focused, as in a window not yet clicked, F10, a tap of
-    /// Alt and Alt with a letter reach the menu bar too, and leaving the bar
-    /// leaves nothing focused again.
+    /// Checks that F10, a tap of Alt, and Alt plus a letter reach the menu bar
+    /// before anything has focus. Leaving the bar restores that unfocused
+    /// state.
     #[gpui_kit::test]
     fn the_menu_bar_is_reachable_with_nothing_focused(cx: &mut TestAppContext) {
         let (handle, bar) = open_unfocused(cx);
@@ -468,8 +468,8 @@ mod menu_bar_keys {
         assert_eq!(state(&bar, cx), (Some(0), None));
     }
 
-    /// Alt+click (a caret added in a text area, a column selection) and
-    /// Alt+wheel are no taps: letting Alt go leaves focus where it was.
+    /// Alt+click to add a caret or select a column and Alt+wheel must not count
+    /// as Alt taps. Releasing Alt leaves focus unchanged.
     #[gpui_kit::test]
     fn alt_with_the_pointer_is_no_tap(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
@@ -523,8 +523,8 @@ mod menu_bar_keys {
         assert_eq!(focused(cx, handle, "notes"), Some(true));
     }
 
-    /// Alt pressed, the window loses focus (Alt+Tab away), and Alt is let go
-    /// once it is back: no tap.
+    /// Pressing Alt, switching away with Alt+Tab, and releasing Alt after
+    /// returning must not count as a tap.
     #[gpui_kit::test]
     fn alt_across_a_focus_change_is_no_tap(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
@@ -541,7 +541,7 @@ mod menu_bar_keys {
         assert_eq!(focused(cx, handle, "doc"), Some(true));
     }
 
-    /// While a dialog is open, F10, Alt and Alt with a letter don't reach the
+    /// While a dialog is open, F10, Alt, and Alt with a letter don't reach the
     /// menu bar behind it.
     #[gpui_kit::test]
     fn the_menu_bar_keys_stop_at_a_dialog(cx: &mut TestAppContext) {
@@ -560,8 +560,8 @@ mod menu_bar_keys {
         assert_ne!(focused(cx, handle, "app-menu-bar"), Some(true));
     }
 
-    /// Clicking another control ends keyboard mode there: the next Alt tap
-    /// enters it afresh, and the one after gives focus back to that control.
+    /// Clicking another control ends keyboard mode. The next Alt tap starts it
+    /// again and the following tap returns focus to that control.
     #[gpui_kit::test]
     fn a_click_away_ends_keyboard_mode(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
@@ -625,9 +625,9 @@ mod menu_bar_keys {
         assert_eq!(*alt_seen.borrow(), vec![true, false], "Alt let go");
     }
 
-    /// The window gains focus with Alt already held, as after Alt+Tab or a
-    /// tiling compositor's Alt+key, and Alt is let go: no tap. A tap a moment
-    /// later still is one.
+    /// If the window gains focus with Alt held, releasing it must not count as
+    /// a tap. This can happen after Alt+Tab or a tiling compositor shortcut. A
+    /// new tap immediately afterward still counts.
     #[gpui_kit::test]
     fn alt_held_when_the_window_gains_focus_is_no_tap(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);

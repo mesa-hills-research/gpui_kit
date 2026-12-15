@@ -1,5 +1,6 @@
-// The gallery imports only public script modules. Registered surfaces render
-// through gpui-component; infrastructure entries remain honest status panels.
+// The gallery imports only public script modules. It renders registered
+// components through gpui-component and shows status panels for infrastructure
+// entries.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { coveredSurfaces } from "./coverage.js";

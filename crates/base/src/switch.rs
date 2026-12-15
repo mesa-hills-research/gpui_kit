@@ -14,10 +14,10 @@ type ChangeHandler = Rc<dyn Fn(bool, &ClickEvent, &mut Window, &mut App)>;
 
 /// An unstyled binary control that owns switch interaction and semantics.
 ///
-/// The checked value is controlled by the application. Activation reports the
-/// next value through [`Switch::on_change`]; the application must render that
-/// value back through [`Switch::checked`]. Children and all visual states remain
-/// application-owned.
+/// The application controls the checked value. Activation sends the next value
+/// through [`Switch::on_change`]. Render that value back through
+/// [`Switch::checked`]. The application supplies the children and styling for
+/// all states.
 #[derive(IntoElement)]
 pub struct Switch {
     id: ElementId,

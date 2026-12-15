@@ -5,7 +5,7 @@ use syn::parse::{Parse, ParseStream};
 mod crate_path;
 mod derive_into_plot;
 
-/// Input for icon_name! macro: EnumName, "path", [optional derives]
+/// Arguments to `icon_named!` in the form `EnumName, "path", [optional derives]`.
 struct IconNameInput {
     enum_name: syn::Ident,
     _comma: syn::Token![,],
@@ -47,10 +47,9 @@ pub fn derive_into_plot(input: TokenStream) -> TokenStream {
     derive_into_plot::derive_into_plot(input)
 }
 
-/// Convert an SVG filename to PascalCase identifier.
+/// Converts an SVG filename to a PascalCase identifier.
 ///
-/// Strips `.svg` extension, splits on separators (`-`, `_`, `.`),
-/// and capitalizes each word following Rust naming conventions.
+/// Strips `.svg`, splits on `-`, `_`, and `.`, and capitalizes each word.
 ///
 /// # Examples
 ///
@@ -81,20 +80,19 @@ fn pascal_case(filename: &str) -> String {
         .collect()
 }
 
-/// Generate a custom icon enum and its `IconNamed` impl by scanning a directory of SVG files.
+/// Generates a custom icon enum and its `IconNamed` implementation from a
+/// directory of SVG files. Each `.svg` file becomes a PascalCase variant.
 ///
-/// Accepts an enum name, a path, and optionally a list of additional derive traits.
-/// Each `.svg` file becomes an enum variant using PascalCase conversion.
+/// Pass an enum name, a path, and an optional list of extra traits to derive.
 ///
-/// The path may be either:
+/// Specify the path in one of two ways:
 ///
-/// - **A literal path** (the common case), resolved relative to the calling crate's
-///   `CARGO_MANIFEST_DIR`. Use this when the icons live inside your own package.
-/// - **An env-var reference** of the form `"$NAME"`, where `NAME` names a build-time
-///   environment variable whose value is the absolute path to the icons directory.
-///   Use this when the icons live in *another* crate and the path is plumbed
-///   through cargo's `links` / `DEP_<X>_<KEY>` propagation mechanism. This avoids
-///   sibling-crate references that would break `cargo vendor` and `cargo publish`.
+/// - For icons in your own package (the usual case), use a literal path
+///   relative to the calling crate's `CARGO_MANIFEST_DIR`.
+/// - For icons in another crate, use `"$NAME"`. Set the build-time environment
+///   variable `NAME` to the absolute path of the icons directory through
+///   Cargo's `links` and `DEP_<X>_<KEY>` mechanism. A direct path to a sibling
+///   crate would break `cargo vendor` and `cargo publish`.
 ///
 /// # Example
 ///
@@ -119,11 +117,9 @@ pub fn icon_named(input: TokenStream) -> TokenStream {
 
     let raw_path = path.value();
 
-    // Resolve the path. A leading `$` switches us into env-var mode: the
-    // remainder of the string is an env var name whose value (set by the
-    // caller's `build.rs` via `cargo:rustc-env=`) is the absolute path of
-    // the icons directory. Otherwise treat the string as a path relative
-    // to the calling crate's `CARGO_MANIFEST_DIR`, the original behavior.
+    // A leading `$` names an environment variable. The caller's `build.rs` sets
+    // it to the absolute path of the icons directory with `cargo:rustc-env=`.
+    // Resolve other paths relative to the caller's `CARGO_MANIFEST_DIR`.
     let icons_dir = if let Some(env_name) = raw_path.strip_prefix('$') {
         let env_value = std::env::var(env_name).unwrap_or_else(|_| {
             panic!(
@@ -166,7 +162,7 @@ pub fn icon_named(input: TokenStream) -> TokenStream {
         .collect();
     let paths: Vec<&str> = entries.iter().map(|(_, p)| p.as_str()).collect();
 
-    // Build derive list: always include IntoElement and Clone, then add custom derives
+    // Derive `IntoElement` and `Clone` before any custom traits.
     let derive_attrs = if let Some((_, custom_derives)) = derives {
         let derives_vec: Vec<_> = custom_derives.iter().collect();
         quote! {

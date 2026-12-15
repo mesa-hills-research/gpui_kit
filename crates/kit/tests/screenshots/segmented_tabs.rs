@@ -82,10 +82,9 @@ impl Render for SegmentedSwitch {
     }
 }
 
-/// A click shows the new option as chosen and the old one plain at once, with
-/// the pointer still over the bar, so the bar looks as it does with that
-/// option chosen and the pointer elsewhere. Switching back and forth also
-/// covers an option that was chosen under the pointer and then left.
+/// Checks that a click immediately selects the new option and clears the old one. The bar should
+/// look the same whether the pointer stays over it or moves away. Switching back and forth also
+/// covers leaving an option selected under the pointer.
 #[test]
 fn segmented_switch_under_the_pointer() {
     for mode in [ThemeMode::Light, ThemeMode::Dark] {

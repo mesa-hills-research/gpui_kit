@@ -1,54 +1,48 @@
-//! When a word suggestion shows, as opposed to which one.
+//! Decides when to show a word suggestion.
 //!
-//! The model in the parent module decides what would complete the text at the
-//! caret. This module decides whether to show it now, in the mode the user
-//! chose:
+//! The model chooses a completion at the caret. The user's mode determines when
+//! it appears:
 //!
 //! - **Off** offers nothing.
 //! - **Eager** offers the model's suggestion after every keystroke.
-//! - **Quiet**, the default, waits for typing to pause and backs off from
-//!   suggestions the user types past. Someone typing a word they know never
-//!   sees a suggestion. Someone who hesitates finds one there.
+//! - **Quiet** waits for a pause and shows fewer suggestions when the user
+//!   keeps typing past them. This is the default.
 //!
 //! # Ignored suggestions
 //!
-//! A suggestion is *offered* when it shows as ghost text after the caret.
-//! From then on it is *pending* until one of these settles it:
+//! An *offered* suggestion appears as ghost text after the caret. It stays
+//! *pending* until the user accepts it, ignores it, refuses it, or leaves it
+//! behind:
 //!
-//! - **Accepted.** Tab takes it. Ignored suggestions stop counting, and the
-//!   next one comes after the plain pause again.
-//! - **Typed along.** The user types the next letters of its first word. It
-//!   stays pending, and on screen without waiting for a pause, so it doesn't
-//!   blink away under keys that match it. It stays pending even when the
-//!   model has nothing to show after the new letters.
-//! - **Ignored.** The user types anything else at the caret: a letter the
-//!   word doesn't continue with, a space or punctuation that ends the word
-//!   short of it, Enter, or the word's last letter, which finishes it without
-//!   Tab.
-//! - **Refused.** Escape closes it. This counts as [`ESCAPE_WEIGHT`] ignored
-//!   suggestions.
-//! - **Left.** The user deletes, undoes, or moves the caret and types
-//!   somewhere else. That says nothing about the suggestion, so it counts for
-//!   nothing. A caret move is noticed when the next typing lands away from
-//!   the suggestion, so moving away and back before typing counts as staying.
+//! - **Accepted.** Tab inserts the suggestion. This clears the count of ignored
+//!   suggestions and restores the normal pause.
+//! - **Typed along.** Typing the next letters of the first word keeps the
+//!   suggestion pending. It stays visible without another pause so it won't
+//!   blink between matching keystrokes. It stays pending even if the model has
+//!   no suggestion for the new prefix.
+//! - **Ignored.** The user types a different letter, ends the word early with a
+//!   space or punctuation, or presses Enter. Typing the last letter instead of
+//!   pressing Tab also counts as ignoring the suggestion.
+//! - **Refused.** Escape dismisses the suggestion. This counts as
+//!   [`ESCAPE_WEIGHT`] ignored suggestions.
+//! - **Left.** Deleting, undoing, or typing elsewhere doesn't count against the
+//!   suggestion. We detect a caret move only when the user next types
+//!   elsewhere. Moving away and back before typing has no effect.
 //!
-//! A suggestion turned down by a key that leaves its word, or by Escape,
-//! was wanted after all when the user goes on to write its word there
-//! anyway, such as after a typo fixed with Backspace or an Escape pressed by
-//! mistake. Once that word is finished, turning it down counts for nothing.
-//! Finishing the word by typing its last letter isn't turning it down this
-//! way, so it still counts as ignored.
+//! The user may reject a word and still type it at the same position, for
+//! example after correcting a typo with Backspace or pressing Escape by
+//! mistake. Once the user finishes that word, undo the rejection. This
+//! exception doesn't apply to typing the last letter instead of pressing Tab.
 //!
-//! An ignored or refused word is not offered again for [`SUPPRESSION`] while
-//! the user types the same word from the same start: the prefix it was
-//! ignored after or a longer one, or, for a word predicted after a space, the
-//! same previous word. When it is the model's best answer, nothing shows.
-//! Each ignored suggestion also lengthens the pause before the next one by
-//! [`IGNORED_EXTRA_PAUSE`], up to [`MAX_QUIET_PAUSE`], for the next
-//! [`IGNORED_FADE_WORDS`] words typed or [`IGNORED_FADE`], whichever ends
-//! first. So someone who types past a few suggestions sees fewer for a
-//! while, and someone whose pauses are shorter than the longest pause still
-//! finds suggestions once they have typed on.
+//! Suppress an ignored or refused word for [`SUPPRESSION`] after the same
+//! prefix or a longer one. For a prediction after a space, suppress it after
+//! the same previous word. If the suppressed word is the model's best match,
+//! show nothing.
+//!
+//! Each ignored suggestion extends the next pause by [`IGNORED_EXTRA_PAUSE`] up
+//! to [`MAX_QUIET_PAUSE`]. The effect lasts for [`IGNORED_FADE_WORDS`] typed
+//! words or [`IGNORED_FADE`], whichever comes first. Even if the user's pauses
+//! are shorter than the maximum, suggestions return as they keep typing.
 //!
 //! This state lives in memory for the session.
 
@@ -80,18 +74,17 @@ pub(crate) const IGNORED_FADE_WORDS: u64 = 20;
 /// How long an ignored suggestion lengthens the pause for, at most.
 pub(crate) const IGNORED_FADE: Duration = Duration::from_secs(2 * 60);
 
-/// How long an ignored word stays unoffered after the prefix it was ignored
-/// at: the rest of a stretch of writing, after which it may be wanted again.
+/// How long to suppress an ignored word after the same prefix.
 pub(crate) const SUPPRESSION: Duration = Duration::from_secs(10 * 60);
 
 /// How many ignored suggestions Escape counts as. Escape is a clear no.
 pub(crate) const ESCAPE_WEIGHT: u32 = 2;
 
-/// How eagerly word suggestions show.
+/// How often word suggestions appear.
 ///
-/// Serialized as `"off"`, `"quiet"` or `"eager"`. A boolean, as settings
-/// saved when this was a switch hold it, reads `true` as Quiet and `false` as
-/// Off, and a name this version doesn't know as the default, Quiet.
+/// Serializes as `"off"`, `"quiet"`, or `"eager"`. Older settings used a boolean
+/// switch. `true` selects Quiet and `false` selects Off. Unknown names default
+/// to Quiet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SuggestionMode {
@@ -125,8 +118,8 @@ impl<'de> Deserialize<'de> for SuggestionMode {
     }
 }
 
-/// What every textarea's suggestions share for the session: the mode, and
-/// how the user has been answering suggestions.
+/// The mode and the user's response history shared across textareas for this
+/// session.
 pub(crate) struct SuggestionPacing {
     mode: Cell<SuggestionMode>,
     /// Suggestions ignored since the last accepted one that still lengthen
@@ -162,8 +155,9 @@ pub enum Paced {
     Restored { word: String },
 }
 
-/// An ignored suggestion that lengthens the pause, with its weight, Escape
-/// counting [`ESCAPE_WEIGHT`], and when it was ignored, in time and in words.
+/// An ignored suggestion extends the pause according to its weight. Escape
+/// counts as [`ESCAPE_WEIGHT`]. Record both the time and the word count when
+/// the user ignored it.
 struct Ignore {
     id: u64,
     weight: u32,
@@ -226,9 +220,8 @@ impl SuggestionPacing {
         self.ignores.borrow_mut().clear();
     }
 
-    /// Hears that the user typed `text` at `now`, which counts the words it
-    /// ends and lets ignored suggestions stop lengthening the pause once
-    /// their stretch of words or time is over.
+    /// Count words completed by typing `text` at `now`. Remove the extra delay
+    /// for each ignored suggestion that has reached its word or time limit.
     fn typed(&self, text: &str, now: Instant) {
         let ended = text
             .chars()
@@ -317,16 +310,16 @@ impl SuggestionPacing {
 /// A suggestion on screen, or being typed along.
 #[derive(Clone, Debug, PartialEq)]
 struct Offer {
-    /// What it continued when it first showed: the typed start of the word,
-    /// or for a next-word prediction, the previous word and a space.
+    /// The original prefix or, for a next-word prediction, the previous word
+    /// and a space.
     lead: String,
     /// Its first word, whole.
     word: String,
-    /// The caret: where typing continues it.
+    /// Caret position for continuing the suggestion.
     caret: usize,
     /// What is left to type of `word`.
     rest: String,
-    /// What is left of the whole suggestion, which Tab would insert.
+    /// The remaining text that Tab would insert.
     ghost: String,
 }
 
@@ -370,12 +363,11 @@ impl Offer {
     }
 }
 
-/// One textarea's view of its suggestions: what it offered, and what the
-/// user did next.
+/// Tracks one textarea's suggestions and the user's responses.
 ///
-/// The textarea reports typing through [`Self::typed`], then asks for
-/// [`Self::debounce`] for the same keystroke. Every edit arrives later
-/// through [`Self::changed`], Tab and Escape through [`Self::event`].
+/// The textarea reports typing through [`Self::typed`] and asks for
+/// [`Self::debounce`] for the same keystroke. It reports edits later through
+/// [`Self::changed`] and sends Tab and Escape through [`Self::event`].
 pub(super) struct Pacer {
     shared: Rc<SuggestionPacing>,
     offer: RefCell<Option<Offer>>,
@@ -387,9 +379,9 @@ pub(super) struct Pacer {
     typing_along: Cell<bool>,
 }
 
-/// A suggestion turned down by a key that leaves its word, or by Escape,
-/// with where its word starts in the text, the word, folded, and what
-/// turning it down did.
+/// A rejection by Escape or by a keystroke that departs from the suggested
+/// word. Track the word's starting position, its folded form, and the effect of
+/// the rejection.
 struct Rejection {
     start: usize,
     word: String,
@@ -454,7 +446,7 @@ impl Pacer {
             return;
         };
         if offset != offer.caret {
-            // Left: the caret moved before this.
+            // The caret moved away before this keystroke.
             return;
         }
         if offer.is_continued_by(text) {
@@ -481,12 +473,11 @@ impl Pacer {
         }
     }
 
-    /// Settles the pending suggestion by an edit that wasn't typing: Enter,
-    /// Tab, deleting or undoing.
+    /// Resolve a pending suggestion after Enter, Tab, deletion, or undo.
     ///
-    /// In Quiet, returns where the caret went when `edits` hold a keystroke
-    /// after which Eager would have asked for a suggestion, and so learned
-    /// the sentence before the caret.
+    /// In Quiet mode, return the new caret position if `edits` includes a
+    /// keystroke that would trigger an Eager request. This lets Quiet learn the
+    /// preceding sentence at the same point.
     pub fn changed(&self, edits: &[Edit], now: Instant) -> Option<usize> {
         let mut typed = self.typed.take();
         if !self.is_quiet() {
@@ -563,10 +554,10 @@ impl Pacer {
         });
     }
 
-    /// Follows the suggestion turned down last through `edits`, which made
-    /// `text`. Once a word is finished at its place, turning it down counts
-    /// for nothing if that word is the one it offered. An edit before the
-    /// word that reaches into it ends the following.
+    /// Track the last rejected suggestion through the `edits` that produced
+    /// `text`. If the user finishes the suggested word at that position, undo
+    /// the rejection. Stop tracking if an edit starts before the word and
+    /// extends into it.
     pub fn follow(&self, edits: &[Edit], text: &Rope) {
         if !self.is_quiet() {
             return;
@@ -621,8 +612,8 @@ impl Pacer {
         }
     }
 
-    /// What to offer of the model's `suggestion` for the caret at `offset`
-    /// in `text`, which is at `caret` in the whole text.
+    /// Choose how much of the model's `suggestion` to show at `offset` in
+    /// `text`. The corresponding position in the full text is `caret`.
     pub fn offer(
         &self,
         text: &str,

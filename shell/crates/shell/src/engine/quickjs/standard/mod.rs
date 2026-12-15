@@ -1,13 +1,10 @@
-//! LLRT-backed, authority-free Standard Runtime modules.
+//! Standard runtime modules for QuickJS. LLRT supplies `buffer`, `crypto`,
+//! `path`, `url`, and `zlib`. The shell provides adapters for `fs/promises`,
+//! `net`, `os`, `process`, `websocket`, `console`, and `fetch`.
 //!
-//! Privileged modules live behind Shell adapters; this module only registers
-//! implementations that cannot bypass the active [`crate::Policy`].
-//!
-//! So the upstream crates behind `fs`, `net`, `os`, `console` and `fetch` are
-//! not dependencies at all. Registering one directly would grant ambient
-//! filesystem, process or network authority — the thing [`crate::Capabilities`]
-//! exists to prevent — so Shell writes those five itself and depends only on
-//! the ones it actually serves: `buffer`, `crypto`, `path`, `url` and `zlib`.
+//! Registering implementations with unrestricted filesystem, process, or
+//! network access would bypass the [`crate::Capabilities`] in the active
+//! [`crate::Policy`].
 
 use rquickjs::{Ctx, Result, loader::BuiltinResolver, loader::ModuleLoader};
 
@@ -64,8 +61,8 @@ pub(super) fn loader() -> ModuleLoader {
 }
 
 pub(super) fn install(ctx: &Ctx<'_>) -> Result<()> {
-    // Order is significant: URL and Crypto consume Buffer-compatible byte
-    // classes installed by the first initializer.
+    // Initialize the standard library first. URL and Crypto depend on its
+    // Buffer-compatible byte classes.
     quickjs_jit_stdlib::init(ctx)?;
     console::install(ctx)?;
     super::sandbox::install_process(ctx)?;

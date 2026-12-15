@@ -22,10 +22,9 @@ fn rust_source() -> String {
     generated_code("rust", 500)
 }
 
-/// At least `kb` kilobytes of code in `lang`, generated the same way every
-/// time. Rust has items with nested bodies, and Python, TypeScript, JSON,
-/// YAML, diff and Markdown are flat, with roots that hold thousands of
-/// nodes.
+/// Generate at least `kb` kilobytes of repeatable code in `lang`. Rust items
+/// have nested bodies. The other inputs (Python, TypeScript, JSON, YAML, diff,
+/// and Markdown) have flat roots with thousands of nodes.
 pub(crate) fn generated_code(lang: &str, kb: usize) -> String {
     let mut code = String::new();
     match lang {
@@ -237,7 +236,7 @@ const STREAMED: [&str; 7] = [
     "markdown",
 ];
 
-/// Average, 95th percentile and worst of `times`, in milliseconds.
+/// Average, 95th percentile, and worst of `times`, in milliseconds.
 fn summary(mut times: Vec<Duration>) -> (f64, f64, f64) {
     times.sort();
     let ms = |time: Duration| time.as_secs_f64() * 1000.;
@@ -373,8 +372,8 @@ fn theme_change_off_the_ui_thread(cx: &mut gpui::TestAppContext) {
     }
 }
 
-/// The background work of showing a capped 200 KB block whole, whose first
-/// 60 lines were highlighted before.
+/// Measure the background work to expand a capped 200 KB block after
+/// highlighting its first 60 lines.
 #[gpui::test]
 #[ignore = "timing harness, run by hand in release"]
 fn showing_a_capped_block_whole(cx: &mut gpui::TestAppContext) {

@@ -1,9 +1,7 @@
-//! Retained scrolling capability and its two honest render surfaces.
+//! `Scroll` and `Scrollbar` share a retained `gpui::ScrollHandle`.
 //!
-//! `Scroll` is explicitly an adapter wrapper for `ScrollableElement` behavior;
-//! that extension-only trait is not registered as a constructor. `Scrollbar`
-//! materializes the real native base element and shares the same retained
-//! `gpui::ScrollHandle` with `Scroll`.
+//! `Scroll` wraps the behavior of `ScrollableElement`. The extension trait itself
+//! has no constructor. `Scrollbar` renders the native Base element.
 
 mod scroll;
 

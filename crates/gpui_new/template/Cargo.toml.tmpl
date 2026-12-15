@@ -19,7 +19,7 @@ winresource = "0.1"
 codegen-units = 1
 lto = "thin"
 
-# GPUI's layout, text and drawing crates are slow unoptimized. Optimizing them
+# GPUI's layout, text, and drawing crates are slow unoptimized. Optimizing them
 # keeps debug builds responsive while the app's own code stays quick to build.
 [profile.dev.package]
 mhr-gpui = { opt-level = 3 }

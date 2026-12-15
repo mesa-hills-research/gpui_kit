@@ -1,8 +1,5 @@
-//! Renderable media bindings with closed resource and retained-state contracts.
-//!
-//! `Chart` is intentionally deferred: the native surface is a family of generic
-//! chart types whose accessor closures require a typed row carrier that the shell
-//! does not expose. `Plot` is a Rust paint/prepaint trait, not a constructor.
+//! Bindings for images and editors. The chart module registers concrete chart
+//! types separately. `Plot` is a Rust painting trait, not a constructor.
 
 pub(super) use super::support::bool_method;
 

@@ -134,19 +134,18 @@ use gpui::{
 
 pub const COMPONENT_REGISTRY_API_VERSION: u32 = 1;
 
-/// The specifier the shipped `gpui-component` adapter imports under.
+/// The import specifier for the bundled `gpui-component` adapter.
 ///
-/// A registry names its own module, because the runtime holds no opinion about
-/// which component library it is carrying. This constant only spares the usual
-/// caller from repeating the usual answer.
+/// Each registry chooses its own module name so the runtime can work with any
+/// component library. This constant avoids repeating the usual name.
 pub const DEFAULT_COMPONENT_MODULE: &str = "gpui-component";
 
 #[derive(Clone)]
-/// An owned, repeatable recipe for one element description.
+/// An owned factory that can build the same element description repeatedly.
 ///
-/// Each build walks the frozen snapshot again. Clones share the same snapshot
-/// lease and recursion guard, so deferred GPUI overlay callbacks never retain
-/// an `AnyElement` built against an arena that has already been cleared.
+/// Each build walks the frozen snapshot again. Clones share the snapshot lease
+/// and recursion guard. Deferred GPUI overlay callbacks can rebuild an element
+/// instead of retaining an `AnyElement` after its arena has been cleared.
 pub struct ComponentElementFactory {
     build: Rc<dyn Fn(&mut Window, &mut App) -> anyhow::Result<AnyElement>>,
     building: Rc<Cell<bool>>,
@@ -226,17 +225,17 @@ pub enum ComponentArgument {
     Optional(Option<Box<ComponentArgument>>),
 }
 
-/// A value an adapter may pass back to a JavaScript component callback.
+/// An argument an adapter can pass to a JavaScript component callback.
 ///
-/// This intentionally stays closed: opaque shell handles and retained element
-/// descriptions never cross back into the script event boundary.
+/// The variants exclude opaque shell handles and retained element descriptions
+/// so scripts cannot receive them through events.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComponentCallbackArgument {
     String(String),
     Number(f64),
     Boolean(bool),
-    /// A list, for a component that reports a set rather than a single value —
-    /// an accordion says which sections are open, not which one was clicked.
+    /// A list of values reported together. For example, an accordion reports
+    /// all open sections rather than just the one clicked.
     Array(Vec<ComponentCallbackArgument>),
 }
 
@@ -285,10 +284,11 @@ impl ComponentDelegateSnapshot {
     }
 }
 
-/// One child description owned by a single [`MaterializeRequest`].
+/// An opaque token for a child description owned by one
+/// [`MaterializeRequest`].
 ///
-/// The token is deliberately opaque. It can only be consumed by the request
-/// that issued it, and only registered component identities are exposed.
+/// Only the issuing request can consume the token. It exposes only registered
+/// component identities.
 pub struct ComponentChild<'request> {
     runtime: Weak<crate::ShellRuntime>,
     request_id: u64,
@@ -350,10 +350,11 @@ impl ArgumentDescriptor {
 type PayloadFactory =
     dyn Fn(&[ComponentArgument]) -> Result<ComponentPayload, String> + Send + Sync + 'static;
 
-/// A retained, adapter-owned value created on GPUI's application thread.
+/// A retained value created and owned by an adapter on GPUI's application
+/// thread.
 ///
-/// Unlike [`ComponentPayload`], the value intentionally need not be `Send` or
-/// `Sync`: GPUI entities and component state are owned by the app thread.
+/// Unlike [`ComponentPayload`], this value need not implement `Send` or `Sync`
+/// because GPUI entities and component state stay on that thread.
 pub type RetainedState = Box<dyn Any + 'static>;
 
 type StateFactory = dyn Fn(&[ComponentArgument], &mut Window, &mut App) -> Result<RetainedState, String>
@@ -372,8 +373,8 @@ type PrepareStateCall = dyn Fn(
     + Send
     + Sync;
 
-/// An opt-in operation on retained state. Clone the handle before entering GPUI,
-/// so callbacks never execute with the registry's state table borrowed.
+/// An optional operation on retained state. Clone the handle before entering
+/// GPUI so the registry's state table is not borrowed during callbacks.
 #[derive(Clone)]
 pub struct StateMethodDescriptor {
     name: &'static str,
@@ -414,7 +415,8 @@ impl StateMethodDescriptor {
     pub fn name(&self) -> &'static str {
         self.name
     }
-    /// TypeScript parameter list and result, e.g. `(): string`.
+    /// Returns the TypeScript parameter list and result, for example `():
+    /// string`.
     pub fn signature(&self) -> &'static str {
         self.signature
     }
@@ -443,13 +445,14 @@ pub struct StateDescriptor {
 }
 
 impl StateDescriptor {
-    /// Registers an app-thread state factory.
+    /// Registers a state factory that runs on the application thread.
     ///
-    /// The shell validates arguments first, and only publishes the returned
-    /// value after the factory succeeds. On error it rolls back callbacks
-    /// recorded while validating arguments and inserts no retained-state slot.
-    /// The factory itself is responsible for transactional behavior: it must
-    /// not perform irreversible external side effects before returning `Ok`.
+    /// The shell validates arguments before calling the factory and publishes
+    /// the value only on success. On error the shell removes callbacks
+    /// recorded during validation and creates no retained state slot.
+    ///
+    /// The factory must handle its own rollback. Avoid irreversible external
+    /// effects before returning `Ok`.
     pub fn new(
         export: &'static str,
         kind: &'static str,
@@ -520,7 +523,7 @@ impl fmt::Debug for StateDescriptor {
     }
 }
 
-/// Why a constructor export should no longer be used, and what replaces it.
+/// The reason a constructor export is deprecated and its replacement.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeprecationDescriptor {
     replacement: &'static str,
@@ -673,9 +676,9 @@ pub struct MaterializeRequest<'a> {
     cx: Option<&'a mut App>,
     style: Option<StyleRefinement>,
     children: Children,
-    /// Children this request has not resolved yet, oldest first. A cursor
-    /// rather than repeated `remove(0)`, so a component with many children
-    /// costs one pass instead of one shift per child.
+    /// Child specifications in insertion order. `resolved_child_specs` marks
+    /// the next child to resolve, so we can process the list in one pass
+    /// without shifting the remaining entries.
     child_specs: ChildSpecs,
     resolved_child_specs: usize,
     issued_children: SmallVec<[(u64, u32); 4]>,
@@ -684,8 +687,8 @@ pub struct MaterializeRequest<'a> {
     element_id: gpui::ElementId,
     child_lane: ChildLane,
     slots: Slots,
-    /// Deferred slots, still unbuilt. A factory leases the snapshot and
-    /// allocates, so one is built only when an adapter asks for it by name.
+    /// Deferred slots. Each factory allocates memory and holds a snapshot
+    /// lease, so we create it only when an adapter requests the slot by name.
     slot_factory_specs: SlotSpecs,
     make_slot_factory: &'a dyn Fn(u32) -> ComponentElementFactory,
     disabled: bool,
@@ -763,13 +766,12 @@ impl<'a> MaterializeRequest<'a> {
         Ok(ComponentAppEffects::new(self.runtime, application, view))
     }
 
-    /// The element id of the spec node being materialized: the script's `key`
-    /// for it, or its address in the description.
+    /// Returns the element ID for the node being materialized. This is the
+    /// script's `key` or the node's address in the description.
     ///
-    /// A component that keeps per-element state — a hitbox, a hover, a cached
-    /// path — keys it on this, so two of the same component in one description
-    /// stay apart instead of sharing one slot. Plain elements already carry it;
-    /// a registered component reads it from here.
+    /// Use it to keep each instance's hitbox, hover state, or cached path
+    /// separate when a component appears twice in one description. Plain
+    /// elements already carry this ID. Registered components get it here.
     pub fn element_id(&self) -> &gpui::ElementId {
         &self.element_id
     }
@@ -783,14 +785,13 @@ impl<'a> MaterializeRequest<'a> {
         self.cx = Some(cx);
     }
 
-    /// Runs `body` with the active GPUI render authority.
+    /// Runs `body` with the current [`Window`] and [`App`] during rendering.
     ///
-    /// This capability exists for components such as overlays whose native
-    /// constructors require the current [`Window`] and [`App`]. The shell
-    /// enforces only the references' lifetime and availability during the
-    /// render phase. These are raw GPUI authorities and can mutate application
-    /// state; adapters remain responsible for following their own state and
-    /// callback conventions and must not retain either reference.
+    /// Use this for native constructors that require both references, for
+    /// example when building overlays. The shell enforces only the lifetime
+    /// and availability of the references during render. They allow changes to
+    /// application state. Adapters must follow their own state and callback
+    /// conventions and must not retain either reference.
     pub fn with_window_app<R>(
         &mut self,
         body: impl FnOnce(&mut Window, &mut App) -> anyhow::Result<R>,
@@ -872,8 +873,8 @@ impl<'a> MaterializeRequest<'a> {
         let mut children = std::mem::take(&mut self.children).into_vec();
         while self.resolved_child_specs < self.child_specs.len() {
             let (id, _) = self.child_specs[self.resolved_child_specs];
-            // Resolved before the cursor advances: a child that fails stays
-            // unconsumed, so `Drop` still reports it.
+            // Advance only on success so `Drop` still reports an unresolved
+            // child.
             let child =
                 (self.resolve_element)(id, self.window.as_deref_mut(), self.cx.as_deref_mut())?;
             self.resolved_child_specs += 1;
@@ -884,13 +885,13 @@ impl<'a> MaterializeRequest<'a> {
         Ok(children)
     }
 
-    /// Takes opaque child tokens for adapters whose Rust component requires
-    /// typed children. This is exclusive with [`Self::take_children`].
+    /// Takes opaque child tokens for Rust components that require typed
+    /// children.
     ///
-    /// Mixing the two lanes is a programming error in the adapter, not a
-    /// script mistake, so it is reported rather than answered with an empty
-    /// list: silently rendering a component with none of its children, and
-    /// only a log line to say why, is the harder failure to find.
+    /// Use this method or [`Self::take_children`], but not both. Mixing them
+    /// is an adapter error rather than a script error. Returning an empty list
+    /// would render the component without its children and leave only a log
+    /// message to explain why.
     pub fn take_typed_children(&mut self) -> anyhow::Result<Vec<ComponentChild<'a>>> {
         anyhow::ensure!(
             self.child_lane != ChildLane::Ordinary,
@@ -937,22 +938,21 @@ impl<'a> MaterializeRequest<'a> {
         let id = self.issued_children[index].1;
         let element =
             (self.resolve_element)(id, self.window.as_deref_mut(), self.cx.as_deref_mut())?;
-        // Order does not matter here — the token, not the position, identifies
-        // the child — so this avoids shifting the rest on every consumed child.
+        // Tokens identify children regardless of order. Avoid shifting the
+        // remaining entries.
         self.issued_children.swap_remove(index);
         Ok(element)
     }
 
-    /// Takes a named, already-materialized slot.
+    /// Takes the named slot as an element. If the slot is deferred, builds it
+    /// now.
     ///
-    /// Slots remain separate from ordinary children because the registered
-    /// component owns their placement. Any slot left unread is diagnosed when
-    /// the request is dropped instead of disappearing silently.
+    /// The registered component controls slot placement, so slots are separate
+    /// from ordinary children. Dropping the request reports any unread slots.
     ///
-    /// `Ok(None)` means the script wrote no such slot. A slot that exists but
-    /// cannot be built is an error rather than a second spelling of absence:
-    /// the two call for opposite responses from the adapter, and collapsing
-    /// them would let a script's element disappear without a diagnostic.
+    /// Returns `Ok(None)` if the script omitted the slot. A slot that fails to
+    /// build returns an error so the adapter can distinguish missing content
+    /// from a build failure and report it.
     pub fn take_slot(&mut self, name: &str) -> anyhow::Result<Option<AnyElement>> {
         if let Some(index) = self.slots.iter().position(|(held, _)| *held == name) {
             if let Some(factory) = self
@@ -990,11 +990,11 @@ impl<'a> MaterializeRequest<'a> {
             .with_context(|| format!("failed to materialize the `{name}` slot"))
     }
 
-    /// Takes the next named slot as a repeatable owned factory.
+    /// Takes the next named slot as an owned factory that can build it
+    /// repeatedly.
     ///
-    /// Factory and eager access are exclusive: taking either representation
-    /// consumes the matching slot from the other lane as well. Repeated names
-    /// are returned in script order.
+    /// Taking the factory consumes the matching eager element and vice versa.
+    /// Repeated names follow script order.
     pub fn take_slot_factory(&mut self, name: &str) -> Option<ComponentElementFactory> {
         let index = self
             .slot_factory_specs
@@ -1007,7 +1007,7 @@ impl<'a> MaterializeRequest<'a> {
         Some((self.make_slot_factory)(spec))
     }
 
-    /// Takes all slots with `name`, preserving script order.
+    /// Takes all eager slots named `name` in script order.
     pub fn take_slots(&mut self, name: &str) -> Vec<AnyElement> {
         let mut taken = Vec::new();
         let mut index = 0;
@@ -1028,12 +1028,12 @@ impl<'a> MaterializeRequest<'a> {
         taken
     }
 
-    /// Takes every repeatable factory named `name`, preserving script order.
+    /// Takes all repeatable factories named `name` in script order.
     ///
-    /// This is the batch counterpart of [`Self::take_slot_factory`]. It is
-    /// intentionally distinct from [`Self::take_slots`]: eager elements and
-    /// deferred factories are exclusive lanes, and silently draining one while
-    /// returning values from the other would lose deferred content.
+    /// This is the batch form of [`Self::take_slot_factory`]. Use
+    /// [`Self::take_slots`] for eager elements instead. Taking a factory
+    /// consumes the matching eager element and vice versa. Keeping the methods
+    /// separate prevents deferred content from being silently discarded.
     pub fn take_slot_factories(&mut self, name: &str) -> Vec<ComponentElementFactory> {
         let mut taken = Vec::new();
         let mut index = 0;
@@ -1354,7 +1354,8 @@ impl ComponentElementCallback {
             .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))?;
         runtime.dispatch_component_element_data_callback(self.callback.id, arguments, window, cx)
     }
-    /// Build a frame-owned inline subtree whose child callbacks retire with that frame.
+    /// Builds an inline subtree for the current frame. Its child callbacks
+    /// expire with the frame.
     pub fn build_interactive_data_with(
         &self,
         arguments: &[ComponentDataValue],
@@ -1566,15 +1567,16 @@ impl ComponentCallback {
         }
     }
 
-    /// Creates an event-scoped native-effect service owned by this callback.
+    /// Creates a service for native window effects during an event.
     ///
-    /// The callback is both the generation lease and the script error reporter:
-    /// when an effect transaction returns an error it is invoked with the error
-    /// message followed by the ordinary script `Context`.
-    /// Adapters should therefore declare it as `(message: string, cx: Context)
-    /// => void`. Effects never run during render or layout, and a key is
-    /// idempotent only within one [`ComponentWindowEffects::event`] call so a
-    /// later user event may intentionally perform the same command again.
+    /// This callback holds the generation lease. If an effect transaction
+    /// fails, the callback receives the error message followed by the usual
+    /// script `Context`. Declare the callback as
+    /// `(message: string, cx: Context) => void`.
+    ///
+    /// Effects cannot run during render or layout. A key is idempotent only
+    /// within one call to [`ComponentWindowEffects::event`], so a later event
+    /// can repeat the command.
     pub fn window_effects(&self) -> ComponentWindowEffects {
         ComponentWindowEffects {
             reporter: self.clone(),
@@ -1665,11 +1667,11 @@ pub trait ComponentMaterializer: Send + Sync + 'static {
     fn materialize(&self, request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement>;
 }
 
-/// One registered component: what a script can construct, what it can call on
-/// the result, and who turns the recording into an element.
+/// The constructors, methods, and materializer for a registered component. The
+/// materializer turns recorded calls into an element.
 ///
-/// Built rather than written as a literal, so that a later field is an added
-/// `with_` method instead of a break in every adapter that registers anything.
+/// The builder lets the registry add fields through new `with_` methods
+/// without breaking adapters that register components.
 pub struct ComponentDescriptor {
     name: &'static str,
     constructors: Vec<ConstructorDescriptor>,
@@ -1699,8 +1701,8 @@ impl ComponentDescriptor {
         self
     }
 
-    /// The doc comment carried into `gpui-kit.d.ts` for this component's element
-    /// interface and every one of its constructor exports.
+    /// Sets the documentation in `gpui-kit.d.ts` for the component's element
+    /// interface and all its exported constructors.
     pub fn with_documentation(mut self, documentation: &'static str) -> Self {
         self.documentation = Some(documentation);
         self
@@ -1799,42 +1801,34 @@ pub enum RegistryError {
     InvalidModuleSpecifier(&'static str),
 }
 
-/// Module names the runtime answers to itself. A component catalog may not
-/// claim one: the runtime's resolvers run first.
+/// The runtime resolves these names first, so a component catalog can't
+/// register them.
 const RUNTIME_MODULE_SPECIFIERS: &[&str] =
     &["gpui-kit", "gpui", "gpui-base", "gpui-shell", "gpui-fps"];
 
-/// Opens the window a catalog's components need.
+/// A function that opens a window for a component catalog.
 ///
-/// Some component libraries reach the window through a view they require to be
-/// its root — `gpui-component`'s overlays find their host with
-/// `window.root::<Root>()` and panic when it is something else. The runtime
-/// installs its own [`crate::ShellRoot`] and cannot name such a type, so a
-/// catalog that needs one opens the window itself: it is handed the options and
-/// a builder for the runtime's root view, and returns an untyped handle.
+/// Some libraries require a particular root view. For example,
+/// `gpui-component` overlays look up their host with `window.root::<Root>()`
+/// and panic if the root has another type. The runtime supplies
+/// [`crate::ShellRoot`] and cannot depend on the library's root type.
 ///
-/// A catalog that registers none gets the ordinary window, rooted at
-/// `ShellRoot`.
+/// A catalog can register a function that takes window options and a builder
+/// for the runtime's root view, then returns an untyped window handle. Without
+/// one, the runtime opens a window rooted at `ShellRoot`.
 pub type ComponentWindowOpener = fn(
     &mut App,
     gpui::WindowOptions,
     &mut dyn FnMut(&mut Window, &mut App) -> gpui::AnyView,
 ) -> anyhow::Result<gpui::AnyWindowHandle>;
 
-/// Element methods whose argument the runtime's own prototype checks against a
-/// fixed vocabulary, before the call can reach a registered component.
+/// The prototype checks these arguments before the component descriptor sees
+/// them. Registration rejects a descriptor that declares an enum literal the
+/// prototype would reject. Otherwise the script could never pass that value.
 ///
-/// The prototype entry wins over the generic descriptor dispatch, so a
-/// descriptor that declares one of these names inherits that check. If the two
-/// vocabularies disagree the method becomes unreachable by *any* value — the
-/// prototype rejects the descriptor's spelling and the descriptor rejects the
-/// prototype's — and nothing says why. `Popover.anchor` was exactly that.
-///
-/// A name is not forbidden: `Scroll.axis` and `Scrollbar.mode` share a name and
-/// a vocabulary and work correctly. Only disagreement is refused.
-///
-/// The engine asserts this against its own prelude, so a check added there and
-/// not here is a failing test rather than a silently dead binding.
+/// `Scroll.axis` and `Scrollbar.mode` can share method names with the
+/// prototype because they also share the allowed values. A test compares this
+/// list with the engine's prelude.
 const PRELUDE_CHECKED_VOCABULARIES: &[(&str, &[&str])] = &[
     ("anchor", &crate::materialize::ANCHOR_NAMES),
     ("axis", &["horizontal", "vertical"]),
@@ -1971,13 +1965,13 @@ pub struct ComponentRegistry {
 }
 
 impl ComponentRegistry {
-    /// Opens a registry whose components a script imports from
-    /// `module_specifier`.
+    /// Creates a registry with `module_specifier` as the import name for its
+    /// components.
     ///
-    /// The name is the adapter's to choose — [`DEFAULT_COMPONENT_MODULE`] is
-    /// what the shipped one picks — but it may not be a name the runtime's own
-    /// modules already answer to, because those resolve first and the catalog
-    /// would be unreachable rather than overriding.
+    /// The bundled adapter uses [`DEFAULT_COMPONENT_MODULE`]. Other adapters
+    /// can choose a different name. Names reserved by the runtime are invalid
+    /// because the runtime resolves its modules first and scripts could never
+    /// import the catalog.
     pub fn new(api_version: u32, module_specifier: &'static str) -> Result<Self, RegistryError> {
         if api_version != COMPONENT_REGISTRY_API_VERSION {
             return Err(RegistryError::IncompatibleApiVersion {
@@ -2003,21 +1997,21 @@ impl ComponentRegistry {
         })
     }
 
-    /// Installs the globals this catalog's components need, at startup.
+    /// Registers a function to initialize the globals needed by this catalog
+    /// at startup.
     ///
-    /// A catalog usually needs more than descriptors: a theme, action
-    /// bindings, whatever its library's own `init` sets up. The runtime cannot
-    /// know what those are, so the catalog carries the function and the
-    /// runtime calls it — see [`crate::init_with_components`]. Without this a
-    /// host that only holds a `FrozenComponentRegistry`, such as the shipped
-    /// CLI, would start the catalog's components against globals that were
-    /// never installed.
+    /// Component libraries often install a theme or action bindings in `init`.
+    /// The runtime does not know which globals a particular library needs.
+    /// Register its initializer so [`crate::init_with_components`] can call
+    /// it. Otherwise hosts that have only the `FrozenComponentRegistry`,
+    /// including the bundled CLI, would start the components without those
+    /// globals.
     pub fn with_initializer(mut self, initializer: fn(&mut App)) -> Self {
         self.initializer = Some(initializer);
         self
     }
 
-    /// Opens the window this catalog's components need. See
+    /// Registers the function that opens windows for this catalog. See
     /// [`ComponentWindowOpener`].
     pub fn with_window_opener(mut self, opener: ComponentWindowOpener) -> Self {
         self.window_opener = Some(opener);
@@ -2065,10 +2059,8 @@ impl ComponentRegistry {
                     literal,
                 });
             }
-            // Every method becomes a line of `gpui-kit.d.ts` that a script author
-            // reads in an editor. Filling a default sentence in here would make
-            // the published surface look documented without anyone having
-            // described it, so an omission is refused instead.
+            // Editors display this documentation from `gpui-kit.d.ts`. Reject
+            // missing descriptions rather than inserting a placeholder.
             if method.documentation.is_none() {
                 return Err(RegistryError::UndocumentedMethod {
                     component: descriptor.name,
@@ -2139,10 +2131,8 @@ impl ComponentRegistry {
         Ok(())
     }
 
-    /// Publishes the catalog, consuming the builder.
-    ///
-    /// Taking `self` is what makes "a frozen registry cannot be registered
-    /// into" a fact about the type rather than a flag checked at run time.
+    /// Publishes the catalog and consumes the builder. The compiler prevents
+    /// further registration without a runtime check.
     pub fn freeze(self) -> Result<FrozenComponentRegistry, RegistryError> {
         Ok(FrozenComponentRegistry {
             module_specifier: Some(self.module_specifier),
@@ -2160,7 +2150,7 @@ pub(crate) fn prelude_checked_vocabularies_for_test()
     PRELUDE_CHECKED_VOCABULARIES
 }
 
-/// The enum literals an argument list declares, at any nesting depth.
+/// Collects enum literals from the arguments, including nested types.
 fn declared_enum_literals(arguments: &[ArgumentDescriptor]) -> Vec<&'static str> {
     fn walk(schema: &ArgumentSchema, out: &mut Vec<&'static str>) {
         match schema {
@@ -2320,8 +2310,7 @@ fn is_javascript_identifier(name: &str) -> bool {
 
 #[derive(Clone, Default)]
 pub struct FrozenComponentRegistry {
-    /// `None` for the empty catalog the bare runtime ships, which declares no
-    /// module at all rather than an empty one.
+    /// The bare runtime has an empty catalog with no module to import.
     module_specifier: Option<&'static str>,
     initializer: Option<fn(&mut App)>,
     window_opener: Option<ComponentWindowOpener>,
@@ -2330,17 +2319,17 @@ pub struct FrozenComponentRegistry {
 }
 
 impl FrozenComponentRegistry {
-    /// The specifier a script imports this catalog's components from.
+    /// Returns the import specifier for this catalog's components.
     pub fn module_specifier(&self) -> Option<&'static str> {
         self.module_specifier
     }
 
-    /// The startup function this catalog registered, if any.
+    /// Returns the registered startup function, if any.
     pub fn initializer(&self) -> Option<fn(&mut App)> {
         self.initializer
     }
 
-    /// The window opener this catalog registered, if any.
+    /// Returns the registered window opener, if any.
     pub fn window_opener(&self) -> Option<ComponentWindowOpener> {
         self.window_opener
     }

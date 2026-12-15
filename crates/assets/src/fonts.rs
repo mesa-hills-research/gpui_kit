@@ -1,10 +1,12 @@
-//! Work Sans and JetBrains Mono, embedded as variable fonts.
+//! Embedded variable fonts for Work Sans and JetBrains Mono.
 //!
-//! Each family is one variable font for upright text and one for italics,
-//! covering every weight from 100 to 900 (JetBrains Mono: 100 to 800), so
-//! medium, semibold and bold text use the real weights instead of a
-//! synthesized or substituted face. Register them before the first window
-//! opens, then name the families in the theme's font overrides:
+//! Each family includes one variable font for upright text and one for italics.
+//! Work Sans covers weights 100 to 900 and JetBrains Mono covers 100 to 800.
+//! Both include medium, semibold, and bold weights, so the renderer needn't
+//! synthesize or substitute them.
+//!
+//! Register the fonts before the first window opens and set the family names in
+//! the theme's font overrides:
 //!
 //! ```rust,no_run
 //! use gpui_kit_assets::fonts;
@@ -54,7 +56,8 @@ pub static JETBRAINS_MONO: &[u8] =
 pub static JETBRAINS_MONO_ITALIC: &[u8] =
     include_bytes!("../fonts/jetbrains-mono/JetBrainsMono-Italic-Variable.ttf");
 
-/// All four fonts, borrowed, ready for `cx.text_system().add_fonts(..)`.
+/// Returns borrowed data for all four fonts for use with
+/// `cx.text_system().add_fonts(..)`.
 pub fn all() -> Vec<Cow<'static, [u8]>> {
     [
         WORK_SANS,

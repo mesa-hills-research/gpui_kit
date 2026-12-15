@@ -174,11 +174,8 @@ export default class App extends View { init(_props,cx){this.hits=0;this.errors=
  .child(`Menu: ${this.hits}|${this.errors}`);}}
 "#;
 
-/// What the trigger owes on every platform: one click, one keyed show effect,
-/// and a generation that survives a refresh.
-///
-/// What the menu does once it is open is platform business — see the test
-/// below.
+/// Checks that one click triggers one keyed show effect on every platform.
+/// The in-window test below also checks the trigger after a refresh.
 #[gpui::test]
 fn native_menu_trigger_runs_one_keyed_show_effect_per_click(cx: &mut TestAppContext) {
     let (mut context, view, _app) = mount(cx, NATIVE_MENU_SOURCE);
@@ -204,13 +201,11 @@ fn native_menu_trigger_runs_one_keyed_show_effect_per_click(cx: &mut TestAppCont
     );
 }
 
-/// Selecting an item dispatches its `ShellAction`, and a disabled item does not.
+/// Checks that only enabled items dispatch a `ShellAction`.
 ///
-/// Only where the menu is drawn in the window. On macOS and Windows
-/// `NativeMenu::show` hands the items to the platform and runs off GPUI's call
-/// stack, so there is nothing in the test window for `simulate_keystrokes` to
-/// reach — the assertions below would be measuring the harness, not the
-/// binding. Selection on those platforms is the OS's to deliver.
+/// On macOS and Windows, `NativeMenu::show` hands selection to the OS outside
+/// GPUI's call stack. The test window can send keystrokes only to a menu
+/// rendered inside that window.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[gpui::test]
 fn native_menu_selection_dispatches_a_shell_action(cx: &mut TestAppContext) {
@@ -235,10 +230,9 @@ fn native_menu_selection_dispatches_a_shell_action(cx: &mut TestAppContext) {
         "disabled native item dispatched: {disabled}"
     );
 
-    // A refresh rebuilds the callbacks and the effect generation. Dismissing
-    // first is what makes the next click reach the trigger again, and only the
-    // in-window menu can be dismissed from inside the test window — which is
-    // the other reason this assertion lives here rather than above.
+    // Dismiss the menu so the next click reaches the trigger. Only the
+    // in-window menu can be dismissed this way. Refreshing then rebuilds
+    // the callbacks and starts a new effect generation.
     context.simulate_keystrokes("escape");
     draw(&mut context);
     context.update(|_, cx| view.update(cx, |view, cx| view.refresh(cx)));

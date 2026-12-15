@@ -78,12 +78,10 @@ where
         }
     }
 
-    /// Name this chart's [`ElementId`], replacing the default taken from the
-    /// construction site.
+    /// Sets the chart's [`ElementId`] instead of deriving it from the call site.
     ///
-    /// Pass one where a single construction site renders several of these
-    /// charts as siblings: they share the default id, and with it one hover
-    /// state and one path cache. The id must be unique among those siblings.
+    /// Give sibling charts created at the same call site unique IDs. Otherwise
+    /// they share the default ID, hover state, and path cache.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -91,31 +89,32 @@ where
 
     /// Turn this chart's interactive layer on or off. On by default.
     ///
-    /// The layer is the hitbox under the cursor and what it drives: a highlight
-    /// band marks the hovered candle, and a tooltip shows its open, high, low and
-    /// close. Turn it off for a chart that only decorates, or one an element
-    /// above it wants the cursor for: without a hitbox it neither answers the
-    /// mouse nor takes the hover from what sits over it.
+    /// A band highlights the hovered candle. The tooltip shows the open, high,
+    /// low, and close.
+    ///
+    /// Disable this layer for decorative charts or when an element above the
+    /// chart needs the pointer. This removes the hitbox so the chart ignores
+    /// the mouse and leaves hover to the element above it.
     pub fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
         self
     }
 
-    /// Draw the data in the first time this chart is painted. On by default.
+    /// Animates the data on first paint. Enabled by default.
     ///
-    /// The theme sets how long it takes, and the system's reduced-motion
-    /// setting skips it. Turn it off for a chart that is painted again and
-    /// again as it scrolls in and out of view, such as one in each row of a
-    /// long list, where it would draw in every time.
+    /// The theme sets the animation duration. The system's reduced-motion
+    /// setting skips the animation. Consider disabling it for charts in long
+    /// lists. Otherwise the animation starts again each time a chart scrolls
+    /// back into view.
     pub fn appear(mut self, appear: bool) -> Self {
         self.appear.set_enabled(appear);
         self
     }
 
-    /// Draw the data in again whenever `key` changes, such as the symbol or
-    /// period a chart shows.
+    /// Replays the animation when `key` changes. For example, use the symbol or
+    /// period shown in the chart as the key.
     ///
-    /// Without one the data draws in once, and later data paints in place.
+    /// Without a key, only the initial data animates. Later data appears in place.
     pub fn appear_key(mut self, key: impl Hash) -> Self {
         self.appear.set_key(key);
         self
@@ -127,10 +126,10 @@ where
         self
     }
 
-    /// Set the text of each tooltip row's value; the raw number by default.
+    /// Formats the value in each tooltip row. Defaults to the raw number.
     ///
-    /// The closure receives the datum, the row's index (0 to 3 for open, high, low and close) and
-    /// the value the row reads.
+    /// The closure receives the datum, the row index, and the numeric value for that row. Indices 0
+    /// through 3 correspond to open, high, low, and close.
     pub fn tooltip_value(
         mut self,
         value: impl Fn(&T, usize, f64) -> SharedString + 'static,
@@ -139,8 +138,9 @@ where
         self
     }
 
-    /// Color each tooltip row's value, such as green or red by its sign; the
-    /// tooltip's text color by default.
+    /// Sets the color of the value in each tooltip row. For example, use green
+    /// for positive values and red for negative ones. Defaults to the tooltip
+    /// text color.
     ///
     /// The closure receives the same arguments as
     /// [`tooltip_value`](Self::tooltip_value).
@@ -152,12 +152,13 @@ where
         self
     }
 
-    /// Draw the tooltip box's content for a datum yourself, in place of the
-    /// title and rows, for a layout they cannot express such as a table.
+    /// Sets custom tooltip content for each datum. Use it to replace the
+    /// standard title and rows with another layout, for example a table.
     ///
-    /// The highlight band and where the box sits stay the chart's, and
-    /// [`tooltip_title`](Self::tooltip_title), [`tooltip_value`](Self::tooltip_value)
-    /// and [`tooltip_value_color`](Self::tooltip_value_color) no longer apply.
+    /// The chart still draws the highlight band and positions the tooltip.
+    /// Custom content ignores [`tooltip_title`](Self::tooltip_title),
+    /// [`tooltip_value`](Self::tooltip_value), and
+    /// [`tooltip_value_color`](Self::tooltip_value_color).
     pub fn tooltip_content<E>(
         mut self,
         content: impl Fn(&T, &mut Window, &mut App) -> E + 'static,
@@ -374,7 +375,7 @@ where
                 let body_left = center_x - body_width / 2.;
                 let body_right = center_x + body_width / 2.;
 
-                // Draw wick (high to low line): a 1px quad, so no stroke to tessellate.
+                // Draw the wick from high to low as a 1px quad to avoid tessellating a stroke.
                 let (wick_top, wick_bottom) = (high_y.min(low_y), high_y.max(low_y));
                 let wick_bounds = Bounds::from_corners(
                     origin_point(px(center_x - 0.5), px(wick_top), origin),
@@ -382,9 +383,8 @@ where
                 );
                 window.paint_quad(fill(wick_bounds, color));
 
-                // Draw body (open to close rectangle)
-                // For bullish: top is close, bottom is open
-                // For bearish: top is open, bottom is close
+                // The body spans the open and close prices. The close is at the
+                // top of a bullish candle and at the bottom of a bearish one.
                 let (top, bottom) = if is_bullish {
                     (close_y, open_y)
                 } else {
@@ -462,9 +462,8 @@ where
         let (bullish, bearish) = self.candle_colors(cx);
         let color = if close > open { bullish } else { bearish };
 
-        // Highlight the hovered candle with a translucent band the width of its
-        // slot, which glides between candles, confined to the plot area above the
-        // axis labels.
+        // The translucent highlight slides from candle to candle and spans the
+        // width of one slot. Stop it above the axis labels.
         let band_width = self.x_scale(bounds)?.band_width();
         let cross_line = CrossLine::new(state.cross_line)
             .span(0., self.plot_height(bounds))

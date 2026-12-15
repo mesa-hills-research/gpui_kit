@@ -6,8 +6,8 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::{InputBaseState, InputModeKind, undo_manager::EditIntent};
 
-/// An application-defined reference rendered as one inline editing unit. The
-/// ID names the referenced resource; the same ID may occur more than once.
+/// An application-defined reference that the user edits as a single unit. The
+/// ID identifies the resource and may occur more than once.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct InlineToken {
     id: SharedString,
@@ -82,10 +82,10 @@ impl InlineTokenSpan {
     }
 }
 
-/// An owned, coherent text-and-token snapshot: what `content()` returns and
-/// what `set_value` accepts. Plain text converts into content without tokens,
-/// and every token is validated against the text as it is attached, so a
-/// content value is always consistent.
+/// An owned snapshot of the text and its tokens. `content()` returns this type
+/// and `set_value` accepts it. Converting plain text produces content without
+/// tokens. Each token is validated against the text when it's added to keep the
+/// snapshot consistent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputContent {
     text: SharedString,
@@ -100,7 +100,7 @@ impl InputContent {
     }
     /// Attach a token to a half-open UTF-8 byte range of the text. The range
     /// must be nonempty, sit on grapheme boundaries, contain exactly the
-    /// token's text and not overlap another token.
+    /// token's text, and not overlap another token.
     pub fn with_token(
         mut self,
         range: Range<usize>,
@@ -390,7 +390,8 @@ impl<M: InputModeKind> InputBaseState<M> {
 macro_rules! token_api {
     ($mode:ty) => {
         impl InputBaseState<$mode> {
-            /// Replace the selection with an atomic token; no delimiter is added.
+            /// Replaces the selection with an atomic token without adding a
+            /// delimiter.
             pub fn replace_with_token(
                 &mut self,
                 token: InlineToken,

@@ -22,8 +22,8 @@ use crate::{
 /// hidden page of a large set makes each hover repaint thousands of rows.
 const MAX_ELLIPSIS_MENU_PAGES: usize = 100;
 
-/// The pages an ellipsis menu lists: the hidden pages closest to the current
-/// page, at most [`MAX_ELLIPSIS_MENU_PAGES`] of them.
+/// List up to [`MAX_ELLIPSIS_MENU_PAGES`] hidden pages nearest the current page
+/// in the ellipsis menu.
 fn ellipsis_menu_pages(hidden: Range<usize>, current_page: usize) -> Range<usize> {
     if hidden.len() <= MAX_ELLIPSIS_MENU_PAGES {
         hidden
@@ -34,7 +34,7 @@ fn ellipsis_menu_pages(hidden: Range<usize>, current_page: usize) -> Range<usize
     }
 }
 
-/// Pagination with page navigation, next and previous links.
+/// Page numbers with Previous and Next controls.
 #[derive(IntoElement)]
 pub struct Pagination {
     id: ElementId,
@@ -81,7 +81,7 @@ impl Pagination {
         self
     }
 
-    /// Set the handler for page change (when clicking on page numbers, prev, or next).
+    /// Sets the handler for clicks on page numbers, Previous, or Next.
     ///
     /// This handler receives the new page number to navigate to.
     ///
@@ -100,9 +100,7 @@ impl Pagination {
         self
     }
 
-    /// Set to display as compact style.
-    ///
-    /// If true, only the prev, next buttons with only icon.
+    /// Enables compact mode to show only the Previous and Next icons.
     pub fn compact(mut self) -> Self {
         self.compact = true;
         self

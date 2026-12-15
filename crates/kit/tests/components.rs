@@ -242,9 +242,8 @@ impl Render for SizedChanges {
     }
 }
 
-/// With `max_rows`, a diff view takes the height of its rows, up to that
-/// many, as a diff inside a list item does. Focused, the arrow keys, Page
-/// Up and Page Down, Home and End scroll it.
+/// A diff in a list item sizes itself to its rows up to `max_rows`. With focus,
+/// the arrow keys, Page Up, Page Down, Home, and End scroll the diff.
 #[gpui::test]
 fn a_diff_view_sizes_to_its_rows_and_scrolls_by_keyboard(cx: &mut TestAppContext) {
     use gpui_component::diff_view::{Diff, DiffView, DiffViewState};

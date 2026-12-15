@@ -1,14 +1,12 @@
-//! Typing into word suggestions without a window, the way a textarea does,
-//! to measure them on written text. Built with the `replay` feature. It is
-//! not part of the crate's stable API.
+//! Replay typing without a window to measure suggestions on written text. The
+//! `replay` feature enables this module. It's outside the crate's stable API.
 //!
-//! A [`Writer`] holds one person's writing aids, which are their
-//! vocabulary, the pacing their textareas share, and a clock that only
-//! moves when told to. Each [`Field`] is one textarea. It applies keys as
-//! GPUI Kit's textarea does. It reports every edit before the next request,
-//! closes the ghost text at every edit, asks after a typed key that triggers, waits out
-//! Quiet's pause on the clock, and inserts Tab's and Ctrl+Right's text with
-//! the suggestion's origin.
+//! A [`Writer`] has one person's vocabulary and shared suggestion pacing. Its clock advances only
+//! on request. Each [`Field`] handles keys like a GPUI Kit textarea.
+//!
+//! On each edit, the field closes the ghost text and reports the change before the next request. A
+//! triggering keystroke requests a suggestion after the clock accounts for any pause in Quiet mode.
+//! Tab and Ctrl+Right mark inserted text as coming from a suggestion.
 
 use crate::completion::policy::{CompletionGate, FrequencyOnly, SuggestionPolicy, Ungated};
 use crate::completion::{Answer, Edit, SuggestionPacing, WordSuggestions};
@@ -31,20 +29,19 @@ pub fn english() -> Rc<Dictionary> {
 /// How the suggestions decide what shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Policy {
-    /// As the crate does, which depends on the mode.
+    /// Use the crate's default policy for the current mode.
     Default,
-    /// The rules without a gate, which Eager follows, in any mode.
+    /// Use Eager's ungated policy in any mode.
     Ungated,
-    /// Word frequency alone. The most frequent known word that fits the
-    /// prefix shows when it holds at least half the count of the words that
-    /// fit, with no next word and no words after the first.
+    /// Complete a prefix with the most frequent known match if it accounts for
+    /// at least half of all matching occurrences. Use frequency alone and offer
+    /// neither next-word predictions nor multiword suggestions.
     FrequencyOnly,
-    /// Word frequency alone, the most frequent fitting word whatever its
-    /// share.
+    /// Offer the most frequent match regardless of its share.
     FrequencyAlways,
-    /// The rules with a completion gate, which allows for a word the
-    /// vocabulary hasn't seen, in any mode. With `long_bar`, a completion
-    /// that adds six characters or more shows at a chance of 0.4.
+    /// Use a completion gate in any mode to allow for words missing from the
+    /// vocabulary. With `long_bar`, a completion that adds at least six
+    /// characters needs a probability of 0.4.
     Gate {
         prior: f64,
         scale: f64,
@@ -87,8 +84,8 @@ impl Writer {
         Self::with_policy(mode, dictionary, Policy::Default)
     }
 
-    /// A writer as [`Self::new`] makes, whose suggestions decide what shows
-    /// by `policy`.
+    /// Create a writer as in [`Self::new`] but use `policy` to decide which
+    /// suggestions to show.
     pub fn with_policy(mode: SuggestionMode, dictionary: Rc<Dictionary>, policy: Policy) -> Self {
         let vocabulary =
             crate::completion::vocabulary::Vocabulary::with_dictionary(dictionary.clone());
@@ -217,7 +214,7 @@ impl Field {
         self.caret
     }
 
-    /// The ghost text after the caret, which Tab would add.
+    /// Return the ghost text that Tab would insert after the caret.
     pub fn ghost(&self) -> Option<String> {
         let offer = self.offer.as_ref()?;
         let typed = self.text.slice(offer.start..self.caret).to_string();
@@ -261,7 +258,7 @@ impl Field {
         self.report();
     }
 
-    /// Presses Enter, which inserts a line break.
+    /// Press Enter to insert a line break.
     pub fn enter(&mut self) {
         self.send_due();
         let caret = self.caret;
@@ -269,7 +266,7 @@ impl Field {
         self.report();
     }
 
-    /// Presses Backspace, which deletes the character before the caret.
+    /// Press Backspace to delete the character before the caret.
     pub fn backspace(&mut self) {
         self.send_due();
         let Some(before) = self.char_before() else {
@@ -288,8 +285,8 @@ impl Field {
         self.report();
     }
 
-    /// Presses Tab, which takes the whole suggestion. Returns what it
-    /// inserted, or `None` with no suggestion on offer.
+    /// Press Tab to accept the entire suggestion. Return the inserted text or
+    /// `None` if there was no suggestion.
     pub fn tab(&mut self) -> Option<String> {
         self.send_due();
         let ghost = self.ghost()?;
@@ -301,9 +298,9 @@ impl Field {
         Some(ghost)
     }
 
-    /// Presses Ctrl+Right, which takes the suggestion's next word and
-    /// leaves the rest on offer, or the whole of it when one word is left.
-    /// Returns what it inserted.
+    /// Press Ctrl+Right to accept the next word and leave the rest of the
+    /// suggestion visible. If only one word remains, accept the whole
+    /// suggestion. Return the inserted text.
     pub fn accept_word(&mut self) -> Option<String> {
         self.send_due();
         let remainder = self.ghost()?;
@@ -320,8 +317,7 @@ impl Field {
         Some(word)
     }
 
-    /// Presses Escape, which closes the suggestion. Returns whether one was
-    /// on offer.
+    /// Press Escape to dismiss the suggestion. Return whether one was visible.
     pub fn escape(&mut self) -> bool {
         self.send_due();
         if self.offer.take().is_none() {
@@ -408,8 +404,8 @@ impl Field {
     }
 }
 
-/// The part of `remainder` that Ctrl+Right takes, as the textarea has it,
-/// which is leading whitespace, then one word or one other character.
+/// Return the part of `remainder` that Ctrl+Right accepts in a textarea.
+/// Include leading whitespace followed by one word or one other character.
 /// `before` is the character before the caret.
 fn next_word(before: Option<char>, remainder: &str) -> &str {
     let start = remainder.len() - remainder.trim_start().len();

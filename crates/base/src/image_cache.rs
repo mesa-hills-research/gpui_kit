@@ -1,33 +1,31 @@
 //! An image cache with a memory budget.
 //!
-//! [`LruImageCache`] keeps decoded images until their total size passes a
-//! budget, then unloads the ones drawn longest ago. It serves the two kinds
-//! of image an application shows:
+//! [`LruImageCache`] keeps decoded images in memory. When their combined size
+//! exceeds the budget, it unloads the least recently drawn images first. It
+//! supports two kinds of images:
 //!
-//! - Files, URLs and embedded assets (`img(path)` inside
-//!   `image_cache(cache)`), through GPUI's [`ImageCache`] trait.
-//! - Images held in memory, such as screenshots the app took
-//!   ([`Arc<Image>`]), through [`LruImageCache::source`]. These are decoded
-//!   on a background thread and can be scaled down to fit a thumbnail there,
-//!   so a list of thumbnails never keeps the full-resolution pixels. GPUI
-//!   draws an [`ImageSource::Image`] through its asset cache, which keeps
-//!   every image for the life of the app.
+//! - For files, URLs, and embedded assets, use `img(path)` inside
+//!   `image_cache(cache)` through GPUI's [`ImageCache`] trait.
+//! - For images in memory ([`Arc<Image>`]), including screenshots, use
+//!   [`LruImageCache::source`]. A background thread decodes the image and can
+//!   scale it to a thumbnail so thumbnail lists don't retain full-resolution
+//!   pixels. In contrast, GPUI draws [`ImageSource::Image`] through its asset
+//!   cache and keeps each image for the lifetime of the app.
 //!
-//! An image is never unloaded while it is on screen. When newly loaded
-//! images take the cache past its budget, a trim begins. Each step of it
-//! waits a frame: the cache notifies every view that drew an image it means
-//! to unload, and unloads the image only if their next frame doesn't draw it
-//! again, so a view that replays a cached frame is redrawn before its images
-//! go. An image drawn again is kept for the rest of the trim, and the trim
-//! ends at the first step with nothing left to mark, unless images loaded
-//! while it ran: then the next trim begins. The budget is a target: images
-//! on screen together may pass it, and stay until the next image loads.
+//! Loading an image over budget starts a trim. The cache notifies every view
+//! that drew a candidate for eviction and waits a frame before unloading it.
+//! Even views that replay cached frames redraw first. Any image drawn again
+//! stays for the rest of the trim, so visible images are never unloaded.
 //!
-//! In-memory images are checked before they are decoded, from their headers:
-//! one whose decoded pixels would pass the whole budget is refused, and its
-//! `img` shows its fallback. An animated GIF whose frames together pass it
-//! keeps only its first frame, and a thumbnail decodes only the first frame
-//! of any animation.
+//! Each step waits one frame. Trimming stops when a step finds no more
+//! candidates. If new images loaded during the trim, another trim starts. The
+//! budget is a target. Visible images can exceed it together and stay cached
+//! until another image loads.
+//!
+//! The cache checks the headers of in-memory images before decoding. If the
+//! decoded pixels would exceed the entire budget, `img` shows its fallback
+//! instead. An animated GIF whose frames together exceed the budget keeps only
+//! its first frame. Thumbnails decode only the first frame of any animation.
 
 use std::{
     collections::HashMap,
@@ -75,7 +73,7 @@ struct PendingStep {
 
 /// How a cached image is being loaded.
 enum Load {
-    /// A file, URL or embedded asset, loaded by GPUI's image loader.
+    /// A file, URL, or embedded asset, loaded by GPUI's image loader.
     Resource(ImageCacheItem),
     /// An in-memory image being decoded, and maybe scaled, off the UI thread.
     /// The views waiting for it are notified when it is ready.
@@ -157,7 +155,7 @@ impl LruImageCache {
         self.ledger.used_bytes
     }
 
-    /// The number of images held, loaded, loading or failed.
+    /// The number of images held, loaded, loading, or failed.
     pub fn len(&self) -> usize {
         self.images.len()
     }
@@ -192,10 +190,10 @@ impl LruImageCache {
         }
     }
 
-    /// Decode `image` (scaled to fit `fit`, if given) or return it from the
-    /// cache. Returns `None` while it is decoding, and notifies the current
-    /// view when it is ready. Only for [`Self::source`]: it must run
-    /// while an element is drawn.
+    /// Returns the cached image or starts decoding `image` at the requested
+    /// `fit`, if any. Returns `None` while decoding and notifies the current
+    /// view when the result is ready. Only [`Self::source`] should call this
+    /// method, and only while drawing an element.
     fn load_image(
         &mut self,
         image: &Arc<Image>,
@@ -356,7 +354,7 @@ impl ImageCache for LruImageCache {
     }
 }
 
-/// The decoded size of an image: 4 bytes per pixel, per frame.
+/// Decoded image size in bytes. Each frame takes 4 bytes per pixel.
 fn image_bytes(image: &RenderImage) -> usize {
     (0..image.frame_count())
         .map(|frame| {
@@ -388,8 +386,8 @@ impl ImageHeader {
     }
 }
 
-/// The dimensions and frame count of `image`, from its header, or `None` for
-/// an SVG, whose size shows only once it is parsed.
+/// Reads the dimensions and frame count from the header. Returns `None` for SVG
+/// because the size depends on parsing.
 fn probe(image: &Image) -> Result<Option<ImageHeader>, ImageCacheError> {
     let format = match image.format() {
         ImageFormat::Gif => return gif_header(image.bytes()).map(Some),
@@ -408,7 +406,7 @@ fn probe(image: &Image) -> Result<Option<ImageHeader>, ImageCacheError> {
     }))
 }
 
-/// The `image` crate's format for a still raster format, `None` for GIF and
+/// Returns the `image` format for a still raster image or `None` for GIF and
 /// SVG.
 fn still_format(format: ImageFormat) -> Option<image::ImageFormat> {
     Some(match format {
@@ -458,10 +456,10 @@ fn gif_header(bytes: &[u8]) -> Result<ImageHeader, ImageCacheError> {
     let mut frames = 0;
     loop {
         let next = match bytes.get(pos) {
-            // An extension: its label, then data sub-blocks.
+            // An extension starts with a label followed by data sub-blocks.
             Some(0x21) => skip_sub_blocks(pos + 2),
-            // An image: its descriptor, a local color table, the LZW code
-            // size, then data sub-blocks.
+            // An image contains a descriptor, an optional local color table,
+            // the LZW code size, and data sub-blocks.
             Some(0x2C) => {
                 frames += 1;
                 bytes
@@ -658,9 +656,8 @@ fn scale_to_fit(image: &RenderImage, fit: Size<DevicePixels>) -> Option<Arc<Rend
     Some(Arc::new(RenderImage::new(smallvec::smallvec![frame])))
 }
 
-/// The cache's bookkeeping: which images were drawn when and by which
-/// views, their sizes, and which are marked to unload. Kept apart from the
-/// images so the policy can be tested on its own.
+/// Cache records for image sizes, draw times, views, and pending unloads.
+/// Keeping them separate from the images lets us test the policy in isolation.
 struct Ledger {
     max_bytes: usize,
     used_bytes: usize,
@@ -686,20 +683,20 @@ struct LedgerEntry {
     failed: bool,
     generation: u64,
     last_drawn: u64,
-    /// Every view that drew it: any of them may replay a cached frame that
-    /// shows it, so all are notified before it is unloaded.
+    /// All views that drew the image. Notify each before unloading it because
+    /// any of them might replay a cached frame that shows it.
     views: SmallVec<[EntityId; 2]>,
     marked: bool,
-    /// Marked in this trim and drawn again, so on screen: not marked again
-    /// until the next trim.
+    /// Whether a view redrew the image after we marked it. Keep it until the
+    /// next trim.
     kept: bool,
 }
 
 /// What a trim step decided.
 #[derive(Debug, Default, PartialEq)]
 struct TrimStep {
-    /// Entries to unload now: marked by the last step and not drawn since,
-    /// and failed loads not drawn since.
+    /// Marked or failed entries to unload because no view has drawn them since
+    /// the last step.
     unloaded: Vec<u64>,
     /// Views to redraw, so the entries just marked get a chance to be drawn.
     notify: Vec<EntityId>,
@@ -782,12 +779,13 @@ impl Ledger {
         true
     }
 
-    /// Unload the entries marked last step that weren't drawn since, and
-    /// the failed ones not drawn since. Then, while over budget, mark the
-    /// least recently drawn of those not drawn since (and not kept in this
-    /// trim), and advance the generation. The trim ends at a step that
-    /// marks nothing, except its first: the frame before it may have drawn
-    /// everything.
+    /// Unloads marked or failed entries that no view has drawn since the last
+    /// step. If the cache is still over budget, mark the least recently drawn
+    /// entries first. Skip entries drawn since the last step or kept during
+    /// this trim. Then advance the generation.
+    ///
+    /// A step that marks nothing ends the trim unless it's the first step. The
+    /// preceding frame may have drawn every image.
     fn step(&mut self) -> TrimStep {
         let mut step = TrimStep::default();
         let since = self.generation;
@@ -868,9 +866,9 @@ mod tests {
         }
         assert!(!ledger.start_trim(), "within budget");
 
-        // C takes the cache past its budget, and a trim begins. Its first
-        // step marks nothing: A and B were drawn since the last step, and
-        // may still be on screen in a frame replayed from a cache.
+        // C pushes the cache over budget and starts a trim. The first step
+        // marks nothing because A and B have both been drawn since the last
+        // step. A cached frame may still show them.
         ledger.touch(3, view(11));
         ledger.account(3, 400);
         assert!(ledger.start_trim());
@@ -912,9 +910,9 @@ mod tests {
         assert_eq!(ledger.used_bytes, 800);
     }
 
-    /// Two views each replay a cached frame with an image, together over
-    /// the budget: each is asked to redraw once, keeps its image, and the
-    /// trim ends.
+    /// Checks that two views replaying cached frames can stay over budget
+    /// without repeated redraws. Each view redraws once and keeps its image,
+    /// then the trim ends.
     #[test]
     fn a_trim_over_images_on_screen_ends() {
         let mut ledger = Ledger::new(500);
@@ -998,9 +996,9 @@ mod tests {
         );
     }
 
-    /// A GIF whose logical screen is `width`×`height`, with `frames` frames
-    /// of one pixel each: a few bytes per frame that each decode to the
-    /// whole screen.
+    /// Builds a GIF with a `width` × `height` logical screen and `frames`
+    /// one-pixel frames. Each frame takes only a few bytes but decodes to the
+    /// full screen.
     fn gif(width: u16, height: u16, frames: usize) -> Vec<u8> {
         let mut bytes = b"GIF89a".to_vec();
         bytes.extend(width.to_le_bytes());
@@ -1063,9 +1061,10 @@ mod tests {
         assert!(gif_header(b"\x89PNG\r\n\x1a\n").is_err());
     }
 
-    /// A 595-byte GIF whose 25 frames decode to 400 MB, a GIF of one
-    /// 256 MB frame, and a PNG claiming 20000×20000: each refused, or cut to
-    /// a first frame, from its header.
+    /// Checks the budget against the header before decoding. A 595-byte GIF
+    /// would take 400 MB for 25 frames, so only the first frame loads. A GIF
+    /// with a single 256 MB frame and a PNG claiming 20000×20000 pixels both
+    /// fail.
     #[gpui::test]
     fn images_past_the_budget_are_refused_before_decoding(cx: &mut TestAppContext) {
         let svg = cx.update(|cx| cx.svg_renderer());
@@ -1207,8 +1206,8 @@ mod tests {
         ))
     }
 
-    /// One frame as the platform runs it: the next-frame callbacks, a draw,
-    /// then the executor (decodes, notifications).
+    /// Runs one platform frame. Calls the next-frame callbacks, draws, and runs
+    /// the executor for decodes and notifications.
     fn frame(window: impl Into<AnyWindowHandle>, cx: &mut TestAppContext) {
         cx.update_window(window.into(), |_, window, cx| {
             window.simulate_next_frame(cx);
@@ -1226,10 +1225,9 @@ mod tests {
             .unwrap()
     }
 
-    /// Two cached views each show an image (51,200 bytes, an 80×40 SVG
-    /// rendered at twice its size), together over an 80,000-byte budget.
-    /// Redrawing one of them doesn't set off trims that redraw them again
-    /// and again.
+    /// Checks that redrawing one cached view doesn't trigger repeated trims and
+    /// redraws. Each of two views shows an 80×40 SVG at twice its size. At
+    /// 51,200 bytes each, the images exceed the 80,000-byte budget together.
     #[gpui::test]
     fn images_on_screen_over_budget_settle(cx: &mut TestAppContext) {
         let cache = cx.update(|cx| LruImageCache::new(80_000, cx));
@@ -1317,9 +1315,9 @@ mod tests {
         assert!(held <= 3, "the cache holds {held} images");
     }
 
-    /// One image drawn by five cached views, four of which leave the screen:
-    /// when a new image starts a trim, the one left is notified too, redraws,
-    /// and keeps its image.
+    /// Checks that a new image starts a trim that notifies the last visible
+    /// view. Five cached views drew the same image and four left the screen.
+    /// The remaining view redraws and keeps the image.
     #[gpui::test]
     fn an_image_in_many_views_stays_under_each(cx: &mut TestAppContext) {
         let cache = cx.update(|cx| LruImageCache::new(100_000, cx));
@@ -1377,9 +1375,9 @@ mod tests {
         assert!(in_atlas, "the image under the first row stays");
     }
 
-    /// Rows switch images while trims run. Once nothing else is on screen,
-    /// the next image to load brings the cache within its budget: images
-    /// loaded during a trim begin the next one.
+    /// Rows switch images during a trim. Images loaded during one trim start
+    /// the next. Once the rows leave the screen, the next load brings the cache
+    /// back within budget.
     #[gpui::test]
     fn after_a_churn_the_cache_settles_within_its_budget(cx: &mut TestAppContext) {
         let cache = cx.update(|cx| LruImageCache::new(150_000, cx));

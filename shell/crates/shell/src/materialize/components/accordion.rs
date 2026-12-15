@@ -1,26 +1,16 @@
-//! `Accordion` — five parts, each of which is a chain of concrete types.
+//! `Accordion` groups items. Each item connects a heading to a region. The
+//! heading contains a button that asks the script to toggle the item's `open`
+//! state. Base supplies the accessibility roles, heading level, expanded
+//! state, and relationship between the button and region. The script provides
+//! the layout, styling, chevron, and animation.
 //!
-//! Base's accordion is composed the way HTML composes a disclosure list: a
-//! group holds items, an item connects a heading with a region, and the
-//! heading owns the button that asks for the opposite of the item's `open`.
-//! None of the five draws anything — no chevron, no border, no animation, no
-//! layout. What they carry is the semantics a screen reader reads: the group,
-//! the heading and its level, the button and its expanded state, and the
-//! region the button controls.
+//! `AccordionItem::header` needs an `AccordionHeader` built from an
+//! `AccordionTrigger`. `AccordionItem::panel` needs an `AccordionPanel`. We
+//! build all three from the description because an `AnyElement` would lose the
+//! concrete type at each level.
 //!
-//! # Why the whole subtree is resolved rather than materialized
-//!
-//! `AccordionItem::header` takes an `AccordionHeader`, `AccordionHeader::new`
-//! takes an `AccordionTrigger`, and `AccordionItem::panel` takes an
-//! `AccordionPanel`. None of them takes an element. So an already-materialized
-//! `AnyElement` is useless at every level, and the item has to read its own
-//! subtree back out of the description and rebuild it — three types deep.
-//!
-//! That is also what makes the controlled state work. `AccordionItem::render`
-//! passes its `open` down to both the header and the panel, so a script sets
-//! it once on the item rather than three times in agreement with itself: the
-//! trigger announces it, the panel mounts on it, and neither can drift from
-//! the other.
+//! Set `open` on the item alone. `AccordionItem::render` passes it to the
+//! header and panel so the trigger announces the same state the panel uses.
 
 use std::rc::Rc;
 
@@ -38,7 +28,7 @@ use crate::materialize::{
 use crate::snapshot::RenderSnapshot;
 use crate::spec::{Component, SpecArena, SpecId};
 
-/// The accordion root: a group holding items, and nothing else.
+/// Builds the group that holds the items.
 pub(in crate::materialize) fn accordion(
     id: &str,
     refinement: StyleRefinement,
@@ -75,8 +65,7 @@ pub(in crate::materialize) fn accordion_item(
         );
     }
 
-    // An item with no `open` is a closed one: base has no uncontrolled mode,
-    // and the script owns which item is showing.
+    // The script controls which items are open. An omitted `open` means closed.
     let open = behavior.open.unwrap_or(false);
     let header = take_slot_spec(&mut slot_specs, "header");
     let panel = take_slot_spec(&mut slot_specs, "panel");
@@ -137,9 +126,8 @@ fn accordion_header(
         resolve_slot(arena, slot, "AccordionHeader", window, cx);
     let trigger = take_slot_spec(&mut slots, "trigger")
         .map(|slot| accordion_trigger(runtime, snapshot, arena, slot, inherited, window, cx))
-        // `AccordionHeader::new` takes a trigger and there is no way not to
-        // give it one, so a header built without one gets an empty button
-        // rather than the whole item disappearing.
+        // `AccordionHeader::new` requires a trigger. Use an empty button if
+        // the script omitted it so the rest of the item still renders.
         .unwrap_or_else(|| placeholder_trigger(slot));
 
     let mut header = AccordionHeader::new(trigger);
@@ -184,8 +172,8 @@ fn accordion_trigger(
 
     let (refinement, behavior, _) = resolve_slot(arena, slot, "AccordionTrigger", window, cx);
     let mut trigger = AccordionTrigger::new(id);
-    // `open` and `disabled` come from the item, which passes its own down over
-    // whatever was set here — so they are not read off the trigger at all.
+    // The item supplies `open` and `disabled` even if the trigger sets its own
+    // values.
     if let Some(callback) = behavior.on_change {
         let runtime = Rc::downgrade(runtime);
         trigger = trigger.on_change(move |open, _, window, cx| {
@@ -229,9 +217,8 @@ fn accordion_panel(
     }
 
     let (refinement, behavior, _) = resolve_slot(arena, slot, "AccordionPanel", window, cx);
-    // The item passes its own `open` down, so the only state read here is
-    // whether a shut panel stays in the tree — which is how its content keeps
-    // its scroll position and its focus across a close and reopen.
+    // The item supplies `open`. Keeping a closed panel mounted preserves its
+    // scroll position and focus across a close and reopen.
     if behavior.keep_mounted {
         panel = panel.keep_mounted(true);
     }
@@ -245,13 +232,8 @@ fn accordion_panel(
     panel
 }
 
-/// The empty button a malformed header falls back to.
-///
-/// Keyed by the slot's address rather than by a fixed name, because two items
-/// that both went wrong would otherwise be two elements sharing one id — GPUI
-/// keys element state by that, so the second would inherit the first's. An
-/// error path is where a script is already confused; handing it a second,
-/// unrelated symptom is not the moment.
+/// Builds an empty button for a malformed header. Use the slot address as the
+/// id so two malformed headers cannot share GPUI element state.
 fn placeholder_trigger(slot: SpecId) -> AccordionTrigger {
     AccordionTrigger::new(placeholder_trigger_id(slot))
 }

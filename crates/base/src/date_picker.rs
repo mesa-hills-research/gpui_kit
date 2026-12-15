@@ -14,8 +14,9 @@ use crate::{
 
 type OpenChange = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
-/// Unstyled controlled date-picker root. Applications own its trigger, calendar,
-/// positioning, and visual presentation; Base owns focus and open/dismiss keyboard behavior.
+/// Unstyled root for a controlled date picker. The application supplies the
+/// trigger, calendar, positioning, and styling. Base handles focus and the keys
+/// that open and dismiss the picker.
 #[derive(IntoElement)]
 pub struct DatePicker {
     base: crate::ObservedElement<gpui::Stateful<Div>>,

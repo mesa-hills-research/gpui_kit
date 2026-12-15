@@ -15,7 +15,7 @@ pub fn derive_into_plot(input: TokenStream) -> TokenStream {
         Err(error) => return error.into_compile_error().into(),
     };
 
-    // The element behind every plot lives in Base; the derive only names it.
+    // The derive names the plot element defined in Base.
     let expanded = quote! {
         impl #impl_generics #gpui::IntoElement for #type_name #type_generics #where_clause {
             type Element = #component::plot::PlotElement<Self>;

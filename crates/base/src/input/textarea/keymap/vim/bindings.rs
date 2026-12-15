@@ -1,11 +1,13 @@
 //! Vim's binding table.
 //!
-//! Vim's keys are the same on every platform: Ctrl-V starts visual block
-//! mode and inserts the next character literally in insert mode, as Vim
-//! does on Unix. The platform's clipboard and history shortcuts stay where
-//! they don't clash with Vim's keys: Cmd on macOS, and Ctrl-Shift-C and
-//! Ctrl-Shift-V on Windows and Linux. On macOS, Cmd-Left and Cmd-Right go to
-//! the ends of the line in every mode, as MacVim's do.
+//! Vim bindings work the same on every platform. As in Vim on Unix, Ctrl-V
+//! starts visual block mode or, in insert mode, inserts the next character
+//! literally.
+//!
+//! Platform clipboard and history shortcuts remain available where they don't
+//! conflict with Vim. Use Cmd shortcuts on macOS and Ctrl-Shift-C and
+//! Ctrl-Shift-V on Windows and Linux. On macOS, Cmd-Left and Cmd-Right move
+//! to line boundaries in every mode, as in MacVim.
 
 use gpui::KeyBinding;
 
@@ -56,7 +58,7 @@ pub(in crate::input::keymap) fn bindings(platform: KeymapPlatform) -> Vec<KeyBin
     let block = &format!("{visual} && vim_visual == block");
     let pending = |pending: Operator| format!("{operator} && vim_operator == {}", pending.name());
 
-    // Typing: the keys every scheme shares, then Vim's.
+    // Bind the common typing keys before adding Vim's own bindings.
     let mut bindings = common::bindings(platform, typing);
     for escape in ["escape", "ctrl-[", "ctrl-c"] {
         for context in [typing, moving, waiting, command] {
@@ -77,7 +79,7 @@ pub(in crate::input::keymap) fn bindings(platform: KeymapPlatform) -> Vec<KeyBin
         bind("ctrl-h", ReplaceBackspace, replace),
     ]);
 
-    // A character for `f`, `r`, `"` and the like that has a key of its own.
+    // A character for `f`, `r`, `"`, and the like that has a key of its own.
     bindings.extend([
         bind("enter", InputChar { character: '\n' }, waiting),
         bind("tab", InputChar { character: '\t' }, waiting),

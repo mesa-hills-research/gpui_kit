@@ -1,13 +1,7 @@
-//! A scroll area that paints scrollbars over the element it was called on.
-//!
-//! This lives here rather than being imported because the shell is built on
-//! `gpui-base` alone: everything it draws has to be expressible in the base
-//! layer, and a dependency on `gpui-component` would put the product component
-//! library underneath a runtime that is supposed to sit beside it. The scrollbar
-//! itself — [`gpui_base::Scrollbar`] — is a base type; only this wrapper had to
-//! come along. `gpui-component` keeps its own copy behind a
-//! `ScrollableElement` trait; the shell needs one call site, so it names
-//! [`Scrollable`] directly and skips the trait.
+//! [`Scrollable`] paints a [`gpui_base::Scrollbar`] over a scroll area. The
+//! shell depends on `gpui-base` and cannot use the `ScrollableElement` wrapper
+//! in `gpui-component`. Its single call site uses the wrapper directly without
+//! a trait.
 
 use std::panic::Location;
 
@@ -39,10 +33,9 @@ where
         }
     }
 
-    /// Set a specific element id, default is the [`std::panic::Location::caller`].
-    ///
-    /// Only needed when one call site creates several scrollables, which would
-    /// otherwise share a single scroll position.
+    /// Sets the element id. The default comes from
+    /// [`std::panic::Location::caller`]. Supply distinct ids for scroll areas
+    /// created at the same call site or they will share a scroll position.
     pub(crate) fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -102,10 +95,9 @@ where
                 ScrollbarAxis::Both => this.size_auto().min_size_full(),
             });
 
-        // Keep the scroll area in the normal flow: its content size must
-        // propagate to auto-sized ancestors (e.g. a Dialog that grows with
-        // its content). An absolutely positioned scroll area would collapse
-        // such ancestors to zero height.
+        // Keep the scroll area in normal flow so an auto-sized ancestor, such
+        // as a dialog, can grow with the content. Absolute positioning could
+        // collapse its height to zero.
         let scroll_area = div()
             .id(area_id)
             .size_full()
@@ -151,15 +143,13 @@ fn scroll_handle_for(id: &ElementId, window: &mut Window, cx: &mut App) -> Scrol
         .clone()
 }
 
-/// Copies the outer layout styles from the element, so the wrapper can
-/// participate in the parent's layout the same way the source element would.
+/// Copies the outer layout styles so the wrapper occupies the same space in
+/// the parent as the original element.
 ///
-/// The scrolled axis is marked clipped here for the same reason as in
-/// `gpui_component::scroll::scrollable`: a flex item only drops its
-/// content-based automatic minimum size when its own overflow is not
-/// [`Overflow::Visible`], and the scrolled overflow lives on the inner scroll
-/// area. Without it a scroll region used as a flex item pushes its siblings out
-/// of the container instead of scrolling.
+/// Clip the wrapper on the scrolling axis. A flex item with
+/// [`Overflow::Visible`] keeps its content-based automatic minimum size.
+/// Setting overflow only on the inner scroll area would let the wrapper push
+/// siblings out of the container instead of scrolling.
 #[inline]
 fn root_style_from<E>(element: &mut E, axis: ScrollbarAxis) -> StyleRefinement
 where
@@ -224,9 +214,9 @@ mod tests {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let header_bounds = self.header_bounds.clone();
             let footer_bounds = self.footer_bounds.clone();
-            // A fixed-height column of header, flexible scroll area, footer.
-            // The content is far taller than the room left for the area, so
-            // the area must shrink into the remaining 60px and scroll.
+            // A 100 px column leaves 60 px between the header and footer. The
+            // scroll area must shrink to fit even though its content is 300 px
+            // tall.
             gpui_base::v_flex()
                 .w(px(100.))
                 .h(px(100.))
@@ -259,8 +249,7 @@ mod tests {
 
     #[gpui::test]
     fn scrollable_flex_item_shrinks_below_its_content(cx: &mut TestAppContext) {
-        // Debug selectors are disabled in release builds; capture laid-out
-        // bounds directly so the Shell's release test suite checks the layout.
+        // Capture the bounds directly. Release builds disable debug selectors.
         let header_bounds = Rc::new(Cell::new(None));
         let footer_bounds = Rc::new(Cell::new(None));
         let (_, cx) = cx.add_window_view(|_, _| FlexItemScrollableTest {
@@ -273,8 +262,6 @@ mod tests {
             _ = window.draw(cx);
         });
 
-        // Header and footer stay inside the 100px column, so the area took the
-        // 60px left over instead of its content height.
         assert_eq!(
             header_bounds.get().expect("header was laid out").top(),
             px(0.)

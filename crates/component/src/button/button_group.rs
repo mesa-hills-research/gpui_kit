@@ -13,7 +13,7 @@ use crate::{
     button::{Button, ButtonVariant, ButtonVariants},
 };
 
-/// A ButtonGroup element, to wrap multiple buttons in a group.
+/// A group of buttons.
 #[derive(IntoElement)]
 pub struct ButtonGroup {
     id: ElementId,
@@ -69,7 +69,7 @@ impl ButtonGroup {
         self
     }
 
-    /// With the multiple selection mode, default is false (single selection).
+    /// Allow multiple selections. By default, users can select only one button.
     pub fn multiple(mut self, multiple: bool) -> Self {
         self.multiple = multiple;
         self
@@ -81,28 +81,29 @@ impl ButtonGroup {
         self
     }
 
-    /// With the compact mode for the ButtonGroup.
+    /// Use compact buttons throughout the group.
     ///
-    /// See also: [`Button::compact()`]
+    /// See [`Button::compact()`].
     pub fn compact(mut self) -> Self {
         self.compact = true;
         self
     }
 
-    /// With the outline mode for the ButtonGroup.
+    /// Use the outline style for all buttons in the group.
     ///
-    /// See also: [`Button::outline()`]
+    /// See [`Button::outline()`].
     pub fn outline(mut self) -> Self {
         self.outline = true;
         self
     }
 
-    /// Sets the on_click handler for the ButtonGroup.
+    /// Set the click handler for the group.
     ///
-    /// The handler first argument is a vector of the selected button indices.
+    /// The first argument is a `&Vec<usize>` of selected button indices. It
+    /// contains the index of the clicked button or, in `multiple` mode, all
+    /// selected indices after the click.
     ///
-    /// The `&Vec<usize>` is the indices of the clicked (selected in `multiple` mode) buttons.
-    /// For example: `[0, 2, 3]` is means the first, third and fourth buttons are clicked.
+    /// For example, `[0, 2, 3]` means the first, third, and fourth buttons are selected.
     ///
     /// ```ignore
     /// ButtonGroup::new("size-button")

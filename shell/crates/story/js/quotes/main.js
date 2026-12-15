@@ -1,23 +1,14 @@
-// The JavaScript half of the "Shell" story.
+// The JavaScript panel of the Shell story. Run it from the repository root:
 //
-//   cargo run   →   Gallery   →   Shell
+//   cargo run --manifest-path shell/Cargo.toml -p gpui-shell-story
 //
-// Read from disk when the story opens, and again on "Reload script". Editing
-// this file changes the right-hand panel with no `cargo build` in between,
-// which is the entire argument for a script layer.
+// The story reads this file on startup and when you press Reload script.
+// Edit the panel without rebuilding Rust.
 //
-// It owns no state. The board lives in a Rust `Entity<Market>`, imported from
-// the host module the story registered before the runtime started:
-//
-//   import { quotes, ticks, watch, watch_all, summary } from "market";
-//
-// `summary()` is the asynchronous one: it answers with a promise and its work
-// runs off the main thread, which is visible here as the board continuing to
-// tick while it is in flight.
-//
-// Twenty rows of six cells, rebuilt from scratch every time a price moves —
-// twenty times a second with the default feed. The counters under the panels
-// report what that costs, and what a repaint costs when nothing here changed.
+// Rust owns the board in an Entity<Market>. The story registers the market
+// module before starting the runtime. Each quote tick rebuilds ten rows of
+// six cells, 20 times a second by default. The counters below the panels
+// compare the cost of a rebuild with the cost of redrawing the same data.
 
 import { View } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -47,9 +38,8 @@ export default class QuoteBoard extends View {
     const quotes = readQuotes();
     const watched = quotes.filter((quote) => quote.watched).length;
 
-    // With the quotes feed running this climbs; with the repaint feed it holds
-    // still, because this render is not being called and the frame on screen is
-    // the one it produced last time.
+    // Repaint only reuses the last description, so the displayed tick count
+    // stays put even as GPUI draws more frames.
     const ticks = readTicks();
 
     return surface()
@@ -100,8 +90,8 @@ export default class QuoteBoard extends View {
       .w_full()
       .gap(ROW.gap)
       .children(
-        // No `cx.notify()`: the host call asks Rust to change the board, Rust
-        // notifies its observers, and both halves re-render from one change.
+        // Rust notifies observers of the change. Both panels update without
+        // an extra `cx.notify()` here.
         quotes.map((quote) => quoteRow(quote, () => watch(quote.symbol), cx)),
       );
   }
@@ -117,9 +107,8 @@ export default class QuoteBoard extends View {
       .items_center()
       .justify_between()
       .gap(ROW.inset)
-      // One line, showing whichever of the two is worth saying: the summary
-      // once it has been asked for, and otherwise the empty watchlist — which
-      // is the only thing the heading's "N / M watched" does not already say.
+      // Show the summary or its loading state here. Otherwise, mention
+      // only an empty watchlist because the heading already shows the count.
       .child(muted(this.summaryLine(watched), cx))
       .child(
         h_flex()
@@ -156,9 +145,9 @@ export default class QuoteBoard extends View {
   }
 
   /**
-   * `summary()` answers with a promise, so this returns immediately and the
-   * board keeps ticking while it is in flight — which is the whole reason that
-   * function is `async_function` on the Rust side rather than `function`.
+   * Requests the summary without blocking the feed. Rust registers
+   * `summary` with `async_function` so the work runs off the main thread
+   * and JavaScript gets a promise.
    *
    * @param {import("gpui-kit").Context} cx
    */

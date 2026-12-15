@@ -1,9 +1,7 @@
 //! Panel doubles shared by the skin's tests.
 //!
-//! This lives beside the production modules rather than inside one module's
-//! `mod tests` because the same double is needed by more than one of them: a
-//! tab group and a dock each hand a panel to a different frame, and the
-//! question — did the panel get a height? — is the same. Mirrors
+//! A tab group and a dock use different frames. Both tests need a panel that
+//! measures the height its frame gives it. The same pattern appears in
 //! `gpui_base::dock::test_support`.
 
 use std::{cell::Cell, rc::Rc};
@@ -18,9 +16,8 @@ use crate::{ElementExt as _, dock::Panel};
 
 /// A panel that records the height its container actually gave it.
 ///
-/// The defect it exists for is invisible to every behavioral test: a panel
-/// whose content region resolves to zero height still activates, still
-/// persists, and still opens a window. Only a measurement sees it.
+/// A zero-height panel still activates, persists, and opens a window. Measuring
+/// the height catches the missing content.
 pub(crate) struct MeasuredProbe {
     focus_handle: FocusHandle,
     height: Rc<Cell<Pixels>>,
@@ -61,9 +58,9 @@ impl Render for MeasuredProbe {
 
 /// A probe that records the whole box it was given, not only its height.
 ///
-/// A dock's fault is a width fault -- a dock that never states its extent stops
-/// being a column and takes whatever the row hands it -- so asking about it
-/// needs the measurement `MeasuredProbe` does not keep.
+/// A dock without a specified width takes whatever space the row gives it.
+/// Detecting this requires a width measurement that `MeasuredProbe` doesn't
+/// record.
 pub(crate) struct SizedProbe {
     focus_handle: FocusHandle,
     size: Rc<Cell<gpui::Size<Pixels>>>,
@@ -104,9 +101,9 @@ impl Render for SizedProbe {
 
 /// A [`MeasuredProbe`] whose `visible` can be switched off.
 ///
-/// Hiding the only panel of a slot is the one edit that takes a whole slot out
-/// of a split without changing the tree, so it is the only way to ask whether
-/// the *drawn* slots still fill the split.
+/// Hide the only panel in a slot to remove the slot from the layout without
+/// changing the tree. This lets the test check whether the remaining visible
+/// slots still fill the split.
 pub(crate) struct HideableProbe {
     focus_handle: FocusHandle,
     visible: bool,

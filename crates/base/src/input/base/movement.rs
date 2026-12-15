@@ -34,8 +34,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         Some((pos.x, point.column))
     }
 
-    /// The line-end affinity that applies to `sel`. Only the active cursor
-    /// carries one; every other cursor sits at the start of its row.
+    /// Line-end affinity for `sel`. Only the active cursor can have it. Other
+    /// cursors use the start of the row at a wrap boundary.
     pub(super) fn line_end_affinity_for(&self, sel: &CursorSelection) -> bool {
         sel.id == self.active_selection().id && self.cursor_line_end_affinity
     }
@@ -126,8 +126,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             return ((offset, line_end_affinity), false);
         };
 
-        // Start from the row the caret is drawn on, not the row the raw offset falls in: on a
-        // soft wrap boundary those are two different rows.
+        // Start on the row where the caret appears. At a soft wrap the raw
+        // offset can resolve to a different row.
         let mut display_point = self
             .display_map
             .offset_to_wrap_display_point_with_affinity(offset, line_end_affinity);
@@ -354,8 +354,8 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     pub(super) fn right(&mut self, _: &MoveRight, window: &mut Window, cx: &mut Context<Self>) {
-        // Mirror `left`: a lone cursor at the end of the text has nowhere to
-        // move, so let the keystroke bubble to an ancestor.
+        // As in `left`, let the keystroke reach an ancestor when a lone cursor
+        // at the end of the text can't move.
         if self.selections.is_single()
             && self.active_selection().is_empty()
             && self.cursor() == self.text.len()

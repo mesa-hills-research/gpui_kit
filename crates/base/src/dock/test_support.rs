@@ -16,20 +16,13 @@ use super::layout::{NodeId, PanelId};
 use super::panel::{Panel, PanelEvent, PanelView};
 use super::tab_group::{TabGroup, TabGroupConstraints};
 
-/// One thing a panel was told, in delivery order.
+/// A panel notification. Log membership changes and `set_active` together to
+/// check the delivery order. A panel joining a group must receive `Added`
+/// before activation.
 ///
-/// `set_active` and the membership callbacks share one log because their
-/// relative order is itself part of the contract under test: a panel joining a
-/// group must see `Added` before it is told it is active.
-///
-/// `Removed` is also where a deliberate divergence from `crates/component` shows up.
-/// The old `TabPanel::detach_panel` calls `on_removed` on every detach,
-/// including the detach half of a drag between groups, so a moved panel is
-/// told it was removed and then added again. In the tree world a move never
-/// leaves the tree — `PaneTree::move_panel` reports no `removed_panels`, and
-/// `EditResult::removed_panels` documents that a moved panel is absent from it
-/// precisely so its entity survives. So under the new contract a moved panel
-/// must never see `Removed`.
+/// Dragging a panel between groups keeps its entity in the tree.
+/// `PaneTree::move_panel` excludes it from `EditResult::removed_panels`, so a
+/// move must not send `Removed`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PanelSignal {
     Active(bool),

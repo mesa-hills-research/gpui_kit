@@ -364,10 +364,9 @@ fn rapid_typing_aims_the_glide_anew_without_restarting_it(cx: &mut TestAppContex
     glider.assert_still("the typing duration after the last keystroke");
 }
 
-/// Keys every 30 ms, drawn the way a 60 Hz display draws them: what was typed
-/// since the last frame reaches the caret at the next frame, so the keys
-/// arrive one or two frames apart. The caret still moves at an even pace, close
-/// to the typing's own on every frame.
+/// Keys arrive every 30 ms. On a 60 Hz display the next frame shows all typing
+/// since the previous one, so keystrokes appear one or two frames apart. Even
+/// so, the caret should move at a steady pace close to the typing rate.
 #[gpui::test]
 fn a_burst_drawn_at_60_hz_moves_the_caret_evenly(cx: &mut TestAppContext) {
     const FRAME_US: u64 = 16_667;
@@ -416,9 +415,8 @@ fn a_burst_drawn_at_60_hz_moves_the_caret_evenly(cx: &mut TestAppContext) {
     }
 }
 
-/// A fast typist's pace, a key every 120 ms, is slower than a keystroke's
-/// glide: the caret comes to rest after each character, and the next
-/// keystroke glides on its own from there.
+/// Even at one key every 120 ms, each glide finishes before the next keystroke.
+/// The caret should start the next glide from rest.
 #[gpui::test]
 fn typing_slower_than_the_glide_rests_at_each_character(cx: &mut TestAppContext) {
     const PERIOD_MS: u64 = 120;
@@ -748,8 +746,8 @@ fn character_motions_of_every_scheme_glide(cx: &mut TestAppContext) {
     }
 }
 
-/// Every movement the table makes instant, made while a glide runs: the
-/// glide ends at once, and the caret is drawn where it is.
+/// Each movement classified as instant should end any active glide and
+/// immediately put the caret in its new position.
 #[gpui::test]
 fn large_and_vertical_moves_are_instant_and_end_a_glide(cx: &mut TestAppContext) {
     let instant: [(&str, fn(&mut Glider)); 16] = [
@@ -1002,7 +1000,8 @@ fn vim_glides_with_the_block_caret(cx: &mut TestAppContext) {
     glider.advance(80);
     glider.assert_still("l");
 
-    // Down a line, back up, to the start and to the end: instant.
+    // Moving down a line, back up, to the start, and to the end should be
+    // instant.
     for key in ["j", "k", "0", "$"] {
         glider.test.keys(key);
         glider.assert_still(key);
@@ -1568,9 +1567,8 @@ impl LineGlider {
             .read_with(&self.cx, |state, _| state.smooth_caret.painted_caret)
     }
 
-    /// Types `text`, checks the frames glide right from where the caret was
-    /// to where it is and uncover the text as they go, and that the caret is
-    /// drawn where it is once they end.
+    /// Type `text` and check that the caret glides right from the previous
+    /// position, reveals text as it goes, and stops at the new position.
     #[track_caller]
     fn types_gliding(&mut self, text: &str) {
         let before = self.caret_x();

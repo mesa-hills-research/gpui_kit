@@ -96,8 +96,8 @@ pub enum ColorPickerEvent {
 
 /// The four component sliders owned by a [`ColorPickerState`].
 ///
-/// Applications render these with their own slider presentation; the picker
-/// keeps them in sync with the committed color.
+/// The application draws the sliders. The picker keeps them in sync with the
+/// committed color.
 #[derive(Clone)]
 pub struct HslaSliders {
     hue: Entity<SliderState>,
@@ -170,10 +170,10 @@ impl HslaSliders {
 
 /// State and interaction model for a color picker.
 ///
-/// This owns the committed color, the transient preview shown while the user
-/// hovers or edits, the controlled open state, the active panel, and the hex
-/// field and component sliders that stay in sync with all of them. The
-/// application owns the palette, popup, layout, and every visual decision.
+/// Tracks the committed color and the temporary preview shown during hover or
+/// editing. It also manages the controlled open state and active panel, and
+/// keeps the hex field and component sliders in sync. The application supplies
+/// the palette, popup, layout, and styling.
 pub struct ColorPickerState {
     focus_handle: FocusHandle,
     value: Option<Hsla>,
@@ -298,8 +298,9 @@ impl ColorPickerState {
         self.update_value(None, false, window, cx);
     }
 
-    /// Applies a value supplied to [`Self::default_value`] to the hex field and
-    /// sliders. Call this from render; it is a no-op once nothing is pending.
+    /// Applies the value from [`Self::default_value`] to the hex field and
+    /// sliders. Call this during render. It does nothing once the pending value
+    /// has been applied.
     pub fn sync_pending_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.needs_slider_sync {
             self.update_value(self.value, false, window, cx);
@@ -424,8 +425,8 @@ impl ColorPickerState {
         self.needs_slider_sync = false;
         self.value = Some(value);
         self.preview = Some(value);
-        // Write the hex field, but leave the sliders alone: they are the source
-        // of this change and rewriting them would fight the drag in progress.
+        // Update only the hex field. Rewriting the sliders here would interfere
+        // with the drag that triggered this change.
         self.write_hex_input(Some(value), window, cx);
         cx.emit(ColorPickerEvent::Change(Some(value)));
         cx.notify();
@@ -611,9 +612,9 @@ type SwatchHoverHandler = Rc<dyn Fn(Hsla, bool, &mut Window, &mut App)>;
 
 /// An unstyled selectable color in a picker's palette.
 ///
-/// The application paints the color; this part carries the radio semantics,
-/// the accessible hex name, and the hover and activation callbacks a picker
-/// uses to preview and commit a color.
+/// The application paints the color. This part supplies the radio semantics and
+/// accessible hex name. Its hover and activation callbacks let the picker
+/// preview and commit a color.
 #[derive(IntoElement)]
 pub struct ColorSwatch {
     id: ElementId,
@@ -749,8 +750,8 @@ impl RenderOnce for ColorSwatch {
                 this.role(role)
             })
             .aria_label(label)
-            // A palette color is both "toggled" and "selected"; assistive
-            // technology reads one or the other, so state both.
+            // Report both "toggled" and "selected" for a palette color. Some
+            // assistive technology reads only one of them.
             .aria_toggled(if selected {
                 Toggled::True
             } else {

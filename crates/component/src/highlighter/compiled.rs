@@ -1,11 +1,10 @@
 //! Highlight queries compiled once per language and shared by every
 //! highlighter of that language.
 //!
-//! Compiling a language's queries takes tens of milliseconds (about 19 ms for
-//! Rust's highlights, 35 ms for TypeScript's), so building them again for
-//! every editor, every code block and every injected layer was the larger
-//! part of opening one. A compiled query is immutable, so one copy serves all
-//! of them, on any thread.
+//! Compiling highlight queries takes about 19 ms for Rust and 35 ms for
+//! TypeScript. Recompiling for each editor, code block, and injected layer used
+//! to account for most of the time to open one. Compiled queries are immutable,
+//! so all three can share a single copy across threads.
 //!
 //! A language can also be compiled on a background thread. Code blocks ask
 //! for languages that way. Until a language is ready its blocks show plain
@@ -93,7 +92,7 @@ pub(crate) struct CompiledLanguage {
     pub(crate) name: SharedString,
     /// The source of [`Self::highlights`].
     pub(crate) highlights_source: SharedString,
-    /// The injections, locals and highlights queries as one query, with the
+    /// The injections, locals, and highlights queries as one query, with the
     /// injection patterns disabled, as injected layers are found separately.
     pub(crate) highlights: Arc<HighlightQuery>,
     pub(crate) locals_pattern_index: usize,
@@ -195,8 +194,9 @@ impl Waiter {
     }
 }
 
-/// Stores what a background task of `domain`, started at the registry's
-/// `generation`, compiled and tells the domain's waiters.
+/// Stores the result of a background compilation in `domain` and notifies its
+/// waiters. Cache the result only if the language hasn't changed since
+/// `generation` and the slot still expects a result.
 fn finish<T>(
     name: &SharedString,
     domain: u64,
@@ -258,9 +258,8 @@ fn cached<T: Clone>(
     compiled
 }
 
-/// Looks `name` up in the cache without compiling on this thread. A missing
-/// entry is compiled by `compile` on `waiter`'s executor, which then tells
-/// `waiter`.
+/// Look up `name` in the cache. On a miss, run `compile` on `waiter`'s executor
+/// and notify `waiter` when it finishes.
 fn cached_or_queued<T: Clone + Send + 'static>(
     name: &SharedString,
     map: fn(&mut Cache) -> &mut HashMap<SharedString, Slot<T>>,
@@ -474,10 +473,10 @@ fn compile_language(name: &str) -> Result<CompiledLanguage> {
 mod tests {
     use super::*;
 
-    /// A predicate a query doesn't know is kept as a general predicate,
-    /// which the highlighter ignores, so its pattern matched everything the
-    /// rest of it matched. `#lua-match?` and `#has-ancestor?` from
-    /// nvim-treesitter are two.
+    /// Checks bundled queries for unknown predicates like `#lua-match?` and
+    /// `#has-ancestor?` from nvim-treesitter. Tree-sitter keeps them as general
+    /// predicates. The highlighter ignores those, so anything matching the rest
+    /// of the pattern passes.
     #[cfg(feature = "tree-sitter-languages")]
     #[test]
     fn bundled_queries_have_no_predicates_the_highlighter_ignores() {

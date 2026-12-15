@@ -1,4 +1,4 @@
-//! Motions in normal mode: counts, line ends, empty lines and Unicode.
+//! Motions in normal mode: counts, line ends, empty lines, and Unicode.
 
 use gpui::TestAppContext;
 

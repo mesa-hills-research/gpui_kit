@@ -1,22 +1,11 @@
-//! `Pagination` — the landmark, and none of the buttons.
+//! `Pagination` is a labeled navigation landmark. The script builds the page
+//! buttons, arrows, and ellipses. The engine exports `pagination_items(...)`
+//! to calculate which page numbers to show. It keeps the first and last pages,
+//! a window around the current page, and an ellipsis at each gap.
 //!
-//! Base's `Pagination` is a `div` announcing itself as a navigation landmark
-//! with a label. It draws no page buttons, no arrows and no ellipsis: those are
-//! the script's own elements, written with the style surface.
-//!
-//! The part a script genuinely cannot write for itself is which page numbers
-//! to show — the layout that keeps the first page, the last page, a window
-//! around the current one, and an ellipsis where the run is broken. That is a
-//! calculation rather than an element, so it is exported as the free function
-//! `pagination_items(...)` rather than folded into this component — and lives
-//! beside that export in the engine, not here, because nothing in this
-//! directory is reachable from outside the render path.
-//!
-//! `PaginationState`'s other members are deliberately not bound. `on_change`,
-//! `request_page`, `previous_page` and `next_page` all answer questions a
-//! script that already holds `current_page` and `total_pages` can answer with
-//! arithmetic; binding them would move a script's own state into a Rust value
-//! that has to be rebuilt every frame to stay in step with it.
+//! The script already tracks `current_page` and `total_pages`, so it can
+//! handle navigation directly. The shell does not expose `on_change`,
+//! `request_page`, `previous_page`, or `next_page` on `PaginationState`.
 
 use gpui::{
     AnyElement, IntoElement as _, ParentElement as _, Refineable as _, SharedString,
@@ -42,16 +31,11 @@ pub(in crate::materialize) fn pagination(
         );
     }
 
-    // `Pagination::new` requires a state, and its `render` does not read one:
-    // the root announces the label and lays out its children, and that is all.
-    // So this is a placeholder to satisfy the constructor, not a number the
-    // control shows — the page a script is on lives in the script, and reaches
-    // the screen through the buttons it builds from `pagination_items`.
-    //
-    // If base ever announces the position from the state — "page 3 of 20" is
-    // the obvious thing to add — this stops being adequate and the shell has
-    // to carry the two numbers across. There is no announcement to regress
-    // today, so there is nothing to carry yet.
+    // `Pagination::new` requires state, but the root only announces its label
+    // and lays out the children. The script tracks the current page and builds
+    // buttons from `pagination_items`, so a placeholder suffices here. If Base
+    // starts announcing the page position, pass the actual page and total
+    // instead.
     let mut element = Pagination::new(
         SharedString::from(id.to_owned()),
         PaginationState::new(1, 1),

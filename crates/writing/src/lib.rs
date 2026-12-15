@@ -1,28 +1,26 @@
 //! Spell checking and word suggestions for GPUI Kit's textareas.
 //!
-//! A `TextareaState` from GPUI Kit asks a `SpellChecker` which words are
-//! misspelled and a `SuggestionProvider` what could complete the text at the
-//! caret, and draws the underlines, the fixes and the ghost text itself. This
-//! crate supplies both:
+//! GPUI Kit's `TextareaState` asks a `SpellChecker` to find misspellings and a
+//! `SuggestionProvider` to complete the text at the caret. The textarea draws
+//! the underlines, corrections, and ghost text. This crate supplies both
+//! services:
 //!
-//! - [`DictionaryChecker`] checks against a [`Dictionary`]: a bundled
-//!   English word list (feature `english`, on by default), any other
-//!   [`WordList`], and the words the user added. It skips code, identifiers,
-//!   paths and other text that isn't prose, and ranks corrections for typing
-//!   mistakes.
-//! - [`WordSuggestions`] completes the word being typed, and predicts the
-//!   next one after a space, from a vocabulary learned on the user's
-//!   computer from what they type, never from pasted or program text. It
-//!   offers a suggestion only when it is more likely right than wrong, backs
-//!   off from words the user types past, and paces itself by
-//!   [`SuggestionMode`].
+//! - [`DictionaryChecker`] checks prose against a [`Dictionary`] and ranks
+//!   corrections for typing mistakes. It skips code, identifiers, and paths. The
+//!   dictionary combines the bundled English list (feature `english`, on by
+//!   default) with any other [`WordList`] and words the user adds.
+//! - [`WordSuggestions`] completes the current word and predicts the next one
+//!   after a space. It learns a vocabulary on the user's computer from typed
+//!   text, excluding pasted text and text inserted by the program. It offers a
+//!   suggestion only when it's more likely right than wrong. [`SuggestionMode`]
+//!   controls the timing, and words the user types past appear less often.
 //!
-//! [`Writing`] holds what every textarea shares: the dictionary, the
-//! vocabulary and the pacing. [`WritingOptions`] says where its files live.
+//! Textareas share the dictionary, vocabulary, and suggestion pacing through
+//! [`Writing`]. Use [`WritingOptions`] to set the file locations.
 //!
-//! The crate is English-centric: the spell checker skips words with letters
-//! outside ASCII, and the code/prose classifier counts English function
-//! words.
+//! The crate is designed for English. The spell checker skips words with
+//! non-ASCII letters, and the classifier counts English function words to
+//! distinguish prose from code.
 
 mod classify;
 mod completion;

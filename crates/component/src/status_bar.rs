@@ -8,19 +8,21 @@ use crate::{ActiveTheme, StyledExt, h_flex};
 
 /// A horizontal status bar, usually placed at the bottom of a window or pane.
 ///
-/// It is split into three regions — `left`, `center`, and `right`. This mirrors
-/// the status bars found in native UI frameworks (Windows `StatusStrip`, WPF
-/// `StatusBar`, macOS `NSStatusBar`): a container that holds a row of items
-/// aligned to either end.
+/// The bar has `left`, `center`, and `right` regions. Like Windows
+/// `StatusStrip`, WPF `StatusBar`, and macOS `NSStatusBar`, it can align items
+/// at either end of a row.
 ///
-/// Each region accepts any [`IntoElement`], so a string, an [`Icon`](crate::Icon),
-/// a ghost `Button`, a vertical `Separator`, a custom layout, etc. can be passed
-/// directly. Use a plain string for a non-interactive label.
+/// Each region accepts any [`IntoElement`]. Pass a plain string for a
+/// non-interactive label or supply an [`Icon`](crate::Icon), a ghost `Button`,
+/// a vertical `Separator`, or a custom layout.
 ///
-/// `left` and `right` pin items to each end. `child`/`children` add to the
-/// center region, whose alignment follows the pinned ends: centered with both
-/// `left` and `right`, end-aligned with only `left`, and start-aligned
-/// otherwise (only `right`, or neither — like a plain container).
+/// `left` and `right` pin items to the ends of the row. `child` and `children`
+/// add items to the center region. Its alignment depends on the pinned items:
+///
+/// - With both ends pinned, the items are centered.
+/// - With only `left` pinned, the items align to the end.
+/// - With only `right` pinned or neither end pinned, the items align to the
+///   start as in a plain container.
 ///
 /// ```
 /// # mod gpui_kit { pub extern crate gpui_component as component; }
@@ -76,9 +78,9 @@ impl Styled for StatusBar {
 
 impl RenderOnce for StatusBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        // The center aligns by which ends are pinned: centered with both left
-        // and right, end-aligned with only left, otherwise start-aligned (only
-        // right, or neither) — so a bar with just `child`s reads like a container.
+        // Center the middle region when both ends are pinned. If only the left
+        // end is pinned, align the region to the end. Otherwise align it to the
+        // start so a bar of ordinary children behaves like a container.
         let has_left = !self.left.is_empty();
         let has_right = !self.right.is_empty();
         let region = || h_flex().overflow_hidden().items_center().gap_2();

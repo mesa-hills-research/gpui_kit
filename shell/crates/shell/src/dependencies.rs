@@ -194,28 +194,19 @@ impl GitDependencyStore {
             .collect()
     }
 
-    /// Points an editor at the packages this application will import.
+    /// Links the packages in the manifest so an editor can resolve the same
+    /// imports as the runtime. Returns the links created or repointed.
     ///
-    /// The runtime answers `import { style } from "omarchy-ui"` from the
-    /// manifest. An editor answers it by walking `node_modules` up from the
-    /// importing file, so nothing in the application directory tells it where
-    /// the package is: a correct import is underlined as a missing module, and
-    /// every name behind it loses its type, its parameters and its
-    /// documentation.
+    /// The runtime uses the manifest for an import like `import { style } from
+    /// "omarchy-ui"`. Editors search ancestor `node_modules` directories
+    /// instead. Link each checkout under its manifest name so the editor gets
+    /// signatures and JSDoc from the files the runtime loads. Keep
+    /// machine-specific cache paths out of `gpui-kit.d.ts` and
+    /// `tsconfig.json`.
     ///
-    /// Linking the checkout under the name the manifest gave it closes that gap
-    /// without writing a second description of the package. The editor reads
-    /// the same files the runtime is about to execute, so the signatures and
-    /// JSDoc it shows are the package's own and cannot drift from what runs.
-    ///
-    /// The links live in `node_modules` — already ignored by every JavaScript
-    /// project — rather than in `gpui-kit.d.ts` or a `tsconfig.json`, because they
-    /// name a machine-specific cache path and both of those files are committed.
-    ///
-    /// Only entries this store owns are ever replaced or removed: a symlink
-    /// into its own cache, or a directory carrying the marker file it writes.
-    /// Anything else in `node_modules` belongs to whoever installed it.
-    /// Returns the links that were created or repointed.
+    /// Replace or remove only symlinks into this store's cache and directories
+    /// with its marker file. Other entries in `node_modules` may belong to an
+    /// installed package.
     pub(crate) fn link_for_editor(
         &self,
         app_root: &Path,
@@ -245,7 +236,9 @@ impl GitDependencyStore {
         Ok(linked)
     }
 
-    /// Makes `link` point at `dependency`, and reports whether it had to.
+    /// Links the dependency for the editor. Returns `true` if it wrote a link
+    /// or a re-export. Leaves installed packages and links that point outside
+    /// the cache alone.
     fn relink(&self, link: &Path, name: &str, dependency: &MaterializedDependency) -> Result<bool> {
         match std::fs::symlink_metadata(link) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -283,10 +276,9 @@ impl GitDependencyStore {
 
         match symlink_directory(&dependency.root, link) {
             Ok(()) => Ok(true),
-            // Windows refuses a symlink to an unprivileged process unless
-            // developer mode is on. A package that re-exports the checkout by
-            // absolute path types the same way for a bare import; only a
-            // package-subpath import is left unresolved.
+            // Windows can require elevation or Developer Mode for symlinks. A
+            // re-export by absolute path lets the editor resolve a bare import
+            // but not a package subpath.
             Err(error) => {
                 tracing::debug!(
                     "linking dependency `{name}` failed ({error}); writing a re-export instead"
@@ -297,11 +289,9 @@ impl GitDependencyStore {
         }
     }
 
-    /// Removes the links of dependencies the manifest no longer declares.
-    ///
-    /// Bounded at the depth a scoped name needs, and confined to entries this
-    /// store wrote, so a stale link cannot outlive its manifest entry and an
-    /// installed package cannot be mistaken for one.
+    /// Removes stale links for packages no longer in the manifest. Search only
+    /// as deep as a scoped package name and remove only entries created by
+    /// this store.
     fn prune(&self, modules: &Path, declared: &[PathBuf]) {
         let mut pending = vec![(modules.to_path_buf(), 0usize)];
         while let Some((directory, depth)) = pending.pop() {
@@ -337,11 +327,9 @@ impl GitDependencyStore {
 /// Where an editor looks for a bare module specifier.
 const EDITOR_MODULE_DIRECTORY: &str = "node_modules";
 
-/// Names the file that marks a directory as one [`GitDependencyStore`] wrote.
-///
-/// A marker rather than a naming convention: it is what lets pruning tell its
-/// own re-export package from an installed one that happens to sit under the
-/// same name.
+/// The marker file for a directory created by [`GitDependencyStore`]. It
+/// distinguishes a generated re-export package from an installed package with
+/// the same name.
 const EDITOR_LINK_MARKER: &str = ".gpui-shell-link";
 
 fn is_editor_link_stub(link: &Path) -> bool {
@@ -380,7 +368,7 @@ fn write_editor_link_stub(
     Ok(())
 }
 
-/// A path as TypeScript wants to read it: rooted, with forward slashes.
+/// Formats a rooted path with forward slashes for TypeScript.
 fn module_specifier(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
@@ -395,7 +383,7 @@ fn symlink_directory(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_dir(target, link)
 }
 
-/// Removes a symlink to a directory, which the two platforms spell differently.
+/// Removes a directory symlink using the platform-specific operation.
 #[cfg(unix)]
 fn remove_directory_link(link: &Path) -> std::io::Result<()> {
     std::fs::remove_file(link)
@@ -1062,8 +1050,8 @@ mod tests {
         );
     }
 
-    /// A store, an application, and checkouts under the store's own cache —
-    /// everything linking needs, and nothing Git does.
+    /// A dependency store and an application for testing editor links. The
+    /// fixture creates its own checkouts in the cache without running Git.
     struct LinkFixture {
         root: PathBuf,
         store: GitDependencyStore,
@@ -1090,7 +1078,7 @@ mod tests {
             }
         }
 
-        /// A checkout of `name` at `commit`, holding one entry file.
+        /// Creates a checkout of `name` at `commit` with one entry file.
         fn checkout(&self, name: &str, commit: &str) -> MaterializedDependency {
             let root = self.cache.join("checkouts").join(name).join(commit);
             std::fs::create_dir_all(&root).expect("checkout directory");

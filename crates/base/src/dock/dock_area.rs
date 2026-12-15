@@ -1,5 +1,4 @@
-//! The dock area: the trees, the entity cache that mirrors them, and the
-//! reconciliation that keeps the two in step.
+//! The dock area keeps its cache of entities in sync with the layout trees.
 
 use crate::TestSupportExt as _;
 use std::{
@@ -37,8 +36,8 @@ use super::{
 
 /// What the dock area reports outward.
 pub enum DockEvent {
-    /// The layout changed. Subscribe to persist it; this fires on every edit,
-    /// so a subscriber that writes to disk should debounce.
+    /// The layout changed. Subscribe to save it. The event fires on every edit,
+    /// so debounce disk writes.
     LayoutChanged,
     /// A host-owned drag item was dropped inside the dock.
     DragDrop { item: AnyDrag, target: DropTarget },
@@ -46,20 +45,16 @@ pub enum DockEvent {
 
 /// What fills the whole area, when something does.
 ///
-/// A zoom names a *container*, never the panel inside it. The old dock zoomed
-/// the `TabPanel`: `TabPanel` is the only thing that ever emitted
-/// `PanelEvent::ZoomIn` — `subscribe_panel` was handed `StackPanel`s too, but
-/// those never zoom — so `set_zoomed_in` only ever received a whole tab panel,
-/// and a zoomed panel kept its tab bar, its toolbar and its menu. That is
-/// where the control that zooms back out lives. Naming the panel instead would
-/// strip all of it and leave the user with no way back.
+/// Zoom the entire tab container so its tab bar, toolbar, and menu stay
+/// visible. Zooming only the displayed panel would hide the control that lets
+/// the user zoom back out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Zoomed {
     /// A tab group, rendered whole through its own [`TabGroupRenderer`].
     Group(NodeId),
 }
 
-/// One dock: its own layout tree plus the open/size/collapsible state.
+/// A dock's layout tree, open state, size, and collapse setting.
 struct DockRegion {
     tree: PaneTree,
     dock: Dock,
@@ -76,18 +71,16 @@ struct Cached<T> {
 /// A split's cached `ResizableState`, plus the child order that state's panel
 /// list currently mirrors.
 ///
-/// The order is what makes a reconcile index-precise. `ResizableState` keeps
-/// the authoritative size on `panels[ix]` and only ever consults the tree's
-/// size as an initial value, so appending and truncating at the tail —
-/// which is all `sync_panels_count` can do — leaves the survivors of a
-/// non-tail removal wearing their predecessors' widths.
+/// `ResizableState` stores each size on `panels[ix]` and uses the tree size
+/// only at creation. Reconcile by child order. `sync_panels_count` can only
+/// append or truncate, so removing a nonfinal child would otherwise give
+/// surviving panels the widths of their predecessors.
 struct CachedSplit {
     entity: Entity<ResizableState>,
     children: Vec<NodeId>,
-    /// The tree sizes the state last adopted. A reconcile that finds them
-    /// unchanged leaves the state alone: re-adopting a `None` un-pins the
-    /// measurement the layout pass resolved it to, and the split re-flexes
-    /// although the edit never touched it.
+    /// Last tree sizes adopted by the split. Skip unchanged sizes during
+    /// reconciliation. Applying `None` again would discard a measured width and
+    /// force a new flex layout even on an unrelated edit.
     sizes: Vec<Option<Pixels>>,
     _subscription: Subscription,
 }
@@ -116,11 +109,11 @@ pub struct DockArea {
 }
 
 impl DockArea {
-    /// An empty area that draws nothing but its panels.
+    /// Creates an empty area that draws only its panels.
     ///
-    /// `id` names the area for the host's own persistence; `version` is
-    /// written into [`Self::dump`] and read back by [`Self::load`], for a host
-    /// that wants to reject or migrate a layout an older build wrote.
+    /// Use `id` to identify the area in the host's persistent storage.
+    /// [`Self::dump`] writes `version` and [`Self::load`] reads it back so the
+    /// host can reject or migrate older layouts.
     ///
     /// Install appearance with [`Self::with_renderer`].
     pub fn new(
@@ -148,9 +141,8 @@ impl DockArea {
         }
     }
 
-    /// Install the appearance for this area and everything under it: the
-    /// renderer also supplies the [`TabGroupRenderer`] every group it builds
-    /// will use.
+    /// Sets the renderer for the area and its contents. It supplies the
+    /// [`TabGroupRenderer`] for each group it builds.
     pub fn with_renderer(mut self, renderer: Rc<dyn DockAreaRenderer>) -> Self {
         self.renderer = renderer;
         self
@@ -180,12 +172,11 @@ impl DockArea {
         self.bounds
     }
 
-    /// The tree for one region, or `None` for a dock that does not exist.
+    /// Returns the layout tree for a region or `None` for a missing dock.
     ///
-    /// The `Option` is in the signature rather than hidden behind a panic
-    /// because a dock is genuinely optional — it is `Option<DockState>` in the
-    /// persisted schema — and there is no borrowable empty tree to hand back
-    /// for one that is absent.
+    /// Docks are optional in the saved schema (`Option<DockState>`). If a dock
+    /// is absent there's no empty tree to borrow, so this method returns an
+    /// `Option` rather than panicking.
     pub fn layout(&self, placement: DockPlacement) -> Option<&PaneTree> {
         match placement {
             DockPlacement::Center => Some(&self.center),
@@ -202,12 +193,11 @@ impl DockArea {
         self.locked
     }
 
-    /// Whether a region currently holds no visible panel.
+    /// Returns whether a region has no visible panels.
     ///
-    /// This is the question the old `DockItem::is_empty` answered, and it is
-    /// the same one [`Self::is_node_visible`] answers per container: a region
-    /// is empty when nothing in it would be drawn. A region that does not
-    /// exist — a dock that was never installed — is empty too.
+    /// This follows the old `DockItem::is_empty` rule. A region is empty if
+    /// nothing in it would be drawn or if the dock was never installed. Use
+    /// [`Self::is_node_visible`] to check visibility per container.
     pub fn is_empty(&self, placement: DockPlacement, cx: &App) -> bool {
         self.layout(placement)
             .is_none_or(|tree| !self.is_node_visible(tree.root(), cx))
@@ -225,7 +215,7 @@ impl DockArea {
     }
 }
 
-/// Installing layouts: the center region and the three docks.
+/// Install layouts for the center and the three docks.
 impl DockArea {
     /// Replace the center region with a described layout. Whatever was there
     /// leaves the dock, so its panels are told [`Panel::on_removed`].
@@ -237,12 +227,11 @@ impl DockArea {
         cx.emit(DockEvent::LayoutChanged);
     }
 
-    /// Replace one dock with a described layout, creating the dock if the area
-    /// does not have one there yet. A new dock keeps the size and open state of
-    /// the one it replaces, so re-filling a dock does not resize it.
+    /// Creates a dock at the given position or replaces its layout while
+    /// keeping its size and open state.
     ///
-    /// [`DockPlacement::Center`] defers to [`Self::set_center`]: the center is
-    /// not a dock and has no size or open state of its own.
+    /// [`DockPlacement::Center`] delegates to [`Self::set_center`]. The center
+    /// isn't a dock and has no size or open state of its own.
     pub fn set_dock(
         &mut self,
         placement: DockPlacement,
@@ -296,8 +285,7 @@ impl DockArea {
             .is_some_and(|pane| pane.dock.is_open())
     }
 
-    /// Open a closed dock or close an open one. A dock that is not
-    /// collapsible refuses to close; there is nothing to refuse when opening.
+    /// Toggles a dock. A noncollapsible dock can open but refuses to close.
     pub fn toggle_dock(
         &mut self,
         placement: DockPlacement,
@@ -407,15 +395,14 @@ impl DockArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The registration is written before the target is resolved, because
-        // both want `&mut self`, so an add that finds nowhere to put the panel
-        // has to undo it. *Undo*, not remove: adding a panel the dock already
-        // holds is a legitimate call — a host re-placing one it owns — and
-        // dropping its view would strand it in a tree with no entity, which is
-        // what `reconcile`'s `views_of` asserts against.
+        // Registration and target lookup both need `&mut self`, so register
+        // first. If the panel has nowhere to go, restore the previous
+        // registration. A caller can reposition a panel the dock already owns.
+        // Simply removing its view would leave the panel in the tree without an
+        // entity and trip the `views_of` assertion in `reconcile`.
         let previous = self.panels.insert(id, panel);
 
-        // A dock is created to hold the panel; `size` seeds it.
+        // If the dock needs creating, `size` sets its initial size.
         if placement != DockPlacement::Center && !self.docks.contains_key(&placement) {
             self.docks.insert(
                 placement,
@@ -484,8 +471,8 @@ impl DockArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A panel this area does not own (e.g. dropped from a nested dock) has
-        // no backing entity here; inserting it would strand a ghost tab.
+        // A panel from another area, such as a nested dock, has no backing
+        // entity here. Inserting it would leave an empty tab.
         if self.panel(panel).is_none() {
             return;
         }
@@ -517,16 +504,15 @@ impl DockArea {
                 tree.move_panel(panel, target).changed()
             }
             source => {
-                // Across trees a move is a detach plus an insert. The detach's
-                // `removed_panels` is deliberately dropped on the floor: the
-                // panel is still in the dock, so it must not hear `on_removed`.
+                // Moving between trees detaches the panel and then inserts it.
+                // Ignore `removed_panels` from the detach. The panel still
+                // belongs to the dock and mustn't receive `on_removed`.
                 //
-                // Both halves are committed on, not just the insert. A target
-                // whose node kind does not match the insert is a silent no-op
-                // in `apply_insert`, and committing on the insert alone would
-                // early-return with the panel already gone from the source —
-                // stranded in `self.panels`, belonging to no tree, for the
-                // next reconcile to prune and destroy.
+                // Commit both changes. `apply_insert` silently skips an
+                // incompatible target node. Committing only the insert could
+                // then return early after detaching the panel, leaving it in
+                // `self.panels` but in neither tree. The next reconciliation
+                // would prune and destroy it.
                 let detached = source
                     .and_then(|source| self.tree_mut(source))
                     .is_some_and(|tree| tree.remove_panel(panel).changed());
@@ -633,13 +619,12 @@ impl DockArea {
 
 /// Zooming.
 ///
-/// There is no `set_zoomed_in(panel)` here. A zoom is a container's own act:
-/// only the container knows whether its displayed panel is zoomable, and only
-/// the container can tell that panel it was zoomed. So the way in is
-/// [`TabGroupContext::toggle_zoom`](super::TabGroupContext::toggle_zoom) — a
-/// skin has one wherever it draws a zoom control — or
-/// [`Self::set_zoomed_in`] by node, which delegates to the same place. The
-/// area then installs the container that reported it.
+/// Only the container knows whether its displayed panel can zoom and can notify
+/// the panel when it does. A skin can use
+/// [`TabGroupContext::toggle_zoom`](super::TabGroupContext::toggle_zoom)
+/// wherever it draws a zoom control. [`Self::set_zoomed_in`] takes a node and
+/// delegates to the same container. The area displays the container that
+/// reported the zoom.
 impl DockArea {
     /// Zoom the tab group at `node` in, as if its own zoom control had been
     /// used.
@@ -650,11 +635,11 @@ impl DockArea {
         self.set_zoom(Some(Zoomed::Group(node)), window, cx);
     }
 
-    /// Clear the zoom, putting the zoomed container's own flag back with it.
+    /// Clears the zoom and resets the zoomed container's own flag.
     ///
-    /// A container toggles its zoom itself and only reports it, so an area
-    /// that dropped the view without telling the container would leave it
-    /// believing it still fills the dock — and a zoomed group refuses drops.
+    /// The container manages its zoom and reports changes to the area. Dropping
+    /// the zoomed view without resetting the flag would leave the group in zoom
+    /// mode and unable to accept drops.
     pub fn set_zoomed_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_zoom(None, window, cx);
     }
@@ -673,11 +658,10 @@ impl DockArea {
 
     /// The one place `self.zoomed` is written.
     ///
-    /// Every write drives the container's own flag through the same call, and
-    /// the new target is recorded only if that container accepted it. So the
-    /// area cannot show a container the container does not think is zoomed,
-    /// and cannot leave a container flagged zoomed while showing something
-    /// else — the split state a group would carry as a permanent lock.
+    /// Use the same call to update the container's zoom flag and record the
+    /// target only if the container accepts it. If the area and the flag
+    /// disagreed, a group could remain locked in zoom mode while the area
+    /// showed something else.
     fn set_zoom(&mut self, zoomed: Option<Zoomed>, window: &mut Window, cx: &mut Context<Self>) {
         if self.zoomed == zoomed {
             return;
@@ -696,9 +680,8 @@ impl DockArea {
 
     /// Ask one container to zoom in or out, and report whether it now agrees.
     ///
-    /// A container that has already been left out of the cache — its node is
-    /// gone from the tree — has nothing to say and nothing to put back, so it
-    /// answers `false` and a zoom naming it is never installed.
+    /// If the node has left the tree, its container is no longer cached. Return
+    /// `false` so the area won't zoom a missing container.
     fn drive_zoom(
         &mut self,
         zoomed: Zoomed,
@@ -721,8 +704,7 @@ impl DockArea {
 
     /// The container that fills the area when something is zoomed.
     ///
-    /// The container, not the panel inside it: this is what keeps a zoomed
-    /// group's tab bar on screen.
+    /// Keep the tab bar visible by zooming the container rather than the panel.
     fn zoomed_view(&self) -> Option<AnyView> {
         match self.zoomed? {
             Zoomed::Group(node) => Some(self.groups.get(&node)?.entity.clone().into()),
@@ -744,15 +726,13 @@ impl DockArea {
     ) -> Result<()> {
         self.version = state.version;
         self.zoomed = None;
-        // Nothing in the old layout survives a load, so the caches are
-        // emptied rather than reconciled: every node id in the new trees is
-        // freshly minted and would miss the old cache anyway.
+        // A load assigns fresh IDs to every node. Clear the caches because none
+        // of the old entries can match.
         self.groups.clear();
         self.splits.clear();
         self.docks.clear();
-        // `self.panels` is deliberately *not* cleared: leaving the outgoing
-        // panels in it lets `reconcile` prune them, which is what tells them
-        // they were removed.
+        // Keep outgoing panels in `self.panels` so `reconcile` can prune them
+        // and notify them of removal.
 
         let dock_area = self.this.clone();
         let renderer = self.renderer.clone();
@@ -794,26 +774,26 @@ impl DockArea {
         Ok(())
     }
 
-    /// Write the layout out.
+    /// Serializes the layout.
     ///
-    /// Slot sizes are resolved to concrete pixels first. The tree represents
-    /// an unconstrained slot as `None` and the writer emits `0.0` for it,
-    /// which *this* reader maps back to `None` — but an older build has no
-    /// notion of the sentinel and would construct a real zero-pixel panel from
-    /// it. Preference order is the split's measured size, then the tree's own
-    /// size, then [`PANEL_MIN_SIZE`] for a slot nothing has ever measured.
+    /// `dump` first resolves slot sizes to pixels. The tree uses `None` for
+    /// unconstrained slots and the writer encodes `None` as `0.0`. This reader
+    /// recognizes the sentinel, but older builds would create a zero-pixel
+    /// panel. To avoid that, `dump` takes the split's measured size if
+    /// available, then the size in the tree. It uses [`PANEL_MIN_SIZE`] for a
+    /// slot that has never been measured.
     ///
-    /// The measurement wins because the tree does not track every change to
-    /// it. `ResizableState` only emits `Resized` from a finished drag, so that
-    /// is all the subscription in [`Self::split_entity`] writes back;
-    /// `adjust_to_container_size` rescales every slot silently on each window
-    /// resize, insert and remove. Preferring the tree would persist load-time
-    /// or last-drag pixels after a window resize, and worse, mix them: a slot
-    /// left `None` by a later insert would be filled from the current
-    /// measurement while its untouched siblings kept file-era numbers, so the
-    /// written ratio would match neither the file nor the screen. Reading the
-    /// measurement for every slot of a split writes one internally consistent
-    /// set, which is what the old `StackPanel::dump` did.
+    /// Measurements take precedence because the tree doesn't track every
+    /// resize. `ResizableState` emits `Resized` only at the end of a drag, so
+    /// the subscription in [`Self::split_entity`] writes back only those
+    /// changes. `adjust_to_container_size` silently rescales every slot on
+    /// window resize, insertion, and removal.
+    ///
+    /// After a resize, the tree can still contain sizes from the last load or
+    /// drag. An inserted slot may have `None` and need a current measurement.
+    /// Mixing that measurement with older sibling sizes can produce ratios that
+    /// match neither the saved file nor the screen. Reading every slot from the
+    /// same measurement keeps the sizes consistent.
     pub fn dump(&self, cx: &App) -> DockAreaState {
         let source = LivePanels::new(&self.panels, cx);
 
@@ -862,10 +842,9 @@ impl DockArea {
         };
 
         for (ix, size) in sizes.iter_mut().enumerate() {
-            // A slot already holding zero is exactly as unsafe as an absent
-            // one: it is the same byte in the file and the same zero-pixel
-            // panel in an older build. So both the measurement and the stored
-            // value have to clear zero before they can be written.
+            // An absent size and a zero size have the same encoding. Older
+            // builds turn either into a zero-pixel panel. Reject nonpositive
+            // values from both the measurement and the tree before saving.
             let on_screen = measured.get(ix).copied().filter(|size| *size > px(0.));
             let stored = (*size).filter(|size| *size > px(0.));
             *size = Some(on_screen.or(stored).unwrap_or(PANEL_MIN_SIZE));
@@ -879,14 +858,13 @@ impl DockArea {
 
 /// Reconciliation.
 impl DockArea {
-    /// Apply one edit: bring the entity cache back in line and say so.
+    /// Apply an edit, reconcile the entity cache, and notify listeners.
     ///
-    /// `on_removed` is not fired from `EditResult::removed_panels` here.
-    /// [`Self::reconcile`] fires it instead, from the panels it prunes: that
-    /// is the same set for a plain removal, and it also covers the panels a
-    /// wholesale `set_center`, `set_dock`, `remove_dock` or `load` displaces,
-    /// which no `EditResult` describes at all. It is also the safer default —
-    /// a caller cannot forget a list it does not pass.
+    /// [`Self::reconcile`] calls `on_removed` for every panel it prunes. For a
+    /// simple removal this is the same set as `EditResult::removed_panels`.
+    /// Reconciliation also covers panels displaced by `set_center`, `set_dock`,
+    /// `remove_dock`, or `load` without an `EditResult`. Callers can't forget
+    /// to pass a separate list.
     fn commit(&mut self, result: EditResult, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_changed(result.changed(), window, cx);
     }
@@ -903,22 +881,20 @@ impl DockArea {
 
     /// Bring the entity cache in line with the trees.
     ///
-    /// Because `NodeId` survives every edit and every normalization rule, a
-    /// steady-state pass creates and drops nothing; only genuinely new or dead
-    /// containers churn. That is what keeps a drag from resetting the state of
-    /// panels it did not touch.
+    /// `NodeId` survives every edit and normalization step. Only new or removed
+    /// containers change the cache, so dragging won't reset unrelated panels. A
+    /// pass without changes creates and drops nothing.
     fn reconcile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Planned first, applied second: the plan borrows the trees, and
-        // applying it needs `&mut self` to fill the caches.
+        // Plan before applying changes. Planning borrows the trees, while
+        // filling the caches requires `&mut self`.
         let mut plans = Vec::new();
         plan_tree(&self.center, false, self.locked, &mut plans);
         for pane in self.docks.values() {
             plan_tree(&pane.tree, !pane.dock.is_open(), self.locked, &mut plans);
         }
 
-        // Sets rather than vectors: these are membership tests, run once per
-        // cached entity and once per live panel, and a drag reaches this path
-        // on every mouse move.
+        // Use sets for membership checks. Each mouse move during a drag checks
+        // every cached entity and every live panel.
         let mut live_nodes = HashSet::with_capacity(plans.len());
         let mut live_panels: HashSet<PanelId> = HashSet::new();
 
@@ -948,21 +924,13 @@ impl DockArea {
                         state.update(cx, |state, cx| {
                             sync_split_panels(state, &previous, &children, &sizes, cx);
                             state.sync_panels_count(axis, children.len(), cx);
-                            // The tree is authoritative on how space divides,
-                            // so its sizes land last — `insert_panel`
-                            // renormalizes everything it touches, which would
-                            // otherwise undo the share an edit just decided.
-                            //
-                            // What the tree decides is the *share*, not the
-                            // pixel count. The file holds absolute pixels
-                            // measured in whatever window last saved it, so
-                            // restoring into a different one leaves their
-                            // total off the container — and
-                            // `adjust_to_container_size` rescales the state to
-                            // the container on the very next pass. Adopting
-                            // the raw numbers would re-assert the stale total,
-                            // so hand over the share instead and both sides
-                            // already agree.
+                            // Apply the tree sizes last because `insert_panel`
+                            // rescales the slots it touches. Preserve each
+                            // slot's share rather than its raw pixel count. A
+                            // saved layout can come from a different window
+                            // size. Scale the shares to this container now so
+                            // `adjust_to_container_size` won't have to correct
+                            // a stale total on the next pass.
                             state.adopt_sizes(&scale_sizes_to(state.container_size(), &sizes), cx);
                         });
                     }
@@ -983,7 +951,7 @@ impl DockArea {
                     group.update(cx, |group, cx| {
                         // Every group must be told this. A group nobody has
                         // constrained stays `sealed()` and silently declines
-                        // drags, drops and closes.
+                        // drags, drops, and closes.
                         group.set_constraints(constraints, window, cx);
                         group.sync_from_tree(views, active_ix, window, cx);
                     });
@@ -1005,12 +973,9 @@ impl DockArea {
         // A zoomed container fills the whole area, so one that has just left
         // the dock would otherwise keep filling it with nothing behind it.
         //
-        // It is the container going away that ends the zoom, not a panel:
-        // a group survives its displayed panel closing, and the next tab
-        // takes over, still zoomed. The old `TabPanel::remove_panel` instead
-        // emitted `ZoomOut` on every removal, which cleared the dock's zoom
-        // even for a panel in some other tab panel entirely — and left the
-        // zoomed `TabPanel` still flagged zoomed while the dock was not.
+        // End the zoom only when the container disappears. If the displayed
+        // panel closes, the group stays zoomed and displays the next tab.
+        // Removing a panel in another group must also leave the zoom intact.
         let zoom_survives = match self.zoomed {
             Some(Zoomed::Group(node)) => self.groups.contains_key(&node),
             None => true,
@@ -1069,15 +1034,13 @@ impl DockArea {
         }
 
         let entity = cx.new(|_| ResizableState::default());
-        // A drag on a resize handle changes only the measured sizes. Writing
-        // them straight back keeps the tree describing the layout the user
-        // arranged, which is what a later insert or removal scales from and
-        // what a region with no live split entity is dumped from.
+        // A resize drag changes only the measurements. Write the final sizes to
+        // the tree so later edits use the proportions the user chose. `dump`
+        // also needs them for regions without a live split.
         //
-        // It does not make the tree authoritative on slot sizes generally, and
-        // `dump` does not treat it as such: only a finished drag arrives here,
-        // while `adjust_to_container_size` rewrites the measurements silently
-        // on every window resize. See [`Self::dump`].
+        // The tree only gets updates at the end of a drag. Window resizes
+        // silently change measurements through `adjust_to_container_size`, so
+        // [`Self::dump`] still prefers live measurements.
         let subscription =
             cx.subscribe(&entity, move |this, state, _: &ResizablePanelEvent, cx| {
                 let sizes: Vec<Option<Pixels>> = state
@@ -1166,18 +1129,16 @@ impl DockArea {
     /// Feed every split's measured size back into the tree before an edit
     /// that has to divide space.
     ///
-    /// Done here rather than continuously: the tree is the record of what the
-    /// user arranged, and rewriting it on every layout pass would let a
-    /// transient window size become the stored layout.
+    /// Capture sizes here rather than on every layout pass. Otherwise a
+    /// temporary window size could replace the user's saved layout.
     fn adopt_measured_sizes(&mut self, placement: DockPlacement, cx: &App) {
         let measured: HashMap<NodeId, Vec<Pixels>> = self
             .splits
             .iter()
-            // Only splits that have actually been laid out. A split created
-            // earlier in this same edit has a zero container and its `sizes`
-            // are whatever `insert_panel` left behind — adopting those would
-            // freeze a placeholder ratio into the tree, and every later edit
-            // would divide space according to it.
+            // Skip splits that haven't had a layout pass. A split created
+            // during this edit still has a zero-size container and placeholder
+            // sizes from `insert_panel`. Saving those ratios would make later
+            // edits divide space using the placeholders.
             .filter(|(_, cached)| cached.entity.read(cx).container_size() > Pixels::ZERO)
             .map(|(node, cached)| (*node, cached.entity.read(cx).sizes().clone()))
             .collect();
@@ -1219,10 +1180,10 @@ impl DockArea {
     /// Resize one dock from a pointer position, clamped so neither this dock
     /// nor the one opposite is squeezed below its minimum.
     ///
-    /// A collapsible bottom dock is the exception: it follows the pointer
-    /// below the minimum down to its closed strip, so closing it by drag is
-    /// one continuous motion. That size is only shown, and
-    /// [`Self::end_dock_resize`] settles it on release.
+    /// A collapsible bottom dock follows the pointer below the minimum all the
+    /// way to the closed strip. This temporary size lets the user close it in
+    /// one drag. [`Self::end_dock_resize`] determines the final size on
+    /// release.
     fn resize_dock(
         &mut self,
         placement: DockPlacement,
@@ -1261,8 +1222,8 @@ impl DockArea {
         cx.notify();
     }
 
-    /// Settle a drag that ended below the minimum: nearer the closed strip it
-    /// closes, nearer the minimum it opens at the minimum.
+    /// For a drag ending below the minimum, close the dock if the strip is
+    /// nearer or open it at the minimum if that is nearer.
     fn end_dock_resize(
         &mut self,
         placement: DockPlacement,
@@ -1303,18 +1264,15 @@ impl DockArea {
                     Axis::Horizontal => h_resizable(("dock-split", node.id().as_u64())),
                     Axis::Vertical => v_resizable(("dock-split", node.id().as_u64())),
                 };
-                // A container whose every panel is hidden must not keep
-                // occupying its slot. No renderer hook could supply this:
-                // only the area can see the panels behind a node.
+                // Hide the slot if every panel in the container is hidden. Only
+                // the area can see which panels belong to a node.
                 let shown: Vec<bool> = children
                     .iter()
                     .map(|child| self.is_node_visible(child, cx))
                     .collect();
-                // The slot that absorbs the leftover has to be one that is
-                // actually drawn. A hidden slot renders nothing and grows
-                // nothing, so making it the flexible one leaves every drawn
-                // slot rigid and the split ends short of its container — the
-                // empty strip this picks the *last shown* slot to avoid.
+                // Give the remaining space to the last visible slot. A hidden
+                // slot can't grow. Making it flexible would leave every visible
+                // slot rigid and an empty strip at the end of the split.
                 let grows = shown.iter().rposition(|shown| *shown);
                 let panels: Vec<_> = children
                     .iter()
@@ -1324,17 +1282,16 @@ impl DockArea {
                         resizable_panel()
                             .visible(shown[ix])
                             .child(self.render_node(child, window, cx))
-                            // `flex_none` is what makes the size stick.
-                            // `ResizablePanel` sets `flex_grow: 1` on itself,
-                            // so a slot given a size would otherwise treat it
-                            // as a flex-basis and still absorb an equal share
-                            // of the leftover — a 200px sidebar rendering
-                            // 1075px wide in a 1950px split.
-                            // The growth slot absorbs container growth. A
-                            // drag records every measured size as pixels; if
-                            // all of them became `flex_none`, a later viewport
-                            // resize would leave an empty strip after the
-                            // split instead of keeping the Dock filled.
+                            // `ResizablePanel` uses `flex_grow: 1`. Without
+                            // `flex_none`, a fixed size would be only a flex
+                            // basis. An equal share of the remaining space
+                            // could turn a 200px sidebar into a 1075px column
+                            // in a 1950px split.
+                            //
+                            // A drag records every measured size in pixels.
+                            // Keep one slot flexible to absorb later growth or
+                            // a larger viewport would leave an empty strip
+                            // after the split.
                             .when_some(*size, |panel, size| {
                                 panel
                                     .size(size)
@@ -1357,13 +1314,11 @@ impl DockArea {
 
                 self.renderer
                     .split_frame(node.id(), axis, window, cx)
-                    // A split frame with no size collapses: base puts it
-                    // between a `resizable_panel` and the resizable group, and
-                    // between `center_frame` and the centre's root split, and
-                    // neither parent sizes it. `size_full` and `flex_1` are
-                    // belt and braces -- either alone passes every case I could
-                    // construct, so this does not depend on which one wins in a
-                    // given parent.
+                    // Base places this frame between a `resizable_panel` and
+                    // its group or between `center_frame` and the center's root
+                    // split. Neither parent sizes it. Use `size_full` and
+                    // `flex_1` so the frame fills either parent instead of
+                    // collapsing.
                     .size_full()
                     .flex_1()
                     .min_h(px(0.))
@@ -1378,11 +1333,8 @@ impl DockArea {
         }
     }
 
-    /// Whether anything in this container is on screen.
-    ///
-    /// Mirrors the old `StackPanel::render`, which asked each slot's
-    /// `TabPanel::visible` — "does this group hold any visible panel?" — and
-    /// hid the slot when it did not.
+    /// Returns whether this container or any of its descendants has a visible
+    /// panel.
     fn is_node_visible(&self, node: &PaneNode, cx: &App) -> bool {
         let panels = LivePanels::new(&self.panels, cx);
         match node.kind() {
@@ -1402,24 +1354,19 @@ impl DockArea {
         let pane = self.docks.get(&placement)?;
         let dock = self.dock_context(placement, &pane.dock);
 
-        // A closed left or right dock takes no space at all; a closed bottom
-        // dock keeps a strip so its tab bar stays clickable. Nothing is drawn
-        // for a dock with no extent, and the renderer is not asked for chrome
-        // nobody can see.
+        // A closed side dock takes no space. A closed bottom dock keeps a
+        // clickable tab strip. Skip rendering and the renderer hook when the
+        // dock has no extent.
         let size = dock_extent(&dock);
         if size <= px(0.) {
             return Some(div().into_any_element());
         }
 
         let content = self.render_node(pane.tree.root(), window, cx);
-        // The box is applied here rather than left to the renderer, and that is
-        // the whole point of it being here. A dock's extent along its own axis
-        // is not presentation -- it is what makes the dock a column beside the
-        // centre instead of a block in the flow below it -- and a renderer that
-        // did not know to state it produced a dock with no width, every pane
-        // inside it shrunk to its content. `render_dock` on the renderer is a
-        // chrome hook, so a renderer that draws nothing at all still gets a
-        // dock that is the right shape.
+        // The area sets the dock's extent along its own axis. Otherwise a side
+        // dock could shrink to its contents or appear below the center instead
+        // of beside it. The renderer's `render_dock` only decorates the dock,
+        // so sizing also works without decorations.
         let chrome = self.renderer.render_dock(&dock, content, window, cx);
         Some(dock_frame(&dock, size).child(chrome).into_any_element())
     }
@@ -1469,12 +1416,9 @@ impl Render for DockArea {
         renderer
             .frame(window, cx)
             .test_support()
-            // Structure, applied after the hook and not inside it. A dock area
-            // lays its left dock, centre and right dock out in a row; a frame
-            // that is not one stacks them down the window instead, which is
-            // what every renderer that is not `DockSkin` used to get, because
-            // the row lived in `DockSkin`'s override of this hook and the trait
-            // default is a bare `div`.
+            // Lay out the left dock, center, and right dock in a row after
+            // calling the hook. This keeps the default `div` and renderers
+            // other than `DockSkin` from stacking the regions vertically.
             .relative()
             .size_full()
             .overflow_hidden()
@@ -1494,10 +1438,10 @@ impl Render for DockArea {
                     .child(
                         renderer
                             .center_frame(window, cx)
-                            // Same reason as the frame above: the centre is
-                            // whatever the side docks leave, in a column with
-                            // the bottom dock. Without this it is neither, and
-                            // shrinks to its content.
+                            // Fill the space between the side docks and stack
+                            // the center above the bottom dock. Without these
+                            // constraints, the center would shrink to its
+                            // contents.
                             .flex()
                             .flex_1()
                             .flex_col()
@@ -1542,10 +1486,10 @@ impl ContainerPlan {
 
 /// Re-express slot sizes as shares of `container`, keeping their proportions.
 ///
-/// Returns them unchanged unless every slot is constrained and both the
-/// container and the recorded total are usable: an unconstrained slot is laid
-/// out by flex and takes the leftover, so scaling only the constrained ones
-/// would move a divider nothing asked to move.
+/// Scale only when every slot is constrained and both the container size and
+/// recorded total are usable. Otherwise return the sizes unchanged. An
+/// unconstrained slot takes the remaining space, so scaling only its neighbors
+/// would move a divider unnecessarily.
 fn scale_sizes_to(container: Pixels, sizes: &[Option<Pixels>]) -> Vec<Option<Pixels>> {
     let total: f32 = sizes.iter().flatten().map(|size| size.as_f32()).sum();
     if container <= px(0.) || total <= 0. || sizes.iter().any(Option::is_none) {
@@ -1562,12 +1506,10 @@ fn scale_sizes_to(container: Pixels, sizes: &[Option<Pixels>]) -> Vec<Option<Pix
 /// Bring one split's `ResizableState` panel list from `previous` to `next`,
 /// inserting and removing at the exact index rather than at the tail.
 ///
-/// `ResizableState` treats the size handed to `insert_panel` as an initial
-/// value only; from then on `panels[ix].size` is authoritative. So an
-/// append-and-truncate sync leaves every survivor of a non-tail removal
-/// wearing the width of whoever used to sit at its index — which is the most
-/// ordinary edit in the dock, a drag that empties a group, and it is carried
-/// into the save file by `resolve_sizes`.
+/// `insert_panel` sets the initial size. After that `ResizableState` uses
+/// `panels[ix].size`. Appending or truncating alone can't handle a drag that
+/// empties a group in the middle. The surviving slots would inherit the
+/// previous occupants' widths and `resolve_sizes` would save those widths.
 fn sync_split_panels(
     state: &mut ResizableState,
     previous: &[NodeId],
@@ -1592,10 +1534,8 @@ fn sync_split_panels(
             continue;
         }
         let at = ix.min(state.sizes().len());
-        // Passed through as-is. The tree already decided this slot's share
-        // when the panel was inserted — a drop halves the neighbour it landed
-        // beside — so there is nothing to compute here, and nothing that
-        // depends on a container this state may not have measured yet.
+        // Use the share the tree chose on insertion. A drop halves the
+        // neighboring slot, so this step needs no container measurement.
         state.insert_panel(sizes.get(ix).copied().flatten(), Some(at), cx);
         current.insert(at.min(current.len()), *node);
     }
@@ -1692,10 +1632,9 @@ impl PanelBuilder for RegistryPanelBuilder<'_, '_, '_> {
 
 /// Stands in for a panel this build cannot construct.
 ///
-/// It draws nothing — an "unknown panel" message is presentation and belongs
-/// above this seam — but it keeps the original [`PanelState`] and hands it
-/// back from [`Panel::dump`], so a layout written by a newer build survives a
-/// load and save here instead of losing the panel.
+/// This placeholder draws nothing. The skin can supply an unknown-panel
+/// message. Keeping the original [`PanelState`] and returning it from
+/// [`Panel::dump`] preserves panels from newer builds across a load and save.
 struct PlaceholderPanel {
     state: PanelState,
     focus_handle: FocusHandle,
@@ -1755,8 +1694,8 @@ impl DockContext {
         self.placement
     }
 
-    /// The dock's extent along its own axis: width for left/right, height for
-    /// bottom.
+    /// Returns the width of a left or right dock or the height of a bottom
+    /// dock.
     pub fn size(&self) -> Pixels {
         self.size
     }
@@ -1786,9 +1725,9 @@ impl DockContext {
     }
 }
 
-/// A closed bottom dock keeps this much, so its tab bar stays clickable. A
-/// closed side dock keeps nothing: there is no tab bar left to click at zero
-/// width, and reopening it is the application's to offer.
+/// The height a closed bottom dock retains to keep its tab bar clickable.
+/// Closed side docks have zero width and no clickable tab bar. The application
+/// must provide a way to reopen them.
 pub const CLOSED_BOTTOM_STRIP: Pixels = px(29.);
 
 /// How much room a dock asks for along its own axis.
@@ -1800,8 +1739,8 @@ pub fn dock_extent(dock: &DockContext) -> Pixels {
     }
 }
 
-/// The box a dock occupies: its extent along its own axis, full across, and
-/// held at that size rather than stretched by the row it sits in.
+/// Builds the dock's box at a fixed size along its own axis and full size
+/// across it. The enclosing row can't stretch it.
 ///
 /// Structural, not decorative, which is why it is built here and not in a
 /// renderer. See [`DockArea::render_dock`].
@@ -1821,34 +1760,30 @@ pub fn dock_frame(dock: &DockContext, size: Pixels) -> Div {
 
 /// Appearance for the dock area. Base draws none of it.
 ///
-/// The frame hooks return the element itself rather than wrapping one, for the
-/// same reason [`TabGroupRenderer`]'s do: base tracks focus and records the
-/// area bounds on the very element the skin styles.
+/// Like the hooks on [`TabGroupRenderer`], the frame hooks return the styled
+/// element itself. Base tracks focus and records area bounds on that element
+/// rather than on a wrapper.
 ///
-/// There is no separate `render_resize_handle` hook. A handle needs to be
-/// positioned against the dock it resizes, and positioning is the skin's; the
-/// skin draws it inside [`Self::render_dock`] and drives it through
-/// [`DockContext::resize_to`].
+/// Position the resize handle relative to its dock. The skin controls
+/// positioning, so it draws the handle in [`Self::render_dock`] and calls
+/// [`DockContext::resize_to`] to resize. There's no separate
+/// `render_resize_handle` hook.
 #[allow(unused_variables)]
 pub trait DockAreaRenderer: 'static {
-    /// The area's outer frame, which base records its bounds on.
-    /// Appearance only. The area is laid out as a row around whatever this
-    /// returns, because that is what makes a dock a column beside the centre
-    /// rather than a block above it, and a renderer cannot be expected to know
-    /// it had a row to declare.
+    /// The area's outer frame. Base records its bounds here and lays out the
+    /// area as a row around the result, keeping side docks beside the center.
+    /// This hook controls appearance only.
     fn frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         div().id("dock-area")
     }
 
     /// One split container's frame, around base's resizable group.
     ///
-    /// This one really is a wrapper, unlike the other frame hooks, and
-    /// deliberately: base attaches nothing to it, so there is no hit area to
-    /// separate from the painted area. It exists because the old `StackPanel`
-    /// carried real appearance here — a background and an overflow clip — and
-    /// without it a skin could style a dock and a tab group but nothing in
-    /// between. `Stateful<Div>` rather than a plain one so the skin keeps a
-    /// role, a tooltip, and scroll tracking.
+    /// This wrapper lets a skin add a background and clip overflow between a
+    /// dock and its tab groups. Base attaches nothing to the wrapper, so
+    /// there's no separate hit area to align with the painted area. A
+    /// `Stateful<Div>` lets the skin set a role, add a tooltip, and track
+    /// scrolling.
     fn split_frame(
         &self,
         node: NodeId,
@@ -1859,9 +1794,9 @@ pub trait DockAreaRenderer: 'static {
         div().id(("dock-split-frame", node.as_u64()))
     }
 
-    /// The column holding the center region and the bottom dock.
-    /// Appearance only; see [`DockAreaRenderer::frame`]. The centre fills what
-    /// the side docks leave and stacks with the bottom dock either way.
+    /// Style the column containing the center and bottom dock. As with
+    /// [`DockAreaRenderer::frame`], the hook changes only appearance. The
+    /// column always fills the space between the side docks.
     fn center_frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         div().id("dock-area-center")
     }
@@ -1869,7 +1804,7 @@ pub trait DockAreaRenderer: 'static {
     /// The painted part of the divider between two slots of a split.
     ///
     /// `None` keeps base's own one-pixel line, so a skin that has no opinion
-    /// about dividers implements nothing. The hit area, the cursor and the
+    /// about dividers implements nothing. The hit area, the cursor, and the
     /// drag itself stay with base either way — this hook supplies appearance
     /// only, and is told the axis and whether the divider is being dragged.
     fn render_split_handle(
@@ -1881,14 +1816,13 @@ pub trait DockAreaRenderer: 'static {
         None
     }
 
-    /// One dock's chrome around its content: the title strip, the collapse
-    /// affordance, and the resize handle.
+    /// Draw the title strip, collapse control, and resize handle around a
+    /// dock's contents.
     ///
-    /// Chrome only. The dock's own box -- its extent along its own axis, and
-    /// the `flex_none` that holds it there -- is applied by
-    /// [`DockArea::render_dock`] around whatever this returns, so a renderer
-    /// cannot misplace a dock by not knowing to size it, and the default here
-    /// can be what it is: the content, undecorated.
+    /// [`DockArea::render_dock`] sets the extent along the dock's axis and
+    /// applies `flex_none` around the result. The renderer can't misplace the
+    /// dock by omitting those constraints. The default returns the contents
+    /// without decoration.
     fn render_dock(
         &self,
         dock: &DockContext,
@@ -1903,16 +1837,14 @@ pub trait DockAreaRenderer: 'static {
     /// `panel_name` no [`PanelRegistry`] builder answers to. `None` takes
     /// base's own placeholder, which draws nothing.
     ///
-    /// The hook exists because a placeholder cannot be wrapped after the
-    /// fact: presentation reaches base only through the handle a panel is
-    /// registered behind, so whoever creates the panel decides what it can
-    /// draw. An "unknown panel" message is presentation, so the skin creates
-    /// that panel or does without one.
+    /// A panel's registered handle determines what it can draw. The skin can't
+    /// wrap a placeholder later, so it creates the panel here if it wants to
+    /// show an unknown-panel message.
     ///
-    /// A placeholder is what gets written back out on the next save, so one
-    /// supplied here should answer [`Panel::dump`] with `state` unchanged —
-    /// otherwise saving after a load erases the panel it stood in for. Base's
-    /// own placeholder does; nothing here can enforce it of a skin's.
+    /// On the next save, [`Panel::dump`] on the placeholder should return
+    /// `state` unchanged. Otherwise saving after a load erases the original
+    /// panel. Base's placeholder preserves the state but can't enforce that
+    /// behavior on a skin.
     fn build_placeholder(
         &self,
         state: &PanelState,
@@ -1925,7 +1857,7 @@ pub trait DockAreaRenderer: 'static {
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer>;
 }
 
-/// The renderer an area starts with: the layout and nothing else.
+/// Default renderer for layout without decoration.
 struct BareDockArea;
 
 impl DockAreaRenderer for BareDockArea {
@@ -1938,10 +1870,9 @@ impl DockAreaRenderer for BareDockArea {
 impl DockArea {
     /// Every cached container, as `(node, entity)`.
     ///
-    /// Entity ids, not just node ids: node ids alone would compare equal even
-    /// if every container entity had been torn down and rebuilt under the same
-    /// key, which is exactly the failure the reconciliation contract exists to
-    /// prevent.
+    /// Compare entity IDs as well as node IDs. Rebuilding every container under
+    /// the same key would preserve node IDs while losing the entities that
+    /// reconciliation should keep.
     pub(crate) fn container_entity_ids(&self) -> Vec<(NodeId, gpui::EntityId)> {
         let mut ids: Vec<(NodeId, gpui::EntityId)> = self
             .groups
@@ -2407,12 +2338,10 @@ mod tests {
         );
     }
 
-    /// The tree only hears about slot sizes a drag finished on: the `Resized`
-    /// subscription fires from `done_resizing`, while every window resize
-    /// rescales `ResizableState::sizes()` silently. So `dump` reads the
-    /// measurement for a split it has on screen, and this pins that it does —
-    /// preferring the tree here would persist the described `300.0` after a
-    /// layout pass has already rescaled that slot to fit the window.
+    /// `done_resizing` emits `Resized` when a drag ends. Window resizes adjust
+    /// `ResizableState::sizes()` silently, so `dump` must read the live
+    /// measurement. Using the tree would save the original `300.0` even after
+    /// the layout scaled it to a different window.
     #[gpui::test]
     fn a_dumped_split_writes_the_sizes_it_is_actually_drawn_at(cx: &mut TestAppContext) {
         let (area, cx) = setup(cx);
@@ -2577,9 +2506,8 @@ mod tests {
         );
     }
 
-    /// The other drop geometry: a placement whose axis differs from the
-    /// parent's wraps the target in a fresh split, so the sizes are decided
-    /// by a `ResizableState` that has never been measured.
+    /// Dropping along a different axis from the parent wraps the target in a
+    /// new split. Its `ResizableState` has no measurements yet.
     #[gpui::test]
     fn a_panel_dropped_across_the_axis_still_takes_half(cx: &mut TestAppContext) {
         let log = Log::default();
@@ -2682,9 +2610,9 @@ mod tests {
         );
     }
 
-    /// A dock's root is usually a bare tab group, so a drop beside it takes
-    /// the "wrap the target in a new split" path rather than the "insert into
-    /// the existing split" one — and that split has never been measured.
+    /// A dock usually has a bare tab group at its root. Dropping beside it
+    /// creates a split instead of extending one, so the split has no
+    /// measurements.
     #[gpui::test]
     fn a_panel_dropped_beside_a_dock_takes_half(cx: &mut TestAppContext) {
         for placement in [DockPlacement::Bottom, DockPlacement::Left] {
@@ -2755,10 +2683,9 @@ mod tests {
 
     /// A slot given an explicit size keeps it on the frame after the first.
     ///
-    /// The layout is laid out once with a flexible sibling, and the flexible
-    /// slot's placeholder measurement used to drag the fixed one with it when
-    /// the container was first measured — the layout visibly jumped once,
-    /// then settled.
+    /// On first layout with a flexible sibling, the placeholder measurement for
+    /// that sibling mustn't shift the fixed slot. Otherwise the layout jumps
+    /// once before settling.
     #[gpui::test]
     fn an_explicit_slot_size_survives_the_first_layout_pass(cx: &mut TestAppContext) {
         let (area, cx) = setup(cx);
@@ -2844,12 +2771,10 @@ mod tests {
         }
     }
 
-    /// Switching a tab edits one group, yet `commit` reconciles every
-    /// container. Reconciling a split the edit did not touch re-adopted the
-    /// tree's `None` for its flexible slot, un-pinning the size the first
-    /// layout pass had measured for it, so the split re-flexed from scratch
-    /// and its sized neighbour shrank. This is the dock example's left column
-    /// getting shorter on every tab click in the bottom dock.
+    /// Switching tabs in the bottom dock must leave the left column alone.
+    /// `commit` reconciles every container even when only one group changes.
+    /// Applying `None` again to an untouched flexible slot would discard its
+    /// measurement and shrink its neighbor on every click.
     #[gpui::test]
     fn switching_a_tab_leaves_an_untouched_split_where_it_was_drawn(cx: &mut TestAppContext) {
         let (area, cx) = setup(cx);
@@ -2917,10 +2842,9 @@ mod tests {
         );
     }
 
-    /// The other way a reconcile could move an untouched split: its file holds
-    /// pixels measured in some other window, the first layout pass rescaled
-    /// the state to the container it actually has, and handing the file's
-    /// pixels back on a tab change slides the divider to a third position.
+    /// A different window size can force the first layout pass to rescale the
+    /// saved pixels. Reapplying the saved values on a tab switch would move an
+    /// unrelated divider again.
     #[gpui::test]
     fn switching_a_tab_keeps_a_restored_split_at_its_rescaled_share(cx: &mut TestAppContext) {
         let (area, cx) = setup(cx);
@@ -2969,16 +2893,14 @@ mod tests {
         );
     }
 
-    /// The headline claim of the whole extraction, in one place: a layout
-    /// written by the shipped dock loads into the tree world, draws, and saves
-    /// back to a state the next load reproduces exactly.
+    /// Load a layout from the previous dock implementation, render it, and save
+    /// it. The next load must reproduce the saved state exactly.
     ///
-    /// The fixture is a real user's file — a two-group center plus all three
-    /// docks — and its panels are not registered here, so every leaf takes the
-    /// placeholder path that carries the original `PanelState` forward. That
-    /// is the load-bearing half: a build that dropped an unknown panel would
-    /// still reach a fixpoint, so the region assertions below check the
-    /// content is *there* before the fixpoint says it is stable.
+    /// The saved layout has two center groups and all three docks. Every panel
+    /// is unregistered here, so each leaf needs a placeholder that preserves
+    /// its `PanelState`. Check the contents before checking stability. A layout
+    /// that had lost its unknown panels could also stay unchanged on a second
+    /// load.
     #[gpui::test]
     fn the_shipped_fixture_survives_a_load_dump_load_round_trip(cx: &mut TestAppContext) {
         let (area, cx) = setup(cx);
@@ -3053,11 +2975,10 @@ mod tests {
         // Node ids are globally allocated, so the center and the dock never
         // claim the same entity-cache slot.
         //
-        // Comparing the two *roots* would not pin this: under a per-tree
-        // counter the center's root is minted after its tab group and the
-        // dock's is not, so the roots differ anyway. The collision is between
-        // the two trees' tab-group nodes, and the property the cache actually
-        // depends on is that no id is shared at all.
+        // Compare all IDs across the two trees because the cache requires
+        // disjoint sets. With per-tree counters the center root gets its ID
+        // after its tab group but the dock root doesn't. The roots would still
+        // differ even if the tab groups shared an ID.
         let center_ids = cx.read(|cx| {
             area.read(cx)
                 .layout(DockPlacement::Center)
@@ -3466,8 +3387,7 @@ mod tests {
 
     #[gpui::test]
     fn an_all_hidden_container_reports_itself_invisible(cx: &mut TestAppContext) {
-        // What the old `StackPanel::render` asked of each slot before hiding
-        // it. `render_node` feeds this straight to `resizable_panel().visible`.
+        // `render_node` passes this result to `resizable_panel().visible`.
         let (area, cx) = setup(cx);
         let beta = cx.update(|window, cx| {
             let alpha = TestPanel::new("Alpha", cx);
@@ -3759,11 +3679,10 @@ mod tests {
         assert_eq!(drain_active(&log), []);
     }
 
-    /// The old `TabPanel::insert_panel_at` took a brand-new panel; the tree
-    /// API inserts a panel that is already in the dock, so `C` arrives from a
-    /// second group. It was a background tab there and so has been told
-    /// nothing, which is what makes the arrival a genuine activation rather
-    /// than a seeded handoff.
+    /// The tree moves a panel already in the dock, so `C` comes from another
+    /// group. As a background tab it received no activation there. Its arrival
+    /// here must trigger activation rather than carrying over an existing
+    /// active state.
     #[gpui::test]
     fn inserting_at_active_ix_swaps_notifications(cx: &mut TestAppContext) {
         let log = log_of();
@@ -3975,10 +3894,8 @@ mod tests {
 
     /// A skin that records what it was asked to draw.
     ///
-    /// The chrome is the point: a tab bar is drawn by the *group*, and it does
-    /// not run if the area renders the bare panel instead, so what lands in
-    /// this log says which of the two is on screen — a question no reading of
-    /// `is_zoomed()` can answer.
+    /// Only a group draws a tab bar. This log distinguishes a zoomed group from
+    /// a panel rendered alone even if both report `is_zoomed()`.
     struct RecordingSkin {
         tab_bars: Rc<RefCell<Vec<NodeId>>>,
     }
@@ -4033,14 +3950,9 @@ mod tests {
             .collect()
     }
 
-    /// The regression this exists for: zooming shows the *group*, tab bar and
-    /// all, not the panel inside it.
-    ///
-    /// The old dock zoomed the whole `TabPanel` — every `subscribe_panel` call
-    /// site handed it one — so the tab bar, the toolbar and the panel menu
-    /// stayed on screen, and that is where the control that zooms back out
-    /// lives. A zoom rendering the bare panel would still fill the area and
-    /// still answer `is_zoomed()`; only the tab bar tells the two apart.
+    /// Zoom must keep the group's tab bar, toolbar, and panel menu on screen so
+    /// the user can zoom back out. Rendering a bare panel would still fill the
+    /// area and report `is_zoomed()`, so check for the tab bar.
     #[gpui::test]
     fn a_zoomed_group_is_drawn_whole_rather_than_as_its_bare_panel(cx: &mut TestAppContext) {
         let log = log_of();
@@ -4125,8 +4037,7 @@ mod tests {
         );
     }
 
-    /// A group that refuses to zoom must not leave the area showing it as
-    /// zoomed: the area records a zoom only once the container agrees.
+    /// The area records a zoom only if the group accepts it.
     #[gpui::test]
     fn a_group_that_refuses_to_zoom_leaves_the_area_unzoomed(cx: &mut TestAppContext) {
         let log = log_of();

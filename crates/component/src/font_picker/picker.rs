@@ -18,21 +18,21 @@ use crate::{
     v_flex,
 };
 
-/// The text the preview shows unless [`FontPicker::preview_text`] sets
-/// another: letters, figures easy to confuse, and pairs that ligatures join.
+/// Preview text unless [`FontPicker::preview_text`] overrides it. Includes
+/// letters, easily confused digits, and pairs that form ligatures.
 const PREVIEW_TEXT: &str = "The quick brown fox jumps over the lazy dog. 0O 1lI {} => != ==";
 
 /// The width of each feature's checkbox in the features grid, so that the
 /// checkboxes line up in columns.
 const FEATURE_WIDTH: f32 = 200.;
 
-/// A font picker: a searchable list of font families, the chosen family's
-/// weights, italic, size, line height and OpenType features, and a preview
-/// line in the chosen font.
+/// A searchable list of font families with a one-line preview of the chosen
+/// font. Users can select a weight, toggle italics, and adjust the size, line
+/// height, and OpenType features.
 ///
-/// The state, [`FontPickerState`], owns the catalog and the chosen font.
-/// The picker fills its parent's width. Give it a height with `h`, or let
-/// the family list keep its own.
+/// [`FontPickerState`] owns the catalog and the selected font. The picker fills
+/// its parent's width. Set a height with `h` or let the family list determine
+/// the height.
 ///
 /// [`FontPicker::compact`] lays it out as labelled rows for a settings page,
 /// with the families in a dropdown and the features behind a disclosure.
@@ -70,11 +70,11 @@ impl FontPicker {
         self
     }
 
-    /// Lay the picker out as a column of labelled rows, with each control at
-    /// the end of its row: the families in a dropdown with a search field,
-    /// then the weight, size and line height, and the OpenType features
-    /// behind a disclosure. Suits a settings page, where the full layout's
-    /// open list of families takes too much room.
+    /// Arranges the controls in a column of labelled rows for settings pages
+    /// with limited space. Each control sits at the end of its row. A
+    /// searchable dropdown replaces the open list of families. Weight, size, and
+    /// line height follow it. Users can expand the last section to see OpenType
+    /// features.
     pub fn compact(mut self) -> Self {
         self.compact = true;
         self
@@ -95,9 +95,9 @@ impl FontPicker {
         self
     }
 
-    /// Offer the weight and italic controls. On by default. Turn it off
-    /// where the setting the picker feeds keeps only a family and a size,
-    /// such as an application's UI font, so no control does nothing.
+    /// Shows or hides the weight and italic controls. Both are visible by
+    /// default. Hide them for settings that store only the family and size,
+    /// like an application's UI font.
     pub fn show_weight(mut self, show: bool) -> Self {
         self.show_weight = show;
         self
@@ -135,7 +135,7 @@ fn field(label: SharedString, control: impl IntoElement, cx: &App) -> impl IntoE
         .child(control)
 }
 
-/// A row of the compact layout: the label at the start, the control at the end.
+/// Draw a compact row with the label at the start and the control at the end.
 fn row(label: SharedString, control: impl IntoElement) -> impl IntoElement {
     h_flex()
         .w_full()
@@ -215,8 +215,8 @@ impl FontPicker {
             })
     }
 
-    /// The features as one wrapping list, scrolling past a few rows: a font
-    /// can list dozens of character variants.
+    /// Show features in a wrapping list that scrolls after a few rows. A font
+    /// can have dozens of character variants.
     fn features_list(&self, chosen: &Chosen) -> impl IntoElement {
         // The list grows with its features up to the maximum height, then
         // scrolls, the way a dialog's body does.
@@ -290,8 +290,8 @@ impl FontPicker {
             ))
     }
 
-    /// The features behind a disclosure: a button that shows and hides them,
-    /// and how many the user changed.
+    /// Show a button that expands or hides the features and reports how many
+    /// the user changed.
     fn features_disclosure(&self, chosen: &Chosen, cx: &App) -> impl IntoElement {
         let open = chosen.features_open;
         let changed = chosen.changed_features();

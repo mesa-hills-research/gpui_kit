@@ -1,10 +1,10 @@
-//! Motions: where each one goes from the caret, and whether an operator
-//! takes the text up to it, through it or by whole lines.
+//! Motions determine the destination of the caret and whether an operator
+//! includes that character, stops before it or acts on whole lines.
 //!
-//! The word motions follow Vim's own `fwd_word`, `bck_word`, `end_word` and
-//! `bckend_word`, so the corner cases match: `w` stopping at an empty line,
-//! `dw` on a line's last word keeping the line break, `e` from the end of a
-//! word moving to the end of the next one.
+//! The word motions follow Vim's `fwd_word`, `bck_word`, `end_word`, and
+//! `bckend_word`. In particular, `w` stops at an empty line and `dw` on the
+//! last word of a line preserves the line break. At the end of a word, `e`
+//! moves to the end of the next word.
 
 use std::ops::Range;
 
@@ -149,8 +149,8 @@ pub(super) struct Env<'a> {
     pub(super) vim: &'a VimState,
     /// An operator takes the motion.
     pub(super) operator: bool,
-    /// Visual mode extends the selection with it: the caret may rest on a
-    /// line's end.
+    /// Visual mode extends the selection and lets the caret rest at the line
+    /// end.
     pub(super) visual: bool,
 }
 
@@ -159,7 +159,7 @@ impl Env<'_> {
         &self.state.text
     }
 
-    /// Normal mode: the caret stays on a character.
+    /// Keep the caret on a character in normal mode.
     fn normal(&self) -> bool {
         !self.operator && !self.visual
     }
@@ -185,9 +185,9 @@ impl Env<'_> {
 }
 
 impl Motion {
-    /// How the smooth caret glides for this motion in normal mode: `h` and `l`
-    /// move by a character, and the word motions by a word. Every other
-    /// motion moves the caret at once.
+    /// In normal mode, the smooth caret moves one character at a time for `h`
+    /// and `l` and one word at a time for word motions. All other motions move
+    /// the caret immediately.
     pub(super) fn caret_motion(self) -> Option<CaretMotion> {
         match self {
             Motion::Left | Motion::Right | Motion::WrappingLeft | Motion::WrappingRight => {
@@ -494,9 +494,8 @@ fn line_target(text: &Rope, row: usize) -> Target {
     Target::new(text::first_non_blank(text, row), MotionKind::Linewise)
 }
 
-/// After moving forward by words, the caret may rest on a line's end: back
-/// onto the line's last character, as Vim does, which makes an operator take
-/// that character.
+/// Moving forward by words can leave the caret at a line end. Back up to the
+/// last character as Vim does so an operator includes it.
 fn adjust_forward(env: &Env, from: usize, mut cursor: Cursor, kind: MotionKind) -> Target {
     let mut kind = kind;
     if cursor.offset > from && !env.visual && cursor.back_onto_line() {
@@ -583,14 +582,15 @@ pub(super) fn next_word_end(cursor: &mut Cursor, count: usize, big: bool, stop: 
             return;
         }
         if cursor.class(big) == start_class && start_class != 0 {
-            // In a word: to its end.
+            // Advance to the end of the current word.
             while cursor.class(big) == start_class {
                 if cursor.inc() == Step::Edge {
                     return;
                 }
             }
         } else if !stop || start_class == 0 {
-            // At a word's end: past the blanks to the end of the next word.
+            // At a word end, skip blanks and advance to the end of the next
+            // word.
             while cursor.class(big) == 0 {
                 if cursor.inc() == Step::Edge {
                     return;
@@ -639,7 +639,7 @@ pub(super) fn previous_word_end(cursor: &mut Cursor, count: usize, big: bool) {
     }
 }
 
-/// `f`, `F`, `t` and `T` within the caret's line. `skip_adjacent` makes a
+/// `f`, `F`, `t`, and `T` within the caret's line. `skip_adjacent` makes a
 /// repeated `t` move past a match right next to the caret.
 fn find(
     text: &Rope,
@@ -712,8 +712,8 @@ fn find(
     }
 }
 
-/// `%` without a count: the bracket at or after the caret on its line, and
-/// the one that matches it.
+/// Without a count, `%` finds the bracket at or after the caret on the same
+/// line and its matching bracket.
 pub(super) fn match_bracket(text: &Rope, from: usize) -> Option<usize> {
     let row = text::row(text, from);
     let end = text::line_end(text, row);

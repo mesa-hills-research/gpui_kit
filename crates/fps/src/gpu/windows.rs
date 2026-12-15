@@ -13,11 +13,10 @@ use windows::{
     core::w,
 };
 
-/// Every engine of every adapter, for every process; this process' instances
-/// are picked out of the result. PDH has no way to ask for one process' engines
-/// up front, since the instance name is not known until it is enumerated. The
-/// counter is registered under its English name so it resolves on a localized
-/// Windows too.
+/// Queries all engines on every adapter, then selects the instances for this
+/// process. PDH requires an instance name to query a particular process, but we
+/// only learn the names during enumeration. Registering the counter by its
+/// English name works even on localized versions of Windows.
 const COUNTER_PATH: windows::core::PCWSTR = w!("\\GPU Engine(*)\\Utilization Percentage");
 
 /// PDH's own success code, which is `ERROR_SUCCESS` rather than a PDH status.
@@ -64,19 +63,18 @@ impl Probe {
             return None;
         }
 
-        // Utilization is a rate, so it is the difference between two
-        // collections. This one is the baseline the first sample subtracts
-        // from; without it that sample would read zero.
+        // Utilization depends on the change between two collections. Read the
+        // baseline now so the first sample won't show zero.
         //
         // SAFETY: the query is live.
         unsafe { PdhCollectQueryData(probe.query) };
         Some(probe)
     }
 
-    /// The busiest engine *type* this process is using, not the sum over all of
-    /// them: 3D, Copy and Video Decode run concurrently, so adding them up can
-    /// pass 100% while the adapter still has headroom. Within one type this
-    /// process' engines are summed, since it can be on several at once.
+    /// Reports the busiest engine *type* for this process. We sum usage within
+    /// each type because a process may use several engines of that type at
+    /// once. Adding up different types could give more than 100% even with
+    /// capacity to spare, since 3D, Copy, and Video Decode run in parallel.
     pub(super) fn sample(&mut self) -> Option<f32> {
         // SAFETY: the query is live until `Drop`.
         if unsafe { PdhCollectQueryData(self.query) } != PDH_SUCCESS {
@@ -94,8 +92,8 @@ impl Probe {
             *busy.entry(engine.to_owned()).or_default() += utilization;
         }
 
-        // Zero rather than nothing once the process has engines at all: it is
-        // idle, not unmeasurable. Nothing means the adapter reported none.
+        // Zero means the process has engines but they're idle. An absent
+        // reading means the adapter reported none.
         busy.into_values().reduce(f64::max).map(|busy| busy as f32)
     }
 

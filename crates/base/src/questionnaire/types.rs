@@ -632,9 +632,9 @@ pub enum QuestionnaireEvent {
 
 /// Why an item currently fails validation.
 ///
-/// `Required` and `Unanswered` carry no text: base does not own product copy,
-/// so the presentation layer supplies the localized sentence. `Message` is the
-/// text a validator or the host already wrote.
+/// The presentation layer supplies localized text for `Required` and
+/// `Unanswered`, so neither carries a message. `Message` contains text from the
+/// validator or host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum QuestionnaireValidationError {

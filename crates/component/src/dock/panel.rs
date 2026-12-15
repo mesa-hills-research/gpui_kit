@@ -1,20 +1,19 @@
-//! The presentation half of a dockable panel, and the concrete handle that
-//! carries it back across the renderer seam.
+//! Defines how a dockable panel looks and how the renderer gets its
+//! presentation handle.
 //!
-//! `gpui-base` owns panel *behavior*: [`gpui_base::dock::Panel`] and its
-//! object-safe mirror answer for the name, the id, closability, visibility,
-//! and the activation callbacks. Everything a tab bar actually draws — the
-//! title, the tab name, the toolbar, the ellipsis menu — is presentation and
-//! lives here.
+//! [`gpui_base::dock::Panel`] and its object-safe counterpart define how a
+//! panel behaves. They provide its name and ID, determine whether it's visible
+//! or can close, and handle activation. This module defines what the tab bar
+//! draws. That includes the title, tab name, toolbar, and ellipsis menu.
 //!
-//! A sub-trait alone cannot join the two. Base hands a skin
-//! `Arc<dyn gpui_base::dock::PanelView>`; `Arc<dyn PanelView>` coerces *to*
-//! that, and Rust has no coercion back, so a renderer holding base's handle
-//! can never reach a presentation method through it. What does work is a
-//! *concrete* type: [`PanelHandle`] wraps `Arc<dyn PanelView>` and implements
-//! base's trait by delegation, so base holds a `PanelHandle` and the skin
-//! recovers it with [`PanelHandle::of`], which downcasts to a single known
-//! type.
+//! The skin receives an `Arc<dyn gpui_base::dock::PanelView>`. Rust can coerce
+//! an `Arc<dyn PanelView>` to that type but cannot reverse the coercion. A
+//! subtrait alone therefore gives the renderer no way to call the presentation
+//! methods.
+//!
+//! [`PanelHandle`] wraps `Arc<dyn PanelView>` and delegates calls to the base
+//! trait. `gpui_base` holds a `PanelHandle`, so the skin can use
+//! [`PanelHandle::of`] to downcast to that concrete type.
 
 use std::{any::Any, sync::Arc};
 
@@ -29,7 +28,7 @@ use crate::{button::Button, menu::PopupMenu};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelStyle {
-    /// Display the TabBar when there are multiple tabs, otherwise display the simple title.
+    /// Show the tab bar for multiple tabs and a simple title otherwise.
     #[default]
     Auto,
     /// Always display the tab bar.
@@ -62,33 +61,33 @@ impl PanelControl {
     }
 }
 
-/// What a panel draws, on top of the behavior [`gpui_base::dock::Panel`]
-/// defines.
+/// Defines how to draw a panel with the behavior specified by
+/// [`gpui_base::dock::Panel`].
 ///
-/// Everything here has a default, so a panel that only implements base's trait
-/// plus this one gets an unnamed title and no chrome.
+/// All methods have defaults. A panel that implements both traits without
+/// overriding these methods gets an unnamed title and no chrome.
 #[allow(unused_variables)]
 pub trait Panel: gpui_base::dock::Panel {
-    /// The short name shown when a tab bar has no room for the full title.
+    /// Return a short name for use when the full title won't fit in the tab
+    /// bar.
     ///
-    /// Used by an already-collapsed tab group, where only the strip of tabs is
-    /// on screen.
+    /// A collapsed group uses this name because only the tab strip is visible.
     fn tab_name(&self, cx: &App) -> Option<SharedString> {
         None
     }
 
-    /// The panel's title, as an element rather than a string so a panel can
-    /// draw an icon, a badge, or a styled fragment in the tab.
+    /// Return the title as an element so the tab can show an icon, a badge, or
+    /// styled text.
     fn title(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         t!("Dock.Unnamed")
     }
 
-    /// Colors for the title, for a panel that wants its tab to stand out.
+    /// Return custom title colors to make the tab stand out.
     fn title_style(&self, cx: &App) -> Option<TitleStyle> {
         None
     }
 
-    /// An element pinned to the trailing end of the title bar.
+    /// Return an element to pin to the trailing end of the title bar.
     fn title_suffix(
         &mut self,
         window: &mut Window,
@@ -97,7 +96,7 @@ pub trait Panel: gpui_base::dock::Panel {
         None::<gpui::Div>
     }
 
-    /// Buttons for the title bar's toolbar.
+    /// Return the buttons for the title bar's toolbar.
     fn toolbar_buttons(
         &mut self,
         window: &mut Window,
@@ -106,7 +105,7 @@ pub trait Panel: gpui_base::dock::Panel {
         None
     }
 
-    /// Entries the panel adds to the title bar's ellipsis menu.
+    /// Add entries to the title bar's ellipsis menu.
     fn dropdown_menu(
         &mut self,
         menu: PopupMenu,
@@ -116,40 +115,37 @@ pub trait Panel: gpui_base::dock::Panel {
         menu
     }
 
-    /// Where the zoom affordance appears, or `None` for nowhere.
+    /// Choose where to show the zoom control or return `None` to hide it.
     ///
-    /// `None` withholds the whole affordance, not just the button: the
-    /// [`ToggleZoom`](super::ToggleZoom) action refuses to zoom a panel that
-    /// offers no control, so either answer alone is enough to mean "never
-    /// zoom". Zooming *out* is never refused — a panel that stops offering
-    /// the control while zoomed would otherwise strand the user with no way
-    /// back.
+    /// Returning `None` also prevents the [`ToggleZoom`](super::ToggleZoom)
+    /// action from zooming in. Users can always zoom out, even if the panel
+    /// hides its zoom control while zoomed in.
     ///
-    /// [`gpui_base::dock::Panel::zoomable`] is the other half: it decides
-    /// whether zooming happens at all, and base refuses a zoom that fails it
-    /// however the zoom was asked for.
+    /// [`gpui_base::dock::Panel::zoomable`] applies to every request to zoom
+    /// in. If it returns `false`, `gpui_base` refuses the request regardless of
+    /// how it was made.
     fn zoom_control(&self, cx: &App) -> Option<PanelControl> {
         Some(PanelControl::Menu)
     }
 
-    /// Whether the tab group pads the panel's content when it draws it inside
-    /// a tab bar.
+    /// Return whether the group adds padding to the panel content inside a tab
+    /// bar.
     fn inner_padding(&self, cx: &App) -> bool {
         true
     }
 
-    /// Whether the tab group draws a title bar above this panel when it is
-    /// the only panel in its group.
+    /// Return whether to draw a title bar when this panel is the only one in
+    /// its group.
     ///
-    /// `false` for a panel that carries its own chrome. A group holding
-    /// several panels still draws its tabs, so every panel stays reachable.
+    /// Return `false` if the panel draws its own chrome. Groups with several
+    /// panels still show tabs so users can reach every panel.
     fn title_bar(&self, cx: &App) -> bool {
         true
     }
 }
 
-/// Object-safe counterpart of [`Panel`], and the presentation half of the
-/// handle a skin holds.
+/// The object-safe counterpart of [`Panel`]. The skin uses it to draw the
+/// panel.
 pub trait PanelView: gpui_base::dock::PanelView {
     fn tab_name(&self, cx: &App) -> Option<SharedString>;
     fn title(&self, window: &mut Window, cx: &mut App) -> AnyElement;
@@ -203,14 +199,12 @@ impl<T: Panel> PanelView for Entity<T> {
     }
 }
 
-/// The panel handle `gpui-base` holds on this crate's behalf.
+/// The panel handle that `gpui_base` stores for this crate.
 ///
-/// Concrete on purpose. Base stores it as
-/// `Arc<dyn gpui_base::dock::PanelView>`, and every renderer hook — the tab
-/// bar most of all — gets it back with [`Self::of`], which is an `Any`
-/// downcast to this one type. That is the only recovery Rust offers: the
-/// sub-trait object `Arc<dyn PanelView>` cannot be reconstructed from base's
-/// handle, but a concrete wrapper around it can be.
+/// `gpui_base` stores the handle as an `Arc<dyn gpui_base::dock::PanelView>`.
+/// Renderer hooks, especially the tab bar, use [`Self::of`] to downcast it
+/// through `Any`. Rust cannot recover the subtrait object `Arc<dyn PanelView>`
+/// directly, so the downcast targets its concrete wrapper.
 #[derive(Clone)]
 pub struct PanelHandle(Arc<dyn PanelView>);
 
@@ -224,30 +218,28 @@ impl PanelHandle {
         Self(panel)
     }
 
-    /// Recover the handle behind one of base's, or `None` when base is
-    /// holding a panel this crate did not wrap — a bare `Entity<P>` handed
-    /// straight to [`gpui_base::dock::DockLayout::panel`], say. A skin must
-    /// draw something for that case; base's own
-    /// [`gpui_base::dock::PanelView::panel_name`] is the fallback with no
-    /// obligations on the panel author.
+    /// Recover the handle or return `None` if this crate didn't wrap the panel.
+    /// For example, `gpui_base` can hold a bare `Entity<P>` passed to
+    /// [`gpui_base::dock::DockLayout::panel`]. A skin still needs to draw
+    /// something in this case. Use [`gpui_base::dock::PanelView::panel_name`]
+    /// as a fallback that requires no extra work from the panel author.
     pub fn of(panel: &Arc<dyn gpui_base::dock::PanelView>) -> Option<&Self> {
         panel.as_any().downcast_ref::<Self>()
     }
 
-    /// The presentation handle, cloned out.
+    /// Clone the presentation handle.
     ///
-    /// Owned rather than borrowed because the title bar's ellipsis menu is
-    /// built inside a `'static` callback: the menu closure outlives the
-    /// `render_tab_bar` call that created it, so it cannot borrow from the
-    /// render context it was made in.
+    /// The title bar builds its ellipsis menu in a `'static` callback. The
+    /// closure outlives the call to `render_tab_bar` that created it, so it
+    /// needs an owned handle rather than a borrow from the render context.
     pub fn panel(&self) -> Arc<dyn PanelView> {
         self.0.clone()
     }
 }
 
-/// So a recovered handle answers the presentation trait directly:
-/// `PanelHandle::of(panel)?.title(window, cx)`. Only [`Self::panel`] hands out
-/// an owned clone, which is what a `'static` callback needs.
+/// Call presentation methods directly on a recovered handle, for example
+/// `PanelHandle::of(panel)?.title(window, cx)`. Use [`Self::panel`] for the
+/// owned clone required by a `'static` callback.
 impl std::ops::Deref for PanelHandle {
     type Target = dyn PanelView;
 
@@ -310,18 +302,21 @@ impl gpui_base::dock::PanelView for PanelHandle {
     }
 }
 
-/// Wrap `panel` so base carries its presentation across the renderer seam.
+/// Wrap `panel` so the renderer can recover its presentation handle from
+/// `gpui_base`.
 ///
-/// This is what every entry point into the dock wants:
-/// `DockLayout::tabs().panel_view(panel_handle(story), cx)`,
-/// `DockArea::add_panel_view(panel_handle(story), ..)`, and the closure a
-/// [`register_panel`](gpui_base::dock::register_panel) builder returns.
+/// Use the wrapped handle anywhere you pass a panel to the dock:
 ///
-/// Base's own `DockLayout::panel` and `DockArea::add_panel` also accept a
-/// panel — a `gpui_component::dock::Panel` is a
-/// `gpui_base::dock::Panel` — but they store the bare entity, and a skin
-/// cannot recover presentation from one. Such a panel still docks, drags and
-/// persists; it just draws its `panel_name` where its title would be.
+/// - `DockLayout::tabs().panel_view(panel_handle(story), cx)`
+/// - `DockArea::add_panel_view(panel_handle(story), ..)`
+/// - The closure returned by a
+///   [`register_panel`](gpui_base::dock::register_panel) builder.
+///
+/// `gpui_component::dock::Panel` extends `gpui_base::dock::Panel`, so
+/// `DockLayout::panel` and `DockArea::add_panel` also accept the panel. But
+/// they store the bare entity and the skin can't recover its presentation
+/// handle. The panel still supports docking, dragging, and persistence. The skin
+/// shows `panel_name` in place of the title.
 pub fn panel_handle<P: Panel>(panel: Entity<P>) -> Arc<dyn gpui_base::dock::PanelView> {
     Arc::new(PanelHandle::new(panel))
 }
@@ -381,21 +376,21 @@ mod tests {
         }
     }
 
-    /// A read the skin took later, out of a handle it kept.
+    /// A deferred read from a handle the skin saved.
     type DeferredRead = Box<dyn Fn(&mut Window, &mut App) -> Option<SharedString>>;
 
     #[derive(Default)]
     struct Recovered {
-        /// What the tab bar read off each panel while it drew, or `None` for a
-        /// panel it could not recover.
+        /// The tab name read while drawing each panel, or `None` if the tab bar
+        /// couldn't recover the handle.
         tab_names: Vec<Option<SharedString>>,
-        /// A read the tab bar deferred, the way an ellipsis menu defers
-        /// building its items.
+        /// A deferred read like the one an ellipsis menu makes when building
+        /// its items.
         deferred: Option<DeferredRead>,
     }
 
-    /// The skin: a tab bar that recovers this crate's handle out of base's and
-    /// reads presentation off it.
+    /// A tab bar that recovers this crate's panel handle from a base handle to
+    /// read the panel's presentation settings.
     struct Skin {
         recovered: Rc<RefCell<Recovered>>,
     }
@@ -416,14 +411,12 @@ mod tests {
                 };
                 recovered.tab_names.push(handle.tab_name(cx));
 
-                // `title` takes the window and a mutable app while `group` is
-                // still borrowed, which is the shape every tab in a real tab
-                // bar is built from.
+                // Build each title the way a tab bar does. Pass a window and a
+                // mutable app while `group` is still borrowed.
                 tabs.push(handle.title(window, cx));
 
-                // And the shape an ellipsis menu needs: an owned handle,
-                // called back with a window and an app long after this borrow
-                // of `group` is gone.
+                // An ellipsis menu needs an owned handle so its callback can
+                // use a window and app after the borrow of `group` ends.
                 let panel = handle.panel();
                 recovered.deferred = Some(Box::new(move |window, cx| {
                     let _ = panel.title(window, cx);
@@ -447,13 +440,12 @@ mod tests {
         }
     }
 
-    /// The seam this module exists for: a panel wrapped in a [`PanelHandle`],
-    /// installed through base's `DockLayout`, comes back to the skin's tab bar
-    /// as a handle it can read presentation off.
+    /// Tests installing a [`PanelHandle`] through `DockLayout` and recovering
+    /// it in the skin's tab bar to read the panel's presentation settings.
     ///
-    /// Nothing in `TabGroupContext` is typed to this crate — the renderer
-    /// holds `Arc<dyn gpui_base::dock::PanelView>` — so if the `Any` downcast
-    /// stopped working the recorded name would be `None` and this fails.
+    /// The renderer gets an `Arc<dyn gpui_base::dock::PanelView>` from
+    /// `TabGroupContext`. If the `Any` downcast fails, the recorded name is
+    /// `None`.
     #[gpui::test]
     fn the_tab_bar_recovers_presentation_from_a_base_panel_handle(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -483,17 +475,17 @@ mod tests {
             "the skin read its own panel trait off base's handle"
         );
 
-        // And the handle it kept still answers once the frame that recovered
-        // it is over, which is what an ellipsis menu's callback needs.
+        // An ellipsis menu's callback must still be able to use the recovered
+        // handle after the frame ends.
         let deferred = recovered.borrow_mut().deferred.take().expect("kept");
         let later = cx.update(|window, cx| deferred(window, cx));
         assert_eq!(later, Some(SharedString::from("Probe Tab")));
     }
 
-    /// A panel rebuilt from persisted state is recoverable too. This needs no
-    /// new entry point: [`gpui_base::dock::register_panel`] already takes a
-    /// builder returning `Arc<dyn gpui_base::dock::PanelView>`, so the skin's
-    /// builder returns a [`PanelHandle`] and base stores that handle as-is.
+    /// Tests recovering a panel from persisted state.
+    /// [`gpui_base::dock::register_panel`] accepts a builder that returns
+    /// `Arc<dyn gpui_base::dock::PanelView>`. The skin's builder returns a
+    /// [`PanelHandle`] and the base crate stores it unchanged.
     #[gpui::test]
     fn a_panel_rebuilt_from_persisted_state_is_recoverable(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -532,9 +524,8 @@ mod tests {
         );
     }
 
-    /// The other half of [`PanelHandle::of`]'s contract: a panel base was
-    /// handed directly is not this crate's handle, and the skin is told so
-    /// rather than being handed something wrong.
+    /// Checks that [`PanelHandle::of`] returns `None` for a panel passed
+    /// directly to the base crate without this crate's wrapper.
     #[gpui::test]
     fn a_panel_base_was_handed_directly_is_not_recoverable(cx: &mut TestAppContext) {
         cx.update(|cx| {

@@ -1,10 +1,10 @@
-//! Touch selection for the input engine: long press, grab handles, edit menu.
+//! Touch selection in the input engine supports a long press, grab handles, and
+//! an edit menu.
 //!
-//! A long press selects the word under the finger and keeps following the
-//! finger while it stays down, like the double-click-and-drag it stands in
-//! for. Releasing opens the edit menu; from then on the selection carries a
-//! handle at each end which the styled layer draws and which drags through
-//! [`InputBaseState::begin_edge_drag`].
+//! A long press selects the word under the finger. The selection follows the
+//! finger until release, like a double-click and drag. Releasing opens the edit
+//! menu and adds a handle at each end. The styled layer draws the handles and
+//! uses [`InputBaseState::begin_edge_drag`] to start a drag.
 //!
 //! The touch selection remembers the range it made. As soon as the selection
 //! is something else — the caret moved, text was typed, another cursor was
@@ -22,7 +22,8 @@ use crate::touch_selection::{
 /// The selection a touch gesture made, and what it is doing now.
 #[derive(Debug, Default)]
 pub(super) struct TouchSelection {
-    /// The range the gesture left; `None` when no touch selection is live.
+    /// Range selected by the gesture or `None` when there's no active touch
+    /// selection.
     range: Option<(usize, usize)>,
     menu_open: bool,
     drag: Option<EdgeDrag>,
@@ -45,9 +46,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         let laid_out = layout.visible_range_offset.clone();
         let origin = self.last_bounds?.origin;
         let viewport = self.input_bounds;
-        // An end scrolled out of the input gets no handle. Its line may not
-        // even be laid out; it then stands just outside the viewport on its
-        // side, which is all the other end's drag needs to know about it.
+        // Hide the handle for an endpoint outside the input. Its line might
+        // lack a layout. For dragging the other end, it's enough to place the
+        // hidden endpoint just beyond the corresponding viewport edge.
         let caret_box = |offset: usize, stand_in_y: Pixels| {
             let (_, _, position) = self.line_and_position_for_offset(offset);
             match position.filter(|_| laid_out.contains(&offset) || laid_out.end == offset) {
@@ -72,8 +73,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.touch_selection.range = Some((selection.start, selection.end));
     }
 
-    /// Keeps the current selection as a touch selection, with the menu open
-    /// over it: what a double tap's word selection asks for.
+    /// Keep the selection as a touch selection and open the menu above it, as
+    /// when a double tap selects a word.
     pub(super) fn keep_touch_selection(&mut self, cx: &mut Context<Self>) {
         self.retain_touch_selection();
         self.touch_selection.menu_open = true;
@@ -93,7 +94,7 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Closes the edit menu and keeps the selection with its handles.
     ///
-    /// The menu's own actions end here: Copy has done its work, Select All
+    /// Menu actions finish here. Copy is complete at this point. Select All
     /// reopens the menu over the new range through [`Self::select_all`].
     pub fn close_edit_menu(&mut self, cx: &mut Context<Self>) {
         if !self.touch_selection.menu_open {
@@ -157,9 +158,9 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Handles one phase of a long press inside the input.
     ///
-    /// Returns whether the started phase was claimed; the caller then captures
-    /// the gesture so the moves keep coming even after the finger leaves the
-    /// input.
+    /// Return whether the input claimed the start of the gesture. The caller
+    /// then captures the gesture to keep receiving moves after the finger
+    /// leaves the input.
     pub(super) fn on_long_press(
         &mut self,
         event: &LongPressEvent,
@@ -174,8 +175,8 @@ impl<M: InputModeKind> InputBaseState<M> {
                 if !self.focus_handle.is_focused(window) {
                     window.focus(&self.focus_handle, cx);
                 }
-                // The input selects on its own; keep the window text selection
-                // from starting a drag under it.
+                // The input handles selection, so prevent a second drag in the
+                // window's text selection.
                 crate::GlobalState::suppress_text_selection(cx);
                 self.undo_manager.break_transaction_coalescing();
                 M::clear_inline_completion(self, cx);
@@ -189,8 +190,8 @@ impl<M: InputModeKind> InputBaseState<M> {
                 let pressed_word = !self.active_selection().is_empty()
                     && !self.selected_text().chars().all(char::is_whitespace);
                 if !pressed_word {
-                    // Whitespace or an empty field: the press places the caret,
-                    // and the menu offers Paste and Select All.
+                    // On whitespace or in an empty field, place the caret and
+                    // offer Paste and Select All.
                     self.move_to_with_affinity(offset, None, line_end_affinity, cx);
                     self.selected_word_range = None;
                 }
@@ -202,10 +203,11 @@ impl<M: InputModeKind> InputBaseState<M> {
             TouchPhase::Moved => {
                 let (offset, line_end_affinity, _) = self.resolve_mouse_position(event.position);
                 if self.selected_word_range.is_some() {
-                    // The press took a word; the sweep grows it a word at a time.
+                    // The press selected a word, so extend the selection one
+                    // word at a time.
                     self.select_to_with_affinity(offset, line_end_affinity, cx);
                 } else {
-                    // The press placed the caret; the sweep carries it.
+                    // The press placed the caret, so move it with the finger.
                     self.move_to_with_affinity(offset, None, line_end_affinity, cx);
                 }
                 self.retain_touch_selection();
@@ -260,7 +262,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
         self.auto_scroll.last_drag_position = Some(position);
         let delta = crate::AutoScroll::compute_delta(position.y, self.input_bounds);
-        // Input's ScrollHandle uses negative-y-is-down; negate the positive-towards-bottom delta.
+        // Negate the downward delta because `ScrollHandle` uses negative y for
+        // downward scrolling.
         let scroll_delta = delta.map(|delta| -delta);
         self.auto_scroll.set(scroll_delta, cx, |delta, state, cx| {
             let current = state.scroll_handle.offset();
@@ -278,14 +281,14 @@ impl<M: InputModeKind> InputBaseState<M> {
         let (offset, line_end_affinity, _) = self.resolve_mouse_position(position);
         let before = *self.active_selection();
         self.select_to_with_affinity(offset, line_end_affinity, cx);
-        // A handle never collapses the selection: at the other end it stops,
-        // and the finger has to pass that end to swap the two.
+        // Stop at the opposite end to keep the selection from collapsing. The
+        // handles swap only when the finger crosses that end.
         if self.active_selection().is_empty() {
             *self.active_selection_mut() = before;
             return;
         }
-        // Dragging one end past the other swaps them: the selection now runs
-        // the other way and the finger holds what became the other handle.
+        // Crossing the other end reverses the selection. Swap handles so the
+        // moving end stays under the finger.
         let edge = if self.active_selection().reversed {
             SelectionEdge::Start
         } else {

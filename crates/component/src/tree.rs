@@ -81,8 +81,8 @@ impl RenderOnce for Tree {
             .child(
                 gpui_base::Tree::new(&self.state)
                     .item(move |ix, entry, entry_state, window, cx| {
-                        // Capture only the id: cloning the entry would deep-clone
-                        // its whole subtree for every visible row on every frame.
+                        // Capture just the ID. Cloning the entry would copy its
+                        // whole subtree for every visible row on every frame.
                         let id = entry.item().id.clone();
                         let context_menu_builder = context_menu_builder.clone();
                         let context_menu_state = state.clone();

@@ -10,10 +10,10 @@ use crate::{
 
 /// A single row element used inside searchable-list dropdowns (Select, ComboBox, MultiComboBox).
 ///
-/// - `selected` — controls the cursor-highlight background (the `List` overwrites this field via
-///   `Selectable::selected` to match the keyboard cursor position).
-/// - `checked` — controls the visibility of the trailing check icon; set by the adapter based on
-///   the current selection state and NOT overwritten by the `List`.
+/// - `selected` controls the cursor highlight. The `List` overwrites it through
+///   `Selectable::selected` to match the keyboard cursor.
+/// - `checked` controls the trailing check icon. The adapter sets it from the current selection.
+///   The `List` leaves it unchanged.
 #[derive(IntoElement)]
 pub struct SearchableListItemElement {
     id: ElementId,

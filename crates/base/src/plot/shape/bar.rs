@@ -11,14 +11,14 @@ use crate::plot::{
 /// (vertical vs horizontal) and the side where the baseline lives.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarAlignment {
-    /// Vertical bars with the baseline at the bottom; bars grow upward.
+    /// Vertical bars that grow upward from the bottom baseline.
     #[default]
     Bottom,
-    /// Vertical bars with the baseline at the top; bars grow downward.
+    /// Vertical bars that grow downward from the top baseline.
     Top,
-    /// Horizontal bars with the baseline at the left; bars grow rightward.
+    /// Horizontal bars that grow rightward from the left baseline.
     Left,
-    /// Horizontal bars with the baseline at the right; bars grow leftward.
+    /// Horizontal bars that grow leftward from the right baseline.
     Right,
 }
 
@@ -34,8 +34,8 @@ impl BarAlignment {
     /// Linear-gradient angle (in degrees) that runs from the bar's base to its
     /// tip for this alignment.
     ///
-    /// gpui convention: `0°` points upward (stop-0 at bottom, stop-1 at top);
-    /// angles increase clockwise.
+    /// In GPUI, `0°` points up (stop 0 at the bottom and stop 1 at the top).
+    /// Angles increase clockwise.
     pub fn gradient_angle(self) -> f32 {
         match self {
             Self::Bottom => 0.,
@@ -99,8 +99,8 @@ impl<T> Bar<T> {
 
     /// Set the cross-axis position of each bar (in pixels).
     ///
-    /// For vertical alignments this is the X coordinate; for horizontal
-    /// alignments this is the Y coordinate.
+    /// The X coordinate for vertical alignments and the Y coordinate for
+    /// horizontal alignments.
     pub fn cross<F>(mut self, cross: F) -> Self
     where
         F: Fn(&T) -> Option<f32> + 'static,
@@ -252,7 +252,7 @@ fn label_origin(
     match alignment {
         BarAlignment::Bottom => {
             let cx = cross + band_width / 2.;
-            // Normal: value < base (bar grows up). Label above bar end.
+            // For `value <= base`, place the label above the bar.
             if value <= base {
                 point(px(cx), px(value - TEXT_HEIGHT))
             } else {
@@ -261,7 +261,7 @@ fn label_origin(
         }
         BarAlignment::Top => {
             let cx = cross + band_width / 2.;
-            // Normal: value > base (bar grows down). Label below bar end.
+            // For `value >= base`, place the label below the bar.
             if value >= base {
                 point(px(cx), px(value + TEXT_GAP))
             } else {
@@ -269,9 +269,9 @@ fn label_origin(
             }
         }
         BarAlignment::Left => {
-            // Vertical centering: text origin is the top of the glyph cell.
+            // Center vertically from the top of the glyph cell.
             let cy = cross + band_width / 2. - TEXT_SIZE / 2.;
-            // Normal: value > base (bar grows right). Label to the right of bar end.
+            // For `value >= base`, place the label to the right of the bar.
             if value >= base {
                 point(px(value + TEXT_GAP), px(cy))
             } else {
@@ -280,7 +280,7 @@ fn label_origin(
         }
         BarAlignment::Right => {
             let cy = cross + band_width / 2. - TEXT_SIZE / 2.;
-            // Normal: value < base (bar grows left). Label to the left of bar end.
+            // For `value <= base`, place the label to the left of the bar.
             if value <= base {
                 point(px(value - TEXT_GAP), px(cy))
             } else {

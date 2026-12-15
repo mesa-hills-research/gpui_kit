@@ -88,8 +88,8 @@ fn registry_rejects_duplicate_component_and_export_names() {
     ));
 }
 
-/// Registering after a freeze is not a run-time error to test for: `freeze`
-/// consumes the builder, so the compiler rejects the call.
+/// A call to `register` after `freeze` fails at compile time because `freeze`
+/// consumes the builder.
 ///
 /// ```compile_fail
 /// # use gpui_shell::{COMPONENT_REGISTRY_API_VERSION, ComponentRegistry};

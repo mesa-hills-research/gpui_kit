@@ -15,7 +15,7 @@ pub(crate) fn syntax_context_provider(language: &str) -> Option<Rc<dyn SyntaxCon
         .map(|provider| Rc::new(provider) as Rc<dyn SyntaxContextProvider>)
 }
 
-/// No tree-sitter support: no provider, engine falls back to heuristics.
+/// Without tree-sitter there is no provider, so the engine uses heuristics.
 #[cfg(not(feature = "tree-sitter"))]
 pub(crate) fn syntax_context_provider(_language: &str) -> Option<Rc<dyn SyntaxContextProvider>> {
     None
@@ -23,10 +23,9 @@ pub(crate) fn syntax_context_provider(_language: &str) -> Option<Rc<dyn SyntaxCo
 
 /// Tree-sitter backed syntax context for editing decisions.
 ///
-/// Caches the tree for unchanged text and classifies an offset by
-/// walking the named node and its ancestors for `string` / `comment` kinds.
-/// Generic across grammars: no per-language queries needed for this coarse
-/// classification.
+/// Reuse the tree while the text stays unchanged. Classify an offset by looking
+/// for `string` or `comment` kinds on the named node and its ancestors. This
+/// coarse check works across grammars without language-specific queries.
 #[cfg(feature = "tree-sitter")]
 struct TreeSitterSyntaxContext {
     parser: std::cell::RefCell<tree_sitter::Parser>,
@@ -38,7 +37,8 @@ struct TreeSitterSyntaxContext {
 
 #[cfg(feature = "tree-sitter")]
 impl TreeSitterSyntaxContext {
-    /// Synchronous parse budget per query; mirrors the highlighter's sync path.
+    /// Synchronous parse budget per query. Matches the highlighter's
+    /// synchronous path.
     const PARSE_BUDGET: std::time::Duration = std::time::Duration::from_millis(5);
 
     fn new(language: tree_sitter::Language) -> Option<Self> {
@@ -107,7 +107,8 @@ impl SyntaxContextProvider for TreeSitterSyntaxContext {
             return gpui_base::input::SyntaxContext::Code;
         };
         let mut node = tree.root_node().descendant_for_byte_range(offset, offset);
-        // At the very end the range may match nothing; try the last byte.
+        // At the end of the text the range may match nothing. Try the last
+        // byte.
         if node.is_none() && offset > 0 {
             node = tree
                 .root_node()
@@ -117,8 +118,8 @@ impl SyntaxContextProvider for TreeSitterSyntaxContext {
         while let Some(n) = current {
             if n.is_named() {
                 if let Some(context) = Self::classify(n.kind()) {
-                    // String delimiters delimit the scope: inserting at its start
-                    // is outside, while inserting before its end is inside.
+                    // Inserting before the opening delimiter is outside the
+                    // string. Inserting before the closing delimiter is inside.
                     if context == gpui_base::input::SyntaxContext::String
                         && offset == n.start_byte()
                         && matches!(
@@ -206,7 +207,7 @@ mod tests {
         use gpui_base::input::{Rope, SyntaxContext};
 
         let provider = json_provider();
-        // {"key": "value"} — offset inside "value".
+        // Byte 10 is inside "value".
         let text = Rope::from_str(r#"{"key": "value"}"#);
         assert_eq!(
             provider.context_at(&text, 10),

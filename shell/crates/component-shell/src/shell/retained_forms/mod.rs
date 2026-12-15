@@ -1,14 +1,9 @@
-//! Honest retained-state adapters for form controls whose state has a
-//! concrete, delegate-free construction API.
+//! Bindings for form controls that retain state without a delegate.
 //!
-//! Change callbacks are deliberately not exposed here yet. These controls
-//! emit events from their retained `Entity` state, while the current shell
-//! materializer has no subscription owner (`Context<T>`) whose lifetime can
-//! retain a GPUI subscription. Adding an `on_change` method without that owner
-//! would either drop the subscription immediately or leak it globally.
-//! Delegate-backed Select and Combobox are likewise deferred until scripts
-//! can provide an honest searchable-list delegate rather than fabricated
-//! options.
+//! The controls emit events through their state entities. `Input` supports
+//! `on_change` through the shared input token binding. The window subscription
+//! must live as long as the control, so the binding retains it across frames.
+//! Separate modules register `Select` and `Combobox` with searchable list delegates.
 
 use gpui_component::{
     Disableable as _,

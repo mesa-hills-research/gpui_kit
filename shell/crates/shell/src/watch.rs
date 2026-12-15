@@ -1,44 +1,30 @@
-//! Hot reload: watching an application directory and rebuilding its view.
-//!
-//! The design (`docs/gpui-shell.md` §21.2) is a five step pipeline:
+//! Hot reload keeps the window and the [`Entity<ScriptView>`] in place.
+//! [`ShellRuntime::watch`] watches the application directory and replaces the
+//! script object when the source changes (`docs/gpui-shell.md` §21.2):
 //!
 //! ```text
-//! file change detected → debounce ~200ms → tear down the view →
-//! re-evaluate the application module → rebuild the view →
-//! optionally restore serialized state
+//! a source file changes → debounce 200 ms → re-evaluate the module →
+//! construct a new view instance → swap the object in and notify
 //! ```
 //!
-//! Two properties matter more than the mechanism.
+//! If the module or constructor throws, the caller gets an error and the
+//! previous view keeps running (§21.1). A successful reload starts with the
+//! new constructor's state. It doesn't restore serialized state from the old
+//! instance.
 //!
-//! The first is that a script error must never take the host down (§21.1). A
-//! reload runs untrusted script: the module can throw while it is evaluated,
-//! and the view constructor can throw while it runs. [`ShellRuntime::watch`]
-//! therefore
-//! drives reloads that do all fallible work before touching the live entity, so a broken save
-//! leaves the previous working view on screen with the error reported to the
-//! caller — the same promise the render-time error overlay makes.
+//! Reloading requests a repaint, so call it from an event, a task, or a host
+//! timer outside any script scope. A reload during rendering or layout would
+//! change the view while GPUI is building the element tree. [`crate::scope`]
+//! lets the watcher reject those calls.
 //!
-//! The second is that this module stays engine independent. It names
-//! [`ShellRuntime`] and [`Entity<ScriptView>`] and nothing below them, exactly
-//! like every other module above `engine::`. Reloading uses the same engine seam
-//! whatever the engine turns out to be.
+//! # Polling for changes
 //!
-//! # Why polling, and what a real watcher would buy
-//!
-//! The internal source watcher compares modification stamps instead of subscribing to
-//! filesystem events, because `gpui-shell` deliberately takes no dependency on
-//! `notify`. Polling is honest for the job it has: the host drives it from a
-//! 250 ms GPUI timer, and the cost is one `stat` per
-//! source file in a directory that holds a handful of them.
-//!
-//! A `notify`-based watcher would improve three things, none of which is fatal
-//! here: latency would drop from "up to one poll interval" to milliseconds; the
-//! cost would stop scaling with the file count, which matters for an
-//! application that vendors a large dependency tree; and it would see the
-//! changes a stamp cannot — a rename or an atomic replace that preserves both
-//! size and timestamp. An event-backed detector could replace this internal
-//! polling mechanism without changing the public [`ShellRuntime::watch`]
-//! lifecycle.
+//! The watcher uses [`ShellRuntime`] independently of the script engine. It
+//! polls every 250 ms instead of depending on `notify`. Each scan reads
+//! metadata once per source file, so large trees cost more to watch. A change
+//! that preserves the file count, total size, and latest modification time
+//! goes undetected. A filesystem event listener could catch renames and atomic
+//! replacements sooner without changing the [`ShellRuntime::watch`] API.
 
 use std::{
     path::{Path, PathBuf},
@@ -56,50 +42,39 @@ use crate::{
     view::ScriptView,
 };
 
-/// The default quiet period. An editor writes a file several times in a burst —
-/// truncate, write, rename — and each of those is a distinct change. Reloading
-/// on the first one would evaluate a half-written module.
+/// Wait for a pause between writes so a save that truncates, writes, and
+/// renames a file doesn't trigger a reload halfway through.
 const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(200);
 
-/// How deep the scan descends before it gives up. An application directory is
-/// flat by design; the limit exists so a symlink farm or a vendored package
-/// tree cannot turn one poll into an unbounded walk.
+/// Limit the depth of the scan in case the application includes a large
+/// dependency tree.
 const MAX_DEPTH: usize = 8;
 
-/// The most files one scan will stat. Same reasoning as [`MAX_DEPTH`]: a poll
-/// repeats for the lifetime of the watcher and must have a bounded cost.
+/// Like [`MAX_DEPTH`], the source file limit bounds the work per poll.
 const MAX_FILES: usize = 4096;
 
-/// Extensions a reload can be triggered by. Only sources the runtime actually
-/// evaluates count — a change to a README should not restart the application.
+/// Only changes to files with these extensions trigger a reload.
 const SOURCE_EXTENSIONS: [&str; 2] = ["js", "mjs"];
 
-/// Directory names that are never application source, skipped before their
-/// contents are stated. Hidden entries are skipped separately.
+/// Skip these directories before reading their contents. The scanner skips
+/// hidden entries separately.
 const SKIPPED_DIRECTORIES: [&str; 2] = ["node_modules", "target"];
 
-/// Watches an application directory and reports when its sources change.
-///
-/// The watcher answers one question — "has the tree settled after a change?" —
-/// and deliberately does not know what to do about it. Deciding to reload, and
-/// what to do when the reload fails, belongs to the host.
+/// Reports a change once the source tree settles. The host decides whether to
+/// reload and how to handle errors.
 pub(crate) struct SourceWatcher {
     directory: PathBuf,
     debounce: Duration,
     /// The stamp reported by the last scan. A change is a difference from this.
     stamp: TreeStamp,
-    /// When the tree was last seen changing. `Some` means a change has been
-    /// observed but not yet reported, because the debounce window is still
-    /// open. Every further change pushes this forward, which is what collapses
-    /// a burst into one report.
+    /// Time of the most recent change in a burst. Each change restarts the
+    /// debounce timer. `None` means there's nothing to report.
     changed_at: Option<Instant>,
 }
 
 impl SourceWatcher {
-    /// Starts watching `directory`, taking the current tree as the baseline.
-    ///
-    /// The baseline is captured here rather than on the first [`poll`] so that
-    /// starting a watcher does not itself look like a change.
+    /// Uses the current tree as the baseline so the first [`poll`] only
+    /// reports changes since the watcher started.
     ///
     /// [`poll`]: Self::poll
     pub(crate) fn new(directory: PathBuf) -> Result<Self> {
@@ -112,12 +87,9 @@ impl SourceWatcher {
         })
     }
 
-    /// Sets the debounce window: how long the tree has to stay still before a
-    /// change is reported.
-    ///
-    /// Shorten it in tests, where the writes are deliberate and there is no
-    /// burst to absorb. [`Duration::ZERO`] makes [`poll`] report a change on
-    /// the very poll that observes it.
+    /// Sets the quiet period before the watcher reports a change. Tests can
+    /// use [`Duration::ZERO`] to report changes on the first [`poll`] that
+    /// detects them.
     ///
     /// [`poll`]: Self::poll
     #[cfg(test)]
@@ -126,15 +98,12 @@ impl SourceWatcher {
         self
     }
 
-    /// Returns true when the tree changed since the last poll and has been
-    /// still for at least the debounce window.
+    /// Returns `true` once per burst of changes, after a full debounce
+    /// interval with no further changes.
     ///
-    /// Returns true at most once per burst: reporting clears the pending
-    /// change, so a host that polls in a loop reloads once per save rather than
-    /// once per poll. A directory that has been deleted reads as an empty tree,
-    /// which is a change like any other and then stays quiet. A source tree
-    /// beyond the scan limit returns an error rather than being watched only
-    /// partially.
+    /// Deleting the directory leaves an empty tree. If a scan exceeds the
+    /// source file limit, the watcher returns an error rather than tracking
+    /// only part of the tree.
     pub(crate) fn poll(&mut self) -> Result<bool> {
         let stamp = scan(&self.directory)?;
         if stamp != self.stamp {
@@ -152,17 +121,12 @@ impl SourceWatcher {
     }
 }
 
-/// A cheap summary of a source tree, compared for equality to detect a change.
+/// Summarizes the source tree without storing a list of files on each poll.
 ///
-/// It is three aggregates rather than a file list because a poll must not
-/// allocate proportionally to the tree on every tick, and because equality is
-/// the only question being asked. Each aggregate covers a case the others miss:
-/// `newest` catches an edit in place, `files` catches an add or a delete, and
-/// `bytes` catches an edit whose timestamp did not move — which happens on
-/// filesystems with coarse timestamps, and in tests that write twice quickly.
-///
-/// What it cannot see is a change that preserves all three, such as swapping
-/// two files' names. That is the honest cost of not using `notify`.
+/// - `newest` can detect an edit in place.
+/// - `files` detects additions and deletions that change the count.
+/// - `bytes` catches size changes even on filesystems with coarse timestamps
+///   or when tests write twice in quick succession.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct TreeStamp {
     newest: Option<SystemTime>,
@@ -170,12 +134,8 @@ struct TreeStamp {
     bytes: u64,
 }
 
-/// Every watched file's newest modification time, plus the counts that make the
-/// stamp sensitive to additions and edits.
-///
-/// A missing or unreadable directory is not an error: an application directory
-/// can vanish mid-edit (a checkout, a move), and the watcher's job is to keep
-/// running and report the tree it can see, which is an empty one.
+/// Treat a missing or unreadable directory as empty. A checkout or move may
+/// temporarily remove it while the watcher is running.
 fn scan(directory: &Path) -> Result<TreeStamp> {
     scan_with_limit(directory, MAX_FILES)
 }
@@ -196,9 +156,8 @@ fn scan_with_limit(directory: &Path, max_files: usize) -> Result<TreeStamp> {
                 continue;
             }
 
-            // `DirEntry::file_type` does not follow symlinks, so a symlinked
-            // directory is neither a file nor a directory here and is skipped.
-            // That is what keeps a symlink cycle from hanging the poll.
+            // `DirEntry::file_type` identifies symlinks without following
+            // them. Skip them so a cycle cannot hang the poll.
             let Ok(file_type) = entry.file_type() else {
                 continue;
             };
@@ -245,69 +204,30 @@ fn is_source(name: &str) -> bool {
         .is_some_and(|(_, extension)| SOURCE_EXTENSIONS.contains(&extension))
 }
 
-/// Reloads an application in place, keeping the window and its entity.
-///
-/// The window, the entity handle, and every host-side reference to it survive:
-/// only the script object behind the view is replaced. That is what makes a
-/// reload invisible to the host — no window is reopened, no layout is rebuilt.
-///
-/// # Atomicity
-///
-/// Both fallible steps happen before the live view is touched:
-///
-/// 1. re-evaluate the application module, which can throw;
-/// 2. construct a new view instance, which can also throw;
-/// 3. only then swap the object in and notify.
-///
-/// So a save that does not compile returns `Err` and changes nothing on screen.
-/// The caller should surface the error — a toast, or the same error surface a
-/// render failure uses — and keep the previous view running (§21.1).
-///
-/// # Phase
-///
-/// A reload mutates a view and requests a repaint, so it may only run from a
-/// phase that allows a notify: an event or a task, never a render or a layout
-/// pass (see [`crate::scope`]). Calling it mid-render would swap the object out
-/// from under the element tree currently being built. Outside any scope — from
-/// a host timer, which is the expected caller — there is no frame in progress
-/// and the reload is safe.
-///
-/// # State preservation
-///
-/// §21.2 lists carrying state across a reload as optional, and routes it
-/// through the same `serialize()` / `deserialize()` round trip as layout
-/// persistence (§15.3). That path does not exist yet, so this function does not
-/// invent a second one: the new instance starts from its constructor's state.
-/// When the serialization path lands, it belongs between steps 2 and 3 above —
-/// read the old object's state before the swap, hand it to the new object
-/// after — which is why the swap is a single statement at the end.
-/// How often an embedded watcher looks. The binary uses the same figure; a
-/// quarter second is under the threshold at which a save feels like it did not
-/// take, and far above the cost of one `stat` per source file.
+/// Time between scans of the application directory.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
-/// A running source watch. Dropping it stops the loop.
+/// A running source watcher.
 ///
-/// Returned rather than detached so a host that unmounts a panel can stop
-/// watching for it. The loop also ends on its own when the view, the runtime or
-/// the window goes away — the handle is for the case where none of those has
-/// happened and the host simply wants it to stop.
+/// Drop the handle to stop watching, for example when unmounting a panel. The
+/// watcher also stops if it loses the runtime or view, or if it can't reach
+/// the window to reload.
 #[must_use = "dropping the handle stops the watcher; use `.forget()` to keep it running"]
 pub struct Watcher {
     task: Option<Task<()>>,
 }
 
 impl Watcher {
-    /// Starts reloading `view` whenever application sources change.
+    /// Watches `view` for changes to the application's source.
     ///
-    /// This method has no hidden build-mode policy. A command-line host can
-    /// call it after parsing `--watch`; an embedded host can place the call in
-    /// a `#[cfg(debug_assertions)]` block. A failed reload leaves the last good
-    /// view running and reports the error through tracing and, when available,
-    /// the window's [`ShellRoot`] toast stack.
+    /// The host decides when to start watching. The CLI supports `--watch`,
+    /// and an embedded host can guard the call with
+    /// `#[cfg(debug_assertions)]`. The watcher holds weak references to the
+    /// runtime and view.
     ///
-    /// The watcher holds the runtime and view weakly, so it cannot keep an
-    /// unmounted application alive.
+    /// If a reload fails, the watcher keeps the last working view, logs the
+    /// error through tracing, and shows a toast if the host mounted a
+    /// [`ShellRoot`].
     pub(crate) fn start(
         runtime: &Rc<ShellRuntime>,
         view: &Entity<ScriptView>,
@@ -329,11 +249,9 @@ impl Watcher {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
 
-                // The scan runs on a background thread. It is bounded — depth 8,
-                // 4,096 files — but that bound is a `stat` per source file, four
-                // times a second, and on a slow directory that is a steady periodic
-                // stall in a place a user would experience as the window hitching.
-                // Only the answer comes back.
+                // Even with a depth limit of 8 and a 4,096-file limit, reading
+                // metadata every 250 ms can stall the UI on a slow filesystem.
+                // Run the scan in the background.
                 let (changed, scanned) = cx
                     .background_executor()
                     .spawn(async move {
@@ -369,8 +287,8 @@ impl Watcher {
                             tracing::info!("reloaded {}", directory.display());
                             retract_failure(handle, window, cx);
                         }
-                        // `{error:#}` keeps the `anyhow` context chain, which is what
-                        // names the file and the stage that failed.
+                        // `{error:#}` includes the file and stage from the
+                        // `anyhow` context chain.
                         Err(error) => {
                             let message = format!("{error:#}");
                             tracing::error!("reload failed: {message}");
@@ -397,16 +315,17 @@ impl Watcher {
 }
 
 impl ShellRuntime {
-    /// Starts watching an application previously mounted with [`Self::load`]
-    /// or [`Self::try_load`].
+    /// Starts watching an application mounted by [`Self::load`] or
+    /// [`Self::try_load`].
     ///
-    /// The root retains the resolved directory, manifest entry, and typed
-    /// script view, so the host does not repeat metadata or downcast content.
+    /// The root holds the resolved directory, manifest entry, and typed script
+    /// view. The host doesn't need to repeat the metadata or downcast the
+    /// content.
     ///
-    /// It reads that root, so the caller must not already be holding it: reach
-    /// the window through `AnyWindowHandle::update` or `App::update_window`,
-    /// not through `WindowHandle::<ShellRoot>::update`, which leases the root
-    /// view for the length of its closure.
+    /// This method reads the root, so call it through
+    /// `AnyWindowHandle::update` or `App::update_window`. Avoid
+    /// `WindowHandle::<ShellRoot>::update` because it borrows the root for the
+    /// entire closure.
     pub fn watch(
         self: &Rc<Self>,
         root: &Entity<ShellRoot>,
@@ -430,8 +349,8 @@ impl ShellRuntime {
         Watcher::start(self, &view, application_root, entry, window, cx)
     }
 
-    /// Rebuilds the snapshot for an application mounted by [`Self::load`] or
-    /// [`Self::try_load`] after host-owned state changes.
+    /// Requests a snapshot rebuild after host state changes. Use this for
+    /// applications mounted by [`Self::load`] or [`Self::try_load`].
     pub fn refresh(&self, root: &Entity<ShellRoot>, cx: &mut App) -> Result<()> {
         let view = root
             .read(cx)
@@ -451,13 +370,8 @@ impl ShellRuntime {
 /// rather than stacking a column of them.
 const RELOAD_TOAST: &str = "shell-reload";
 
-/// Reports a failed reload in the window, when the host mounted a [`ShellRoot`].
-///
-/// The log is the one channel that always works, and it is written either way.
-/// But a developer with the window in front of them is looking at the window,
-/// and this used to be something only the `gpui-shell` binary did — so an
-/// embedded panel silently kept rendering its old view and the reason was in a
-/// terminal nobody had open.
+/// Shows a reload error in the window if the host mounted a [`ShellRoot`]. The
+/// caller logs the error in either case.
 fn report_failure(handle: AnyWindowHandle, message: &str, window: &mut Window, cx: &mut App) {
     let Some(root) = handle.downcast::<ShellRoot>() else {
         return;
@@ -505,12 +419,9 @@ pub(crate) fn reload(
 
     let policy = view.read(cx).policy();
 
-    // Everything that can fail runs first. On QuickJS this re-evaluates the
-    // module into the same context, which §21.2 notes is one grade coarser than
-    // a full teardown — an ES module cannot be unloaded, so old definitions stay
-    // reachable from anything that captured them. Discarding and rebuilding the
-    // whole context is the clean form, and belongs behind the engine seam
-    // rather than here.
+    // Evaluate the module and construct the replacement before swapping views.
+    // QuickJS reuses the context, so code that captured old definitions can
+    // still reach them. ES modules can't be unloaded individually (§21.2).
     let loaded = {
         let (_scope, _) = scope::enter_with_runtime(
             runtime,
@@ -559,10 +470,8 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// A unique directory under the system temp directory, removed on drop.
-    ///
-    /// The crate has no `tempfile` dependency and this is the only place that
-    /// wants one, which is not enough reason to add it.
+    /// A unique directory under the system temporary directory. Dropping the
+    /// tree removes it.
     struct TempTree(PathBuf);
 
     impl TempTree {
@@ -649,8 +558,8 @@ mod tests {
             .unwrap()
             .with_debounce(window);
 
-        // An editor's save: several writes in quick succession. None of them may
-        // reload on its own, because the module is only whole after the last.
+        // An editor may save a module in several writes. Wait for the last one
+        // before reloading.
         tree.write("main.js", "");
         assert!(!watcher.poll().unwrap());
         tree.write("main.js", "export default class { render() {} }\n");
@@ -678,8 +587,7 @@ mod tests {
 
         std::fs::remove_dir_all(tree.path()).expect("removing the tree");
 
-        // Losing the tree is a change like any other, and then the watcher goes
-        // quiet instead of reporting a change on every tick.
+        // Report the deletion once, not on every poll.
         assert!(watcher.poll().unwrap());
         assert!(!watcher.poll().unwrap());
     }

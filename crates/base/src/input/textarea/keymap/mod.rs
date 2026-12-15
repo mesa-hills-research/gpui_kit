@@ -1,39 +1,41 @@
-//! Keybinding schemes for a textarea: CUA (the default), Emacs and Vim.
+//! Textareas support CUA (the default), Emacs, and Vim key bindings.
 //!
-//! A textarea follows one [`Keymap`] at a time, set with
-//! [`TextareaState::keymap`] or [`TextareaState::set_keymap`]. Each scheme is
-//! a module of its own, which owns its binding tables, its per-textarea state
-//! and any actions only it needs:
+//! Set the active [`Keymap`] with [`TextareaState::keymap`] or
+//! [`TextareaState::set_keymap`]. Only one scheme is active at a time. Each
+//! has its own module for bindings, per-textarea state, and actions specific
+//! to that scheme:
 //!
 //! | Module | Scheme |
 //! |---|---|
-//! | `cua` | [`Keymap::Cua`]: the platform's usual shortcuts, the kit's default |
+//! | `cua` | [`Keymap::Cua`] is the default and uses platform shortcuts |
 //! | `emacs` | [`Keymap::Emacs`] |
 //! | `vim` | [`Keymap::Vim`] |
-//! | `common` | keys every scheme can share: arrows, Backspace, Enter, Tab… |
+//! | `common` | Shared keys include arrows, Backspace, Enter, and Tab |
 //! | `commands` | editing commands any scheme can bind (see below) |
 //!
 //! # Key contexts
 //!
-//! Every input's element has the key context `Input` with a `keymap` entry,
-//! `cua` for single-line inputs and editors, and the textarea's scheme for a
-//! textarea. A scheme's bindings use [`Keymap::context`], such as
-//! `Input && keymap == emacs`, so only the active scheme's bindings apply. A
-//! scheme's state adds entries of its own through
-//! [`KeymapState::key_context`], such as Vim's `vim_mode == normal`, and
-//! bindings that depend on them extend the scheme's context. Bindings an
-//! application adds in the plain `Input` context apply in every scheme.
+//! Every input has an `Input` key context. Its `keymap` entry is `cua` for
+//! single-line inputs and code editors. Textareas use the active scheme.
+//!
+//! Bindings use [`Keymap::context`] to apply only when their scheme is active
+//! (for example, `Input && keymap == emacs`). The scheme can add entries
+//! through [`KeymapState::key_context`]. Bindings can then narrow the context
+//! further, for example with `vim_mode == normal` in Vim.
+//!
+//! Application bindings in the plain `Input` context apply to all schemes.
 //!
 //! # Binding tables
 //!
-//! Each scheme builds its table with a function that takes the platform as a
-//! value, [`KeymapPlatform`], instead of `#[cfg]` attributes, so a test on one
-//! platform can check every platform's table. [`init`] binds the tables of the
-//! platform the app runs on, CUA's first, then Emacs's and Vim's.
+//! Each scheme builds its table from a [`KeymapPlatform`] argument instead of
+//! `#[cfg]` attributes. This lets tests on one platform check all platforms'
+//! tables. [`init`] installs the current platform's bindings for CUA first,
+//! then Emacs and Vim.
 //!
 //! # Editing commands
 //!
-//! The actions schemes bind to. Most are the engine's own:
+//! Schemes bind keys to the following actions. The engine supplies most of
+//! them:
 //!
 //! - Moving: [`MoveLeft`](super::MoveLeft), `MoveRight`, `MoveUp`, `MoveDown`,
 //!   `MoveHome` and `MoveEnd` (the visual row), `MoveToStartOfLine` and
@@ -89,7 +91,7 @@ pub use commands::{
 pub use emacs::{EmacsState, SaveBuffer, WriteFile};
 pub use vim::{VimCommand, VimMode, VimQuit, VimState, VimWrite};
 
-/// Which keybinding scheme a textarea follows.
+/// The active keybinding scheme for a textarea.
 ///
 /// ```
 /// use gpui_base::input::Keymap;
@@ -100,8 +102,8 @@ pub use vim::{VimCommand, VimMode, VimQuit, VimState, VimWrite};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Keymap {
-    /// The platform's usual shortcuts: Ctrl on Windows and Linux, Cmd on
-    /// macOS.
+    /// The platform's usual shortcuts use Ctrl on Windows and Linux and Cmd
+    /// on macOS.
     #[default]
     Cua,
     /// Emacs keys. On macOS, Option is Meta.
@@ -111,11 +113,11 @@ pub enum Keymap {
 }
 
 impl Keymap {
-    /// Every scheme, in the order their bindings are added.
+    /// All schemes in the order their bindings are added.
     pub const ALL: [Keymap; 3] = [Keymap::Cua, Keymap::Emacs, Keymap::Vim];
 
-    /// The value of the `keymap` entry in a textarea's key context: `cua`,
-    /// `emacs` or `vim`.
+    /// Returns `cua`, `emacs`, or `vim` for the `keymap` entry in a textarea's
+    /// key context.
     pub fn name(self) -> &'static str {
         match self {
             Self::Cua => "cua",
@@ -124,8 +126,8 @@ impl Keymap {
         }
     }
 
-    /// The key-context predicate of the scheme's bindings, such as
-    /// `Input && keymap == emacs`.
+    /// Returns the key context predicate for the scheme's bindings (for
+    /// example, `Input && keymap == emacs`).
     pub fn context(self) -> &'static str {
         match self {
             Self::Cua => "Input && keymap == cua",
@@ -158,8 +160,7 @@ impl Keymap {
 pub enum KeymapPlatform {
     MacOS,
     Windows,
-    /// Linux and the other platforms: the web and the BSDs take the same
-    /// table.
+    /// Linux, the web, the BSDs, and other platforms share this table.
     Linux,
 }
 
@@ -181,8 +182,8 @@ impl KeymapPlatform {
         self == Self::MacOS
     }
 
-    /// The modifier of the platform's own shortcuts, such as Copy: `cmd` on
-    /// macOS, `ctrl` elsewhere.
+    /// Returns the modifier for platform shortcuts like Copy. This is `cmd`
+    /// on macOS and `ctrl` elsewhere.
     pub fn primary(self) -> &'static str {
         if self.is_macos() { "cmd" } else { "ctrl" }
     }
@@ -201,12 +202,12 @@ pub enum CursorShape {
 }
 
 /// What a keybinding scheme keeps for one textarea, such as Vim's mode,
-/// pending operator, count and registers.
+/// pending operator, count, and registers.
 ///
 /// The scheme creates it when the textarea switches to it, and its actions
 /// reach it with [`TextareaState::keymap_state`] and
 /// [`TextareaState::keymap_state_mut`]. A scheme action that changes it
-/// calls `cx.notify()`, so the key context, caret and mode label follow.
+/// calls `cx.notify()`, so the key context, caret, and mode label follow.
 pub trait KeymapState: Any {
     /// Add entries to the textarea's key context, for bindings that depend on
     /// this state, such as `vim_mode = normal`.
@@ -259,7 +260,7 @@ pub(crate) fn init(cx: &mut App) {
     }
 }
 
-/// A textarea's scheme: which one, and the state it keeps.
+/// The active textarea keymap and its state.
 #[derive(Default)]
 pub(crate) struct KeymapSettings {
     keymap: Keymap,
@@ -417,8 +418,8 @@ mod tests {
     use super::test::KeymapTest;
     use gpui::TestAppContext;
 
-    /// Only the active scheme's keys apply: Ctrl-A selects all in CUA and
-    /// moves to the line's start in Emacs. Switching takes effect at once.
+    /// Only the active keymap applies. Switching takes effect immediately.
+    /// Ctrl-A selects all in CUA and moves to the line start in Emacs.
     #[gpui::test]
     fn only_the_active_schemes_bindings_apply(cx: &mut TestAppContext) {
         let mut test = KeymapTest::new(cx, Keymap::Cua, KeymapPlatform::Linux, "one\ntwˇo");
@@ -451,7 +452,7 @@ mod tests {
         test.assert("«hello world»");
     }
 
-    /// Vim's state decides the key context, the caret, the mode label and
+    /// Vim's state decides the key context, the caret, the mode label, and
     /// whether typed text is inserted.
     #[gpui::test]
     fn a_modal_scheme_owns_its_state(cx: &mut TestAppContext) {

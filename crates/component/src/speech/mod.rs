@@ -1,9 +1,8 @@
-//! Speech input: capture audio, recognize it and hand the text to the caller.
+//! Capture speech and return the recognized text to the caller.
 //!
-//! [`SpeechState`] owns a session and [`SpeechButton`] and [`SpeechWaveform`]
-//! render it. Recognition and audio capture are both replaceable:
-//! implement [`SpeechRecognizer`] to use any speech service and [`AudioInput`]
-//! to feed audio from anywhere.
+//! [`SpeechState`] manages the session. [`SpeechButton`] and [`SpeechWaveform`]
+//! display it. Implement [`SpeechRecognizer`] to use another speech service or
+//! [`AudioInput`] to supply audio from another source.
 //!
 //! With the `speech` feature, a state without its own recognizer falls back to
 //! the `SystemRecognizer` of macOS or Windows, and captures from the

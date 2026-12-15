@@ -33,13 +33,10 @@ impl FluentBuilder for StateStyle {}
 /// 2. value states such as `checked`, `pressed`, `selected`, or `focused`,
 /// 3. `disabled`, which is always resolved last.
 ///
-/// Semantic states therefore override the builder chain, matching how GPUI
-/// layers `hover`, `active`, and `focus_visible` on top of an element's base
-/// style. Callers pass their active states in the order above; inactive states
-/// are simply omitted from the iterator.
-///
-/// Every control routes through this function so the ordering cannot drift
-/// apart between controls again.
+/// Semantic states override the builder chain just as GPUI layers `hover`,
+/// `active`, and `focus_visible` over the base style. Pass only active states
+/// in the order above. All controls use this function to keep that order
+/// consistent.
 pub(crate) fn resolve_style<'a>(
     instance: &StyleRefinement,
     active_states: impl IntoIterator<Item = &'a StyleRefinement>,

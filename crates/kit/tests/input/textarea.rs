@@ -192,7 +192,7 @@ fn enter_and_shift_enter_insert_plain_newlines(cx: &mut TestAppContext) {
 }
 
 /// Each submit key submits and inserts nothing, and the other Enter chords
-/// break lines, for sets of one, two and three keys on each platform's keys.
+/// break lines, for sets of one, two, and three keys on each platform's keys.
 /// Without submit keys, every chord breaks a line.
 #[gpui_kit::test]
 fn submit_keys_submit_and_the_other_enters_break_lines(cx: &mut TestAppContext) {
@@ -293,9 +293,9 @@ fn emacs_ctrl_j_breaks_a_line_whatever_submits(cx: &mut TestAppContext) {
     });
 }
 
-/// Enter during an input method's composition commits what was composed and
-/// does nothing else: it neither submits nor breaks a line, whether Enter
-/// submits or not. The next Enter does what Enter does.
+/// Enter commits an input method composition without submitting or adding a
+/// newline, regardless of the submit setting. The next Enter follows that
+/// setting.
 #[gpui_kit::test]
 fn enter_commits_a_composition_without_submitting_or_breaking_the_line(cx: &mut TestAppContext) {
     for set in [vec![SubmitKey::Enter], vec![]] {
@@ -331,8 +331,8 @@ fn enter_commits_a_composition_without_submitting_or_breaking_the_line(cx: &mut 
     }
 }
 
-/// `submit_on_enter(true)`, kept for older code, submits with Enter and with
-/// Cmd+Enter or Ctrl+Enter, as it always did, and Shift+Enter breaks a line.
+/// The compatibility setting `submit_on_enter(true)` submits on Enter,
+/// Cmd+Enter, or Ctrl+Enter. Shift+Enter inserts a newline.
 #[gpui_kit::test]
 #[allow(deprecated)]
 fn submit_on_enter_submits_with_enter_and_the_secondary_enter(cx: &mut TestAppContext) {

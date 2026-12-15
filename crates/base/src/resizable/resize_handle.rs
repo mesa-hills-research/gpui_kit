@@ -30,8 +30,8 @@ pub type ResizeHandleRenderer =
 
 /// What a [`ResizeHandleRenderer`] is told about the handle it is drawing.
 ///
-/// The hit area, the cursor and the drag itself stay with the handle; a
-/// renderer only supplies what is painted inside it.
+/// The handle controls the hit area, cursor, and drag behavior. The renderer
+/// draws only the contents.
 pub struct ResizeHandleContext {
     axis: Axis,
     edge: Option<HandleEdge>,
@@ -39,8 +39,8 @@ pub struct ResizeHandleContext {
 }
 
 impl ResizeHandleContext {
-    /// The axis the handle resizes along: `Horizontal` for a vertical divider
-    /// between two side-by-side panels.
+    /// Returns the resize axis. A vertical divider between side-by-side panels
+    /// uses `Horizontal`.
     pub fn axis(&self) -> Axis {
         self.axis
     }
@@ -48,9 +48,9 @@ impl ResizeHandleContext {
     /// The edge of its container this handle hugs, or `None` for a handle
     /// straddling the boundary it resizes.
     ///
-    /// A hugging handle's line is the container's outermost pixel, so anything
-    /// a renderer centres on it crosses the boundary; see [`HandleEdge`] for
-    /// what the container does with that.
+    /// At a container edge, the line occupies the outermost pixel. Anything
+    /// centred on that line crosses the boundary. See [`HandleEdge`] for how
+    /// the container handles the overlap.
     pub fn edge(&self) -> Option<HandleEdge> {
         self.edge
     }
@@ -94,31 +94,30 @@ impl ResizeHandleState {
 
 /// Which edge of its own container a handle hugs.
 ///
-/// A handle named no edge straddles the boundary it resizes, half its band on
-/// either side, which is what a divider between two panels of a group wants.
-/// A dock's own edge handle cannot: [`dock_frame`] clips to the dock's box, so
-/// the half hanging outside is cut away -- what it paints and what it
-/// hit-tests alike, which is why the outer half of a dock's grab band has
-/// never actually been grabbable. Naming the edge moves the whole band inside.
+/// By default, half the handle's drag area lies on each side of the boundary.
+/// This works for a divider between panels in a group. At a dock edge,
+/// [`dock_frame`] clips both painting and hit-testing to the dock. The outer
+/// half of the handle would be invisible and unreachable. Specifying the edge
+/// puts the whole drag area inside the dock.
 ///
-/// The hairline stays on the boundary itself: it is the container's outermost
-/// pixel, the one the neighbour's content butts up against. Moving it inward
-/// by even a pixel leaves that pixel of the container showing past the line
-/// on one side, or a gap before it on the other, along the whole seam. What a
-/// renderer paints on top of the line -- an indicator thicker than the line,
-/// centred on it -- overhangs the boundary, and the container's clip takes
-/// the outer half off it unless the renderer defers that part. Only that part:
-/// a deferred element paints after the whole tree, and no priority puts it
-/// beneath the application's own deferred content, so a deferred line would
-/// cut straight through a popover opened at the default priority from a panel
-/// drawn before this container. A renderer learns which edge it is drawing for
-/// from [`ResizeHandleContext::edge`].
+/// The hairline stays on the boundary in the container's outermost pixel, next
+/// to the neighbouring content. Moving it even one pixel inward would expose
+/// the container beyond the line on one side or leave a gap on the other.
+///
+/// A thicker indicator centred on the hairline extends past the boundary. The
+/// container clips the outer half unless the renderer defers that part. Defer
+/// only the overhang. Deferred elements paint after the entire tree and no
+/// priority guarantees a position beneath the application's own deferred
+/// content. Deferring the whole line could draw it across a default-priority
+/// popover from an earlier panel.
+///
+/// Use [`ResizeHandleContext::edge`] to find the edge being drawn.
 ///
 /// [`dock_frame`]: crate::dock::dock_frame
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandleEdge {
-    /// Where the axis starts: the left edge of a horizontal handle's
-    /// container, the top edge of a vertical one's.
+    /// The start of the axis. This is the container's left edge for a
+    /// horizontal handle or top edge for a vertical handle.
     Leading,
     /// Where the axis ends.
     Trailing,
@@ -177,10 +176,9 @@ impl<T: 'static, E: 'static + Render> ResizeHandle<T, E> {
 /// One handle's [`ResizeHandleState`], shared between the element and the
 /// mouse listeners it registers.
 ///
-/// The `Rc` is load-bearing. `with_element_state` hands back a clone and a
-/// bare `Cell` clones by value, so a listener holding one wrote its progress
-/// into a copy that died with the event: the stored state never left `Idle`
-/// and `is_active` never once read true.
+/// `with_element_state` returns a clone. Cloning a bare `Cell` would give the
+/// listener a private copy, leaving the stored state `Idle` and `is_active`
+/// false. Share the cell through `Rc`.
 #[derive(Default, Debug, Clone)]
 struct SharedHandleState {
     state: Rc<Cell<ResizeHandleState>>,
@@ -231,10 +229,9 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
         let neg_offset = -HANDLE_PADDING;
         let axis = self.axis;
         let edge = self.edge;
-        // Sizes are border-box: the extent has to name the whole band, padding
-        // included, or the content box resolves to zero and the hairline
-        // overflows into the padding, landing wherever the padding happens to
-        // push it.
+        // Include the padding in the band's extent. With border-box sizing,
+        // omitting it leaves no room for the hairline and pushes the line into
+        // the padding.
         let hug_extent = HANDLE_SIZE + HANDLE_PADDING;
         let straddle_extent = HANDLE_SIZE + HANDLE_PADDING * 2.;
 
@@ -256,10 +253,10 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
                     )
                 })
                 .map(|this| match (edge, axis) {
-                    // Hugging an edge: the whole band is inside the container,
-                    // padded on the inner side only, so the hairline is the
-                    // container's outermost pixel -- the seam itself.
-                    // FIXME: Improve this to let the scroll bar have px(HANDLE_PADDING)
+                    // Keep the whole band inside the container. Padding only
+                    // the inner side puts the hairline on the outermost pixel
+                    // at the seam.
+                    // FIXME: Allow `px(HANDLE_PADDING)` for the scrollbar.
                     (Some(HandleEdge::Trailing), Axis::Horizontal) => this
                         .cursor_col_resize()
                         .top_0()
@@ -288,7 +285,7 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
                         .w_full()
                         .h(hug_extent)
                         .pb(HANDLE_PADDING),
-                    // Straddling the boundary: half the band on either side.
+                    // Place half the band on each side of the boundary.
                     (None, Axis::Horizontal) => this
                         .cursor_col_resize()
                         .top_0()
@@ -305,12 +302,11 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
                         .py(HANDLE_PADDING),
                 })
                 .child(
-                    // A renderer that declines — or is absent — leaves the
-                    // built-in line, so overriding one handle never obliges a
-                    // caller to redraw them all. What it paints stays in tree
-                    // order, under the container's own mask: a divider is
-                    // part of the panel it edges, and anything the
-                    // application floats over that panel has to cover it.
+                    // Use the built-in line if the renderer is absent or
+                    // declines to draw this handle. Callers can override
+                    // individual handles. Paint in tree order under the
+                    // container's mask so overlays cover the divider along with
+                    // its panel.
                     self.appearance
                         .as_ref()
                         .and_then(|appearance| {
@@ -326,9 +322,9 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
                         })
                         .unwrap_or_else(|| {
                             div()
-                                // The line fills the handle's content box
-                                // exactly, so it has nothing to give: a
-                                // shrinkable child collapses with it.
+                                // The line exactly fills the content box. A
+                                // shrinkable child would collapse with the
+                                // handle.
                                 .flex_none()
                                 .bg(bg_color)
                                 .group_hover("handle", |this| this.bg(bg_color))
@@ -355,12 +351,10 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
         cx: &mut App,
     ) -> Self::PrepaintState {
         request_layout.prepaint(window, cx);
-        // After the child, deliberately. The band's own div occludes, and a
-        // hit test stops at the first hitbox that does, so a hitbox inserted
-        // before it would sit underneath and never read as hovered. Inserted
-        // here it sits directly on top of the band and directly under whatever
-        // is painted after this handle -- a sheet's overlay, a toast -- which
-        // is exactly the ordering `is_hovered_at` should answer from.
+        // Insert the hitbox after the child. Hit testing stops at the first
+        // occluding hitbox, so the band's own div would hide a hitbox inserted
+        // earlier. Here `is_hovered_at` sees the handle above the band but
+        // below anything painted later, like a sheet or toast.
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
 
@@ -376,10 +370,8 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
     ) {
         request_layout.paint(window, cx);
 
-        // Hovered and pressed are answered by the hitbox, not by the bounds.
-        // Bounds containment reads true through anything painted over the
-        // handle, so a divider under a sheet lit up as the pointer crossed
-        // where it lay; the hitbox is occluded by that sheet and says no.
+        // Use the hitbox for hover and press. A bounds check would accept
+        // events through a sheet covering the handle.
         let hitbox = hitbox.clone();
 
         window.with_element_state(id.unwrap(), |state: Option<SharedHandleState>, window| {
@@ -406,10 +398,9 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
                         return;
                     }
 
-                    // A press that moves is a drag, and stays one until the
-                    // button comes back up: by the second frame the pointer is
-                    // outside this nine-pixel band, so where it is says nothing
-                    // about whether the handle is still being dragged.
+                    // Once the pointer moves during a press, keep dragging
+                    // until release. It can leave this nine-pixel band by the
+                    // second frame.
                     let next = match state.get() {
                         engaged if engaged.is_active() => ResizeHandleState::Dragging,
                         _ if hitbox.is_hovered_at(ev.position, window) => {
@@ -450,13 +441,8 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
     }
 }
 
-/// What a resize handle paints, given the active theme.
-///
-/// Projected colors win; without them the handle resolves from the tokens that
-/// already mean these two states everywhere else -- `border` for a divider at
-/// rest, `ring` for the thing the pointer currently owns. Before this the
-/// unprojected answer was `Hsla::default()`, which is transparent, so a
-/// consumer with no styled façade had no divider at all.
+/// Returns the projected handle color if set. Otherwise uses `border` for an
+/// idle divider and `ring` for an active one.
 pub(crate) fn handle_color(theme: &crate::Theme, active: bool) -> gpui::Hsla {
     if active {
         theme
@@ -484,9 +470,9 @@ mod tests {
     };
     use crate::{ElementExt as _, ResizableTheme, Theme};
 
-    /// What a hugging handle's renderer was told and drew, and where the
-    /// drawing landed in the frame: under which mask, and before or after a
-    /// popover the application deferred from a panel drawn ahead of the dock.
+    /// The inputs and output of an edge handle's renderer. Records the paint
+    /// mask and the draw order relative to a popover deferred from a panel
+    /// before the dock.
     #[derive(Default)]
     struct Probe {
         edge: Cell<Option<Option<HandleEdge>>>,
@@ -533,9 +519,8 @@ mod tests {
         }
     }
 
-    /// A dock-shaped box: 200px along the axis, clipped to itself the way
-    /// `dock_frame` is, sitting between two 100px neighbours so both of its
-    /// edges are seams. The handle hugs one of them.
+    /// A 200px box clipped like `dock_frame`. Two 100px neighbors give it a
+    /// seam on each side. The handle hugs one seam.
     ///
     /// The first neighbour floats a popover across both seams, deferred at the
     /// default priority the way an application's own `deferred(anchored())`
@@ -626,10 +611,9 @@ mod tests {
 
     /// A hugging handle's hairline is the container's outermost pixel.
     ///
-    /// This is the regression. The line was set one pixel in from the
-    /// boundary, to make room for an indicator to overhang it, and along the
-    /// whole seam that pixel of the dock showed past the line on one side of
-    /// the area and opened a gap before it on the other.
+    /// A one-pixel inset to accommodate an overhanging indicator would expose a
+    /// strip of dock beyond the line on one side and leave a gap before it on
+    /// the other.
     #[gpui::test]
     fn a_hugging_handle_draws_its_line_on_the_seam(cx: &mut TestAppContext) {
         for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -654,13 +638,10 @@ mod tests {
     /// container's mask -- beneath whatever the application floats over the
     /// panels around it.
     ///
-    /// This is the regression. The appearance was deferred so that an
-    /// indicator centred on the hairline would keep the pixel overhanging the
-    /// container, and a deferred element paints after the whole tree at a
-    /// priority no lower than the default. A popover an application defers
-    /// from a panel drawn before the dock -- at that default priority, as
-    /// `deferred(anchored())` is -- was painted first, and the dock's divider
-    /// ran straight through it.
+    /// Deferring the divider to keep an indicator's overhang visible would
+    /// paint it after the whole tree at default priority or higher. A panel
+    /// before the dock can defer a popover at the default priority with
+    /// `deferred(anchored())`. The divider would then paint over the popover.
     #[gpui::test]
     fn a_hugging_handle_paints_beneath_a_popover_deferred_before_it(cx: &mut TestAppContext) {
         for axis in [Axis::Horizontal, Axis::Vertical] {

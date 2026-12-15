@@ -15,16 +15,16 @@ pub enum PanelEvent {
     LayoutChanged,
 }
 
-/// Behavior a dockable panel provides. Presentation lives in the layer above:
-/// `gpui_component::dock::Panel` extends this with titles, toolbars, and menus.
+/// Behavior of a dockable panel. `gpui_component::dock::Panel` extends this
+/// trait with titles, toolbars, and menus.
 #[allow(unused_variables)]
 pub trait Panel: EventEmitter<PanelEvent> + Render + Focusable {
     /// Identifies the panel in persisted layouts. Once chosen, never change it.
     fn panel_name(&self) -> &'static str;
 
-    /// Whether the panel is drawn at all. A hidden panel keeps its place in
-    /// the layout tree and its tab, and reappears when this turns back on;
-    /// a container whose panels are all hidden gives up its slot.
+    /// Whether to draw the panel. A hidden panel keeps its tab and place in the
+    /// tree so it can reappear. The container gives up its slot if all its
+    /// panels are hidden.
     fn visible(&self, cx: &App) -> bool {
         true
     }
@@ -41,30 +41,27 @@ pub trait Panel: EventEmitter<PanelEvent> + Render + Focusable {
         true
     }
 
-    /// Called with the frame-end net state when this panel becomes, or stops
-    /// being, the displayed tab of its group: exactly one notification per
-    /// edge, delivered on the next tick after the change — never same-value
-    /// repeats nor false-then-true flips within one frame.
+    /// When the displayed tab changes, `set_active` reports the final state at
+    /// frame end. Each change gets one notification on the next tick. Repeated
+    /// values and a switch away and back in the same frame produce none.
     ///
-    /// A panel removed from its group is NOT told `false`; [`Panel::on_removed`]
-    /// is the deactivation signal. A hidden panel occupying the active slot
-    /// still receives `true` even though rendering falls back to the first
-    /// visible panel.
+    /// Removal calls [`Panel::on_removed`] instead of `set_active(false)`. A
+    /// hidden panel in the active slot still receives `true` even if the group
+    /// displays the first visible panel instead.
     fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {}
 
     /// Called when the group displaying this panel zooms in or out.
     ///
-    /// Only the panel that is currently displayed is told: a group has one
-    /// zoom state, and it is the visible panel that fills the dock. Panels
-    /// sharing the group's other tabs hear nothing, and a panel that is not
-    /// displayed when the zoom changes is never told about it retroactively.
+    /// The group shares one zoom state. Only the panel displayed when zoom
+    /// changes gets notified because it fills the dock. Switching to a
+    /// different tab later doesn't replay the notification.
     fn set_zoomed(&mut self, zoomed: bool, window: &mut Window, cx: &mut Context<Self>) {}
 
     /// Called when the panel joins a tab group, with a weak handle on it.
     ///
-    /// Delivered before any `set_active`, so a panel can hold the handle and
-    /// act on the first activation. A panel moved between groups is told
-    /// again, with the new group; it is not told it was removed in between.
+    /// This runs before any `set_active` call so the panel can use the handle
+    /// on first activation. Moving to another group sends the new handle
+    /// without a removal notification in between.
     fn on_added_to(
         &mut self,
         group: WeakEntity<TabGroup>,
@@ -74,11 +71,11 @@ pub trait Panel: EventEmitter<PanelEvent> + Render + Focusable {
     }
 
     /// Called when the panel leaves the dock for good — closed, or displaced
-    /// by a wholesale `set_center`, `set_dock`, `remove_dock` or `load`.
+    /// by a wholesale `set_center`, `set_dock`, `remove_dock`, or `load`.
     ///
-    /// This is also the deactivation signal: a panel that was displayed is not
-    /// told `set_active(false)` on its way out. A panel dragged from one group
-    /// to another never leaves the dock, so it never hears this.
+    /// Removal also signals deactivation. A displayed panel won't receive
+    /// `set_active(false)` on removal. Dragging a panel between groups keeps it
+    /// in the dock and doesn't trigger this callback.
     fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {}
 
     /// The panel's own persisted state, written into the layout under its
@@ -109,25 +106,22 @@ pub trait PanelView: 'static + Send + Sync {
     fn focus_handle(&self, cx: &App) -> FocusHandle;
     fn dump(&self, cx: &App) -> PanelState;
 
-    /// The concrete value behind this handle.
+    /// Returns the concrete value behind the handle.
     ///
-    /// A layer above base cannot recover its own richer panel trait object
-    /// from this one: `Arc<dyn some_skin::PanelView>` coerces *to*
-    /// `Arc<dyn PanelView>`, and Rust has no coercion back — a sub-trait
-    /// object cannot be recovered from a super-trait object. The registry
-    /// documents the same wall one layer in.
+    /// Rust can coerce `Arc<dyn some_skin::PanelView>` to `Arc<dyn PanelView>`
+    /// but can't recover a subtrait object from a supertrait object. The
+    /// registry has the same limitation.
     ///
-    /// So a layer that needs more off a panel than this trait carries defines
-    /// a *concrete* handle type, implements this trait for it by delegation,
-    /// hands base that, and recovers it here with
-    /// `panel.as_any().downcast_ref::<ItsOwnHandle>()`. That downcast works
-    /// precisely because the type it names is concrete.
+    /// If a presentation layer needs more than this trait provides, define a
+    /// concrete handle type and implement this trait by delegation. Pass the
+    /// handle to Base and recover it with
+    /// `panel.as_any().downcast_ref::<ItsOwnHandle>()`. The downcast works
+    /// because the target type is concrete.
     ///
-    /// The blanket implementation for `Entity<T>` answers with the entity, so
-    /// a caller that knows the panel type can recover `Entity<T>` instead.
-    /// Which of the two a given handle holds is not fixed: a failed
-    /// `downcast_ref` means only that this handle was built by someone else,
-    /// and every caller needs a path for that.
+    /// The blanket implementation for `Entity<T>` returns the entity. A caller
+    /// that knows the panel type can downcast to `Entity<T>` instead. Either
+    /// kind of handle may be present. Always handle a failed `downcast_ref`
+    /// because another caller may have built the handle.
     fn as_any(&self) -> &dyn Any;
 }
 

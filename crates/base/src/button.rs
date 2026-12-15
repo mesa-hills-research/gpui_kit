@@ -63,10 +63,10 @@ impl Button {
 
     /// Sets the application-controlled selected presentation state.
     ///
-    /// This supports persistent trigger presentation while an associated menu
-    /// or popover is open. It is distinct from momentary `active`, Toggle's
-    /// `pressed` state, and accessibility toggle metadata; selecting a Button
-    /// does not automatically set `aria_toggled`.
+    /// A trigger can stay selected while its menu or popover is open. Selection
+    /// is separate from the momentary `active` state, Toggle's `pressed` state,
+    /// and accessibility toggle metadata. Selecting a Button doesn't set
+    /// `aria_toggled`.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -212,19 +212,15 @@ impl RenderOnce for Button {
         let on_click = self.on_click;
 
         self.base
-            // Centering is part of Button's control geometry. Without a flex
-            // formatting context an ordinary child starts at the root's
-            // leading edge, so a fixed-height unstyled Button cannot align its
-            // label even though its neutral line height is correct.
+            // Center the label even in an unstyled button of fixed height.
+            // Without flex, the child would start at the leading edge.
             .flex()
             .items_center()
             .justify_center()
-            // A neutral line height is geometry, not visual policy: with the
-            // inherited value the text box is taller than the glyphs, so the
-            // caller's padding no longer determines the control's height and a
-            // button cannot be sized precisely. `relative(1.)` makes the text
-            // box exactly the font size; anything the caller sets refines over
-            // it, so a product that wants looser text still can.
+            // Set the text box height to the font size so the caller can
+            // control button height with padding. An inherited line height
+            // could add extra space. Callers can still set a looser line
+            // height.
             .line_height(relative(1.))
             .when_some(self.role.resolve(|| Role::Button), |this, role| {
                 this.role(role)

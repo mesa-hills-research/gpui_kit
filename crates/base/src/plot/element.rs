@@ -1,5 +1,5 @@
-//! The element behind every [`Plot`]: layout, appear and hover tracking and
-//! the overlay the plot returns from [`Plot::tooltip`].
+//! The element that lays out each [`Plot`], tracks its entrance animation and
+//! hover state, and displays the overlay from [`Plot::tooltip`].
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
@@ -56,13 +56,13 @@ impl<P: Plot + 'static> IntoElement for PlotElement<P> {
 
 impl<P: Plot + 'static> Element for PlotElement<P> {
     type RequestLayoutState = ();
-    // The occlusion-aware hitbox, the plot's prepainted children and the
+    // The occlusion-aware hitbox, the plot's prepainted children, and the
     // prepainted tooltip overlay, carried from `prepaint` to `paint`.
     type PrepaintState = (Option<Hitbox>, Vec<AnyElement>, Option<AnyElement>);
 
     fn id(&self) -> Option<ElementId> {
-        // `Some` gives the plot element state: appear motion and, when
-        // interactive, tooltips.
+        // `Some` retains state for appear motion and, on interactive plots,
+        // tooltips.
         self.0.id()
     }
 
@@ -115,15 +115,14 @@ impl<P: Plot + 'static> Element for PlotElement<P> {
         // `Hitbox::is_hovered` is false while an open popup or modal covers the plot.
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
-        // The cell only gates visibility; the position comes from the live mouse and
-        // this frame's bounds so the tooltip does not lag a frame while scrolling.
+        // The cell controls only visibility. Use the current pointer position
+        // and bounds to avoid a one-frame delay when scrolling.
         let cursor = Self::tooltip_cursor(global_id, window)
             .get()
             .map(|_| window.mouse_position())
             .filter(|mouse| bounds.contains(mouse))
             .map(|mouse| mouse - bounds.origin);
-        // No tooltip while the marks draw in: its dots would land on data not
-        // painted yet.
+        // Wait for the marks to appear before showing tooltip dots over them.
         let live = cursor
             .filter(|_| !appearing)
             .and_then(|position| self.0.tooltip_state(position, bounds, cx));
@@ -162,13 +161,14 @@ impl<P: Plot + 'static> Element for PlotElement<P> {
         if let (Some(global_id), Some(hitbox)) = (global_id, hitbox.as_ref()) {
             let cell = Self::tooltip_cursor(global_id, window);
             let hitbox = hitbox.clone();
-            // Notify only the view painting this plot: `window.refresh()` would drop
-            // every sibling view's cache on each pixel of mouse movement.
+            // Notify only the view painting this plot. `window.refresh()` would
+            // invalidate every sibling view's cache on each pixel of pointer
+            // movement.
             let view = window.current_view();
 
             if cfg!(any(target_os = "ios", target_os = "android")) {
-                // A finger has no hover: only a long press opens the tooltip, drags
-                // the crosshair, and closes it on lift.
+                // Touch has no hover. A long press opens the tooltip. Drag to
+                // move the crosshair and lift to close the tooltip.
                 window.on_mouse_event(
                     move |e: &LongPressEvent, phase, window: &mut Window, cx: &mut App| {
                         if !phase.bubble() {
@@ -197,9 +197,9 @@ impl<P: Plot + 'static> Element for PlotElement<P> {
                     },
                 );
             } else {
-                // Relayout can move the plot under a still cursor without a move
-                // event, so re-derive hover each frame; only a visibility flip needs
-                // a corrective frame.
+                // Recheck hover every frame because layout can move the plot
+                // under a stationary cursor. Request another frame only if
+                // visibility changes.
                 let next = hitbox
                     .is_hovered(window)
                     .then(|| window.mouse_position() - bounds.origin);
@@ -225,7 +225,8 @@ impl<P: Plot + 'static> Element for PlotElement<P> {
             }
         }
 
-        // Crosshair and dots paint above the plot; the deferred box paints above everything.
+        // Paint the crosshair and dots above the plot and defer the box to
+        // paint it above everything.
         if let Some(overlay) = overlay.as_mut() {
             overlay.paint(window, cx);
         }

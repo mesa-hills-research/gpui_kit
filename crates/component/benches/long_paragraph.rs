@@ -1,9 +1,10 @@
-//! A long paragraph streamed into a text view, as a model writes an answer
-//! without paragraph breaks. Each iteration appends 16 bytes to the end of a
-//! 20 KB or 80 KB paragraph, lets the background parse land and draws the
-//! frame that shows them, so the window draw times are what a frame of the
-//! stream costs. The paragraph is plain text, or has bold words and inline
-//! code in every sentence.
+//! Streams a single long paragraph into a text view. Each iteration appends 16
+//! bytes to a paragraph that starts at 20 KB or 80 KB. It waits for parsing to
+//! finish in the background and draws the updated frame. Window draw time
+//! measures the cost per frame.
+//!
+//! One version uses plain text. The other includes bold words and inline code
+//! in every sentence.
 //!
 //! Run with `cargo bench -p mhr-gpui-kit-component --bench long_paragraph`.
 
@@ -13,7 +14,8 @@ use gpui::{
 };
 use gpui_component::text::{TextView, TextViewState};
 
-/// A paragraph of at least `kb` KB and 4 KB more to stream.
+/// Generates a paragraph with at least 4 KB to stream after the initial `kb`
+/// KB.
 fn paragraph(kb: usize, markup: bool) -> String {
     let mut text = String::new();
     let mut sentence = 0;
@@ -47,7 +49,7 @@ impl Render for Answer {
     }
 }
 
-/// Streams the last 4 KB of a paragraph of `kb` KB.
+/// Starts with `kb` KB of text and streams the remaining 4 KB or so.
 fn stream_paragraph(kb: usize, markup: bool, cx: &mut BenchAppContext) {
     cx.update(gpui_component::init);
     let source = paragraph(kb, markup);
@@ -64,8 +66,8 @@ fn stream_paragraph(kb: usize, markup: bool, cx: &mut BenchAppContext) {
     cx.bench_iter(move |cx| {
         let next = (end + CHUNK).min(source.len());
         if next == end {
-            // The paragraph is all in, and an iteration past it measures
-            // nothing. The stream is set up again for every sample.
+            // Once the paragraph is complete, further iterations measure
+            // nothing. Each sample starts a new stream.
             return;
         }
         let chunk = source[end..next].to_string();

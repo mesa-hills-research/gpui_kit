@@ -79,8 +79,9 @@ pub type FoldIconRenderer = Rc<dyn Fn(usize, bool) -> AnyElement>;
 
 /// Where in the syntax tree an offset sits, for editing decisions.
 ///
-/// Parser-independent: `gpui-component` answers from tree-sitter, apps may
-/// answer heuristically. `None` (no provider installed) means `Code`.
+/// The context is independent of the parser. `gpui-component` uses Mesquite
+/// through the tree-sitter API. Applications can use heuristics. Without a
+/// provider (`None`), the context defaults to `Code`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyntaxContext {
     Code,
@@ -90,8 +91,9 @@ pub enum SyntaxContext {
 
 /// Answers syntax context for editing decisions (pairing, skip, indent).
 ///
-/// Created per editor by the application's [`super::LanguageProvider`].
-/// Base never imports a parser; implementations live in UI crates or apps.
+/// The application's [`super::LanguageProvider`] creates a provider per editor.
+/// UI crates or applications implement this trait so Base doesn't need to
+/// import a parser.
 pub trait SyntaxContextProvider {
     fn context_at(&self, text: &Rope, offset: usize) -> SyntaxContext;
 }
@@ -132,18 +134,18 @@ pub struct InputEditorStyle {
 }
 
 impl InputEditorStyle {
-    /// Fills in every colour that was left unset, from the active palette.
+    /// Returns a copy of the style with missing colours from the active
+    /// palette.
     ///
-    /// `Hsla::default()` is fully transparent, and every colour on `Default` is
-    /// that — so an input nothing projected onto painted its glyphs, its caret
-    /// and its selection in nothing at all. Transparent is not a colour anyone
-    /// means for ink, which is what makes it usable as "unset" here.
+    /// The default colours are fully transparent (`Hsla::default()`). Without a
+    /// style, the text, caret, and selection would all be invisible. This method
+    /// treats fully transparent colours as unset.
     ///
-    /// This is resolution, not assignment: whatever a consumer did project is
-    /// kept exactly. `crates/component` projects the whole style on every render and
-    /// never reaches this; a consumer that projects once at construction gets
-    /// the palette that is current now rather than the one that happened to be
-    /// installed when the state was built.
+    /// Other colours keep their supplied values. `crates/component` supplies
+    /// the full style on every render, so it doesn't need this fallback. Even
+    /// if you set the style only at construction, unset colours use the palette
+    /// in effect when `resolved` runs rather than the one in effect when the
+    /// state was built.
     pub fn resolved(&self, tokens: &SemanticThemeTokens) -> Self {
         let colors = &tokens.colors;
         let unset = |value: Hsla| value.a == 0.;

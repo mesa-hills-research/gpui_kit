@@ -1,4 +1,4 @@
-//! Moving by character, line, word, sentence, paragraph and page, and to the
+//! Moving by character, line, word, sentence, paragraph, and page, and to the
 //! ends of the line and the text.
 //!
 //! While the mark is active a motion extends the region. Otherwise it first
@@ -338,10 +338,10 @@ fn is_closing(c: char) -> bool {
     matches!(c, '"' | '\'' | ')' | ']' | '}' | '”' | '’' | '»')
 }
 
-/// The sentences of `paragraph`, as `(end, next)`: where a sentence's
-/// punctuation and closing quotes end, and where the next sentence starts,
-/// past the whitespace. A sentence ends at a period, question mark or
-/// exclamation mark followed by whitespace or the end of the paragraph.
+/// Each sentence in `paragraph` yields `(end, next)`. `end` follows the
+/// punctuation and closing quotes. `next` skips whitespace to the next
+/// sentence. A sentence ends with a period, question mark, or exclamation mark
+/// followed by whitespace or the paragraph end.
 fn sentences(state: &TextareaState, paragraph: &Range<usize>) -> Vec<(usize, usize)> {
     let text = state.text.slice(paragraph.clone()).to_string();
     let mut sentences = Vec::new();
@@ -370,8 +370,8 @@ fn sentences(state: &TextareaState, paragraph: &Range<usize>) -> Vec<(usize, usi
     sentences
 }
 
-/// The end of the sentence at or after `offset`: past its punctuation, or
-/// the end of the paragraph.
+/// End of the sentence at or after `offset`. This is the position past its
+/// punctuation or the end of the paragraph.
 fn forward_sentence(state: &TextareaState, offset: usize) -> usize {
     let len = state.text.len();
     let Some(mut paragraph) = paragraph_text(state, offset, true) else {

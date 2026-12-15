@@ -17,20 +17,17 @@ pub(crate) type DragHandler =
 /// Where a surface was painted this frame, for owners that must protect it.
 pub(crate) type SurfaceHandler = Rc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App)>;
 
-/// The grab handles at the ends of an input's touch selection, floating
-/// above the input: its knobs reach past the field's edge, where the input's
-/// own clip would cut them off. (Text that takes part in the window selection
-/// paints its handles itself, in place; see
-/// [`gpui_base::TextSelectionHandle::paint_touch_handles`].)
+/// Float the grab handles above the input so its clipping doesn't cut off knobs
+/// that extend past the field. Text in a window selection paints its handles in
+/// place instead (see [`gpui_base::TextSelectionHandle::paint_touch_handles`]).
 ///
-/// The handles read the selection's geometry as they paint, after the input
-/// has painted this frame, so they sit on the text as it is now rather than
-/// as it was a frame ago while it scrolls.
+/// Read the selection geometry when painting the handles, after the input has
+/// painted. This keeps the handles aligned with scrolling text in the current
+/// frame.
 ///
-/// A handle claims the touch drag that begins on it before the window can
-/// take the drag for panning, and blocks the mouse so a stray tap on it does
-/// not reach the text underneath. A mouse can drag it too, which is how it is
-/// exercised without a touch screen.
+/// Claim a touch drag before the window can use it for panning. Block mouse
+/// events so stray taps don't reach the text underneath. A mouse can also drag
+/// a handle for testing without a touch screen.
 #[derive(IntoElement)]
 pub(crate) struct SelectionHandles {
     source: SnapshotSource,
@@ -98,9 +95,9 @@ impl SelectionHandles {
         );
     }
 
-    /// The drag begins on whichever handle is under the finger or pointer;
-    /// its moves and its end are routed by which end is being dragged, so
-    /// they keep coming even if that handle is not laid out for a frame.
+    /// Start the drag on the handle under the finger or pointer. Route
+    /// subsequent moves and the release by the selected endpoint so they still
+    /// arrive if the handle skips a frame of layout.
     fn listen(
         handles: &[LaidOutHandle],
         source: &SnapshotSource,
@@ -108,8 +105,8 @@ impl SelectionHandles {
         window: &mut Window,
     ) {
         for handle in handles {
-            // Touch: the drag is offered on the first touch, before it can
-            // become a tap, a long press or a pan.
+            // Offer the drag on first contact before the gesture becomes a tap,
+            // a long press, or a pan.
             window.on_mouse_event({
                 let hitbox = handle.hitbox.clone();
                 let edge = handle.edge;
@@ -127,7 +124,7 @@ impl SelectionHandles {
                     on_drag(edge, TouchPhase::Started, event.position, window, cx);
                 }
             });
-            // Mouse: the same drag for a pointer.
+            // Pressing the left mouse button starts the same drag.
             window.on_mouse_event({
                 let hitbox = handle.hitbox.clone();
                 let edge = handle.edge;
@@ -145,8 +142,8 @@ impl SelectionHandles {
             });
         }
 
-        // The drag in progress is read live: it may have begun after this
-        // frame painted, and its first moves must not be lost.
+        // Check the current drag on each event so we catch the first moves even
+        // if the drag started after this frame was painted.
         let dragging = {
             let source = source.clone();
             move |window: &Window, cx: &App| source(window, cx).and_then(|s| s.dragging())

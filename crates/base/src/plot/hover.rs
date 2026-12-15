@@ -1,7 +1,7 @@
-//! Hover tracking shared by every [`Plot`]: which datum the cursor is on, how
-//! far its hover has faded in, and where a pointer following it has glided to.
+//! Every [`Plot`] tracks the datum under the cursor, the progress of the hover
+//! fade, and the position of the pointer as it follows the datum.
 //!
-//! This is behavior only. A styled layer draws the crosshair, dots and tooltip
+//! This is behavior only. A styled layer draws the crosshair, dots, and tooltip
 //! box, and projects its timing through [`PlotMotion`](crate::PlotMotion).
 use gpui::{App, Pixels, Point, Window};
 
@@ -50,8 +50,7 @@ pub struct PlotHover {
 }
 
 impl PlotHover {
-    /// The hovered datum: the one under the cursor, or the last one while the
-    /// hover fades out.
+    /// The datum under the cursor, or the last hovered datum during fade-out.
     pub fn state(&self) -> &TooltipState {
         &self.state
     }
@@ -76,9 +75,9 @@ impl PlotHover {
         self.hovered
     }
 
-    /// Whether this is the first frame the cursor is on a datum: the hover has
-    /// not started fading in yet. A position that follows the hovered datum
-    /// adopts it here instead of travelling from where the last hover ended.
+    /// Whether the cursor just entered a datum this frame, before the fade-in
+    /// starts. A pointer tracking the datum takes its position immediately
+    /// rather than moving from the previous hover position.
     pub fn is_entering(&self) -> bool {
         self.hovered && self.progress == 0.
     }
@@ -101,22 +100,21 @@ impl PlotHover {
     }
 }
 
-/// The spring a hover pointer — the crosshair, highlight band or hover dot —
-/// follows the hovered datum with: the active [`PlotMotion`](crate::PlotMotion)'s
-/// pointer, which snaps unless a styled layer projects one.
+/// The spring that moves a crosshair, highlight band, or dot toward the hovered
+/// datum. The pointer in the active [`PlotMotion`](crate::PlotMotion) snaps to
+/// the datum unless a styled layer supplies a spring.
 pub fn pointer_spring(cx: &App) -> Spring {
     Theme::global(cx).plot.motion().pointer()
 }
 
-/// The last datum the cursor resolved to, where the cursor was and how far the
-/// hover has faded in, kept in element state so the hover can fade out over it
-/// after the cursor leaves and so an overlay can read the fade without being
-/// handed it; see [`hover_progress`].
+/// Last hovered datum, cursor position, and fade progress. Keeping them in
+/// element state lets the hover fade out over the last datum after the cursor
+/// leaves. Overlays can read the progress through [`hover_progress`].
 struct HoverMemory {
     state: Option<TooltipState>,
     cursor: Point<Pixels>,
     progress: f32,
-    /// Whether this frame is the first the cursor is on a datum; see
+    /// Whether this is the first frame over a datum. See
     /// [`PlotHover::is_entering`].
     entering: bool,
 }
@@ -136,14 +134,12 @@ impl Default for HoverMemory {
 /// The element-state key of a plot's [`HoverMemory`], within the plot's scope.
 const HOVER_MEMORY: &str = "__plot-hover";
 
-/// Resolve the datum a plot shows this frame from the `live` state the cursor
-/// resolved to.
+/// Returns the datum and cursor position to show this frame.
 ///
-/// While `live` is `Some` it is shown as is. After the cursor leaves, the last
-/// state lingers with its progress easing to zero over the active
-/// [`PlotMotion`](crate::PlotMotion)'s exit, then is dropped. Called by
-/// [`PlotElement`](super::PlotElement) within the plot's element scope; the
-/// returned cursor is the live one, or the last one while the state lingers.
+/// Use `live` and the current cursor while hovering. When the cursor leaves,
+/// retain the last state and position until progress reaches zero over the
+/// active [`PlotMotion`](crate::PlotMotion) exit transition.
+/// [`PlotElement`](super::PlotElement) calls this in the plot's element scope.
 pub(super) fn track_hover(
     live: Option<TooltipState>,
     cursor: Option<Point<Pixels>>,
@@ -192,8 +188,8 @@ pub(super) fn track_hover(
     ))
 }
 
-/// How far the enclosing plot's hover has faded in this frame, from `0` to `1`;
-/// see [`PlotHover::progress`].
+/// Hover progress for the enclosing plot this frame, from `0` to `1`. See
+/// [`PlotHover::progress`].
 ///
 /// For an overlay a plot returns from [`Plot::tooltip`](super::Plot::tooltip),
 /// which renders within the plot's element scope and fades with its hover
@@ -210,8 +206,8 @@ pub fn hover_progress(window: &mut Window, cx: &mut App) -> f32 {
         .progress
 }
 
-/// Whether this frame is the first the enclosing plot's cursor is on a datum;
-/// see [`PlotHover::is_entering`].
+/// Whether the cursor in the enclosing plot just entered a datum this frame.
+/// See [`PlotHover::is_entering`].
 ///
 /// Like [`hover_progress`], this reads the enclosing plot's element scope and
 /// is only meaningful while that plot is rendering its overlay. Anywhere else

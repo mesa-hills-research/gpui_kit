@@ -67,9 +67,8 @@ fn draw(context: &mut VisualTestContext) {
     context.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-/// A two-state control that cannot report its new state is set-only: the script
-/// owns `checked`, so a click changes nothing and the control looks broken
-/// while behaving exactly as registered. `on_change` is what closes the loop.
+/// The script owns `checked`. A click must invoke `on_change` so the script can
+/// update the control.
 #[gpui::test]
 fn clicking_a_two_state_control_reports_its_new_state(cx: &mut TestAppContext) {
     let source = r#"
@@ -111,10 +110,8 @@ export default class App extends View {
     );
 }
 
-/// A `Button` whose materializer honours `MaterializeRequest::on_click` still
-/// cannot be clicked unless its descriptor declares the method: the engine
-/// refuses a common behavior a registered component has not declared, so the
-/// wiring on both ends is live and the call never arrives.
+/// The button's descriptor must declare `on_click`. Otherwise the engine rejects
+/// the call before the materializer can read `MaterializeRequest::on_click`.
 #[gpui::test]
 fn clicking_a_button_reaches_the_script(cx: &mut TestAppContext) {
     let source = r#"

@@ -1,6 +1,6 @@
-//! The fonts a [`FontPicker`](super::FontPicker) offers: the families the
-//! text system can draw, with the weights, styles and OpenType features their
-//! files provide.
+//! The families available to a [`FontPicker`](super::FontPicker). The text
+//! system lists the families it can draw. Their font files supply the weights,
+//! styles, and OpenType features.
 
 use std::{collections::BTreeMap, ops::RangeInclusive, sync::Arc};
 
@@ -8,7 +8,7 @@ use gpui::{App, FontWeight, SharedString, Task};
 
 use super::features::FontFeature;
 
-/// One face of a font family: a weight in a style.
+/// A face in a font family with a particular weight and style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontFace {
     weight: FontWeight,
@@ -22,7 +22,8 @@ pub struct FontFace {
 }
 
 impl FontFace {
-    /// The face's weight. For a variable face, its default weight.
+    /// Returns the weight of this face. For a variable face this is the default
+    /// weight.
     pub fn weight(&self) -> FontWeight {
         self.weight
     }
@@ -43,8 +44,8 @@ impl FontFace {
             .map(|(min, max)| FontWeight(min)..=FontWeight(max))
     }
 
-    /// The optional OpenType features the face offers, such as ligatures
-    /// and stylistic sets, with the names the font gives them.
+    /// Returns the optional OpenType features of this face and any names
+    /// supplied by the font. Examples include ligatures and stylistic sets.
     pub fn features(&self) -> &[FontFeature] {
         &self.features
     }
@@ -96,9 +97,9 @@ fn feature_names(face: &ttf_parser::Face) -> Vec<(String, SharedString)> {
         gsub.get(offset..offset + 2)
             .map(|bytes| usize::from(u16::from_be_bytes([bytes[0], bytes[1]])))
     };
-    // The header's FeatureList offset, then its feature records: a tag and
-    // the offset of the feature table, whose first field is the offset of
-    // its parameters. Both kinds of parameters keep a name ID at byte 2.
+    // Follow the header's FeatureList offset. Each record contains a tag and an
+    // offset to the feature table. The table starts with an offset to its
+    // parameters. Both parameter types store the name ID at byte 2.
     let Some(list) = u16_at(6).filter(|offset| *offset != 0) else {
         return Vec::new();
     };
@@ -163,7 +164,7 @@ fn has_even_advances(face: &ttf_parser::Face) -> bool {
     }
 }
 
-/// A font family: its name and the faces it has.
+/// A named family of font faces.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontFamily {
     name: SharedString,
@@ -171,8 +172,8 @@ pub struct FontFamily {
     added: bool,
 }
 
-/// The weights offered for a family whose files could not be read: nearly
-/// every family has these two, and the text system picks the nearest face.
+/// Offer these two weights if the family's files can't be read. Most families
+/// have both and the text system picks the nearest face.
 const FALLBACK_WEIGHTS: [FontWeight; 2] = [FontWeight::NORMAL, FontWeight::BOLD];
 
 impl FontFamily {
@@ -203,9 +204,9 @@ impl FontFamily {
         self.faces.iter().any(FontFace::is_italic)
     }
 
-    /// The weights the family offers, lightest first: each face's weight, and
-    /// for a variable face the standard weights (100, 200 … 900) its `wght`
-    /// axis spans.
+    /// Returns the available weights from lightest to heaviest. Each face
+    /// contributes its weight. A variable face also contributes the standard
+    /// weights (100, 200 … 900) within its `wght` range.
     pub fn weights(&self) -> Vec<FontWeight> {
         if self.faces.is_empty() {
             return FALLBACK_WEIGHTS.to_vec();
@@ -237,8 +238,9 @@ impl FontFamily {
             .unwrap_or(FontWeight::NORMAL)
     }
 
-    /// The optional OpenType features the family's faces offer, such as
-    /// ligatures and stylistic sets, in a stable order.
+    /// Returns the optional OpenType features available on any face of
+    /// this family in a stable order. Examples include ligatures and stylistic
+    /// sets.
     pub fn features(&self) -> Vec<FontFeature> {
         let mut features: Vec<FontFeature> = self
             .faces
@@ -252,12 +254,12 @@ impl FontFamily {
     }
 }
 
-/// The font families a picker offers, sorted by name.
+/// An alphabetical list of the font families available in a picker.
 ///
-/// [`FontCatalog::load`] lists the families the platform's text system can
-/// draw and reads their faces from the installed font files.
-/// [`FontCatalog::from_fonts`] reads them from font data instead, for fonts
-/// an application bundles, or a fixed set in tests.
+/// [`FontCatalog::load`] lists the families the platform can draw and reads
+/// their faces from installed font files. For bundled fonts or a fixed set of
+/// test fonts, use [`FontCatalog::from_fonts`] to read the faces directly from
+/// font data.
 ///
 /// A catalog is cheap to clone.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -266,15 +268,15 @@ pub struct FontCatalog {
 }
 
 impl FontCatalog {
-    /// Lists the families the text system can draw, in the background.
+    /// Lists the families the text system can draw.
     ///
-    /// The names come from the text system, so they include fonts added with
-    /// `add_fonts` before the background task runs. Enumeration and reading
-    /// the installed font files both run on the background executor.
-    /// The weights, styles and features come
-    /// from the installed font files. A family whose files are not found
-    /// there, such as one an application registered from its own data, is
-    /// listed with no faces until [`Self::add_fonts`] reads them.
+    /// The background executor gets the family names from the text system and
+    /// reads weights, styles, and features from installed font files. Names
+    /// include fonts registered with `add_fonts` before the task runs.
+    ///
+    /// If the task cannot find the files for a family, the catalog lists it
+    /// without faces until [`Self::add_fonts`] reads them. This can happen when
+    /// an application registers its own font data.
     pub fn load(cx: &App) -> Task<Self> {
         let text_system = cx.text_system().clone();
         Self::load_names(cx, move || text_system.all_font_names())
@@ -298,11 +300,11 @@ impl FontCatalog {
         Self::from_names(names, BTreeMap::new())
     }
 
-    /// A catalog of the families in font files' data, such as the fonts an
-    /// application bundles, or a fixed set for tests.
+    /// Builds a catalog from font data. Use this for bundled fonts or a fixed
+    /// set of fonts in tests.
     ///
-    /// Each item is the data of a font file: a TrueType or OpenType font, or
-    /// a collection of them. Data that is not a font is skipped.
+    /// Each item contains the bytes of a TrueType or OpenType font file or
+    /// collection. The catalog skips data that is not a font.
     pub fn from_fonts<D: AsRef<[u8]>>(fonts: &[D]) -> Self {
         let mut catalog = Self::default();
         catalog.include_fonts(fonts);
@@ -325,22 +327,20 @@ impl FontCatalog {
         }
     }
 
-    /// Reads the families in font files' data the user added and adds
-    /// them, marked as added. A family the catalog already has gains the new
-    /// faces.
+    /// Reads families from font files supplied by the user and marks them as
+    /// added. New faces join any existing faces in the same family.
     ///
-    /// Returns the names of the families the data holds. This only updates
-    /// the catalog: register the same data with the text system, through
-    /// `cx.text_system().add_fonts`, to draw with it, or call
-    /// [`FontPickerState::add_fonts`](super::FontPickerState::add_fonts),
-    /// which does both.
+    /// Returns the family names and updates only the catalog. To draw with the
+    /// fonts, also register the data with `cx.text_system().add_fonts`. Use
+    /// [`FontPickerState::add_fonts`](super::FontPickerState::add_fonts) to do
+    /// both.
     pub fn add_fonts<D: AsRef<[u8]>>(&mut self, fonts: &[D]) -> Vec<SharedString> {
         self.insert_fonts(fonts, true)
     }
 
-    /// Reads the families in font files' data an application registered
-    /// itself, such as fonts it bundles, so their faces are known. They are
-    /// not marked as added.
+    /// Reads faces from fonts the application registered itself (for example,
+    /// bundled fonts). The catalog does not mark these families as user
+    /// additions.
     pub fn include_fonts<D: AsRef<[u8]>>(&mut self, fonts: &[D]) -> Vec<SharedString> {
         self.insert_fonts(fonts, false)
     }
@@ -378,7 +378,7 @@ impl FontCatalog {
         names
     }
 
-    /// Every family, sorted by name.
+    /// Returns all families sorted by name.
     pub fn families(&self) -> &[FontFamily] {
         &self.families
     }

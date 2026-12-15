@@ -10,11 +10,13 @@ use instant::Duration;
 
 use crate::{StyledExt as _, popover::Popover};
 
-/// A hover card element that displays content when hovering over a trigger element.
+/// A card that appears when the pointer hovers over its trigger.
 ///
-/// Similar to Popover but triggered by mouse hover instead of click, with configurable delays
-/// for showing and hiding the content. On iOS and Android, tapping the trigger
-/// toggles the card and tapping outside dismisses it; hover delays are ignored.
+/// Unlike a `Popover`, the card opens on hover instead of a click. You can set separate delays for
+/// showing and hiding it.
+///
+/// On iOS and Android, tap the trigger to toggle the card or tap outside to dismiss it. Hover
+/// delays do not apply.
 #[derive(IntoElement)]
 pub struct HoverCard {
     id: ElementId,

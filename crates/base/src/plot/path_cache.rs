@@ -4,14 +4,16 @@ use gpui::{App, ElementId, Entity, Path, Pixels, Point, Window};
 
 /// A tessellated path reused across frames while its shape is unchanged.
 ///
-/// A chart repaints on every frame it is on screen — a scrolling list moves
-/// it — and tessellating its strokes (Catmull-Rom curves, dashes) is the bulk
-/// of that work, while the vertices only depend on the projected points
-/// relative to the chart's origin. A plot keeps one cache per shape and paints
-/// through [`Line::paint_cached`](super::shape::Line::paint_cached) or
-/// [`Area::paint_cached`](super::shape::Area::paint_cached): the path is built
-/// once per shape key, at a zero origin, and moved to the frame's origin on
-/// every paint.
+/// A chart repaints every frame it's on screen, for example as a list scrolls.
+/// Most of that time goes into tessellating strokes such as Catmull-Rom curves
+/// and dashes. The vertices depend only on the projected points relative to the
+/// chart origin.
+///
+/// A plot keeps one cache per shape.
+/// [`Line::paint_cached`](super::shape::Line::paint_cached) and
+/// [`Area::paint_cached`](super::shape::Area::paint_cached) build each path
+/// once per shape key at a zero origin. Each paint moves the path to the
+/// current frame's origin.
 #[derive(Default)]
 pub struct PathCache {
     key: Option<u64>,
@@ -20,8 +22,8 @@ pub struct PathCache {
 }
 
 impl PathCache {
-    /// The path for `key`, moved to `origin`. `build` runs only when the key
-    /// differs from the last call's; it must build relative to a zero origin.
+    /// Returns the path for `key` translated to `origin`. `build` runs only
+    /// when the key changes and must build the path relative to a zero origin.
     pub fn get(
         &mut self,
         key: u64,
@@ -41,8 +43,8 @@ impl PathCache {
     }
 }
 
-/// `path` moved by `offset`. A finished path is only its bounds and vertices;
-/// the builder cursor it keeps is not read again.
+/// Moves `path` by `offset`. Only the bounds and vertices matter once the path
+/// is complete. Nothing reads the builder cursor again.
 fn translated(path: &Path<Pixels>, offset: Point<Pixels>) -> Path<Pixels> {
     let mut path = path.clone();
     path.bounds.origin = path.bounds.origin + offset;
@@ -55,10 +57,9 @@ fn translated(path: &Path<Pixels>, offset: Point<Pixels>) -> Path<Pixels> {
 /// The [`PathCache`]s of a plot that is rebuilt on every render, kept in the
 /// window's element state so they outlive the plot value.
 ///
-/// Plots are plain values built by `render` and painted once, so a cache
-/// held by the plot would be empty every frame; this keeps them under the
-/// element id the plot paints in (plus `key`), for as long as the plot is
-/// painted on consecutive frames.
+/// `render` builds a new plot for each paint, so a cache on the plot itself
+/// would start empty every frame. Instead the caches live under the plot's
+/// element ID and `key` for as long as the plot paints on consecutive frames.
 ///
 /// ```ignore
 /// fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -76,8 +77,8 @@ pub struct PathCaches {
 }
 
 impl PathCaches {
-    /// The caches for the plot painting under the window's current element
-    /// id; `key` tells apart several groups of shapes in one plot.
+    /// Caches for the plot at the window's current element ID. Use `key` to
+    /// distinguish groups of shapes within a plot.
     pub fn for_paint(key: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> Entity<Self> {
         window.use_keyed_state(key, cx, |_, _| Self::default())
     }

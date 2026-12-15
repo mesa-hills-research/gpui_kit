@@ -4,24 +4,25 @@ use crate::IndexPath;
 
 use super::change::SearchableListChange;
 
-/// An item that can appear in a searchable list (Select, ComboBox).
+/// An item in a searchable list (`Select` or `Combobox`).
 pub trait SearchableListItem: Clone {
     type Value: Clone + PartialEq;
 
-    /// Short display label shown in the dropdown row and in the trigger by default.
+    /// Returns the short label shown by default in the dropdown row and
+    /// trigger.
     ///
-    /// This is also what assistive technology reads as the committed value, so
-    /// it has to stand on its own as text even when [`Self::display_title`]
-    /// draws something richer.
+    /// Assistive technology announces this label as the committed value. It
+    /// must make sense on its own even if [`Self::display_title`] renders more
+    /// than text.
     fn title(&self) -> SharedString;
 
-    /// Override the trigger display element (e.g. "Country (US)" instead of just "United States").
+    /// Overrides the trigger display (for example, "Country (US)" instead of "United States").
     ///
     /// Returns `None` to fall back to `title()`.
     ///
-    /// This is presentation only. An element is not text, so the accessible
-    /// value keeps reporting [`Self::title`]; if the two would read
-    /// differently, put the meaning a listener needs in `title()`.
+    /// This only changes the display. The accessible value still comes from
+    /// [`Self::title`]. If the two differ, include the information a listener
+    /// needs in `title()`.
     fn display_title(&self) -> Option<AnyElement> {
         None
     }
@@ -61,7 +62,7 @@ pub trait SearchableListDelegate: Sized + 'static {
 
     /// Optional header element for the given section index.
     ///
-    /// Deprecated: override [`render_section_header`] instead (provides `Window` + `App` access).
+    /// Deprecated. Override [`render_section_header`] instead for access to `Window` and `App`.
     #[deprecated]
     fn section(&self, _section: usize) -> Option<AnyElement> {
         None
@@ -91,12 +92,12 @@ pub trait SearchableListDelegate: Sized + 'static {
 
     /// Override the row content for the item at `ix`.
     ///
-    /// When `Some(_)` is returned, the adapter suppresses its default `SearchableListItemElement`
-    /// layout (including the automatic trailing check icon) — the returned element is rendered
-    /// as-is. Return `None` to fall back to the standard rendering.
+    /// Return `Some(element)` to render the element as is, without the default
+    /// `SearchableListItemElement` layout or its trailing check icon. Return `None` for the
+    /// standard rendering.
     ///
-    /// `checked` is `true` when the item is in the current selection (as determined by
-    /// `is_item_checked`), letting custom renderers show their own selection indicator.
+    /// `checked` is `true` if `is_item_checked` reports the item as selected. Use it to draw a
+    /// custom selection indicator.
     ///
     /// Replaces the `item_renderer` closure that was previously set on `SearchableListAdapter`.
     fn render_item(
@@ -112,9 +113,9 @@ pub trait SearchableListDelegate: Sized + 'static {
 
     /// Render the header element for the given section (full render access).
     ///
-    /// When `Some(_)` is returned, it is rendered directly — the adapter's default div wrapper
-    /// (padding, muted colour) is bypassed. Return `None` to fall back to the deprecated
-    /// `section()` wrapped in the standard div (no visual change for existing delegates).
+    /// Return `Some(element)` to render the header without the default div's padding and muted
+    /// colour. Return `None` to keep the existing appearance. The adapter then wraps the result of
+    /// the deprecated `section()` in the standard div.
     fn render_section_header(
         &self,
         _section: usize,
@@ -126,18 +127,19 @@ pub trait SearchableListDelegate: Sized + 'static {
 
     // MARK: Item state hooks
 
-    /// Whether the item at `ix` should be rendered as interactive.
+    /// Returns whether the item at `ix` is interactive.
     ///
-    /// Default: `!item.disabled()`.
+    /// Defaults to `!item.disabled()`.
     fn is_item_enabled(&self, _ix: IndexPath, item: &Self::Item, _cx: &App) -> bool {
         !item.disabled()
     }
 
-    /// Whether the item at `ix` should show a checkmark.
+    /// Returns whether the item at `ix` should show a checkmark.
     ///
     /// `current_selection` is the slice of currently selected `(IndexPath, Item)` pairs.
     ///
-    /// Default: checks whether the item's value is present in `current_selection`.
+    /// By default, checks whether `current_selection` contains the item's
+    /// value.
     fn is_item_checked(
         &self,
         _ix: IndexPath,
@@ -152,18 +154,18 @@ pub trait SearchableListDelegate: Sized + 'static {
 
     // MARK: Lifecycle / selection hooks
 
-    /// Called before a user-triggered selection change is committed.
+    /// Runs before the list commits a selection change requested by the user.
     ///
-    /// `selection` is the live selection vec — the delegate may freely mutate it: add items,
-    /// remove items, reorder, or leave it unchanged to effectively veto the operation.
+    /// Edit `selection` to add, remove, or reorder items. Leave it unchanged to veto the selection
+    /// change.
     ///
-    /// `changes` is the slice of atomic changes the mode-strategy computed (e.g. Single
-    /// replacement deselects all then selects one; Multi toggles the clicked item). The delegate
-    /// is not required to apply them — they are informational. The default implementation applies
-    /// every change in order.
+    /// `changes` lists the individual changes proposed by the selection mode. Single selection
+    /// deselects all items before selecting one. Multiple selection toggles the clicked item. The
+    /// default implementation applies every change in order, but a delegate can ignore any of them.
     ///
-    /// No `cx` is available: this hook runs synchronously during the item-click handler while
-    /// the list entity is mutably borrowed. Side effects that need cx belong in `on_confirm`.
+    /// This hook runs synchronously while the item handler holds a mutable borrow of the list
+    /// entity. Neither this hook nor `on_confirm` receives `cx`. For side effects that need `cx`,
+    /// subscribe to `SelectEvent::Confirm` or `ComboboxEvent::Confirm`.
     fn on_will_change(
         &mut self,
         selection: &mut Vec<(IndexPath, Self::Item)>,
@@ -202,7 +204,8 @@ pub trait SearchableListDelegate: Sized + 'static {
         }
     }
 
-    /// Called when the dropdown/popover is committed (Escape, `close_on_select`, or explicit
-    /// confirm). `final_selection` is the selection after the last committed change.
+    /// Runs after `Select` commits a selection or a single-select `Combobox` closes on a changed
+    /// selection. `final_selection` contains the items selected after the last committed change.
+    /// Closing with Escape does not call this hook.
     fn on_confirm(&mut self, _final_selection: &[(IndexPath, Self::Item)]) {}
 }

@@ -41,9 +41,10 @@ pub(crate) fn init(cx: &mut gpui::App) {
     );
 }
 
-/// Language editing defaults. Editor preferences are stored separately on EditorState.
-/// Unknown languages use structural bracket indentation; only Python treats a colon
-/// as a block opener. Plain text has no structural or automatic pairs.
+/// Language-specific editing defaults. `EditorState` stores editor preferences
+/// separately. Unknown languages use structural bracket indentation. Only
+/// Python treats a colon as a block opener. Plain text has no structural or
+/// automatic pairs.
 fn default_language_config(language: &str) -> LanguageConfig {
     static PYTHON_INDENT: LazyLock<IndentationRules> = LazyLock::new(|| {
         IndentationRules::new(

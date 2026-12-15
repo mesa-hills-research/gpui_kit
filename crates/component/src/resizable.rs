@@ -1,9 +1,8 @@
-//! What this design system paints inside a resize handle.
+//! Draws the resize indicator inside a handle.
 //!
-//! Base owns the band, the cursor and the drag; everything here is appearance.
-//! A divider rests as the same hairline it has always been, and answers the
-//! pointer with a pill that grows and solidifies as the pointer engages it:
-//! available, held, being dragged.
+//! `gpui_base` handles the hit area, cursor, and drag. This module draws a
+//! hairline divider at rest. A pill appears on hover and grows longer and more
+//! opaque as the user presses and drags the handle.
 
 use std::rc::Rc;
 
@@ -34,8 +33,8 @@ pub fn v_resizable(id: impl Into<ElementId>) -> ResizablePanelGroup {
     gpui_base::v_resizable(id).with_handle_appearance(resize_handle_appearance())
 }
 
-/// This design system's divider appearance, for a handle that base does not
-/// already hand it — a dock edge, or a hand-rolled handle in an application.
+/// Return the divider renderer for a dock edge or a custom resize handle that
+/// doesn't get one from `gpui_base`.
 pub fn resize_handle_appearance() -> ResizeHandleRenderer {
     Rc::new(|handle, window, cx| Some(render_resize_handle(handle, window, cx)))
 }
@@ -65,11 +64,9 @@ pub(crate) fn render_resize_handle(
     let motion = cx.theme().motion_tokens();
     let policy = Transition::new(motion.duration_fast).easing(motion.easing_move.clone());
 
-    // Both values are sampled on every frame the handle is rendered, whatever
-    // it is showing. A transition asks for a frame only while it is moving, so
-    // a resting handle costs nothing; sampling it only while the pill is up
-    // would instead leave the retained value frozen wherever it was when the
-    // pill went away, and the next hover would start from there.
+    // Sample length and opacity on every frame, even when the pill is hidden.
+    // Otherwise the next hover starts from the values saved when the pill
+    // disappeared. Only active transitions request another frame.
     let length = transition(
         "resizable-handle-indicator-length",
         target_length,
@@ -86,16 +83,14 @@ pub(crate) fn render_resize_handle(
     );
 
     div()
-        // The hairline fills the handle's content area exactly, so it has
-        // nothing to give: shrinking it collapses the divider.
+        // The hairline fills the handle. Letting it shrink would collapse the
+        // divider.
         .flex_none()
         .flex()
         .bg(cx.theme().border)
-        // Along the hairline the pill is far shorter than the line, so centring
-        // it there is safe. Across the hairline it is thicker than the line and
-        // has to overhang, and neither flex alignment can be trusted to centre
-        // an item that overflows -- `justify_center` returns it to the start
-        // instead -- so that axis is offset by hand, below.
+        // Flex alignment can center the short pill along the hairline. Across
+        // the hairline, the pill overflows and `justify_center` falls back to
+        // the start. Offset the pill by hand on that axis.
         .map(|line| match axis {
             Axis::Horizontal => line.w(px(1.)).h_full().items_center(),
             _ => line.h(px(1.)).w_full().items_start().justify_center(),
@@ -119,14 +114,11 @@ pub(crate) fn render_resize_handle(
                         .w(length)
                         .mt((INDICATOR_THICKNESS - px(1.)) * -0.5),
                 });
-            // A hugging handle's hairline is its container's outermost pixel,
-            // so the pill's outer pixel lies past the boundary, where a dock's
-            // clip would take it off. Deferring the pill -- and only the pill,
-            // only while it is up -- paints it after the tree under the
-            // window's mask, so it keeps that pixel. The hairline stays in
-            // tree order: a deferred element paints over the application's own
-            // deferred content, and a divider that cut through a popover
-            // opened from the neighbouring panel is what that looked like.
+            // At a dock edge, the hairline occupies the last pixel inside the
+            // dock. The pill extends one pixel farther. Defer it while visible
+            // so it paints under the window's mask and the dock doesn't clip
+            // that pixel. Keep the hairline in tree order so it can't paint
+            // over deferred content like a popover from the next panel.
             line.child(match handle.edge() {
                 Some(_) => deferred(pill).into_any_element(),
                 None => pill.into_any_element(),

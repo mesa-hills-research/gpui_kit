@@ -32,14 +32,13 @@ struct NestedScrollState {
     moved_in_gesture: bool,
 }
 
-/// Keeps wheel and trackpad scrolling over a scroll area from moving the
-/// scroll areas around it, such as a list inside a scrolling page.
+/// Keep wheel and trackpad scrolling inside the inner scroll area, for example
+/// a list on a scrolling page.
 ///
-/// GPUI gives each wheel event to every scroll area under the pointer, so
-/// without this the page moves together with the list. Place the element
-/// before the scroll area, inside the same parent and over the same bounds:
-/// it reads the area's offset before the area handles an event, and once the
-/// area has moved, the event goes no further.
+/// GPUI sends each wheel event to every scroll area under the pointer. Without
+/// this element, the page would scroll with the list. Put it before the scroll
+/// area with the same parent and bounds. It reads the offset before the area
+/// handles the event and stops propagation if the area moved.
 ///
 /// At the area's end the event goes on to the page, unless the area moved
 /// earlier in the same gesture. The gesture stays with the list, and the page

@@ -35,8 +35,8 @@ fn item_id(parent: &ElementId, ix: usize) -> ElementId {
     SharedString::from(format!("{}-{}", parent, ix)).into()
 }
 
-/// A visible item of a [`SidebarMenu`], in the order the keyboard moves
-/// through them, where an item's open submenu follows it.
+/// A visible [`SidebarMenu`] item in keyboard navigation order. An open submenu
+/// follows its parent.
 struct MenuEntry {
     parent: Option<usize>,
     depth: usize,
@@ -620,7 +620,7 @@ impl SidebarItem for SidebarMenuItem {
                             .inset_0(),
                         )
                     })
-                    // Inside the row, which clips what's outside it.
+                    // Keep it inside the row to avoid clipping.
                     .when(focus_visible, |this| {
                         this.child(
                             div()

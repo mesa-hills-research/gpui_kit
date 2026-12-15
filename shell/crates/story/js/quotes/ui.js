@@ -1,23 +1,14 @@
-// The script half's presentation layer.
-//
-// `gpui-shell` binds `gpui-base`, which ships behavior and no visual style: a
-// Button here has hit testing, focus and hover state, and not one pixel of
-// appearance. Every colour, size and radius below is this file's decision —
-// read from the render's call-scoped `cx.theme()`, so changing the shell theme
-// moves this half too.
+// Presentation for the JavaScript quote board. The gpui-base Button handles
+// hit testing, focus, and hover without imposing a visual style. Read colors
+// and radii from `cx.theme()` during each render to follow theme changes.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Button } from "gpui-base";
 /** @import { AbsoluteLength, ClickEvent, Context } from "gpui-kit" */
 /** @import { Quote } from "market" */
 
-/// Every measurement here is in **rems**, so the panel scales with the window's
-/// text size instead of pinning itself to a pixel grid that only exists at the
-/// default zoom. The one exception is a hairline rule, which is a rule at any
-/// size rather than a measurement.
-///
-/// `shell_story.rs` carries the same numbers. The two boards sit side by side,
-/// so one that only lines up at 100% lines up by accident.
+/// Match the rem values in `shell_story.rs` so the panels stay aligned as the
+/// window's text size changes. Keep borders and the divider one pixel wide.
 /** @type {Record<"xxs" | "xs" | "sm" | "md" | "lg" | "xl", AbsoluteLength>} */
 export const SPACE = {
   xxs: "0.125rem",
@@ -42,22 +33,16 @@ export const ROW = {
   gap: "0.125rem",
   inset: "0.5rem",
   marker: "0.375rem",
-  /// Spelled out because a rem string cannot be halved by dividing.
+  /// A rem string can't be divided by two.
   halfMarker: "0.1875rem",
 };
 
 /** @type {{ title: AbsoluteLength, body: AbsoluteLength, lineHeight: number }} */
 export const TYPE = { title: "0.8125rem", body: "0.6875rem", lineHeight: 1.4 };
 
-/// Down is `destructive`, flat is ordinary text — both semantic roles. Up is a
-/// literal, and deliberately: the semantic set is shadcn's, which has a
-/// `destructive` and no counterpart for it, so there is no token that means
-/// "gain". `accent` is the near-white hover surface, and reading it as one is
-/// how this column came out white on a light theme.
-///
-/// A gain/loss pair is a domain color anyway, the way a chart series is — it
-/// belongs to the market, not to the interface — so it picks its own value per
-/// appearance rather than borrowing a role that means something else.
+/// Losses use `destructive` and flat prices use `foreground`. The theme has
+/// no matching gain token. Choose a green for each appearance instead of
+/// using `accent`, a hover background that's nearly white in light mode.
 /** @param {Context} cx */
 const gain = (cx) => (cx.theme().is_dark ? "#4ade80" : "#16a34a");
 
@@ -68,7 +53,7 @@ export const directionColor = (direction, cx) => {
   return cx.theme().colors.foreground;
 };
 
-// -- Type -------------------------------------------------------------------
+// Text styles
 
 /** @param {string} value @param {Context} cx */
 export const title = (value, cx) =>
@@ -95,17 +80,16 @@ export const muted = (value, cx) =>
     .text_color(cx.theme().colors.muted_foreground)
     .child(value);
 
-// -- Surfaces ---------------------------------------------------------------
+// Panel layout
 
-/// The panel's root: layout only. The Rust `section` around it already draws the
-/// card, and the Rust board has no inner frame either.
+/// The surrounding Rust section draws the card, so the panel needs no frame.
 export const surface = () => v_flex().w_full().gap(SPACE.md);
 
-// One real pixel: a rule is a rule at any zoom, not a measurement that scales.
+// Keep the divider one pixel high at any zoom.
 /** @param {Context} cx */
 export const rule = (cx) => div().w_full().h(1).flex_none().bg(cx.theme().colors.border);
 
-// -- Board parts ------------------------------------------------------------
+// Quote board
 
 /** @param {AbsoluteLength} width @param {{ right?: boolean }} [options] */
 export const cell = (width, options = {}) => {
@@ -113,9 +97,8 @@ export const cell = (width, options = {}) => {
   return options.right ? box.text_right() : box;
 };
 
-/// The header. It ends with an empty cell the width of the watched marker,
-/// because a trailing column the header does not know about puts every caption
-/// out of line with the numbers under it.
+/// Reserve space for the watch marker in the header so each caption lines
+/// up with the values below it.
 /** @param {Context} cx */
 export const header = (cx) =>
   h_flex()
@@ -133,8 +116,8 @@ export const header = (cx) =>
     .child(cell(COLUMN.volume, { right: true }).child(muted("Volume", cx)))
     .child(cell(ROW.marker));
 
-/// A full-width row that behaves like a button. The id is the symbol rather than
-/// the row's position, so identity follows the instrument if the board reorders.
+/// Use the symbol as the button ID so each instrument keeps its identity
+/// when the rows change order.
 /**
  * @param {Quote} quote
  * @param {(event: ClickEvent, cx: Context) => void} onClick
@@ -176,7 +159,7 @@ export const watchMarker = (watched, cx) =>
     .rounded(ROW.halfMarker)
     .when(watched, (el) => el.bg(cx.theme().colors.primary));
 
-/// A labelled action. Two treatments only — filled and outlined.
+/// Draws an outlined action button.
 /**
  * @param {string} id
  * @param {string} caption

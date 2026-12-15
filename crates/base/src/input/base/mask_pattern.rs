@@ -307,7 +307,8 @@ impl MaskPattern {
                     // Reverse the integer part for easier grouping
                     let mut chars: Vec<char> = int_part.chars().rev().collect();
 
-                    // Removing the sign from formatting to avoid cases such as: -,123
+                    // Format the number without its sign to avoid results like
+                    // `-,123`.
                     let maybe_signed = if let Some(pos) = chars.iter().position(is_sign) {
                         Some(chars.remove(pos))
                     } else {
@@ -724,7 +725,7 @@ mod tests {
 
         // Full-width digits
         assert_eq!(normalize_number_input("0123456789"), "0123456789");
-        // Full-width signs, dot and comma
+        // Full-width signs, dot, and comma
         assert_eq!(normalize_number_input("＋1．5"), "+1.5");
         assert_eq!(normalize_number_input("－1，234"), "-1,234");
         // Minus sign (U+2212)

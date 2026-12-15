@@ -111,9 +111,8 @@ impl Example {
         }
     }
 
-    /// Simulate streaming by updating markdown state in chunks
-    /// 50ms for a iteration, every time adding about 5 - 20 characters
-    /// This is just for demonstration; in a real app, you'd stream from a source.
+    /// Simulate a stream by appending 5 to 19 characters of Markdown every 50
+    /// ms. The last chunk can be shorter.
     fn replay(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.replay_id = self.replay_id.wrapping_add(1);
         let replay_id = self.replay_id;

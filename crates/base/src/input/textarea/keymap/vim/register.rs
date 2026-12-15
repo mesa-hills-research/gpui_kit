@@ -1,13 +1,13 @@
 //! Registers, shared by every textarea in the app as Vim's are by its
 //! buffers.
 //!
-//! - `"` the unnamed register: what the last yank, delete or change stored.
+//! - `"` the unnamed register: what the last yank, delete, or change stored.
 //! - `a`–`z`, appended to with `A`–`Z`.
 //! - `0` the last yank, `1`–`9` the last deletes of a line or more, `-` the
 //!   last smaller delete.
 //! - `_` the black hole: nothing is stored.
 //! - `+` and `*` the system clipboard.
-//! - `.` the last inserted text, `/` the last search and `:` the last command
+//! - `.` the last inserted text, `/` the last search, and `:` the last command
 //!   line, read only.
 
 use std::collections::HashMap;

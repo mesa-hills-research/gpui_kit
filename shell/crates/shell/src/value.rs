@@ -1,17 +1,12 @@
-//! Script ↔ Rust value conversion.
-//!
-//! Every coercion lives here so the rules are defined once: a bare number is
-//! pixels, a percent string is a relative length, a `#rrggbb` string is a color,
-//! and colors are explicit hexadecimal values obtained from the theme API or
-//! written as literals.
+//! Value conversions between scripts and Rust. A bare length is in pixels and
+//! a percentage string gives a relative length. Colors are hexadecimal strings
+//! from the theme API or literals like `#rrggbb`.
 
 use crate::error::{Result as ShellResult, ShellError};
 use gpui::{Hsla, Pixels, px, rgba};
 
-/// A script argument after bridging, stored in the spec arena.
-///
-/// Engines convert their own values into this; everything above `engine/` only
-/// ever sees these four cases.
+/// A converted script argument stored in the spec arena. Code outside
+/// `engine/` handles only these four variants.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bridged {
     Nil,
@@ -56,11 +51,9 @@ impl Bridged {
         Ok(px(self.as_f32()?))
     }
 
-    /// A `#rgb`, `#rrggbb`, or `#rrggbbaa` color value.
-    ///
-    /// Semantic names are deliberately rejected. Script code must read theme
-    /// colors from `cx.theme().colors` so the dependency on the active theme is
-    /// explicit and remains reactive.
+    /// Parses a `#rgb`, `#rrggbb`, or `#rrggbbaa` color. Reject semantic names
+    /// here. Read `cx.theme().colors` explicitly so the view responds to theme
+    /// changes.
     pub fn as_color(&self) -> ShellResult<Hsla> {
         let text = self.as_str()?;
         let Some(hex) = text.strip_prefix('#') else {

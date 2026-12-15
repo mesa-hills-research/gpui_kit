@@ -32,11 +32,10 @@ struct InputOverlayHost<M: OverlayMode> {
 
 /// Identifies one version of the search session, as the search panel shows it.
 ///
-/// Everything the panel renders from is here, so an unchanged frame compares
-/// equal and rebuilds nothing. `activation_revision` is what separates "the
-/// session is open" from "the user just asked for search again": re-invoking an
-/// open session leaves every other field alone, and without the revision the
-/// second request would compare equal and be dropped.
+/// Compare all the inputs to the panel so an unchanged frame needs no rebuild.
+/// Invoking search again in an open session changes only `activation_revision`.
+/// Without it, the new request would compare equal to the current state and be
+/// dropped.
 #[derive(PartialEq, Eq, Default)]
 struct SearchSignature {
     open: bool,
@@ -48,20 +47,19 @@ struct SearchSignature {
 
 /// Identifies one version of an overlay's content.
 ///
-/// Sync runs on every frame, so the check for "did this change" must not touch
-/// the content itself: the completion list can hold hundreds of items, each
-/// with its own documentation. The engine bumps a revision when it swaps the
-/// content, and the popovers are keyed by cheap identity instead — a revision,
-/// an `Rc` pointer, or a range.
+/// Sync runs every frame. Avoid comparing the content because the completion
+/// list can contain hundreds of items with documentation. The engine increments
+/// a revision when replacing the content. Identify popovers by revision, `Rc`
+/// pointer, or range instead.
 #[derive(PartialEq, Eq, Default)]
 struct OverlaySignature {
     open: bool,
     revision: u64,
 }
 
-/// The popovers driven by language features: completion, code actions, hover
-/// and diagnostics. They belong to a code editor, so they are built and synced
-/// by [`OverlayMode`], where the state's kind is concrete.
+/// Completion, code actions, hover, and diagnostics belong to the code editor.
+/// [`OverlayMode`] builds and syncs their popovers because it knows the
+/// concrete state type.
 pub(crate) struct LspOverlays {
     completion: Entity<CompletionMenu>,
     code_actions: Entity<CodeActionMenu>,
@@ -75,9 +73,8 @@ pub(crate) struct LspOverlays {
 
 /// What the state read out of the engine for one sync pass.
 ///
-/// Deliberately free of content: only what is needed to decide whether a
-/// popover is shown and whether it changed. The content is read from the state
-/// again, on the frames where it actually did.
+/// Store only what determines visibility and whether a popover has changed.
+/// Read content from the state again only on frames when it changes.
 pub(crate) struct LspSnapshot {
     completion: OverlaySignature,
     completion_start: Option<usize>,
@@ -98,12 +95,11 @@ impl LspSnapshot {
 
 /// What the UI layer needs from each kind of input.
 ///
-/// The UI layer is generic over the mode, so it cannot name the editor's state
-/// type. This trait is the seam: the code-editor implementation is the only one
-/// that builds language-feature popovers, and inside it the state is an
-/// `Entity<EditorState>`, which those popovers take.
+/// The UI layer is generic over the mode and can't name the editor's state
+/// type. Only the code editor's implementation builds language popovers. It has
+/// the `Entity<EditorState>` they require.
 ///
-/// Entirely internal: nothing public is generic over the mode any more.
+/// The mode parameter stays internal to the crate.
 pub(crate) trait OverlayMode: InputModeKind + Sized {
     /// Reads the language-feature state this mode shows, if any.
     fn lsp_snapshot(_state: &InputBaseState<Self>, _cx: &App) -> Option<LspSnapshot> {
@@ -450,13 +446,12 @@ mod tests {
         }
     }
 
-    /// Asking for search again, while it is already open, must re-select the query.
+    /// Checks that requesting search again selects the query in the open field.
     ///
-    /// Re-invoking search leaves every other part of the session identical, so a
-    /// sync keyed only on that state reads it as an unchanged frame and drops the
-    /// request: the field keeps whatever caret the user left in it and the
-    /// shortcut looks dead. `activation_revision` is what carries the second
-    /// request through, and the echo guard below it is what must survive that.
+    /// Only `activation_revision` changes on the second request. Ignoring it
+    /// would leave the caret in place as if the user hadn't pressed the
+    /// shortcut. On frames without a request, syncing should preserve the
+    /// caret.
     #[gpui::test]
     fn reopening_search_reselects_the_query(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init);
@@ -483,9 +478,8 @@ mod tests {
                 "opening search selects the query it seeded the field with"
             );
 
-            // The user drops the caret into the field. An untouched frame must
-            // leave it there — this is the echo guard, and a fix that reshows the
-            // panel on every frame would fail here instead of silently annoying.
+            // Place the caret inside the field. An unchanged frame must leave
+            // it there rather than reopening the panel and selecting the query.
             search_input.update(cx, |input, cx| input.unselect(window, cx));
             host.sync(&state, window, cx);
             assert!(
@@ -493,8 +487,8 @@ mod tests {
                 "an unchanged frame must not touch the field"
             );
 
-            // The shortcut again, with the session already open and nothing else
-            // about it moved.
+            // Press the shortcut again without changing anything else in the
+            // open session.
             state.update(cx, |state, cx| state.open_search(false, cx));
             host.sync(&state, window, cx);
             assert_eq!(
@@ -505,11 +499,11 @@ mod tests {
         });
     }
 
-    /// Reopening search must preserve navigation already owned by Base.
+    /// Checks that reopening search preserves the current match in `gpui_base`.
     ///
-    /// Closing and reopening Find keeps the previous occurrence in browsers.
-    /// Neither Base reopening the session nor the styled panel echoing its
-    /// retained query may reset the current match to zero.
+    /// Browsers keep the current match when the user closes and reopens Find.
+    /// Neither reopening the session nor copying the retained query back from
+    /// the styled panel should reset the match to zero.
     #[gpui::test]
     fn reopening_search_panel_preserves_the_previous_match(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init);
@@ -544,12 +538,11 @@ mod tests {
         });
     }
 
-    /// A frame that changed nothing must not rebuild the popovers.
+    /// Checks that a frame with no changes reuses the popovers.
     ///
-    /// Sync runs every frame, so the change check has to be cheap and stable.
-    /// It is keyed on a revision the engine bumps when it swaps the content;
-    /// forgetting to bump, or comparing the content itself again, both show up
-    /// here.
+    /// Sync runs on every frame. Compare revisions rather than the content
+    /// itself to keep the check cheap and stable. The engine must advance the
+    /// revision whenever it replaces the content.
     #[gpui::test]
     fn unchanged_content_keeps_the_overlay_signature(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init);

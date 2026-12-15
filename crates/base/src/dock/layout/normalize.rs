@@ -3,21 +3,17 @@ use gpui::Pixels;
 use super::node::{NodeKind, PaneNode};
 use super::tree::{PaneTree, RootKind};
 
-/// Upper bound on `normalize` passes. Every pass that changes anything
-/// strictly reduces node count or nesting depth, so real dock layouts
-/// converge in a small handful of passes; this is a generous ceiling against
-/// a future rule change that fights another rule rather than a bound tuned
-/// to today's rule set.
+/// Upper limit on `normalize` passes. Each pass that changes the layout reduces
+/// the node count or nesting depth, so a few passes normally suffice. The
+/// generous limit guards against future rules that could undo one another.
 const MAX_NORMALIZE_PASSES: u32 = 64;
 
 impl PaneTree {
-    /// Collapse the tree to canonical shape.
+    /// Normalizes the tree before returning from an edit.
     ///
-    /// One post-order pass repeated to a fixpoint. This is the only place a
-    /// container is removed for being empty, replacing the mutually recursive
-    /// `remove_self_if_empty` pair the old implementation used. It needs no
-    /// parent pointers and no deferred work, so the tree is self-consistent
-    /// the instant an edit returns.
+    /// Repeat a post-order traversal until the tree stops changing. Only this
+    /// method removes empty containers. It needs neither parent pointers nor
+    /// deferred work.
     ///
     /// Rules, applied bottom up:
     ///
@@ -29,17 +25,16 @@ impl PaneTree {
     /// 4. `active_ix` is clamped.
     /// 5. The root is preserved according to [`RootKind`].
     ///
-    /// Idempotent: `normalize(normalize(t)) == normalize(t)`.
+    /// Normalization is idempotent (`normalize(normalize(t)) == normalize(t)`).
     pub fn normalize(&mut self) {
         self.normalize_reporting();
     }
 
     /// [`Self::normalize`], reporting whether it changed anything.
     ///
-    /// `edit` uses this instead of comparing whole trees: collapse is the only
-    /// thing that can change a tree after a mutation has already reported what
-    /// it did, so the two booleans together are exactly the answer, and no
-    /// snapshot of the previous tree has to be kept to reach it.
+    /// Only a collapse can change the tree after a mutation reports its result.
+    /// Combining the two change flags lets `edit` detect changes without saving
+    /// and comparing entire trees.
     pub(crate) fn normalize_reporting(&mut self) -> bool {
         let changed = self.run_normalize_passes().1;
         debug_assert!(self.is_normalized(), "normalize did not reach a fixpoint");
@@ -67,11 +62,9 @@ impl PaneTree {
             passes += 1;
         }
 
-        // `debug_assert!` in `normalize` disappears in release builds, so a
-        // desktop build left silently short of the fixpoint would otherwise
-        // render a non-canonical layout with no trace of why. This keeps the
-        // failure observable without turning it into a user-facing panic:
-        // rendering a slightly non-canonical layout beats crashing the app.
+        // Release builds omit `normalize`'s `debug_assert!`. Report a failure
+        // to converge so it can be diagnosed, but let the application render a
+        // noncanonical layout rather than panic.
         if changed {
             tracing::warn!(
                 passes,
@@ -153,10 +146,10 @@ fn normalize_node(node: &mut PaneNode, changed: &mut bool) {
                 }
             }
 
-            // Rule 2: a single-child split child is replaced by its child,
-            // which inherits the slot size the split occupied. The child is
-            // moved out rather than cloned — it can carry an arbitrarily deep
-            // subtree, and this runs on every edit.
+            // Rule 2: replace a single-child split with its child. The child
+            // inherits the split's slot size. Move it instead of cloning it
+            // because it may contain a deep subtree and this runs on every
+            // edit.
             for ix in 0..children.len() {
                 let is_single = matches!(
                     children[ix].kind_ref(),
@@ -188,8 +181,7 @@ fn normalize_node(node: &mut PaneNode, changed: &mut bool) {
                     continue;
                 }
 
-                // Taken, not cloned: the spliced children move up a level
-                // rather than being copied and discarded.
+                // Move the children up one level without cloning them.
                 let NodeKind::Split {
                     children: inner,
                     sizes: inner_sizes,
@@ -216,13 +208,13 @@ fn normalize_node(node: &mut PaneNode, changed: &mut bool) {
 
 /// Spread an outer slot size across the inner sizes that replace it.
 ///
-/// When the outer slot is unconstrained the inner sizes pass through. When it
-/// is fixed and every inner size is known, they are scaled to fill the slot;
-/// otherwise the slot is dropped, matching how an unconstrained child behaves.
+/// Scale the inner sizes to fill a fixed outer slot only if every inner size is
+/// known and the total is positive. Otherwise discard the outer constraint and
+/// keep the inner sizes unchanged.
 fn distribute_slot(slot: Option<Pixels>, inner: Vec<Option<Pixels>>) -> Vec<Option<Pixels>> {
     let Some(slot) = slot else { return inner };
-    // `Option<Pixels>` has no `Sum` impl; fold so one unknown size makes the
-    // whole total unknown.
+    // `Option<Pixels>` lacks `Sum`. Use a fold so one unknown size makes the
+    // total unknown.
     let total = inner
         .iter()
         .try_fold(Pixels::ZERO, |acc, size| size.map(|size| acc + size));
@@ -375,12 +367,10 @@ mod tests {
         );
     }
 
-    /// Rule 3 splices a same-axis child's slots into the parent, scaling them
-    /// to the slot they replace. When one inner slot is unconstrained there is
-    /// no total to scale against, so they pass through — and then the known
-    /// ones are absolute values that no longer relate to the space they landed
-    /// in. This pins what actually happens, so a future change to
-    /// `distribute_slot` has to decide about this case deliberately.
+    /// Rule 3 replaces a same-axis child with its slots and scales them to fill
+    /// the old slot. One unconstrained inner slot makes the total unknown. In
+    /// that case `distribute_slot` passes the inner sizes through, leaving the
+    /// known sizes in absolute pixels even if they don't fit the new space.
     #[test]
     fn a_same_axis_splice_with_one_unknown_inner_size_passes_them_through() {
         let mut tree = PaneTree::new(RootKind::Split);
@@ -481,14 +471,13 @@ mod tests {
     fn normalize_converges_within_two_passes_on_an_adversarial_tree() {
         // root(H) -> D(V) -> A(H) -> { empty, B(V) -> C(V) -> [leaf1, leaf2] }
         //
-        // `RootKind::Any` lets rule 5 collapse the root itself, so this tree
-        // combines every rule at once: single-child splits nested five
-        // levels deep (root, D, A, B all start single-child), an empty
-        // container dropped mid-chain (under A), and same-axis nesting
-        // spliced twice (C into B, then the surviving B into D). Everything
-        // still has to bottom out at a fixpoint within 2 passes: one pass
-        // that resolves every rule bottom-up plus the root collapse, one
-        // pass that confirms nothing is left to change.
+        // Exercise the normalization rules across five nested splits. The root,
+        // D, and B start with one child each. A has one child left after its
+        // empty group is removed. Splice C into B and then B into D because
+        // they share an axis. `RootKind::Any` lets rule 5 collapse the root.
+        //
+        // The first pass should finish all bottom-up changes and collapse the
+        // root. A second pass should find nothing left to change.
         let mut tree = PaneTree::new(RootKind::Any);
         let root = tree.root().id();
         let d = tree.push_split_for_test(root, Axis::Vertical, None);

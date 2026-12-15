@@ -30,14 +30,14 @@ const SEGMENT_FILL_MIN_CONTRAST: f32 = 1.15;
 /// The least contrast of the chosen segment's outline with its fill and with
 /// the track, on a dark theme.
 const SEGMENT_OUTLINE_MIN_CONTRAST: f32 = 1.4;
-/// The same on a light theme, where the outline alone sets the chosen
-/// segment apart.
+/// Minimum outline contrast against both the track and the selected fill in
+/// light themes. Only the outline marks the selection.
 const SEGMENT_OUTLINE_LIGHT_MIN_CONTRAST: f32 = 2.;
 /// The least contrast of the track's outline with the window, on a light
 /// theme.
 const TRACK_OUTLINE_LIGHT_MIN_CONTRAST: f32 = 1.4;
-/// The same on a dark theme, where a faint line on a dark window is harder
-/// to see.
+/// Minimum track outline contrast against a dark window. Faint lines are harder
+/// to see on dark backgrounds.
 const TRACK_OUTLINE_DARK_MIN_CONTRAST: f32 = 1.6;
 /// The most contrast of the track's outline with the window.
 const TRACK_OUTLINE_MAX_CONTRAST: f32 = 2.;
@@ -51,15 +51,16 @@ impl TabVariant {
 
     /// The fill and the outline of the chosen segment.
     ///
-    /// On a light theme the fill is the window background, where the label is
-    /// darkest, and the outline marks the choice. It's the foreground at 30%
-    /// opacity, stronger where needed to stand 2:1 from both the fill and the
-    /// track.
+    /// In a light theme, use the window background for the fill so the label
+    /// appears darkest. Mark the selected segment with a foreground outline at
+    /// 30% opacity. Increase the opacity as needed for 2:1 contrast against
+    /// both the fill and the track.
     ///
-    /// On a dark theme the fill is `secondary`. Where that sits too close to
-    /// the track, it's the foreground at 10% opacity, stronger where needed to
-    /// stand out from the track. The outline is the foreground at 25% opacity,
-    /// stronger where needed to stand 1.4:1 from both the fill and the track.
+    /// In a dark theme, use `secondary` for the fill. If it's too close to the
+    /// track color, use the foreground at 10% opacity and increase the opacity
+    /// until the fill stands out. Start the foreground outline at 25% opacity
+    /// and increase it as needed for 1.4:1 contrast against both the fill and
+    /// the track.
     fn segmented_selection(theme: &Theme) -> (Hsla, Hsla) {
         let track = Self::segmented_track(theme);
         let dark = theme.is_dark();
@@ -460,8 +461,8 @@ impl TabVariant {
         }
     }
 
-    /// The gap between a segmented bar's outer edge, where its outline is
-    /// drawn, and the edge of each segment, the same on every side.
+    /// Return the gap on each side between the bar's outer outline and the edge
+    /// of a segment.
     pub(super) fn segment_inset(size: Size) -> Pixels {
         match size {
             Size::XSmall => px(2.),
@@ -533,9 +534,9 @@ pub struct Tab {
     pub(super) selected: bool,
     pub(super) indicator_active: bool,
     pub(super) indicator_ready: bool,
-    /// Animation epoch of the [`super::TabBar`] indicator; increments on every
-    /// tab switch. Used to key the selected tab's text color fade so it
-    /// restarts in sync with the indicator slide.
+    /// The [`super::TabBar`] indicator's animation epoch increases on each tab
+    /// switch. Key the selected tab's text color fade to this epoch so it
+    /// restarts with the indicator slide.
     pub(super) indicator_epoch: u64,
     pub(super) max_width: Option<Pixels>,
     /// The handle the [`super::TabBar`]'s roving focus gives this tab.
@@ -962,9 +963,10 @@ impl RenderOnce for Tab {
                     .border_color(normal_style.border_color)
             })
             .hover(|this| {
-                // Always register the hover style: GPUI only refreshes the cached
-                // hover state while one is present. If the selected tab skipped it,
-                // the stale state would keep hover colors after unselecting.
+                // Always register the hover style. GPUI only refreshes its
+                // hover cache while a style is present. Skipping it on the
+                // selected tab would leave stale hover colors after
+                // deselection.
                 if self.selected || self.disabled {
                     return this;
                 }
@@ -1127,8 +1129,8 @@ mod tests {
                     ),
                     (
                         "fill",
-                        // (On a light theme the fill is the window, which the
-                        // outline sets apart.)
+                        // In light themes the outline distinguishes the fill
+                        // from the matching window background.
                         if dark {
                             contrast_ratio(fill, track)
                         } else {
@@ -1242,9 +1244,9 @@ mod tests {
             suffix.right() <= tab.right(),
             "suffix must stay within the tab"
         );
-        // A wrapping tab pushes the suffix onto a second line, which the fixed
-        // tab height then clips: it keeps its size and stays inside the tab,
-        // but lands back at the left edge instead of after the label.
+        // A wrapped suffix can keep its size and stay within the tab's width
+        // yet disappear below its fixed height. Check that it follows the label
+        // instead of returning to the left edge on a second line.
         assert!(
             suffix.left() > tab.center().x,
             "suffix must follow the label, not wrap below it"

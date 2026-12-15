@@ -3,17 +3,16 @@ use gpui::{App, Pixels, Point, ShapedLine, SharedString, TextAlign, Window, poin
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation as _;
 
-/// One piece of a visual row: shaped text, a token's element, or ghost text.
+/// A fragment of shaped text, a token element, or ghost text in a visual row.
 ///
-/// `range` is in the row's source bytes. Text and tokens cover the bytes they
-/// show; ghost text shows bytes that are not in the source, so its range is
-/// empty, at the offset it is inserted at. That offset belongs in front of the
-/// ghost text, which is where the caret is drawn.
+/// `range` uses source byte offsets within the row. Text and tokens span the
+/// bytes they display. Ghost text occupies no source bytes, so its range is
+/// empty at the insertion offset. The caret appears before the ghost text.
 ///
-/// Text shaped with inline text in it, such as tentative text, covers the
-/// bytes of the row it shows and has `inserted`, the bytes of its shaped text
-/// that the source doesn't have. Its offsets map around them, and the offset
-/// where they are inserted is drawn in front of them.
+/// When shaped text includes inline content such as tentative text, its range
+/// covers only the source bytes. `inserted` records the extra bytes in the
+/// shaped text. Offsets map around them, with the insertion offset just before
+/// them.
 pub(crate) struct InlineFragment {
     pub(crate) range: Range<usize>,
     pub(crate) x: Pixels,
@@ -60,9 +59,8 @@ pub(crate) struct InputLine {
     pub(crate) inline: Option<InlineRow>,
     content: Content,
 }
-// Keep the ordinary shaped row inline: boxing it would add an allocation to
-// every existing plain-text row. Only token rows, and the row ghost text is
-// in, allocate fragment storage.
+// Store ordinary shaped rows inline to avoid allocating a box for each
+// plain-text row. Only rows with tokens or ghost text need fragment storage.
 #[allow(clippy::large_enum_variant)]
 enum Content {
     Text(ShapedLine),
@@ -97,10 +95,9 @@ impl InputLine {
         self
     }
 
-    /// The row's caret positions nearest byte `ix` on either side of it, as
-    /// bytes of the row. Text has one between each pair of graphemes, and a
-    /// token's element, which is one piece, only at its two edges, so neither
-    /// is ever inside a token.
+    /// Nearest caret positions on either side of byte `ix` in this row, in
+    /// bytes from the row start. Text allows caret positions between graphemes.
+    /// A token is indivisible, so it allows positions only at its edges.
     pub(crate) fn positions_around(&self, ix: usize) -> (Option<usize>, Option<usize>) {
         // The graphemes on either side of `ix` within `range` of the row.
         let graphemes = |range: Range<usize>| {
@@ -238,8 +235,8 @@ impl InputLine {
                                     f.source_index(line.closest_index_for_x(x - f.x))
                                 });
                         }
-                        // Ghost text has no offsets of its own: a point on it
-                        // lands where it is inserted.
+                        // A hit on ghost text resolves to its insertion point
+                        // because it has no offsets of its own.
                         if f.range.is_empty() {
                             return f.range.start;
                         }

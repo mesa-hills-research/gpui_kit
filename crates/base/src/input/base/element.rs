@@ -80,14 +80,16 @@ fn line_number_len(total_lines: usize) -> usize {
 /// Where the gutter's parts sit, measured from the left edge of the editor's
 /// content, which is the frame's padding in from its border.
 ///
-/// From the frame's left border: a one-digit margin, the number column, as
-/// many digits wide as the last line's number and at least two, with the
-/// numbers right-aligned in it, another one-digit margin, then the gutter's
-/// edge, where a theme's gutter background ends and its border is drawn.
-/// After the edge, two digits and at least a fold marker's width hold the fold
-/// markers, and the text begins. A digit is the advance of the numbers' font at
-/// the text's size, so the code editor and the text editor share the gutter at
-/// the same text size, and it scales with the text.
+/// The line numbers sit between two margins, each one digit wide. The first
+/// margin starts at the frame's left border. The numbers align right in a
+/// column as wide as the last line number, with a minimum of two digits and a
+/// maximum of seven. The gutter background ends at the outer edge of the second
+/// margin, where the theme draws the border.
+///
+/// The gap from the border to the text is two digits wide or the width of a
+/// fold marker, whichever is greater. A digit means the advance in the line
+/// number font at the current text size. Both editors use the same gutter
+/// dimensions at the same text size, so the gutter scales with the text.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct GutterLayout {
     /// Where the numbers end. They are right-aligned to it.
@@ -114,8 +116,8 @@ impl GutterLayout {
         }
     }
 
-    /// The gutter of a code editor without line numbers: only the fold
-    /// markers, when folding is on.
+    /// Without line numbers the editor keeps the text margin and adds room for
+    /// fold markers only if folding is enabled.
     fn without_line_numbers(folding: bool) -> Self {
         let width = if folding {
             FOLD_ICON_HITBOX_WIDTH
@@ -129,16 +131,14 @@ impl GutterLayout {
         }
     }
 
-    /// Where a fold marker's hitbox starts: in the middle of the space between
-    /// the gutter's edge and the text.
+    /// Center the fold marker's hitbox between the gutter edge and the text.
     fn fold_icon_x(&self) -> Pixels {
         self.edge + (self.width - self.edge - FOLD_ICON_HITBOX_WIDTH).half()
     }
 }
 
-/// The line numbers' font: the editor style's, or the text's when it sets
-/// none, with tabular figures, so every digit is the same width and the
-/// numbers line up by place in proportional fonts too.
+/// Use the editor style's font for line numbers or fall back to the text font.
+/// Tabular figures give each digit the same width so the columns line up.
 fn line_number_font(editor_style: &InputEditorStyle, text_style: &TextStyle) -> gpui::Font {
     let mut font = editor_style
         .editor_line_number_font
@@ -476,9 +476,9 @@ fn masked_display_offset(text: &Rope, original_offset: usize) -> usize {
     text.offset_to_char_index(original_offset) * MASK_CHAR.len_utf8()
 }
 
-/// Move the IME marked range (tracked against the original text) into the display text
-/// coordinate space, so that a run boundary can't land inside a multi-byte `MASK_CHAR`
-/// and panic text shaping on a non-char-boundary slice.
+/// Convert the IME marked range from source offsets to display offsets.
+/// Otherwise a run could end inside a multibyte `MASK_CHAR`, causing a panic
+/// when shaping slices the text.
 fn ime_marked_display_range(
     text: &Rope,
     marked_range: Option<Range<usize>>,
@@ -505,12 +505,11 @@ pub(super) fn viewport_visible_lines(viewport_height: Pixels, line_height: Pixel
 /// top/bottom edges before auto-scroll engages. Backs
 /// [`InputBaseState::cursor_surrounding_lines`].
 ///
-/// Auto-grow uses one line. Otherwise `None` falls back to the historical
-/// heuristic ([`BOTTOM_MARGIN_ROWS`] lines, or one line on small
-/// viewports); `Some(n)` uses `n` lines. The result is saturated against
-/// half the viewport so an oversized override can't invert the
-/// top/bottom thresholds into a scroll feedback loop. `visible_lines` is the
-/// viewport capacity in display rows, independent of logical buffer lines.
+/// Auto-grow always uses one line. Otherwise `Some(n)` requests `n` lines and
+/// `None` requests [`BOTTOM_MARGIN_ROWS`] lines, or one on small viewports. Cap
+/// this padding at half the viewport so the top and bottom thresholds can't
+/// cross and trigger repeated scrolling. `visible_lines` counts display rows in
+/// the viewport, independent of logical buffer lines.
 pub(super) fn cursor_surrounding_padding(
     is_auto_grow: bool,
     override_lines: Option<usize>,
@@ -538,9 +537,9 @@ pub(super) fn cursor_surrounding_padding(
 /// Pixel height of the empty area below the last line in the editor's
 /// scrollable region. Backs [`InputBaseState::scroll_beyond_last_line`].
 ///
-/// `0` outside code-editor mode. Inside it, `None` is half the viewport
-/// (floored at [`BOTTOM_MARGIN_ROWS`] line-heights); `Some(n)` is exactly
-/// `n` line-heights.
+/// Outside code-editor mode the height is zero. In the editor, `Some(n)` gives
+/// exactly `n` line heights and `None` gives half the viewport with a minimum
+/// of [`BOTTOM_MARGIN_ROWS`] line heights.
 fn empty_bottom_height(
     is_code_editor: bool,
     override_rows: Option<usize>,
@@ -584,17 +583,17 @@ impl<M: InputModeKind> TextElement<M> {
     }
 
     fn paint_mouse_listeners(&mut self, hitbox: &Hitbox, window: &mut Window, _: &mut App) {
-        // Every touch is offered as a drag first; that is how a tap's mouse
-        // events are later told apart from a mouse's.
+        // Every touch starts as a potential drag. Recording it here lets us
+        // distinguish mouse events from a tap from those of a mouse.
         window.on_mouse_event(move |event: &TouchDragEvent, phase, _, cx| {
             if phase.capture() && event.phase == TouchPhase::Started {
                 crate::GlobalState::note_touch(cx);
             }
         });
 
-        // A long press is touch's way to select: the word under the finger,
-        // then whatever the finger sweeps over. Claiming it keeps the moves
-        // out of the pan recognizer, so the input does not scroll instead.
+        // A long press selects the word under the finger and a sweep extends
+        // the selection. Claim the gesture so the pan recognizer won't scroll
+        // the input instead.
         window.on_mouse_event({
             let state = self.state.clone();
             let hitbox = hitbox.clone();
@@ -756,8 +755,9 @@ impl<M: InputModeKind> TextElement<M> {
                 let selection_changed = state.last_selected_range != Some(selected_range);
                 let auto_scrolling = state.auto_scroll.is_active();
                 if selection_changed && !is_selected_all {
-                    // For Right alignment use 0 margin: cursor is clamped to bounds separately,
-                    // so we never scroll the text for cursor-at-edge, avoiding a first-click jump.
+                    // Use zero margin for right alignment. The caret is clamped
+                    // separately, so scrolling the text here would make it jump
+                    // on the first click.
                     let safety_margin = match last_layout.text_align {
                         TextAlign::Left => RIGHT_MARGIN,
                         TextAlign::Right => px(0.),
@@ -876,12 +876,11 @@ impl<M: InputModeKind> TextElement<M> {
                 info.bounds.origin.x = info.bounds.origin.x.min(bounds.right() - CURSOR_WIDTH);
             }
         }
-        // Cursor-follow keeps the caret clear of the bottom edge, which can ask
-        // for more than the content scrolls when nothing pads the last line (a
-        // Textarea has no empty bottom area), and the offset kept from the last
-        // frame can exceed content that has since shrunk. Clamp to the range
-        // `update_scroll_offset` persists, so this frame paints where the next
-        // one will.
+        // Keeping the caret away from the bottom edge can scroll past the
+        // content when the last line has no padding below it, as in a Textarea.
+        // The previous frame's offset can also exceed the range after the
+        // content shrinks. Clamp to the range `update_scroll_offset` saves so
+        // the next frame paints at the same position.
         scroll_offset.y = if state.is_single_line() {
             px(0.)
         } else {
@@ -1252,9 +1251,8 @@ impl<M: InputModeKind> TextElement<M> {
         (visible_range, visible_buffer_lines, visible_top)
     }
 
-    /// Lay out the gutter: room for the last line's number, four digits for
-    /// documents under 10,000 lines and the actual count up to seven digits,
-    /// then the fold markers' column and the margin before the text.
+    /// Reserve two to seven digits for the last line number, followed by space
+    /// for fold markers and a margin before the text.
     fn layout_gutter(
         state: &InputBaseState<M>,
         text: &Rope,
@@ -1434,8 +1432,8 @@ impl<M: InputModeKind> TextElement<M> {
         ghost: Option<(usize, Pixels)>,
         cx: &mut gpui::Context<InputBaseState<M>>,
     ) {
-        // Runs every frame: an input with neither leaves the display map
-        // alone once it holds nothing.
+        // This runs every frame. Skip the display map update once there are no
+        // tokens, ghost text, or cached inline metrics.
         if tokens.is_none() && ghost.is_none() && !state.display_map.has_inline_metrics() {
             return;
         }
@@ -1444,8 +1442,7 @@ impl<M: InputModeKind> TextElement<M> {
             None => tokens,
             Some((offset, width)) => {
                 let mut metrics = tokens.to_vec();
-                // Ahead of a token that starts at the caret: the ghost text is
-                // inserted before what follows the caret.
+                // Insert ghost text before any token starting at the caret.
                 let ix = metrics.partition_point(|(range, _)| range.start < offset);
                 metrics.insert(ix, (offset..offset, width));
                 metrics.into()
@@ -1686,7 +1683,8 @@ impl<M: InputModeKind> TextElement<M> {
             .h(token.line_height())
             .max_w(token.available_width())
             .overflow_hidden()
-            // A token is an object, not text: the arrow, never the I-beam.
+            // Use the arrow rather than the I-beam over a token because it acts
+            // as a single object.
             .cursor_default()
             .when(accessible, |this| {
                 this.role(gpui::Role::Button)
@@ -1779,8 +1777,8 @@ impl<M: InputModeKind> TextElement<M> {
                         .iter()
                         .find(|s| s.range().start == start)?
                         .clone();
-                    // A click selects the whole token; opening it is the
-                    // listener's decision.
+                    // Clicking selects the entire token. The listener decides
+                    // whether to open it.
                     state.set_selected_range(span.range(), cx);
                     let bounds = state.range_to_bounds(&span.range())?;
                     state.token_activation(start, bounds, event.clone())
@@ -1790,14 +1788,13 @@ impl<M: InputModeKind> TextElement<M> {
                 }
             })
             .on_hover(move |hovered, window, cx| {
-                // Hover never selects or edits; it only reports presence so the
-                // application can show a tooltip or run custom logic.
+                // Hover reports presence for tooltips or other application
+                // logic without selecting or editing the token.
                 let hovered = *hovered;
                 let activation = hover_state.update(cx, |state, _| {
-                    // Anchor to the real laid-out token rect, not the
-                    // range-to-bounds guess: a token at a soft-wrap boundary
-                    // would otherwise report a zero/negative width or a
-                    // two-row height.
+                    // Use the token's actual bounds. At a soft wrap, estimating
+                    // the rectangle from the range could give a nonpositive
+                    // width or the height of two rows.
                     let bounds = if hovered {
                         state.token_bounds.get(&start).copied()?
                     } else {
@@ -2046,9 +2043,9 @@ impl<M: InputModeKind> TextElement<M> {
                     let mut x = px(0.);
                     let first =
                         spans.partition_point(|s| s.range().end <= line_start + range.start);
-                    // What is not shaped from the text: each token, as wide as
-                    // its element measured, and the ghost text, which covers
-                    // no text at all.
+                    // Tokens use their measured element widths. Ghost text
+                    // takes space without covering any source bytes. Neither
+                    // width comes from shaping the source text.
                     let mut pieces: Vec<(Range<usize>, Pixels, Option<ShapedLine>)> = spans
                         [first..]
                         .iter()
@@ -2281,7 +2278,8 @@ impl<M: InputModeKind> TextElement<M> {
             return vec![line_layout];
         }
 
-        // The first line of ghost text: shaped, and where it goes in its line.
+        // Shaped first line of ghost text and its position in the containing
+        // line.
         let ghost = ghost.and_then(|ghost| {
             let line = ghost.first_line.as_ref()?;
             let line_start = state.text.line_start_offset(ghost.row);
@@ -2542,9 +2540,9 @@ impl<M: InputModeKind> TextElement<M> {
         };
 
         let mut styles = Vec::with_capacity(visible_buffer_lines.len());
-        // Byte ranges of the flushed line groups; the composed styles are
-        // clipped to these at the end so the resulting runs cover exactly the
-        // visible (non-folded) lines' bytes.
+        // Byte ranges of the flushed line groups. Clipping the composed styles
+        // to these ranges makes the runs cover exactly the bytes of the
+        // visible, unfolded lines.
         let mut group_ranges: Vec<Range<usize>> = Vec::new();
 
         // Helper to flush a contiguous range of lines. These ranges are disjoint,
@@ -2641,11 +2639,10 @@ impl<M: InputModeKind> TextElement<M> {
         }
         styles = gpui::combine_highlights(diagnostic_styles, styles).collect();
 
-        // Some sources reach outside the flushed groups — a diagnostic
-        // straddling the viewport edge, or any range inside a folded region —
-        // which would inject extra bytes into the runs coordinate space and
-        // shift every later run boundary (see `layout_lines`). Clip the
-        // composed styles back to the groups.
+        // Clip the composed styles to the flushed groups. A diagnostic can
+        // cross the viewport edge and a range can lie inside a fold. Counting
+        // those extra bytes would shift every later run boundary in
+        // `layout_lines`.
         styles = clip_styles_to_ranges(styles, &group_ranges);
 
         Some(styles)
@@ -2689,8 +2686,8 @@ pub(super) struct PrepaintState {
     bounds: Bounds<Pixels>,
     /// Fold icon layout data
     fold_icon_layout: FoldIconLayout,
-    // Inline completion rendering data. The first line is part of the
-    // caret's line layout; see [`GhostText`].
+    // Inline completion data. The first line shares the caret line's layout.
+    // See [`GhostText`].
     /// Shaped ghost lines to paint after cursor row (completion lines 2+)
     ghost_lines: Vec<ShapedLine>,
     ghost_lines_height: Pixels,
@@ -2702,9 +2699,8 @@ pub(super) struct PrepaintState {
 
 /// Tentative text, for shaping the line it shows in.
 ///
-/// Each row that shows some of it is shaped as one line with its part of it in
-/// the middle, so the glyphs are where the same text would put them once it is
-/// committed, and committing moves nothing.
+/// Shape each row as a unit with its share of the inline text in place. The
+/// glyphs then stay put when the user commits the text.
 struct Insertion {
     buffer_line: usize,
     /// Its byte in the line.
@@ -2772,8 +2768,7 @@ impl Insertion {
     }
 }
 
-/// Ghost text: a completion offered at the caret, painted in place but not
-/// part of the text.
+/// A completion shown at the caret without inserting it into the text.
 ///
 /// The first line goes into the caret's line, between the text before the
 /// caret and the text after it, which moves right to make room and wraps if it
@@ -2781,7 +2776,7 @@ impl Insertion {
 /// painted as rows of their own under the caret's line, moving the lines below
 /// down.
 struct GhostText {
-    /// Where the ghost text is inserted: the caret, as a byte offset.
+    /// Caret byte offset where the ghost text appears.
     offset: usize,
     /// The buffer row that offset is on.
     row: usize,
@@ -2792,8 +2787,7 @@ struct GhostText {
 }
 
 impl GhostText {
-    /// The room the first line takes in its line: an empty range at the
-    /// caret, and the line's width.
+    /// The first line's width and an empty source range at the caret.
     fn inlay(&self) -> Option<(usize, Pixels)> {
         self.first_line
             .as_ref()
@@ -2804,8 +2798,8 @@ impl GhostText {
 /// Whether ghost text at byte `at` of a line belongs to the wrapped row that
 /// covers `range` of it.
 ///
-/// An offset on a wrap boundary is the start of the next row, where the caret
-/// is drawn too; only the last row also owns the offset at its end.
+/// A wrap boundary belongs to the start of the next row, where the caret
+/// appears. Only the last row includes its end offset.
 fn ghost_in_row(range: &Range<usize>, at: usize, is_last_row: bool) -> bool {
     range.start <= at && (at < range.end || (is_last_row && at == range.end))
 }
@@ -2991,8 +2985,8 @@ impl<M: InputModeKind> Element for TextElement<M> {
         if state.is_multi_line() {
             style.flex_grow = 1.0;
             style.size.height = relative(1.).into();
-            // At least `rows` tall (auto grow: the content's rows, capped at
-            // `max_rows`); a taller parent still fills it.
+            // Use at least `rows` lines of height and fill any taller parent.
+            // Auto-grow sets `rows` from the content up to `max_rows`.
             let rows = state.mode.max_rows().min(state.mode.rows());
             style.min_size.height = (rows * line_height).into();
         } else {
@@ -3116,8 +3110,8 @@ impl<M: InputModeKind> Element for TextElement<M> {
             .map(|&bl| state.text.line_start_offset(bl))
             .collect();
 
-        // For password input (masked: true), convert byte offsets to masked display byte offsets so that
-        // layout_match_range and position_for_index work in the correct coordinate space.
+        // For masked passwords, convert source byte offsets to display byte
+        // offsets before calling `layout_match_range` and `position_for_index`.
         let (visible_line_byte_offsets, visible_range_offset) = if state.masked {
             let offsets = visible_line_byte_offsets
                 .iter()
@@ -3388,7 +3382,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
             .find(|info| info.is_active)
             .map(|info| info.bounds);
         // The smooth caret draws the caret behind where it is while it glides
-        // there. Menus, scrolling and the input method keep using the caret.
+        // there. Menus, scrolling, and the input method keep using the caret.
         let text_x = bounds.origin.x + last_layout.gutter.width;
         // Right-aligned text keeps the caret inside the viewport edge, as
         // `layout_cursors` keeps it where it is.
@@ -3468,7 +3462,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 strikethrough: None,
             };
 
-            // build line numbers, unpadded: paint right-aligns them
+            // Leave numbers unpadded because paint aligns them to the right.
             for (line, &buffer_line) in last_layout
                 .lines
                 .iter()
@@ -4044,11 +4038,10 @@ fn outside(bounds: Bounds<Pixels>, holes: &[Bounds<Pixels>]) -> Vec<Bounds<Pixel
     parts
 }
 
-/// Paint the line the smooth caret glides on, or its glyph backgrounds when
-/// `background` is set. The caret's row is drawn in parts: the text before the
-/// caret up to where typed text is still hidden, the text after it moved to
-/// follow the caret, and deleted glyphs the caret has not yet passed back over.
-/// The line's other rows are drawn as usual.
+/// Paint the line the caret glides along, or just the glyph backgrounds if
+/// `background` is set. On the caret row, stop before any hidden typed text,
+/// shift the following text to track the caret, and draw deleted glyphs until
+/// the caret passes back over them. Paint other rows normally.
 #[allow(clippy::too_many_arguments)]
 fn paint_gliding_line(
     line: &LineLayout,
@@ -4072,9 +4065,8 @@ fn paint_gliding_line(
             line.paint_row(ix, origin, line_height, text_align, align_width, window, cx);
         }
     };
-    // A mask that lets through the columns from `left` to `right` alone, at
-    // every height: a glyph reaching above or below its row is cut only at
-    // the sides.
+    // Clip only between `left` and `right` at every height so glyphs can extend
+    // above or below their row.
     let columns = |left: Option<Pixels>, right: Option<Pixels>, window: &Window| {
         let bounds = window.content_mask().bounds;
         let left = left.map_or(bounds.left(), |left| left.max(bounds.left()));
@@ -4212,10 +4204,10 @@ fn clip_styles_to_ranges(
     result
 }
 
-/// Snap run boundaries to char boundaries of `text` and cap them at its
-/// length. Style ranges are byte offsets that can drift off char boundaries
-/// (a stale syntax tree, a range in the wrong coordinate space) and the
-/// platform text system panics when a run splits a multi-byte character.
+/// Clamp run boundaries to the length of `text` and snap them to character
+/// boundaries. A stale syntax tree or a range in the wrong coordinate space can
+/// place byte offsets inside multibyte characters. Splitting a character makes
+/// the platform text system panic.
 ///
 /// Returns `None` when the runs are already aligned (the common case).
 pub(super) fn align_runs_to_char_boundaries(text: &str, runs: &[TextRun]) -> Option<Vec<TextRun>> {
@@ -4357,9 +4349,8 @@ fn split_runs_by_bg_segments(
     result
 }
 
-/// The platform's text input for an input's element: the engine's own
-/// handler, except that typed text goes to the mode first, so a keybinding
-/// scheme whose keys are commands keeps it out of the text.
+/// The engine's platform input handler gives the mode first access to typed
+/// text. A keymap can then consume command keys before they insert text.
 struct TypedTextHandler<M: InputModeKind> {
     inner: ElementInputHandler<InputBaseState<M>>,
     state: Entity<InputBaseState<M>>,
@@ -4746,8 +4737,9 @@ mod tests {
         });
     }
 
-    /// From the frame's border: a digit, the numbers, a digit to the edge,
-    /// then two digits and at least a fold marker's width to the text.
+    /// From the frame border, allow a digit on each side of the number column.
+    /// Leave another two digits or a fold marker's width, whichever is greater,
+    /// before the text.
     #[test]
     fn gutter_layout_is_measured_in_digits() {
         let padding = px(6.);
@@ -5696,11 +5688,9 @@ mod tests {
 
     #[test]
     fn test_cursor_surrounding_padding_saturates_against_viewport() {
-        // An aggressive override on a small viewport must not produce a
-        // padding larger than half the visible region — otherwise the
-        // bottom-edge auto-scroll-into-view threshold sinks below the
-        // top-edge threshold and the per-frame scroll adjustment loses
-        // a stable fixed point.
+        // Cap padding at half the visible height even for a large override on a
+        // small viewport. Otherwise the top and bottom auto-scroll thresholds
+        // cross and the per-frame adjustment can't settle.
         let line_height = px(20.);
 
         // Override much larger than viewport → clamped to half.
@@ -5730,9 +5720,8 @@ mod tests {
         );
     }
 
-    /// C4: an editor's inline completion in the middle of a line used to paint
-    /// an opaque box over the rest of the line. The rest of the line now moves
-    /// right to make room for it, and the caret stays in front of it.
+    /// An inline completion in the middle of a line shifts the remaining text
+    /// to the right without covering it. The caret stays before the completion.
     #[gpui::test]
     fn inline_completion_moves_the_rest_of_the_line(cx: &mut TestAppContext) {
         let (editor, window) = decoration_editor(cx, "foo bar", true);

@@ -14,9 +14,9 @@ use crate::text::{
 
 /// The parsed document AST.
 ///
-/// The blocks are shared, so a copy of the document (the background parser
-/// keeps one and the view another) copies pointers and not the AST, and a
-/// streamed append replaces only the blocks it re-parses.
+/// The background parser and the view each keep a copy. Cloning a document
+/// copies pointers to shared blocks rather than the AST. Appending streamed
+/// text replaces only the blocks the parser reparses.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct ParsedDocument {
     pub(crate) source: SharedString,
@@ -74,33 +74,28 @@ impl ParsedDocument {
         text
     }
 
-    /// The selected text across all blocks, in `format`.
+    /// Returns the selected text across all blocks in `format`.
     ///
-    /// In [`SelectionFormat::Plain`] top-level blocks are joined with a blank
-    /// line, so paragraphs stay apart where the text is pasted.
+    /// Both formats separate top-level blocks with blank lines. This keeps
+    /// paragraphs apart when pasting [`SelectionFormat::Plain`] text and
+    /// preserves the block structure when rendering [`SelectionFormat::Source`]
+    /// as Markdown. Source mode also restores inline markup and prefixes for
+    /// headings and lists.
     ///
-    /// In [`SelectionFormat::Source`] each block reconstructs its own Markdown
-    /// source (inline markup, and block prefixes for headings and lists), and
-    /// top-level blocks are joined with a blank line so the result re-renders
-    /// with the same block structure.
+    /// Blocks record the selection during paint. In a virtualized view, a block
+    /// can scroll out of view before it paints. Even the block where a drag
+    /// starts can miss the selection because the first press selects nothing.
     ///
-    /// A block only learns its selection when it is painted, so in a scrollable
-    /// (virtualized) view every block the user scrolled past reports nothing.
-    /// The selection is one continuous range, so blocks it spans that came up
-    /// empty are inside it and are emitted whole rather than dropped. `blocks`
-    /// bounds that span; it comes from the selection endpoints, which hold on to
-    /// their block index even after it scrolls out of view (the painted blocks
-    /// alone cannot bound the span, because the press that starts a drag leaves
-    /// an empty selection that never reaches paint). Without it, fall back to
-    /// the painted blocks. (Source mode is only used by non-scrollable views,
-    /// where `blocks` is `None` and every block paints.)
+    /// The selection endpoints retain their block indices off screen. `blocks`
+    /// gives the range between them. Copy a whole block if it falls within this
+    /// range but reports no selection. Without `blocks`, use the first and last
+    /// blocks that report a selection. Source mode only runs in non-scrollable
+    /// views, where every block paints and `blocks` is `None`.
     ///
-    /// A standalone image (a paragraph that is only an image) has no selectable
-    /// text run, so it never carries a selection of its own. It is therefore
-    /// included when it is *enclosed* by the selection — some block before and
-    /// some block after it are selected — mirroring how an inline image is
-    /// emitted when the selection runs into it. (Select-all returns the source
-    /// verbatim, so a leading or trailing image is still copied there.)
+    /// A standalone image has no selectable text. Like an inline image, it
+    /// counts as selected if the selection extends to both sides of it. Select
+    /// All copies the source verbatim, including any leading or trailing
+    /// images.
     pub(super) fn selected_text(
         &self,
         format: SelectionFormat,
@@ -148,12 +143,9 @@ impl ParsedDocument {
 
         let mut out: Vec<String> = Vec::new();
         for (ix, block) in self.blocks.iter().enumerate().take(last + 1).skip(first) {
-            // The selection is one continuous range, so only the block it
-            // starts in and the block it ends in can be partly selected.
-            // Everything between them is covered whole, and so is any block
-            // that reports nothing — it either scrolled past without painting,
-            // or renders no selectable text run at all (a rule, a break, a
-            // custom node, a standalone image).
+            // Only the first and last blocks can be partially selected. Copy a
+            // whole block if it hasn't painted or has no selectable text (a
+            // rule, a break, a custom node, or a standalone image).
             let source = if (ix == first || ix == last) && painted[ix] {
                 block.selected_text(format)
             } else {
@@ -168,13 +160,12 @@ impl ParsedDocument {
         out.join("\n\n")
     }
 
-    /// The whole source of a block the selection covers.
+    /// Returns the original source of a fully selected block.
     ///
-    /// Copied straight out of the original text, which the Markdown parser
-    /// locates per block. That keeps whatever the author wrote — `_italic_`
-    /// stays `_italic_`, a reference link keeps its `[ref]` form, a table keeps
-    /// its column padding — and it needs no rule of its own per block type.
-    /// Blocks the parser could not locate fall back to reconstruction.
+    /// Copying the span from the Markdown parser preserves `_italic_`,
+    /// reference links like `[ref]`, and table padding without special cases
+    /// for each block type. Reconstruct the source if the parser couldn't
+    /// locate the block.
     fn whole_source(&self, block: &BlockNode) -> String {
         if let Some(span) = block.span()
             && let Some(source) = self.source.get(span.start..span.end)
@@ -193,21 +184,18 @@ impl ParsedDocument {
         selected.into_range()
     }
 
-    /// Synchronously clear the selection stored in every inline state.
+    /// Clears every inline selection without waiting for a repaint.
     ///
-    /// This mirrors the [`selected_text`](Self::selected_text) traversal so the
-    /// stored selection can be cleared without relying on a repaint. Offscreen
-    /// (virtualized) views do not repaint, so their `InlineState.selection`
-    /// would otherwise retain stale values from the last painted frame.
+    /// Follows the same path as [`selected_text`](Self::selected_text).
+    /// Offscreen views don't repaint and would otherwise keep stale
+    /// `InlineState.selection` values.
     pub(super) fn clear_selection(&self) {
         for block in self.blocks.iter() {
             block.clear_selection();
         }
     }
 
-    /// Converts the node to markdown format.
-    ///
-    /// This is used to generate markdown for test.
+    /// Converts the node to Markdown for tests.
     #[allow(dead_code)]
     pub(crate) fn to_markdown(&self) -> String {
         self.blocks

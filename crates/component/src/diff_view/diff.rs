@@ -1,6 +1,6 @@
-//! The diff model: files, hunks and lines, parsed from unified diff text or
-//! computed between two texts. Plain data, so a large diff can be built off
-//! the UI thread.
+//! Files, hunks, and lines parsed from a unified diff or computed from two
+//! texts. The model contains only data, so you can build large diffs off the UI
+//! thread.
 
 use std::{collections::HashMap, ops::Range};
 
@@ -9,10 +9,10 @@ use gpui::SharedString;
 /// How many unchanged lines a computed diff keeps around each change.
 pub(super) const CONTEXT_LINES: usize = 3;
 
-/// The edit steps the shortest-diff search takes before it gives up on a
-/// stretch of lines: the search costs time and memory with the square of
-/// it. Past it, the lines that occur once on each side anchor the diff, and
-/// the stretches between them are diffed on their own.
+/// Maximum number of edit steps in the shortest-diff search for a range of
+/// lines. Time and memory grow quadratically with that distance. Beyond this
+/// limit, use lines that occur once on each side as anchors and diff the
+/// intervening ranges separately.
 const MAX_EDIT_DISTANCE: usize = 1500;
 
 /// How many times a stretch is split at unique lines before the rest of it
@@ -22,7 +22,7 @@ const MAX_ANCHOR_DEPTH: usize = 8;
 /// The marker git writes after a line that has no line break.
 const NO_NEWLINE: &str = "\\ No newline at end of file";
 
-/// Whether a line is kept, added or removed.
+/// Whether a line is kept, added, or removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LineChange {
     /// The line is in both versions.
@@ -42,7 +42,7 @@ pub enum LineEnding {
     Lf,
     /// A carriage return and a line feed, `\r\n`.
     CrLf,
-    /// No line break: the last line of a file that has no final newline.
+    /// The last line of a file without a final newline.
     Missing,
 }
 
@@ -57,7 +57,7 @@ pub struct DiffLine {
 }
 
 impl DiffLine {
-    /// Whether the line is kept, added or removed.
+    /// Whether the line is kept, added, or removed.
     pub fn change(&self) -> LineChange {
         self.change
     }
@@ -83,8 +83,8 @@ impl DiffLine {
     }
 }
 
-/// A run of lines shown together: changes and the unchanged lines around
-/// them, after a `@@ -a,b +c,d @@` header.
+/// A hunk groups changes with the surrounding unchanged lines after a
+/// `@@ -a,b +c,d @@` header.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct DiffHunk {
     pub(super) header: SharedString,
@@ -134,24 +134,26 @@ impl DiffFile {
         self.new_path.as_ref()
     }
 
-    /// The path to show: the new one, else the old one.
+    /// Returns the new path for display, or the old path if there is no new
+    /// one.
     pub fn path(&self) -> Option<&SharedString> {
         self.new_path.as_ref().or(self.old_path.as_ref())
     }
 
-    /// Whether the file moved: it has an old and a new path, and they
-    /// differ.
+    /// Returns whether both paths exist and differ.
     pub fn is_rename(&self) -> bool {
         matches!((&self.old_path, &self.new_path), (Some(old), Some(new)) if old != new)
     }
 
-    /// Whether git found the file binary, so the diff has no lines for it.
+    /// Returns whether Git marked the file as binary. Binary files have no
+    /// lines in the diff.
     pub fn is_binary(&self) -> bool {
         self.binary
     }
 
-    /// The file's old and new mode, such as `100644` and `100755`, when the
-    /// change set its executable bit or made it a link.
+    /// Returns the old and new file modes when the mode changes. For example,
+    /// setting the executable bit changes `100644` to `100755`. Converting a
+    /// file to a link also changes its mode.
     pub fn mode_change(&self) -> Option<(&SharedString, &SharedString)> {
         self.old_mode.as_ref().zip(self.new_mode.as_ref())
     }
@@ -171,9 +173,8 @@ impl DiffFile {
         self.removed
     }
 
-    /// The lines known but not in any hunk before hunk `ix` (after the
-    /// previous one), which a viewer can reveal. `ix == hunks.len()` gives
-    /// those after the last hunk.
+    /// Return the known lines a viewer can reveal between the previous hunk and
+    /// hunk `ix`. Use `ix == hunks.len()` for lines after the last hunk.
     pub(super) fn gap_before(&self, ix: usize) -> Range<usize> {
         let start = ix
             .checked_sub(1)
@@ -200,7 +201,7 @@ impl DiffFile {
     }
 
     /// The file in unified diff format, with git's headers for a rename, a
-    /// mode change or a binary file.
+    /// mode change, or a binary file.
     fn write_unified(&self, out: &mut String) {
         let old = self
             .old_path
@@ -259,9 +260,9 @@ impl DiffFile {
         }
     }
 
-    /// A hunk's header, its counts made to match its lines: a hand-written
-    /// hunk may hold more or fewer lines than its header said, and a patch
-    /// tool rejects a header that doesn't match.
+    /// Build the hunk header from the actual line counts. A hand-written header
+    /// can overstate or understate them and patch tools reject counts that
+    /// don't match.
     fn hunk_header(&self, hunk: &DiffHunk) -> SharedString {
         let lines = &self.lines[hunk.lines.clone()];
         let old_count = lines.iter().filter(|l| l.old_line.is_some()).count() as u32;
@@ -269,7 +270,8 @@ impl DiffFile {
         match hunk_header(&hunk.header) {
             Some((_, old, _, new)) if (old, new) == (old_count, new_count) => hunk.header.clone(),
             Some((old_start, _, new_start, _)) => {
-                // Whatever follows the closing `@@`, such as a function name.
+                // Keep any text after the closing `@@`, including function
+                // names.
                 let section = hunk
                     .header
                     .trim_start_matches('@')
@@ -304,12 +306,14 @@ pub struct Diff {
 }
 
 impl Diff {
-    /// Parse unified diff text: `git diff`, `git log -p` or
-    /// `git format-patch` output, or `diff -u`, one file or many, or bare
-    /// `@@` hunks. A hunk ends where its header's counts are spent, though
-    /// it takes in further added and removed lines, as hand-written diffs
-    /// often miscount. Lines outside hunks other than file headers are
-    /// skipped.
+    /// Parses a unified diff for one or more files. Accepts output from
+    /// `git diff`, `git log -p`, `git format-patch`, and `diff -u`, as well as
+    /// bare `@@` hunks.
+    ///
+    /// The counts in the header determine where a hunk ends. Handwritten diffs
+    /// often have incorrect counts, so the parser also accepts additional lines
+    /// marked as added or removed. Outside hunks it skips everything except
+    /// file headers.
     pub fn parse(text: &str) -> Self {
         let mut files = Vec::new();
         let mut file: Option<DiffFile> = None;
@@ -400,9 +404,9 @@ impl Diff {
                 }
                 continue;
             }
-            // Past its counts, a hunk takes only more added or removed
-            // lines. Anything else ends it: context, a blank line, a commit
-            // message or a `-- ` signature.
+            // After reaching the header counts, accept only further additions
+            // or removals. Context, a blank line, a commit message, or a `-- `
+            // signature ends the hunk.
             if !counts_left && (!matches!(first, Some(b'+' | b'-')) || line == "-- ") {
                 in_hunk = false;
                 continue;
@@ -454,13 +458,13 @@ impl Diff {
         Self { files }
     }
 
-    /// The line diff between two versions of the file at `path`.
+    /// Computes a line diff between two versions of the file at `path`.
     ///
-    /// The diff knows the whole file: changes are grouped into hunks with
-    /// three unchanged lines around each, and a [`DiffView`](super::DiffView)
-    /// can reveal the unchanged lines between them. Lines that differ only
-    /// in their line break, `\n` or `\r\n`, or a final newline added or
-    /// taken away, are changes.
+    /// Each hunk includes up to three unchanged lines on either side of the
+    /// changes. The diff retains the whole file so a
+    /// [`DiffView`](super::DiffView) can show unchanged lines between hunks.
+    /// Switching between `\n` and `\r\n` counts as a change, as does adding or
+    /// removing a final newline.
     pub fn between(path: impl Into<SharedString>, old: &str, new: &str) -> Self {
         let path = path.into();
         // Each line with its line break, so a changed break is a change.
@@ -507,8 +511,8 @@ impl Diff {
         &self.files
     }
 
-    /// Whether nothing changed: no line, and no file renamed, made binary or
-    /// given another mode.
+    /// Returns `true` if there are no added or removed lines, renames, binary
+    /// files, or mode changes.
     pub fn is_empty(&self) -> bool {
         self.files.iter().all(|file| {
             file.added == 0
@@ -571,9 +575,8 @@ fn finish_file(file: Option<DiffFile>, files: &mut Vec<DiffFile>) {
     }
 }
 
-/// Take in one of git's extended header lines, between `diff --git` and the
-/// first hunk: a rename, a mode change, a new or deleted file, a binary
-/// file.
+/// Read an extended Git header between `diff --git` and the first hunk. Handle
+/// renames, mode changes, new or deleted files, and binary files.
 fn extended_header(file: &mut DiffFile, line: &str) {
     if let Some(path) = line
         .strip_prefix("rename from ")
@@ -669,7 +672,7 @@ fn unquote(s: &str) -> Option<(String, &str)> {
                 let escaped = *bytes.get(ix + 1)?;
                 ix += 2;
                 match escaped {
-                    // Up to three octal digits: a byte.
+                    // Decode up to three octal digits as one byte.
                     b'0'..=b'7' => {
                         let mut value = (escaped - b'0') as u32;
                         for _ in 0..2 {
@@ -700,8 +703,8 @@ fn unquote(s: &str) -> Option<(String, &str)> {
     None
 }
 
-/// `prefix` and `path`, quoted as git quotes a path holding a quote, a
-/// backslash or a control character.
+/// Quote `prefix` and `path` as Git does for paths containing a quote, a
+/// backslash, or a control character.
 fn quoted_path(prefix: &str, path: &str) -> String {
     if !path
         .chars()
@@ -808,8 +811,9 @@ impl Op {
     }
 }
 
-/// An edit script from `old` to `new`: the shortest (Myers) while it takes
-/// at most [`MAX_EDIT_DISTANCE`] steps, else anchored on unique lines.
+/// Find the shortest edit script from `old` to `new` with Myers's algorithm. If
+/// it takes more than [`MAX_EDIT_DISTANCE`] steps, use unique lines as anchors
+/// instead.
 fn line_diff(old: &[&str], new: &[&str]) -> Vec<Op> {
     line_diff_within(old, new, MAX_EDIT_DISTANCE)
 }
@@ -820,13 +824,13 @@ fn line_diff_within(old: &[&str], new: &[&str], max_distance: usize) -> Vec<Op> 
     ops
 }
 
-/// Append the edit script from `old` to `new`, whose first lines are at
-/// `at` in the whole texts. Lines shared at the start and end are trimmed
-/// first. If the shortest script takes more than `max_distance` steps, the
-/// lines that occur once on each side, in an order both keep (patience
-/// diff), anchor the script, and each stretch between them is diffed the
-/// same way, `depth` times at most. A stretch past that, or with no such
-/// lines, shows as removed, then added.
+/// Append the edit script from `old` to `new`. Their first lines start at `at`
+/// in the full texts. Trim matching lines from both ends first.
+///
+/// If the shortest script takes more than `max_distance` steps, use patience
+/// diff. Anchor the script on lines that occur once on each side in the same
+/// relative order. Diff each gap recursively up to `depth` times. Beyond that
+/// limit or without anchors, show the gap as a removal followed by an addition.
 fn diff_into(
     old: &[&str],
     new: &[&str],
@@ -895,7 +899,7 @@ fn diff_into(
 /// `(old, new)` index pairs, keeping the longest run whose order both sides
 /// agree on.
 fn unique_anchors(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
-    // Per line: its count and last index on each side.
+    // Track each line's count and last index on both sides.
     let mut seen: HashMap<&str, (u32, u32, usize, usize)> = HashMap::new();
     for (ix, line) in old.iter().enumerate() {
         let entry = seen.entry(line).or_default();
@@ -1192,8 +1196,9 @@ mod tests {
             .collect()
     }
 
-    /// Past the edit cap, unique lines anchor the diff: a change on every
-    /// 13th line of 10,000 shows as those lines, not the whole file.
+    /// Tests how unique lines anchor the diff past the edit limit. Changing
+    /// every 13th line of a 10,000-line file should mark only those lines as
+    /// changed.
     #[test]
     fn many_changes_in_a_long_file_stay_local() {
         for (every, changed) in [(13, 770), (10, 1000)] {
@@ -1298,8 +1303,8 @@ mod tests {
         assert_eq!(diff.to_unified(), text);
     }
 
-    /// A hunk ends where its counts do: a `format-patch` signature and the
-    /// next commit of `git log -p` stay out of it.
+    /// Checks that hunk line counts exclude the `format-patch` signature and
+    /// the next commit in `git log -p`.
     #[test]
     fn a_hunk_ends_where_its_counts_do() {
         let patch = "From 1234 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] x\n\n---\n \
@@ -1328,7 +1333,8 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(counts, vec![("f.txt".into(), 3), ("g.txt".into(), 2)]);
 
-        // Hand-written diffs miscount: extra changes still belong.
+        // Keep extra changes in hand-written diffs even if the line counts are
+        // wrong.
         let miscounted = Diff::parse("@@ -1,1 +1,1 @@\n-a\n+b\n+c\n");
         assert_eq!(miscounted.added_lines(), 2);
     }
@@ -1360,8 +1366,8 @@ mod tests {
         assert_eq!(paths, vec!["x", "y"]);
     }
 
-    /// git's extended headers: a rename, a mode change, a binary file and a
-    /// quoted path.
+    /// Tests extended Git headers for a rename, a mode change, a binary file,
+    /// and a quoted path.
     #[test]
     fn renames_modes_binary_files_and_quoted_paths() {
         let diff = Diff::parse(

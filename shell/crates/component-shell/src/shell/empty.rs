@@ -37,7 +37,7 @@ enum Op {
 
 struct Materializer;
 
-// Resolve only the final value: overwritten slots must not be materialized.
+// Resolve only the last value so overwritten slots aren't materialized.
 fn slot<T: gpui::IntoElement + 'static>(
     request: &mut MaterializeRequest<'_>,
     operations: &[Op],
@@ -55,16 +55,16 @@ fn slot<T: gpui::IntoElement + 'static>(
         .transpose()
 }
 
-// `header` and `content` are slots the prelude installs on every element, so
-// they arrive through the common slot lane rather than as recorded methods.
-// Resolve only the final value: overwritten slots must not be rendered.
+// The prelude defines `header` and `content` on every element. Read them from
+// the common slots rather than the recorded methods. Only the last value
+// should render.
 fn common_slot<T: gpui::IntoElement + 'static>(
     request: &mut MaterializeRequest<'_>,
     slot: &str,
     name: &str,
 ) -> anyhow::Result<Option<T>> {
-    // `take_slot` drains one value per call and reaches the deferred lane that
-    // `take_slots` leaves behind, so draining to the end is what finds the last.
+    // Unlike `take_slots`, `take_slot` also finds deferred values. It returns
+    // one at a time, so keep calling it until the slot is empty.
     let mut last = None;
     while let Some(element) = request.take_slot(slot)? {
         last = Some(element);

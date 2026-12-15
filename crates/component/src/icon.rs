@@ -115,9 +115,8 @@ impl Icon {
         Self::default().path(name.path())
     }
 
-    /// Set the icon path of the Assets bundle
+    /// Sets the icon path in the asset bundle (for example, `icons/foo.svg`).
     ///
-    /// For example: `icons/foo.svg`
     /// Replaces any previously set path or SVG data.
     pub fn path(mut self, path: impl Into<SharedString>) -> Self {
         self.source = IconSource::Path(path.into());
@@ -126,9 +125,9 @@ impl Icon {
 
     /// Set raw SVG bytes without registering an asset path.
     ///
-    /// Copies the bytes into shared storage; the input need not be static.
-    /// Cloning the icon shares those bytes. Replaces any previously set path or data.
-    /// Parsing and rendering follow GPUI's SVG behavior.
+    /// Copies the bytes into shared storage so the input need not be static.
+    /// Clones share the same bytes. This replaces any previous path or data.
+    /// GPUI handles SVG parsing and rendering.
     ///
     /// ```
     /// use gpui_component::Icon;
@@ -149,7 +148,7 @@ impl Icon {
     }
 
     /// Whether `other` takes up exactly the same space as this icon. The
-    /// source, color and transformation change only what it paints.
+    /// source, color, and transformation change only what it paints.
     pub(crate) fn same_layout(&self, other: &Self) -> bool {
         self.style == other.style
             && self.size == other.size
@@ -157,11 +156,11 @@ impl Icon {
             && (!self.trim_to_ink || self.source == other.source)
     }
 
-    /// Lays the icon out by its drawing rather than its view box, so that alignment, gaps and
-    /// padding around it measure from what it paints. It still paints over its whole size. An
-    /// icon with a transformation, such as a disclosure chevron that turns, lays out by the
-    /// square centred on its drawing, which holds the drawing at any quarter turn, so nothing
-    /// beside it moves when it turns.
+    /// Uses the bounds of the drawing rather than the view box for alignment, gaps, and padding. The
+    /// icon still paints at full size.
+    ///
+    /// A transformed icon uses a square centred on the drawing. The square contains the drawing at
+    /// any quarter turn, so a rotating disclosure chevron can turn without moving its neighbours.
     pub fn trim_to_ink(mut self) -> Self {
         self.trim_to_ink = true;
         self

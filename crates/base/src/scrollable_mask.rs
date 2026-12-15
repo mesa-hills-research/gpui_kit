@@ -12,8 +12,8 @@ use gpui::{Corners, Pixels};
 
 use crate::{AxisExt, OngoingScrollExt as _, ScrollbarHandle, StyledExt as _};
 
-/// Default element id for a mask: the call site, so two masks built in
-/// different places never share their per-gesture axis lock.
+/// Uses the call site as the default mask ID so masks created in different
+/// places have separate axis locks.
 #[inline]
 #[track_caller]
 fn caller_id() -> ElementId {
@@ -34,10 +34,9 @@ pub(crate) fn horizontal_scroll_area(
 ) -> impl IntoElement {
     let id = id.into();
 
-    // The mask must be a sibling of the scrolled element (like in Table), not
-    // a child of it: children are prepainted with the scroll offset applied,
-    // which would slide the mask away from the viewport as the content
-    // scrolls, leaving the uncovered part to the parent scroller.
+    // Keep the mask beside the scrolled element as in Table. A child would
+    // inherit the scroll offset during prepaint, uncovering part of the
+    // viewport and sending its events to the parent scroller.
     div()
         .w_full()
         .relative()
@@ -53,26 +52,23 @@ pub(crate) fn horizontal_scroll_area(
         .child(ScrollableMask::new(Axis::Horizontal, scroll_handle).id(id))
 }
 
-/// Make a scrollable mask element to cover the parent view with the mouse wheel event listening.
+/// A mask that covers the parent and routes wheel events along one `axis` to
+/// `scroll_handle`.
 ///
-/// When the mouse wheel is scrolled, will move the `scroll_handle` scrolling with the `axis` direction.
-/// You can use this `scroll_handle` to control what you want to scroll.
-/// This is only can handle once axis scrolling.
+/// The mask consumes wheel events along its dominant axis during capture. This
+/// gives it priority over ancestor scrollers such as `gpui::list` that register
+/// listeners after their children. Events dominated by the other axis keep
+/// propagating. An occluded mask ignores all events.
 ///
-/// Axis-dominant wheel events are consumed in the capture phase, so the mask
-/// wins over ancestor scrollers (e.g. `gpui::list`) that register their
-/// listeners after their children; events dominated by the other axis keep
-/// propagating. The mask stays inert while occluded.
+/// Precise deltas from a trackpad lock to the axis where the gesture began. A
+/// wobble mid-swipe won't change which mask consumes the events. Line deltas
+/// still use the dominant axis of each event.
 ///
-/// Dominance is decided per gesture, not per event: a precise (trackpad) delta
-/// locks onto the axis its gesture started on, so mid-swipe wobble cannot flip
-/// which mask consumes the events. Line deltas keep the per-event comparison.
-///
-/// At the scroll edge the two axes differ, matching platform scrollers:
-/// a vertical mask hands the event over to the ancestor scroller (CSS
-/// `overscroll-behavior: auto` chaining), while a horizontal mask keeps
-/// consuming it — a bubbled horizontal delta would get mapped onto a
-/// vertical-only ancestor by gpui's own wheel listener (see #2468).
+/// At a scroll edge the mask follows platform conventions. A vertical mask
+/// passes the event to the ancestor scroller, like CSS `overscroll-behavior:
+/// auto`. A horizontal mask keeps consuming events because GPUI's wheel
+/// listener would map a horizontal delta to vertical scrolling on a
+/// vertical-only ancestor (see #2468).
 pub struct ScrollableMask<H: ScrollbarHandle + Clone = ScrollHandle> {
     axis: Axis,
     id: ElementId,
@@ -216,12 +212,11 @@ impl<H: ScrollbarHandle + Clone> Element for ScrollableMask<H> {
                 let ongoing_scroll = ongoing_scroll.clone();
 
                 move |event: &ScrollWheelEvent, phase, window, cx| {
-                    // Handle in the capture phase: ancestor scrollers such as
-                    // `gpui::list` register their wheel listeners after their
-                    // children paint, so in the bubble phase (reverse
-                    // registration order) they run first and would consume the
-                    // vertical component of a trackpad swipe before this mask
-                    // could stop the propagation.
+                    // Handle wheel events during capture. Ancestors like
+                    // `gpui::list` register wheel listeners after their
+                    // children paint. Bubbling runs those listeners in reverse
+                    // order, so the list would consume the vertical part of a
+                    // trackpad swipe before the mask could stop it.
                     //
                     // `should_handle_scroll` (instead of a raw bounds check)
                     // keeps the mask inert when it is occluded, e.g. below an
@@ -262,20 +257,20 @@ impl<H: ScrollbarHandle + Clone> Element for ScrollableMask<H> {
                             cx.stop_propagation();
                             return;
                         }
-                        // The current offset must be clamped too: after a
-                        // bubbled event, the scrolled element's own listener
-                        // pushes the shared offset beyond the edge unclamped
-                        // (the div only clamps on prepaint), and that
-                        // transient overscroll would read as "room to scroll".
-                        // `ScrollbarHandle` has no `max_offset`; recover it from
-                        // the definition `content_size = viewport + max_offset`.
+                        // Clamp the current offset too. A bubbled event can
+                        // push the shared offset past the edge until the div
+                        // clamps it during prepaint. Mistaking that overscroll
+                        // for room to scroll would consume the event.
+                        // `ScrollbarHandle` has no `max_offset`, so subtract
+                        // viewport height from content height.
                         let axis_max = (scroll_handle.content_size().height
                             - scroll_handle.viewport_bounds().size.height)
                             .max(px(0.));
                         let current = offset.y.clamp(-axis_max, px(0.));
                         let new_offset = (current + delta.y).clamp(-axis_max, px(0.));
                         if new_offset == current {
-                            // At the edge or no overflow: bubble to the parent.
+                            // Bubble to the parent at the edge or when nothing
+                            // overflows.
                             return;
                         }
 
@@ -351,10 +346,10 @@ mod tests {
         assert_eq!(scroll_handle.offset().x, px(0.));
     }
 
-    /// Reproduces the markdown table case: the scroll area lives inside a
-    /// `gpui::list` item. The list registers its wheel listener after its
-    /// items paint, so in the bubble phase (reverse registration order) the
-    /// list runs first and consumes `delta.y` of every trackpad swipe.
+    /// Reproduces a Markdown table in a `gpui::list` item. The list registers
+    /// its wheel listener after painting the items. In reverse registration
+    /// order during bubbling, the list runs first and consumes `delta.y` on
+    /// every trackpad swipe.
     struct ListWithHorizontalAreaTest {
         scroll_handle: ScrollHandle,
         list_state: ListState,
@@ -450,8 +445,8 @@ mod tests {
         assert_ne!((scroll_top.item_ix, scroll_top.offset_in_item), (0, px(0.)));
     }
 
-    /// A `MessageScroller`-shaped nesting: a `gpui::list` with a vertical
-    /// mask bound to its `ListState`, inside an ancestor vertical scroller.
+    /// Matches `MessageScroller` nesting. A vertical scroller contains a
+    /// `gpui::list` with a vertical mask bound to its `ListState`.
     struct ListWithVerticalMaskTest {
         outer_handle: ScrollHandle,
         list_state: ListState,
@@ -738,8 +733,7 @@ mod tests {
         assert_eq!(scroll_handle.offset().x, px(-40.));
     }
 
-    /// Reproduces the DataTable case: a vertically scrollable element
-    /// nested inside an outer vertical scroller.
+    /// Reproduces a DataTable inside another vertical scroller.
     struct NestedVerticalScrollTest {
         outer_handle: ScrollHandle,
         inner_handle: ScrollHandle,
@@ -888,9 +882,9 @@ mod tests {
         assert_eq!(inner_handle.offset().y, px(-240.));
     }
 
-    /// The vertical mask nested in a `gpui::list` ancestor: the list
-    /// registers its wheel listener after its items paint, so only a
-    /// capture-phase mask can stop it from scrolling on the same event.
+    /// The vertical mask sits inside a `gpui::list`. The list registers its
+    /// wheel listener after its items paint, so only capture can stop it from
+    /// scrolling on the same event.
     struct ListWithVerticalAreaTest {
         scroll_handle: ScrollHandle,
         list_state: ListState,

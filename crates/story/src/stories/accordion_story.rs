@@ -32,8 +32,8 @@ struct SettingsItemStyle {
     icon_radius: Pixels,
 }
 
-/// A settings row: the icon sits in a rounded square, and the content lines up
-/// with the title rather than with the icon.
+/// A settings row with an icon in a rounded square. Align the content with the
+/// title rather than the icon.
 fn settings_item(
     item: AccordionItem,
     icon: IconName,

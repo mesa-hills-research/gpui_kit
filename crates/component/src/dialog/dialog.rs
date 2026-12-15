@@ -36,12 +36,13 @@ fn merge_field<T>(slot: &mut Option<T>, value: Option<T>) {
 
 /// Dialog button props.
 ///
-/// Every field is unset until a builder sets it, and an unset field falls back
-/// to its documented default when the dialog renders. Handing a value to
-/// [`Dialog::button_props`] or [`crate::dialog::AlertDialog::button_props`]
-/// therefore overrides only the fields that value sets: whatever the dialog
-/// already carries — the Cancel button `AlertDialog::confirm` asked for, a
-/// callback an earlier `on_ok` installed — survives.
+/// Fields start unset. At render time, each unset field takes its documented
+/// default. [`Dialog::button_props`] and
+/// [`crate::dialog::AlertDialog::button_props`] override only the fields you
+/// set.
+///
+/// For example, changing the OK label preserves the Cancel button from
+/// `AlertDialog::confirm` and any callback registered with `on_ok`.
 #[derive(Clone, Default)]
 pub struct DialogButtonProps {
     pub(crate) ok_text: Option<SharedString>,
@@ -85,9 +86,9 @@ impl DialogButtonProps {
         self
     }
 
-    /// Sets the callback for when the dialog is has been confirmed.
+    /// Set the callback for confirming the dialog.
     ///
-    /// The callback should return `true` to close the dialog, if return `false` the dialog will not be closed.
+    /// Return `true` to close the dialog or `false` to keep it open.
     pub fn on_ok(
         mut self,
         on_ok: impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static,
@@ -96,9 +97,9 @@ impl DialogButtonProps {
         self
     }
 
-    /// Sets the callback for when the dialog is has been canceled.
+    /// Set the callback for canceling the dialog.
     ///
-    /// The callback should return `true` to close the dialog, if return `false` the dialog will not be closed.
+    /// Return `true` to close the dialog or `false` to keep it open.
     pub fn on_cancel(
         mut self,
         on_cancel: impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static,
@@ -178,11 +179,10 @@ impl DialogButtonProps {
     }
 }
 
-/// A default dialog button: activating it dispatches `action` on the dialog
-/// it sits in, whatever holds focus at that moment.
+/// A default button dispatches `action` to its own dialog regardless of focus.
 #[derive(IntoElement)]
 struct DialogButton {
-    /// Distinct per button: OK and Cancel render as siblings in one scope.
+    /// OK and Cancel share a scope as siblings, so each needs a distinct key.
     anchor_key: &'static str,
     button: Button,
     action: Rc<dyn Action>,
@@ -367,27 +367,25 @@ impl Dialog {
         self
     }
 
-    /// Sets the footer of the dialog, the footer will render at the bottom of the dialog, usually for action buttons.
-    ///
-    /// When you set the footer, the `button_props` will be ignored, you need to render the action buttons by yourself.
+    /// Set the header at the top of the dialog.
     pub(crate) fn header(mut self, header: impl IntoElement) -> Self {
         self.header = Some(header.into_any_element());
         self
     }
 
-    /// Sets the footer of the dialog, the footer will render at the bottom of the dialog, usually for action buttons.
+    /// Set the footer at the bottom of the dialog.
     ///
-    /// When you set the footer, the `button_props` will be ignored, you need to render the action buttons by yourself.
+    /// A custom footer must draw its own action buttons. The dialog does not use
+    /// `button_props` to draw them.
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
         self
     }
 
-    /// Set the button props of the dialog.
+    /// Set the dialog's button properties.
     ///
-    /// This overrides only the fields `button_props` sets; the rest of the
-    /// dialog's button configuration is kept, so the call order does not
-    /// matter.
+    /// Only fields set in `button_props` override existing values. You can set
+    /// the other properties in any order.
     pub fn button_props(mut self, button_props: DialogButtonProps) -> Self {
         self.button_props.merge(button_props);
         self
@@ -401,7 +399,7 @@ impl Dialog {
 
     /// Sets the callback for when the dialog is closed.
     ///
-    /// Called after [`Self::on_ok`] or [`Self::on_cancel`] callback.
+    /// This callback runs after [`Self::on_ok`] or [`Self::on_cancel`].
     pub fn on_close(
         mut self,
         on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -410,9 +408,9 @@ impl Dialog {
         self
     }
 
-    /// Sets the callback for when the dialog is has been confirmed.
+    /// Set the callback for confirming the dialog.
     ///
-    /// The callback should return `true` to close the dialog, if return `false` the dialog will not be closed.
+    /// Return `true` to close the dialog or `false` to keep it open.
     pub fn on_ok(
         mut self,
         on_ok: impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static,
@@ -421,9 +419,9 @@ impl Dialog {
         self
     }
 
-    /// Sets the callback for when the dialog is has been canceled.
+    /// Set the callback for canceling the dialog.
     ///
-    /// The callback should return `true` to close the dialog, if return `false` the dialog will not be closed.
+    /// Return `true` to close the dialog or `false` to keep it open.
     pub fn on_cancel(
         mut self,
         on_cancel: impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static,
@@ -432,7 +430,7 @@ impl Dialog {
         self
     }
 
-    /// Sets the false to hide close icon, default: true
+    /// Set whether to show the close icon. Defaults to `true`.
     pub fn close_button(mut self, close_button: bool) -> Self {
         self.props.close_button = close_button;
         self
@@ -482,7 +480,7 @@ impl Dialog {
         self
     }
 
-    /// Set whether to support keyboard esc to close the dialog, defaults to `true`.
+    /// Set whether Esc closes the dialog. Defaults to `true`.
     pub fn keyboard(mut self, keyboard: bool) -> Self {
         self.props.keyboard = keyboard;
         self
@@ -568,11 +566,10 @@ impl RenderOnce for Dialog {
                 window_paddings.left + window_paddings.right,
                 window_paddings.top + window_paddings.bottom,
             );
-        // The dialog keeps this much of the viewport clear around its edges,
-        // so a small window shrinks the surface instead of letting it run off
-        // the window. A dialog that fits keeps `margin_top` (a tenth of the
-        // viewport by default); an overflowing one is snapped up to this edge
-        // margin so that the preferred offset does not waste usable height.
+        // Shrink the dialog to leave room around the edges of small windows.
+        // Keep `margin_top` (a tenth of the viewport height by default) if the
+        // dialog fits. Otherwise, move it up to the edge margin to use the
+        // available height.
         let margin = cx.theme().spacing_tokens().lg;
         let layer_offset = px(layer_ix as f32 * 16.);
         let y = self.props.margin_top.unwrap_or(view_size.height / 10.) + layer_offset;
@@ -600,10 +597,10 @@ impl RenderOnce for Dialog {
             paddings.bottom = pb.to_pixels(base_size, rem_size);
         }
 
-        // x1 = 1/3, x2 = 2/3 make the bezier's time mapping the identity,
-        // preserving the trajectory this dialog was tuned with before
-        // `cubic_bezier` solved for x; vaul's (0.32, 0.72, 0., 1.) is far
-        // more front-loaded under the CSS-correct solver.
+        // Setting x1 to 1/3 and x2 to 2/3 makes the Bézier curve linear in time
+        // along x. This preserves the original motion when `cubic_bezier`
+        // solves for x. With CSS timing, Vaul's (0.32, 0.72, 0., 1.) puts much
+        // more of the motion at the start.
         let animation = Animation::new(*ANIMATION_DURATION).with_easing(cubic_bezier(
             1. / 3.,
             0.72,
@@ -842,8 +839,8 @@ pub(crate) mod tests {
             .unwrap_or_else(|| panic!("dialog layer {layer_ix} was not painted"))
     }
 
-    /// The clamp must not touch a dialog that already fits: the default width
-    /// and the tenth-of-the-viewport top offset are the documented contract.
+    /// Checks that a dialog that fits keeps the default width and top offset of
+    /// one tenth of the viewport height.
     #[gpui::test]
     fn a_dialog_that_fits_keeps_its_default_width_and_top_offset(cx: &mut TestAppContext) {
         let cx = window(cx, size(px(1000.), px(800.)));
@@ -905,8 +902,8 @@ pub(crate) mod tests {
         });
     }
 
-    /// Each stacked dialog steps down 16px; the deepest one must still end
-    /// above the bottom margin.
+    /// Each dialog in the stack starts 16px below the previous one. Even the
+    /// last must stay above the bottom margin.
     #[gpui::test]
     fn stacked_dialogs_each_fit_the_window(cx: &mut TestAppContext) {
         let viewport = size(px(400.), px(300.));

@@ -407,8 +407,8 @@ pub enum CalendarItemKind {
     Year,
 }
 
-/// State exposed to a calendar item slot. Applications may use it solely to
-/// decorate the unstyled primitive; all interaction remains owned by base.
+/// State available to a calendar item slot. Applications can use it to style
+/// the item while Base handles all interaction.
 ///
 /// The fields are private and reached through the methods below, so that a new
 /// one can be added without breaking the item slots.
@@ -446,8 +446,8 @@ impl CalendarItemState {
         self
     }
 
-    /// Set whether the item is shown as secondary, e.g.: a weekday header or a
-    /// day that belongs to the neighboring month.
+    /// Mark the item as primary or secondary. Weekday headers and days from a
+    /// neighboring month are examples of secondary items.
     pub fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
         self
@@ -555,7 +555,7 @@ type Labeler = Rc<dyn Fn(CalendarItemKind, i32) -> SharedString>;
 
 /// Complete unstyled calendar structure and behavior.
 ///
-/// Base owns navigation, view switching, grids, disabled/selection state and
+/// Base owns navigation, view switching, grids, disabled/selection state, and
 /// click handling. The UI crate only decorates the pre-wired item slot.
 #[derive(IntoElement)]
 pub struct Calendar {

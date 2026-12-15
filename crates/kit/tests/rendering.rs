@@ -1,5 +1,5 @@
-//! These tests need GPUI's Metal renderer. Other platforms still run the native
-//! event/state suite; no fake renderer is substituted for missing GPU support.
+//! These tests require GPUI's Metal renderer. Other platforms run the native
+//! event and state tests without substituting a fake renderer.
 fn main() {
     #[cfg(target_os = "macos")]
     macos::run();
@@ -558,10 +558,9 @@ mod macos {
         }
     }
 
-    /// A menu has one highlight, and it is the keyboard cursor: the pointer
-    /// moves it on hover, and keys move it from wherever it is. A key press
-    /// under a still pointer must neither leave the hovered item lit next to
-    /// the cursor nor put the highlight out.
+    /// The menu has one highlight for both keyboard and pointer input. Hover
+    /// moves it and the keys continue from that item. Pressing a key under a
+    /// stationary pointer must leave exactly one item highlighted.
     fn menu_highlight_is_the_keyboard_cursor() {
         let mut cx = context(Arc::new(Assets));
         cx.update(|cx| Theme::change(ThemeMode::Light, None, cx));
@@ -663,9 +662,9 @@ mod macos {
         }
     }
 
-    /// The selected row is a list's keyboard cursor. Arrow keys must light
-    /// it, and the hover highlight must yield to it, so the two never read as
-    /// two cursors; hovering alone must not select.
+    /// Arrow keys highlight the selected row. The hover highlight must yield to
+    /// that keyboard cursor so only one row is highlighted. Hover alone must
+    /// not select a row.
     fn list_selection_is_the_keyboard_cursor() {
         let mut cx = context(Arc::new(Assets));
         cx.update(|cx| Theme::change(ThemeMode::Light, None, cx));
@@ -772,8 +771,8 @@ mod macos {
             .unwrap()
     }
 
-    /// A table is a Tab stop, so Tab into it must show focus on its edge;
-    /// clicking a row focuses it too, and must not.
+    /// Tabbing into a table shows a focus outline. Clicking a row also focuses
+    /// the table but must leave the outline hidden.
     fn table_shows_keyboard_focus_only(focus_ring: bool) {
         let mut cx = context(Arc::new(Assets));
         let handle = table_window(&mut cx, focus_ring);

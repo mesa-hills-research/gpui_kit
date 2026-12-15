@@ -1,4 +1,4 @@
-//! Deleting characters, transposing, changing case and opening and joining
+//! Deleting characters, transposing, changing case, and opening and joining
 //! lines.
 //!
 //! These act from the caret and leave the region alone, as Emacs does, except
@@ -13,8 +13,8 @@ use crate::input::{
     Backspace, Delete, JoinLines, RopeExt as _, TextareaState, TransposeCharacters,
 };
 
-/// C-d and Backspace: delete `count` characters after the caret, or before
-/// it for Backspace. Only Backspace deletes the selection.
+/// C-d deletes `count` characters after the caret. Backspace deletes that many
+/// before the caret or deletes the selection.
 pub(super) fn delete_char(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -40,8 +40,8 @@ pub(super) fn delete_char(
     }
 }
 
-/// C-t: swap the characters around the caret and move past them, `count`
-/// times.
+/// C-t: swap the characters on either side of the caret and move past them.
+/// Repeat `count` times.
 pub(super) fn transpose_chars(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -58,8 +58,8 @@ pub(super) fn transpose_chars(
     }
 }
 
-/// M-t: swap the word before the caret, or the one the caret is in, with the
-/// word after it, and move past both, `count` times.
+/// M-t: swap the word at or just before the caret with the next word. Move past
+/// both words and repeat for a total of `count` swaps.
 pub(super) fn transpose_words(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -97,9 +97,9 @@ pub(super) fn transpose_words(
     }
 }
 
-/// M-u, M-l and M-c: convert to the end of the word, or `count` words, and
-/// move past them. A negative count converts the words before the caret and
-/// leaves it where it is.
+/// M-u, M-l, and M-c change case from the caret to the end of the word, or
+/// through `count` words. The caret moves past the converted text. A negative
+/// count converts the preceding words without moving the caret.
 pub(super) fn convert_words(
     state: &mut TextareaState,
     invocation: Invocation,
@@ -156,8 +156,8 @@ pub(super) fn open_line(
     state.apply_edits(edits, window, cx);
 }
 
-/// M-^: join the caret's line to the one before, with one space where the
-/// line break and the indentation were, and leave the caret at the join.
+/// M-^: join this line to the previous one. Replace the line break and
+/// indentation with one space and leave the caret at the join.
 pub(super) fn delete_indentation(
     state: &mut TextareaState,
     _: Invocation,

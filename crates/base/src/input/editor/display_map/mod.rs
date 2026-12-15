@@ -1,12 +1,6 @@
-/// Display mapping system for Editor/Input.
-///
-/// This module implements a layered display mapping architecture:
-/// - **WrapMap**: Handles soft-wrapping (buffer → wrap rows)
-/// - **FoldMap**: Handles folding (wrap rows → display rows)
-/// - **DisplayMap**: Public facade for Editor/Input
-///
-/// The goal is to provide a clean, unified API where Editor only needs to know
-/// about `BufferPoint ↔ DisplayPoint` mapping, without worrying about internal wrap/fold complexity.
+/// Editors and inputs use `DisplayMap` to convert between `BufferPoint` and
+/// `DisplayPoint`. `WrapMap` soft-wraps buffer lines into rows. `FoldMap` hides
+/// folded rows to produce display rows.
 mod display_map;
 mod inline_line;
 pub(crate) use inline_line::{InlineFragment, InlineRow, InputLine};

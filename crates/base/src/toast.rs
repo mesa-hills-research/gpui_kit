@@ -22,12 +22,10 @@ use crate::{
 pub struct ToastMotion {
     /// Time scale of the stack's motion.
     ///
-    /// This is read as two different quantities, because the stack sequences
-    /// one thing and interpolates another. [`ToastManager`] treats it as a
-    /// deadline: a toast is present once it has elapsed. The layout treats it
-    /// as a spring response, which is the scale the reflow is felt at rather
-    /// than the moment it stops — a toast arriving still nudges the stack for
-    /// a little longer than this.
+    /// [`ToastManager`] considers a toast present once this duration elapses.
+    /// The layout uses it as the spring response time for reflow. That controls
+    /// how fast the stack moves rather than when it stops, so an arriving toast
+    /// can keep shifting the stack a little longer.
     pub duration: Duration,
     /// Duration before an ending toast is unmounted.
     pub exit_duration: Duration,
@@ -80,7 +78,7 @@ impl ToastStackState {
 /// Options applied when a toast enters a [`ToastManager`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ToastOptions {
-    /// Active time before automatic dismissal; `None` disables auto-hide.
+    /// Active time before automatic dismissal. `None` disables auto-hide.
     pub timeout: Option<Duration>,
 }
 
@@ -222,7 +220,7 @@ impl<I: Clone + Eq, T> ToastManager<I, T> {
         changed
     }
 
-    /// Advance lifecycle time; active timers pause while `paused` is true.
+    /// Advance lifecycle time. Active timers pause while `paused` is true.
     pub fn advance(&mut self, now: Instant, paused: bool) -> ToastAdvance<I, T> {
         let mut ending = Vec::new();
         let mut presented = Vec::new();
@@ -450,20 +448,18 @@ impl RenderOnce for ToastStack {
             peek,
             anchored_bottom,
         );
-        // The whole stack reflows every time a toast arrives or leaves, so each
-        // layer is sprung: one retargeted mid-move carries its velocity into the
-        // new layout instead of restarting. Critically damped, because a height
-        // or an opacity that overshoots its target reads as a glitch. Geometry
-        // settles in pixels, so its tolerance is coarser than the fade's.
+        // The stack reflows whenever a toast arrives or leaves. Give each layer
+        // a spring so it keeps its velocity if the layout changes
+        // mid-animation. Critical damping prevents height and opacity from
+        // overshooting. Geometry settles in pixels and can tolerate more error
+        // than opacity.
         //
-        // A bottom-anchored item's position is composed from two of these — the
-        // stack height and the item's own offset — and the stack height only
-        // acquires its real target once the new toast has been measured in
-        // prepaint, a frame after the offsets know theirs. Two springs sharing a
-        // config stay proportional to each other only while they also share a
-        // start, so that one frame of skew lets the composed position pass its
-        // settled value by a fraction of a pixel before arriving. Both springs
-        // snap on settling, so it is a transient, not a resting error.
+        // A bottom-anchored toast's position depends on both the stack height
+        // and the toast's offset. Prepaint measures a new toast one frame after
+        // the offsets get their targets. Even with identical settings, two
+        // springs stay proportional only if they start together. That one-frame
+        // delay can push the position a fraction of a pixel past its target.
+        // Both springs snap to their targets on settling.
         let geometry = Spring::new(self.motion.duration).with_epsilon(0.1);
         let fade = Spring::new(self.motion.duration);
         let stack_height = spring(
@@ -974,11 +970,10 @@ mod tests {
             window.draw(cx).clear(cx);
             window.draw(cx).clear(cx);
         });
-        // A bottom-anchored item's position is composed from two springs — the
-        // stack height and the item's own offset — and the stack height only
-        // acquires its real target once the toast has been measured in prepaint.
-        // Both the baseline and the final reading are taken settled, so neither
-        // carries the fraction of a pixel that separates them mid-flight.
+        // A bottom-anchored toast moves with the springs for stack height and
+        // item offset. The height target isn't known until prepaint measures
+        // the toast. Take both readings after the springs settle to avoid the
+        // subpixel difference during animation.
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let initial_y = cx.debug_bounds("bottom-first-toast").unwrap().origin.y;

@@ -1,11 +1,9 @@
-//! Typed Tree binding plus explicit delegate-heavy collection deferrals.
+//! The `Tree` binding accepts typed children. Separate modules register
+//! `List`, `DataTable`, `Select`, and `Combobox` with delegates and lazy renderers.
+//! `Select` and `Combobox` use the searchable list internally for lookup,
+//! search, and selection. It has no standalone view.
 //!
-//! List/DataTable need mutable generic delegates and lazy row/cell element
-//! renderers. Select/Combobox/SearchableList additionally need value lookup,
-//! async search and retained selection subscriptions. VirtualList needs an
-//! owning `Entity<V: Render>`, visible-range callbacks returning elements, and
-//! a measurement budget. None of those capabilities exists in the shell yet,
-//! so only the native Tree surface that fits typed children is registered.
+//! The shell exposes `VirtualList` through `gpui-base` rather than this registry.
 
 pub(super) use super::support::{bool_method, require_child};
 

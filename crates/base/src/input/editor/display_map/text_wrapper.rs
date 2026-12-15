@@ -31,9 +31,10 @@ pub enum WrappingIndent {
 /// Choose Unicode line-break opportunities using the same shaped widths as
 /// painting. Oversized words fall back to complete graphemes, never UTF-8 bytes.
 ///
-/// `inlays` are widths painted at byte offsets without covering any text:
-/// ghost text, which moves what follows it right. A row starting at an inlay's
-/// offset holds it, and so does the last row when it is at the end of `text`.
+/// `inlays` give the widths of ghost text at byte offsets. Ghost text shifts
+/// the following text to the right without covering any source bytes. An inlay
+/// at a row boundary belongs to the row that starts there. One at the end of
+/// `text` belongs to the last row.
 fn measured_wrap_boundaries(
     text: &str,
     width: Pixels,
@@ -115,10 +116,9 @@ fn measured_wrap_boundaries(
     result
 }
 
-/// Where `offset` is after the text at `range` is replaced by `new_len`
-/// bytes. An offset at or after the end of the range moves with the text after
-/// it, so text put in at the offset goes before it, and an offset inside the
-/// range goes to the end of what replaced it.
+/// Map `offset` after replacing `range` with `new_len` bytes. Offsets at or
+/// beyond the old end move with the following text, so an insertion at `offset`
+/// goes before it. Offsets inside the range move to the end of the replacement.
 pub(crate) fn offset_after_edit(offset: usize, range: &Range<usize>, new_len: usize) -> usize {
     if offset < range.start {
         offset
@@ -129,10 +129,9 @@ pub(crate) fn offset_after_edit(offset: usize, range: &Range<usize>, new_len: us
     }
 }
 
-/// Text shown in a line that the text doesn't have, such as tentative text.
-/// It wraps with the line as if it were there, while the line's rows keep
-/// their ranges of the text, so a row that shows nothing but this text has an
-/// empty range at its offset.
+/// Inline text, such as tentative text, wraps with the line without changing
+/// the source. Rows retain their source ranges. A row containing only inline
+/// text has an empty range at the insertion offset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InlineText {
     /// Where it shows, a byte offset in the text.
@@ -156,9 +155,8 @@ impl InlineTextRows {
     }
 }
 
-/// Where the rest of a line starts in the text once its display line, which
-/// has `insertion` in it, is cut at the display byte `cut`, and the part of
-/// `insertion` that rest still has.
+/// Split the display line at byte `cut`. Return the source offset where the
+/// rest of the line starts and any part of `insertion` that remains.
 fn rest_of_line(cut: usize, insertion: Option<(usize, &str)>) -> (usize, Option<(usize, &str)>) {
     match insertion {
         None => (cut, None),
@@ -424,15 +422,9 @@ impl TextWrapper {
         true
     }
 
-    /// Update the text wrapper and recalculate the wrapped lines.
-    ///
-    /// If the `text` is the same as the current text, do nothing.
-    ///
-    /// - `changed_text`: The text [`Rope`] that has changed.
-    /// - `range`: The `selected_range` before change.
-    /// - `new_text`: The inserted text.
-    /// - `force`: Whether to force the update, if false, the update will be skipped if the text is the same.
-    /// - `cx`: The application context.
+    /// Recalculate wrapping after an edit. `changed_text` is the updated
+    /// [`Rope`], `range` is the selection before the change, and `new_text` is
+    /// the inserted text. `cx` supplies the application context.
     pub(crate) fn update(
         &mut self,
         changed_text: &Rope,
@@ -847,10 +839,10 @@ impl TextWrapper {
 
     /// Like [`Self::offset_to_display_point`], but honours the caret's line-end affinity.
     ///
-    /// A soft wrap boundary is one offset shared by two visual rows. Without affinity it always
-    /// resolves to the start of the second row, which is wrong for a caret that is being drawn at
-    /// the end of the first one -- vertical movement would then step from the row below the one
-    /// the user can see.
+    /// Two visual rows share the offset at a soft wrap. Without affinity, that
+    /// offset resolves to the second row's start even if the caret appears at
+    /// the end of the first. Vertical movement would then start one row below
+    /// the visible caret.
     pub(crate) fn offset_to_display_point_with_affinity(
         &self,
         offset: usize,
@@ -1088,12 +1080,10 @@ impl LineLayout {
         self.len
     }
 
-    /// Where row `ix` starts, measured from the left edge of the line's
-    /// content. That's its indent, then where the alignment puts a row as
-    /// wide as it is. Caret positions, hit testing, selections and what's
-    /// drawn over the text all start rows here, and so does painting, which
-    /// aligns each row the same way within the content's width. Multi-line
-    /// text is always aligned left.
+    /// Horizontal start of row `ix` relative to the left edge of the line's
+    /// content. Add the indent to the alignment offset for a row of this width.
+    /// Multiline text always aligns left. Painting, overlays, caret placement,
+    /// hit testing, and selection all use this origin.
     pub(crate) fn row_x(&self, ix: usize, last_layout: &LastLayout) -> Pixels {
         let width = self
             .wrapped_lines
@@ -1253,12 +1243,12 @@ impl LineLayout {
     ///
     /// The `pos` is relative to the top-left corner of this line layout, start from (0, 0).
     ///
-    /// Returns a local byte index in this line layout (start from 0) together with the caret
-    /// affinity to use for it: `true` when the index landed on the wrap boundary of a non-final
-    /// sub-line. That boundary offset is shared by the end of one visual line and the start of
-    /// the next, so the affinity is what tells [`Self::position_for_index`] which of the two the
-    /// caret belongs to. Without it a click past the last glyph of a wrapped line would put a
-    /// visible caret on the following line.
+    /// Return the zero-based byte index within the line layout and the caret
+    /// affinity. Affinity is `true` at the end of a wrapped row with another
+    /// row after it. Both rows share the boundary offset, so
+    /// [`Self::position_for_index`] needs the affinity to choose a row.
+    /// Otherwise clicking past the last glyph would place the caret on the next
+    /// row.
     pub(crate) fn closest_index_for_position(
         &self,
         pos: Point<Pixels>,
@@ -1279,12 +1269,13 @@ impl LineLayout {
             .or(anchor.map(|anchor| (anchor.offset, false)))
     }
 
-    /// The caret position on row `row` nearest `x`, in the row's own
-    /// coordinates, as a byte of the line and the line-end affinity it's
-    /// drawn with there. `None` when the row has no caret position. The
-    /// inline text's offset is in front of it on the row it starts on, so
-    /// other rows don't have it, and a row that shows nothing but the middle
-    /// of the inline text has none.
+    /// Find the caret position nearest `x` in the local coordinates of `row`.
+    /// Return the byte offset within the line and the line-end affinity, or
+    /// `None` if the row has no caret position.
+    ///
+    /// An inline insertion has one offset just before it on its first row.
+    /// Later rows don't share that offset, so a row containing only the middle
+    /// of the insertion has no caret position.
     pub(crate) fn closest_position_on_row(&self, row: usize, x: Pixels) -> Option<(usize, bool)> {
         let line = self.wrapped_lines.get(row)?;
         let start: usize = self.wrapped_lines[..row].iter().map(|row| row.len).sum();
@@ -1309,12 +1300,10 @@ impl LineLayout {
 
     /// How many columns the given position sits past the end of the line under it.
     ///
-    /// Past the end of a line there is no glyph to hit-test against, so a position out
-    /// there resolves to the line end and loses how far right it really was. The extra
-    /// distance is reported here in whole spaces, letting a columnar selection keep its
-    /// width over a short row. Only the final visual line of a wrapped layout has that
-    /// trailing space; a continuation line ends at a wrap boundary, where the next glyph
-    /// merely lives on the following row.
+    /// Beyond the last glyph, hit testing returns the line end. Report the
+    /// extra distance in whole spaces so columnar selections keep their width
+    /// across short rows. Only the final visual row can have trailing space. At
+    /// earlier wrap boundaries the next glyph belongs to the following row.
     ///
     /// The `pos` is relative to the top-left corner of this line layout, start from (0, 0).
     pub(crate) fn columns_past_line_end(
@@ -2196,9 +2185,9 @@ mod tests {
             &(),
         );
 
-        // Offset 20 is the wrap boundary of the second buffer line: 11 (line start) + 9.
-        // It is the last offset of wrap row 1 and the first of wrap row 2 at the same time, so
-        // only the affinity can say which row a vertical move should step away from.
+        // The second buffer line starts at 11 and wraps 9 bytes later. Offset
+        // 20 ends wrap row 1 and starts wrap row 2. Only the affinity
+        // distinguishes the starting row for a vertical move.
         assert_eq!(
             wrapper.offset_to_display_point_with_affinity(20, true),
             WrapDisplayPoint::new(1, 0, 9)

@@ -7,7 +7,7 @@ use gpui::{
 };
 use std::{ops::Deref as _, sync::Mutex};
 
-// A two-pixel PNG generated in memory, not an external fixture or URL.
+// A 2 × 1 PNG embedded here so the test needs no file or URL.
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0xf4, 0x22, 0x7f,
@@ -302,7 +302,8 @@ fn text_view_document_images_require_policy(cx: &mut TestAppContext) {
                     usize::from(allowed),
                     "{format}, scrollable={scrollable}, allowed={allowed}: {document}",
                 );
-                // Repainting must use this document's cache, not refetch or fall back.
+                // A repaint should use the document's cache instead of
+                // fetching the image again or using a fallback.
                 draw_documents(&mut context);
                 assert_eq!(requests.lock().unwrap().len(), usize::from(allowed));
                 app.quit();
@@ -313,8 +314,8 @@ fn text_view_document_images_require_policy(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn text_view_data_images_cannot_bypass_policy(cx: &mut TestAppContext) {
-    // This valid image would otherwise be decoded directly by Base, bypassing
-    // ImageCache::load entirely. Check the asset cache as well as the transport.
+    // Base could decode this image directly without calling
+    // `ImageCache::load`. Check both the asset cache and the HTTP requests.
     let data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGMUMgn7z8DAwAAACQ0BnfdmzRUAAAAASUVORK5CYII=";
     for (format, document) in [
         ("markdown", format!("Before ![image]({data}) after")),

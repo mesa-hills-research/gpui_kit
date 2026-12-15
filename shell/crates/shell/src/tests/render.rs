@@ -1,9 +1,8 @@
 //! End-to-end tests for the script render protocol.
 //!
-//! These exercise the whole path — VM, method dispatch, spec arena, event
-//! callbacks — without painting a frame, because the element description is
-//! plain data. They run against whichever engine is enabled, which is what
-//! keeps the fallback engine honest.
+//! The element description is plain data, so tests can inspect the result of
+//! method dispatch in QuickJS and the spec arena without painting a frame.
+//! Tests that need layout, focus, or input also draw the view in a window.
 
 use crate::{
     HostModule, HostValue, ScriptView, ShellRuntime, capability::Capabilities, policy::Policy,
@@ -51,8 +50,7 @@ export default class Counter extends View {
 }
 "#;
 
-/// The entry name only affects diagnostics, but each engine has its own
-/// convention and the tests should read the way real code does.
+/// The entry name for diagnostics.
 const ENTRY: &str = "counter.js";
 
 #[gpui::test]
@@ -296,7 +294,7 @@ export default class RichText extends View {{
 }}
 "#
                 );
-                // opened_url is app-wide; each case must start without an earlier open.
+                // `opened_url` belongs to the app. Use a fresh app for each case.
                 let mut app = cx.new_app();
                 let (_view, mut context) = mount_text_view_link(&mut app, &source);
                 context.simulate_mouse_down(point(px(10.), px(10.)), button, Modifiers::default());
@@ -787,9 +785,8 @@ fn descriptor_drives_runtime_and_typescript(cx: &mut TestAppContext) {
     let components = registry.freeze().unwrap();
     let declarations = crate::typings::declarations_with_components(&components);
     assert!(declarations.contains("declare module \"gpui-component\""));
-    // `disabled`, `selected` and `on_click` join the omission because this
-    // descriptor declares none of them, and the runtime refuses them for a
-    // registered component that does not.
+    // The descriptor omits `disabled`, `selected`, and `on_click`. The generated
+    // type must omit them too because the runtime rejects undeclared methods.
     assert!(declarations.contains(
         "export type TestBoxElement = Omit<NativeElement, \"tone\" | \"disabled\" | \"selected\" | \"on_click\" | \"role\" | \"transition\"> & {"
     ));
@@ -2697,8 +2694,7 @@ fn a_view_renders_through_gpui(cx: &mut TestAppContext) {
 
     let view_type = runtime.load_source(ENTRY, COUNTER).expect("load");
 
-    // The view is constructed inside the window builder, because `init` may
-    // create retained state and that needs a live `Window`.
+    // Construct the view here so `init` has a live `Window` for retained state.
     let runtime_for_view = runtime.clone();
     let window = cx.add_window(|window, cx| {
         let object = runtime_for_view
@@ -2708,8 +2704,7 @@ fn a_view_renders_through_gpui(cx: &mut TestAppContext) {
     });
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
 
-    // A real paint must not panic: it exercises materialize, not just the
-    // description.
+    // Paint a frame to catch panics during materialization.
     context.draw(
         gpui::Point::default(),
         gpui::size(gpui::px(400.), gpui::px(300.)),
@@ -2718,9 +2713,8 @@ fn a_view_renders_through_gpui(cx: &mut TestAppContext) {
     context.run_until_parked();
 }
 
-/// A nested view is a retained invalidation boundary, not an inline rendering
-/// helper. Initial props, parent-driven updates and child callbacks all reach
-/// the child instance, while the parent's published description stays put.
+/// Exercises a nested view with initial props, parent updates, and callbacks.
+/// The child can rebuild without replacing the parent's published description.
 #[gpui::test]
 fn nested_view_updates_and_callbacks_rebuild_only_the_child(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -2837,8 +2831,7 @@ export default class Parent extends View {
             })
         };
 
-    // Initial props reached `init`: the child only notifies when its label is
-    // the expected initial value.
+    // The child notifies only if `init` received the expected label.
     let callback = change_callback(&mut context, &child, "child");
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
     draw(&mut context, &parent);
@@ -2852,8 +2845,8 @@ export default class Parent extends View {
     assert_eq!(runtime.metrics().read().script_renders(), 4);
     assert!(parent_tree(&mut context).contains("parent renders:1"));
 
-    // Replacing the parent snapshot does not retire the child's current
-    // callback generation: the callback belongs to the child entity.
+    // The child owns its callback generation. Replacing the parent's snapshot
+    // must leave that generation active.
     let child_callback = change_callback(&mut context, &child, "child");
     let callback = change_callback(&mut context, &parent, "refresh-parent");
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
@@ -2861,8 +2854,7 @@ export default class Parent extends View {
     assert_eq!(runtime.metrics().read().script_renders(), 5);
     assert!(parent_tree(&mut context).contains("parent renders:2"));
 
-    // The child callback only notifies after observing the updated props and
-    // remains live across that parent snapshot replacement.
+    // The child should still receive the callback and see the updated props.
     context.update(|window, cx| runtime.dispatch_change(child_callback, true, window, cx));
     draw(&mut context, &parent);
     assert_eq!(runtime.metrics().read().script_renders(), 6);
@@ -3119,10 +3111,9 @@ export default class Parent extends View {
     );
 }
 
-/// A generic `with_js` nested inside child construction must not recursively
-/// consume the operations that follow that construction. The first update is
-/// ordered after its create, and each grandchild remains owned by the child
-/// whose init requested it.
+/// Checks that a nested `with_js` call during child construction leaves later
+/// operations in the queue. The first update must follow creation, and each
+/// grandchild must belong to the child that requested it in `init`.
 #[gpui::test]
 fn nested_view_operations_from_one_job_are_fifo_and_keep_descendant_ownership(
     cx: &mut TestAppContext,
@@ -3232,9 +3223,9 @@ export default class Parent extends View {
     assert!(context.update(|_, cx| children[1].read(cx).snapshot().is_some()));
 }
 
-/// A release requested by the caller's promise wave while its queued create is
-/// becoming a real entity must be ordered after that create, not report a
-/// spurious miss and leave the child live.
+/// Requests a release from a promise while the runtime is creating the child.
+/// The release must run after creation finishes or it will miss the new entity
+/// and leave it alive.
 #[gpui::test]
 fn a_release_during_nested_view_creation_retires_the_candidate(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -3273,9 +3264,9 @@ export default class Parent extends View {
     assert!(runtime.entities().is_empty(), "the candidate remained live");
 }
 
-/// A throwing update runs against an isolated instance and a retained-work
-/// checkpoint. Neither object fields nor entities/tasks created by its causal
-/// wave may become part of the live child.
+/// Checks that a failed update leaves the live child unchanged. The runtime
+/// updates an isolated instance and uses a checkpoint to roll back entities
+/// and tasks created by the update or its continuations.
 #[gpui::test]
 fn failed_nested_update_rolls_back_script_fields_entities_and_tasks(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -3369,8 +3360,8 @@ export default class Parent extends View {
     assert_eq!(runtime.nested_view_alias_count(), aliases_before);
     assert_eq!(crate::engine::quickjs::task_count(), tasks_before);
 
-    // Force a fresh child build through its pre-update callback. If `update`
-    // touched the live object this would expose "half committed" here.
+    // Rebuild with the old callback to expose any partial changes to the
+    // live object.
     let refresh = change(&mut context, &child, "child-after-failure");
     context.update(|window, cx| runtime.dispatch_change(refresh, true, window, cx));
     draw(&mut context, &parent);
@@ -3387,8 +3378,8 @@ export default class Parent extends View {
     );
 }
 
-/// Native retained-view tokens remain authority-bearing even when two
-/// independently authorized applications intentionally share one runtime.
+/// Checks that sharing a runtime doesn't let one application use another's
+/// retained view tokens to mount, update, or release a child.
 #[gpui::test]
 fn nested_view_tokens_reject_foreign_application_mount_update_and_release(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -3490,9 +3481,9 @@ export default class Attacker extends View {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// The public release method is the complete subtree teardown boundary: typed
-/// records, opaque aliases, tasks, callbacks and frame-retained snapshots all
-/// retire together while the parent stays mounted.
+/// Checks that releasing a child retires the entire subtree without unmounting
+/// the parent. Cleanup covers typed records, opaque aliases, tasks, callbacks,
+/// and snapshots retained for earlier frames.
 #[gpui::test]
 fn public_nested_release_retires_descendants_callbacks_tasks_snapshots_and_aliases(
     cx: &mut TestAppContext,
@@ -3598,9 +3589,8 @@ export default class Parent extends View {
     assert!(context.update(|_, cx| grandchild.read(cx).snapshot().is_none()));
 }
 
-/// Child rendering uses the same transactional snapshot publication as a root:
-/// a failed replacement build records the error but leaves the last good child
-/// description mounted, without rebuilding the parent.
+/// Triggers a child render failure. As with the root, the runtime should record
+/// the error and keep the last good snapshot. The parent shouldn't rebuild.
 #[gpui::test]
 fn child_render_failure_preserves_its_previous_good_snapshot(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -3752,10 +3742,10 @@ export default class Parent extends View {
     );
 }
 
-/// Constructor/init failures cannot be drained re-entrantly into the native
-/// call, so the explicit synchronous API contract reports them from the
-/// enclosing host entry. The failed public create still rolls back everything
-/// it retained before that error reached Rust.
+/// Checks that constructor and `init` errors reach Rust synchronously. The
+/// runtime can't drain the queue recursively inside the native call, so the
+/// enclosing host call reports the failure. The runtime must also release
+/// anything the failed creation retained.
 #[gpui::test]
 fn public_nested_constructor_failure_reaches_the_host_boundary_and_rolls_back(
     cx: &mut TestAppContext,
@@ -3862,9 +3852,9 @@ export default class Parent extends View {
     );
 }
 
-/// Layout callbacks can catch their own API errors. Publishing the messages in
-/// the next parent snapshot proves the call failed at the JavaScript call site
-/// and that the diagnostic names layout rather than the broader render path.
+/// Catches errors in the JavaScript layout callback and publishes the messages
+/// in the next parent snapshot. Each message should identify the layout phase
+/// rather than render.
 #[gpui::test]
 fn nested_view_creation_updates_and_release_name_the_layout_phase(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -3951,8 +3941,8 @@ fn nested_view_build_error(cx: &mut TestAppContext, name: &str, source: &str) ->
 
 struct Empty;
 
-/// Test-only window root that lets an already-created script-view entity take
-/// part in real window layout without wrapping its retained state.
+/// A window root that draws an existing script view without wrapping its
+/// retained state.
 struct RootedScriptView(gpui::Entity<ScriptView>);
 
 impl gpui::Render for RootedScriptView {
@@ -3984,8 +3974,7 @@ fn the_bundled_example_application_loads_and_renders(cx: &mut TestAppContext) {
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
-    // The example is the contract with users: if it stops rendering, the
-    // quickstart in the README is wrong.
+    // Load the application from the README quickstart.
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../examples/js_todolist")
         .canonicalize()
@@ -4149,10 +4138,7 @@ export default class ScrollableQuotes extends View {
     draw(&mut context, &view);
 }
 
-/// A `Scrollbar` is paired with its scroll area by name and by nothing else, so
-/// what has to be tested is that the pair survives a real frame: the area has
-/// to register a scroll position under its id, and the bar has to find it there
-/// on the frame after.
+/// Pairs a `Scrollbar` with a scroll area using only their shared ID.
 #[gpui::test]
 fn a_scrollbar_drives_the_scroll_area_that_shares_its_name(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4204,16 +4190,15 @@ export default class Watchlist extends View {
         "the show mode and the layout viewport must survive into the description: {tree}"
     );
 
-    // Two frames, because the pairing only exists once something has been laid
-    // out: the first registers the scroll position under `watchlist`, and the
-    // second is the one on which the bar would report an area it never found.
+    // The first layout registers the scroll position under `watchlist`. The
+    // bar can report a missing area only on the next frame.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
     draw(&mut context, &view);
 }
 
-/// A tab list holds no selection: each tab is told whether it is selected and
-/// reports activation back, so the description has to carry both directions.
+/// Checks that the description records each tab's selection state and activation
+/// handler. The script owns the selection, not the tab list.
 #[gpui::test]
 fn a_tab_list_carries_selection_in_and_activation_out(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4272,16 +4257,13 @@ export default class Settings extends View {
         "activation is reported back, so the handler must be described: {tree}"
     );
 
-    // And the whole thing has to materialize: `Tab` is a `Stateful<Div>` under
-    // the hood, so a state style that has nowhere to land would fail here
-    // rather than in a story.
+    // Draw the tabs to apply state styles to each `Stateful<Div>`.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
 }
 
-/// A logarithmic slider whose range reaches zero is a script mistake that base
-/// asserts on — which would take the whole application down rather than report
-/// anything. It has to arrive as a `TypeError`.
+/// Checks that a logarithmic range reaching zero raises a script `TypeError`
+/// before it can trigger an assertion in Base.
 #[gpui::test]
 fn a_logarithmic_slider_that_reaches_zero_is_refused_rather_than_asserted(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4311,9 +4293,9 @@ export default class Gain extends View {
     );
 }
 
-/// JavaScript numbers are f64, while Base stores slider numbers as f32. A
-/// finite f64 above f32::MAX must be rejected before narrowing; otherwise two
-/// distinct logarithmic bounds both become infinity and Base asserts.
+/// Passes two finite `f64` bounds above `f32::MAX` to a logarithmic slider.
+/// The shell must reject them before converting to Base's `f32`. Otherwise both
+/// would become infinity and trigger an assertion.
 #[gpui::test]
 fn a_slider_rejects_numbers_that_do_not_fit_its_native_representation(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4344,13 +4326,9 @@ export default class Gain extends View {
     );
 }
 
-/// A slider is four parts the script composes, and one thing the script does
-/// not do: compute where the value is.
-///
-/// The description carries no position at all — that is the assertion below —
-/// because a drag never re-enters the VM. The value moves in the state, the
-/// frame after reads it back, and a position described here would be the one
-/// the last script render saw.
+/// Builds a slider, track, indicator, and thumb in JavaScript. The shell
+/// positions the thumb. A drag updates native state without running the script,
+/// so the next frame must read the new value from that state.
 #[gpui::test]
 fn a_slider_is_composed_by_the_script_and_positioned_by_the_shell(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4408,15 +4386,12 @@ export default class Volume extends View {
         tree.contains(":range_style("),
         "the fill is declared as a style, not described as an element: {tree}"
     );
-    // The value reached the script, which is what makes a readout beside the
-    // slider possible at all.
+    // The script can read the value to display it beside the slider.
     assert!(
         tree.contains("40 of 100"),
         "the state must be readable: {tree}"
     );
-    // And none of the geometry did. `left`, `bottom` and `absolute` are what a
-    // script would have had to compute; finding one here would mean the thumb
-    // is pinned to the value this render saw.
+    // Recording a position would freeze the thumb at the last scripted value.
     for frozen in [".left[", ".bottom[", ".absolute"] {
         assert!(
             !tree.contains(frozen),
@@ -4428,8 +4403,8 @@ export default class Volume extends View {
     draw(&mut context, &view);
     let renders = runtime.metrics().read().script_renders();
 
-    // The claim, end to end: a value changed outside the script repaints the
-    // slider — new geometry, new announcement — without entering the VM.
+    // Changing the native value should update the slider geometry and the
+    // announced value without another script render.
     let state = runtime
         .entities()
         .first_slider()
@@ -4446,11 +4421,9 @@ export default class Volume extends View {
     );
 }
 
-/// A `NumberInput` holds no state of its own: the value lives in the same
-/// `InputState` a text field uses, and the step, the bounds and the mask are
-/// set on that state rather than on the element. What the element carries is
-/// the three slots — and all three have to survive into the description,
-/// because base's step buttons are unstyled and its frame has no editor.
+/// Checks the editor slot and both step button slots on `NumberInput`. Base
+/// supplies unstyled step buttons and a frame without an editor. The same
+/// `InputState` used by text fields holds the value, step, bounds, and mask.
 #[gpui::test]
 fn a_number_input_carries_three_slots_over_a_plain_input_state(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4507,16 +4480,15 @@ export default class Quantity extends View {
         "stepping is reported back, so the handler must be described: {tree}"
     );
 
-    // And it has to materialize. The two button slots are replayed onto a
-    // `Button` the base layer builds rather than materialized into elements of
-    // their own, so a mistake in that replay fails here rather than in a story.
+    // The shell applies each button slot to a `Button` built by Base instead
+    // of creating a separate element. Drawing exercises that step.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
 }
 
-/// A code of no cells accepts no keystroke and shows nothing, and a mistyped
-/// length is a window laying out a hundred thousand boxes. Base refuses
-/// neither, so the binding has to.
+/// Checks that the binding rejects zero cells and reports the valid range of
+/// 1 to 64. Base doesn't enforce those limits. An empty code accepts no input,
+/// and an excessive length could force layout of thousands of cells.
 #[gpui::test]
 fn an_otp_length_outside_the_usable_range_is_refused(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4546,12 +4518,9 @@ export default class Code extends View {
     );
 }
 
-/// The one component whose contents the script does not describe.
-///
-/// The description carries the templates and no digits — that is the first
-/// assertion — because a digit described here would be the digit the last
-/// script render saw. The second is the consequence: the code changes, the
-/// frame after it draws the new cells, and the VM is never entered.
+/// Styles OTP cells in the script and leaves the digits to the shell. Recording
+/// the digits in the description would leave them stale until the next script
+/// render.
 #[gpui::test]
 fn an_otp_input_is_styled_by_the_script_and_filled_by_the_shell(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4599,8 +4568,7 @@ export default class Code extends View {
              missing {template}: {tree}"
         );
     }
-    // The length reached the script, which is what makes a label beside the
-    // code possible at all.
+    // The script can use the code length in a label.
     assert!(
         tree.contains("6 digits"),
         "the state must be readable: {tree}"
@@ -4610,9 +4578,8 @@ export default class Code extends View {
     draw(&mut context, &view);
     let renders = runtime.metrics().read().script_renders();
 
-    // The claim, end to end. `OtpState` emits `Change` only when the code is
-    // complete, so a partial code reaching the screen is exactly the case a
-    // script-described cell could not serve.
+    // Setting a partial code directly on the native state should repaint the
+    // cells without another script render.
     let state = runtime
         .entities()
         .first_otp()
@@ -4629,13 +4596,9 @@ export default class Code extends View {
     );
 }
 
-/// The same claim from the other end: a real keystroke.
-///
-/// Base owns the key handling and the shell owns the cells, so this is the one
-/// test that exercises both halves at once — and it is the case the binding
-/// exists for. `OtpState` emits `change` only when the code is complete, so a
-/// script asked to describe the cells would have nothing to redraw the first
-/// two digits from.
+/// Types two digits into a four-digit OTP field. Base handles keystrokes and
+/// the shell draws the cells. The partial code should appear without another
+/// script render.
 #[gpui::test]
 fn typing_into_an_otp_input_reaches_the_state_without_the_script(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4692,9 +4655,9 @@ export default class Code extends View {
     );
 }
 
-/// `change` reports every edit; `complete` reports the transition to a full
-/// code. They are separate because validation and submit affordances need the
-/// former while verification requests need the latter.
+/// Distinguishes `change` on each edit from `complete` when the code is full.
+/// A script can validate input and update the submit button on each edit but
+/// wait for completion before requesting verification.
 #[gpui::test]
 fn otp_change_and_complete_are_distinct_events(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -4769,10 +4732,10 @@ export default class Code extends View {
     );
 }
 
-/// Retained-state setters are controlled shell mutations: native cells repaint
-/// and script-derived presentation is invalidated without an extra
-/// `cx.notify()`. Registering the same event again replaces the old listener,
-/// bounding subscription lifetime even when initialization code is retried.
+/// Checks that script setters repaint native cells and refresh the script's
+/// UI without an extra `cx.notify()`. Registering a listener for the same event
+/// replaces the previous one so repeated initialization can't accumulate
+/// subscriptions.
 #[gpui::test]
 fn otp_setters_refresh_script_ui_and_same_event_subscription_is_replaced(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -4853,10 +4816,8 @@ export default class Code extends View {
     );
 }
 
-/// A progress bar is three parts, and the script draws all of it: the root
-/// announces the number and paints nothing, the track and the indicator are the
-/// only things a user sees. So the description has to carry both the announced
-/// value and the geometry the script computed from it.
+/// Checks both the value the progress bar announces and the width the script
+/// computes for the indicator. Only the track and indicator are visible.
 #[gpui::test]
 fn a_progress_bar_announces_a_value_the_script_draws_itself(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -4914,16 +4875,12 @@ export default class Download extends View {
         tree.contains("ProgressTrack") && tree.contains("ProgressIndicator"),
         "the visible bar is built from the two parts: {tree}"
     );
-    // The bar is drawn entirely by the script, so the width it computed is the
-    // only thing that can be asserted about the picture.
     assert!(
         tree.contains(".w[Str(\"40%\")]"),
         "the indicator's own width has to survive into the description: {tree}"
     );
 
-    // And the whole thing has to materialize: the two parts are not
-    // interactive, so a `finish` that assumed otherwise would fail here rather
-    // than in a story.
+    // Draw the bar to check that `finish` accepts noninteractive parts.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
 }
@@ -4967,10 +4924,9 @@ export default class Monitor extends View {
     draw(&mut context, &view);
 }
 
-/// `Radio` and `Toggle` are controlled in the same one-directional way, and
-/// asymmetrically: the radio reports only *becoming* chosen, while the toggle
-/// reports the value the script would otherwise flip itself. Both directions
-/// have to survive into the description.
+/// Checks how the two controls report changes to state owned by the script.
+/// A radio reports only when it becomes selected. A toggle reports the new
+/// value in either direction.
 #[gpui::test]
 fn a_radio_group_and_a_toggle_carry_their_controlled_state_both_ways(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5032,16 +4988,14 @@ export default class Preferences extends View {
         "the reported change must be described: {tree}"
     );
 
-    // And the whole thing has to materialize: both are `Stateful<Div>` under
-    // the hood, so a state style with nowhere to land would fail here rather
-    // than in a story.
+    // Draw both controls to apply state styles to their `Stateful<Div>` elements.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
 }
 
-/// A table is composed, not driven: the script nests the groups, rows and
-/// cells itself, and the one-based indices ride in the constructors because a
-/// cell that does not know its column announces itself in the wrong place.
+/// Checks the table structure and one-based accessibility indices. The script
+/// nests groups, rows, and cells and passes indices to the constructors so each
+/// cell can announce its position.
 #[gpui::test]
 fn a_table_describes_its_shape_and_its_accessibility_indices(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5103,9 +5057,7 @@ export default class Positions extends View {
         tree.contains(":accessibility_label[Str(\"Open positions\")]"),
         "the table name must survive into the description: {tree}"
     );
-    // The body's first row is the second row of the table, because the header
-    // row is the first — which is exactly the arithmetic an index exists to
-    // record, and exactly what a plain nest of divs cannot say.
+    // The header counts as row 1, so the first body row is row 2.
     assert!(
         tree.contains("TableRow \"positions-row-0\" #2"),
         "a row must carry its one-based index: {tree}"
@@ -5123,16 +5075,13 @@ export default class Positions extends View {
         "a row is where a table's click lands, so the handler must be described: {tree}"
     );
 
-    // And the whole thing has to materialize: every part is a `Stateful<Div>`,
-    // so a state style that had nowhere to land would fail here rather than in
-    // a story.
+    // Draw the table to apply state styles to each part's `Stateful<Div>`.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
 }
 
-/// A one-based index is not advisory. Zero is not "close enough" to the first
-/// column; it is every cell announced one place to the left, so it is refused
-/// where the script wrote it rather than cast into something plausible.
+/// Checks that the shell rejects column zero at the call site. Columns start
+/// at one, so a zero-based index would announce the wrong position.
 #[gpui::test]
 fn a_table_index_below_one_is_refused_at_the_call_site(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5384,9 +5333,9 @@ fn theme_tokens_resolve_outside_a_call_scope(cx: &mut TestAppContext) {
         crate::theme_tokens::sync(cx);
     });
 
-    // Materialization happens after the call scope closes, so a palette that
-    // could only be read through the scope resolved every color to `None` and
-    // painted an unstyled black window. This is that regression.
+    // Materialization happens after the call scope closes. If the palette
+    // needed that scope, every color would resolve to `None` and the window
+    // would appear black.
     assert!(
         crate::theme_tokens::token_color("background").is_some(),
         "semantic tokens must resolve without an open call scope"
@@ -5438,14 +5387,9 @@ export default class ThemeSwitch extends View {
     });
 }
 
-/// A script states its type scale, and the chrome the shell draws follows it.
-///
-/// The regression this guards is a dense application with oversized
-/// notifications: everything `ShellRoot` draws for itself states no text size
-/// and inherited GPUI's 16px default, while the components an application
-/// builds set their own — so a window drawn at 12px got 16px toasts over it.
-/// `md` is the base, and it is an override: a theme that says nothing about
-/// type keeps the scale it was given.
+/// Overrides one size in the theme and checks that the other values survive.
+/// `ShellRoot` uses `md` as its base size. Without that override, a 12 px
+/// application could display toasts at GPUI's default of 16 px.
 #[gpui::test]
 fn javascript_can_state_the_type_scale(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5509,7 +5453,6 @@ export default class TypeScale extends View {
     });
 }
 
-/// A size that cannot be drawn is refused rather than applied.
 #[gpui::test]
 fn a_type_scale_of_zero_is_refused(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5560,10 +5503,9 @@ export default class ZeroScale extends View {
     });
 }
 
-/// The todo list exists to exercise the whole runtime at once: retained input
-/// state, controlled checkboxes, a dialog, a toast, capability-gated storage,
-/// and a filter that must survive every mutation. If a subsystem regresses,
-/// this is the test that notices.
+/// Checks the initial render of the todo list example. It combines retained
+/// input state, controlled checkboxes, a dialog, a toast, and storage that
+/// requires a capability grant. The filter should survive each edit.
 #[gpui::test]
 fn the_todolist_example_exercises_the_runtime(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5607,11 +5549,10 @@ fn the_todolist_example_exercises_the_runtime(cx: &mut TestAppContext) {
     }
 }
 
-/// Multi-line state is a different Rust type from single-line state, so the
-/// seams that could confuse the two — the store, the element, the subscription
-/// — have to be exercised in the same view as an ordinary input. The row count
-/// is part of that: the layout default is one row even for a textarea, so a
-/// binding that dropped `rows` would produce something shaped like an input.
+/// Renders a textarea beside a single-line input. Their state types differ in
+/// Rust, so the store, elements, and subscriptions must distinguish them. A
+/// textarea also defaults to one row. Dropping `rows` could make it look like
+/// a single-line input.
 #[gpui::test]
 fn a_textarea_holds_multi_line_state_beside_an_input(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5659,8 +5600,7 @@ export default class Note extends View {
         "the retained text must be readable from the script: {tree}"
     );
 
-    // And both have to materialize. A textarea handle that resolved as an input
-    // — or the other way round — would fail here rather than in a story.
+    // Draw both controls to catch handles that resolve to the wrong state type.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
 }
@@ -5702,10 +5642,9 @@ export default class Bad extends View {
     );
 }
 
-/// Hot reload has to pick up a change in an imported module, not only in the
-/// entry point. QuickJS caches an evaluated module by name and an ES module
-/// cannot be unloaded, so a naive reload re-evaluates `main.js` against the
-/// first version of everything it imports — and looks like it worked.
+/// Edits an imported module and reloads the application. QuickJS caches
+/// evaluated modules by name and can't unload an ES module. Running `main.js`
+/// again under the same import names can leave the old dependencies in use.
 #[gpui::test]
 fn a_reload_picks_up_a_change_in_an_imported_module(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5799,13 +5738,9 @@ fn oversized_entry_and_imported_modules_are_refused(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(directory);
 }
 
-/// An embedded runtime reloads on a save, with no host doing anything but
-/// asking for it once.
-///
-/// The binary has `--watch` because the person running it is the person
-/// editing. A host that embeds the runtime has no flag to offer, so a debug
-/// build simply *is* the development build — and this is the test that says so,
-/// since the behaviour is otherwise invisible until someone saves a file.
+/// Starts a watcher directly in both debug and release builds. An embedded
+/// runtime should then reload on save as the standalone binary does with
+/// `--watch`.
 #[gpui::test]
 fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -5836,7 +5771,6 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
-        // Exercise the watcher itself in both debug and release test builds.
         let watch =
             crate::watch::Watcher::start(&runtime, &view, directory.clone(), "main.js", window, cx)
                 .expect("watch");
@@ -5856,18 +5790,14 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     draw(&mut context, &view);
     assert!(description(&mut context).contains("before"));
 
-    // The watcher compares modification stamps, so the file has to look older
-    // than the write that follows it — a test that runs inside one filesystem
-    // tick would otherwise see nothing change.
+    // The watcher compares modification times. Separate the writes so they
+    // don't fall in the same filesystem clock tick.
     std::thread::sleep(std::time::Duration::from_millis(20));
     std::fs::write(directory.join("main.js"), source("after")).expect("rewriting main.js");
 
-    // Two polls, with real time in between. The poll interval is on the
-    // executor's clock, which `advance_clock` moves; the debounce is measured
-    // against the wall, because it is absorbing a burst of saves from an editor
-    // rather than counting frames. So the first poll notices the change and the
-    // second one — after the tree has been still for the debounce window —
-    // reports it.
+    // The executor's clock schedules polls, but the debounce interval uses
+    // real time to group editor saves. Advance the clock to detect the change,
+    // wait for the files to settle, then advance it again to report the change.
     let settle = |context: &mut VisualTestContext| {
         context
             .executor()
@@ -5889,9 +5819,9 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-/// Replacement init runs before the root swaps its object, so nested creation
-/// must take provenance from the replacement object rather than the old root.
-/// Committing the reload retires the old child's snapshots and token alias.
+/// Checks that children created during the replacement's `init` belong to the
+/// new application even though the root still holds the old object. Committing
+/// the reload retires the old child's snapshots and token alias.
 #[gpui::test]
 fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     cx: &mut TestAppContext,
@@ -6213,11 +6143,9 @@ fn loading_a_second_application_keeps_the_first_dynamic_import_root(cx: &mut Tes
     let _ = std::fs::remove_dir_all(base);
 }
 
-/// An unknown bare specifier says which built-ins this runtime has.
-///
-/// A script written against a different version of the runtime fails here, and
-/// "cannot resolve module `gpui-base`" alone does not say whether the name is a
-/// typo or the binary is older than the application it is loading.
+/// Imports an unknown bare module name. The error should list the built-ins
+/// to help distinguish a typo from a mismatch between the application and
+/// runtime versions.
 #[gpui::test]
 fn an_unknown_built_in_module_names_the_ones_that_exist(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6255,11 +6183,9 @@ fn an_unknown_built_in_module_names_the_ones_that_exist(cx: &mut TestAppContext)
     let _ = std::fs::remove_dir_all(directory);
 }
 
-/// `.child()` names the mistake it was given.
-///
-/// Every retained handle in this API is a `{__handle}` wrapper, so a focus
-/// handle reaching `.child()` used to arrive as an undefined element id and
-/// fail as a numeric conversion error naming nothing.
+/// Checks that `.child()` identifies a retained handle passed as an element.
+/// A `{__handle}` wrapper lacks an element ID. Trying to convert that missing
+/// ID to a number would hide the mistake behind a conversion error.
 #[gpui::test]
 fn child_names_what_it_will_not_accept(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6300,11 +6226,8 @@ export default class Wrong extends View {
     );
 }
 
-/// Work starts where the context is, which is `init`.
-///
-/// A module's top level has no `cx` and no way to get one, and that is the
-/// point rather than a gap: GPUI has no module top level either, and work there
-/// would belong to no view — nothing would own it, and nothing would cancel it.
+/// Checks that work started from `init` reaches the scheduler. A module has no
+/// `cx` at the top level because there's no view to own or cancel a task there.
 #[gpui::test]
 fn work_starts_from_init_where_the_context_is(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6360,13 +6283,9 @@ export default class Panel extends View {
     let _ = std::fs::remove_dir_all(directory);
 }
 
-/// The claim the async `cx` exists to make: the context a task body was handed
-/// still works after an `await`.
-///
-/// It used to name the call that *started* the task, and that call had returned
-/// by the time the continuation ran — so every resumed line had to reach for
-/// `with_cx` to get a usable one. The context now names no frame, so there is
-/// nothing to go stale.
+/// Uses a task's `cx` after an `await`. The context is independent of the call
+/// frame that started the task, so a continuation doesn't need `with_cx` to
+/// get a fresh one.
 #[gpui::test]
 fn a_task_context_still_works_after_an_await(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6402,9 +6321,8 @@ export default class Panel extends View {
 
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    // `instantiate_view` rather than `instantiate`: the latter opens its scope
-    // with no view attached, so a task started from `init` has no owner and its
-    // `cx.notify()` reaches nothing.
+    // Use `instantiate_view` to give the task an owner. With `instantiate` the
+    // scope has no view for `cx.notify()` to reach.
     let view = context.update(|window, cx| {
         runtime
             .instantiate_view(&view_type, window, cx)
@@ -6439,8 +6357,8 @@ fn draw(context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>) {
     );
 }
 
-/// A grouping container carries the group semantics and nothing else: the state
-/// stays on the children, and `axis` is announced rather than laid out.
+/// Checks that a group announces its axis without laying out its children.
+/// The children keep their own state.
 #[gpui::test]
 fn a_group_announces_its_axis_without_laying_its_children_out(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6501,8 +6419,8 @@ export default class Preferences extends View {
         tree.contains(":axis"),
         "the announced orientation must survive into the description: {tree}"
     );
-    // The layout is the script's, not the axis's: a group that says
-    // `axis("vertical")` still has to say `flex_col()` to stack.
+    // Even with `axis("vertical")`, the script needs `flex_col()` to stack the
+    // children.
     assert!(
         tree.contains(".flex_col"),
         "axis must not stand in for layout: {tree}"
@@ -6512,8 +6430,8 @@ export default class Preferences extends View {
     draw(&mut context, &view);
 }
 
-/// The axis grammar mirrors `gpui::Axis`, so an unknown value is a script error
-/// rather than a silent fallback to the container's default.
+/// Checks that the script gets an error for an unknown `gpui::Axis` value
+/// instead of silently using the container's default.
 #[gpui::test]
 fn an_unknown_axis_is_rejected_at_the_call_site(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6547,11 +6465,9 @@ export default class BadAxis extends View {
     );
 }
 
-/// The source both slot tests render, with the open state substituted in.
-///
-/// The content is a click target rather than a piece of text because the gate
-/// is a *render* decision: the description carries the content either way, so
-/// only something that has to exist on screen to work can tell the two apart.
+/// A collapsible with a configurable initial state. The description includes
+/// the content whether the panel is open or closed. A click handler lets the
+/// tests tell whether the content appears on screen.
 const COLLAPSIBLE: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, Collapsible } from "gpui-base";
@@ -6582,8 +6498,8 @@ export default class Section extends View {
 }
 "#;
 
-/// Renders the collapsible source with the given open state, clicks where the
-/// content sits when it is drawn, and returns the description that came out.
+/// Renders the collapsible, clicks where its content would appear, and returns
+/// the resulting description.
 fn collapsible_tree(cx: &mut TestAppContext, open: bool) -> String {
     cx.update(|cx| crate::init(cx));
 
@@ -6601,8 +6517,7 @@ fn collapsible_tree(cx: &mut TestAppContext, open: bool) -> String {
     });
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    // The header occupies the first 40 pixels, so this lands on the content
-    // when there is one and on nothing at all when there is not.
+    // Click below the 40 px header so only visible content can receive it.
     context.simulate_click(point(px(10.), px(60.)), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -6615,8 +6530,8 @@ fn collapsible_tree(cx: &mut TestAppContext, open: bool) -> String {
     })
 }
 
-/// An open `Collapsible` draws the element in its `content` slot, and the slot
-/// reaches the description as a slot rather than as a child.
+/// Clicks the open panel's content and checks that the description records it
+/// as a slot rather than a child.
 #[gpui::test]
 fn an_open_collapsible_renders_the_element_in_its_content_slot(cx: &mut TestAppContext) {
     let tree = collapsible_tree(cx, true);
@@ -6626,9 +6541,8 @@ fn an_open_collapsible_renders_the_element_in_its_content_slot(cx: &mut TestAppC
         tree.contains(":open[Bool(true)]"),
         "the open state is controlled, so it must be described: {tree}"
     );
-    // Filling a slot detaches the element from `children`, so a dump that
-    // walked children alone would lose it — which is why the slot is printed
-    // under the node that holds it.
+    // Filling a slot removes its element from `children`. The dump must visit
+    // slots separately and print them under their owner.
     assert!(
         tree.contains("@content"),
         "the content must be described as a slot: {tree}"
@@ -6639,7 +6553,6 @@ fn an_open_collapsible_renders_the_element_in_its_content_slot(cx: &mut TestAppC
     );
 }
 
-/// A closed one describes the same content and draws none of it.
 #[gpui::test]
 fn a_closed_collapsible_describes_its_content_without_drawing_it(cx: &mut TestAppContext) {
     let tree = collapsible_tree(cx, false);
@@ -6648,8 +6561,7 @@ fn a_closed_collapsible_describes_its_content_without_drawing_it(cx: &mut TestAp
         tree.contains(":open[Bool(false)]"),
         "the closed state must be described: {tree}"
     );
-    // The description is open-agnostic: `open` gates what is rendered, not what
-    // the script said. The header proves the collapsible itself is on screen.
+    // The header should remain visible even when the panel is closed.
     assert!(
         tree.contains("@content"),
         "a closed collapsible still describes its content: {tree}"
@@ -6664,11 +6576,9 @@ fn a_closed_collapsible_describes_its_content_without_drawing_it(cx: &mut TestAp
     );
 }
 
-/// Filling a slot consumes the element exactly as adding it to a parent does.
-///
-/// The error has to say so in words that fit a slot: the same check also guards
-/// a state style's declarations, and a script that reused a collapsible's
-/// content used to be told it was holding a state style.
+/// Checks that filling a slot consumes the element just as adding it to a parent
+/// does. The check also covers state styles, so the error must distinguish a
+/// reused slot element from a reused style.
 #[gpui::test]
 fn an_element_given_to_a_slot_cannot_also_be_a_child(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6708,13 +6618,9 @@ export default class Reused extends View {
     );
 }
 
-/// A granted `process.exit` reaches the host, with the code the script asked
-/// for.
-///
-/// The request used to be written into a cell no production code read: the
-/// script got a success and the window stayed open. So the test is not "the
-/// flag was set" but "the host was told", which is the only version of this
-/// that can go wrong quietly.
+/// Grants permission to call `process.exit` and records the requested code in
+/// the host's handler. A success result in the script alone wouldn't show
+/// whether the host got the request.
 #[gpui::test]
 fn a_granted_exit_reaches_the_host(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6758,13 +6664,9 @@ export default class Quitter extends View {
     crate::clear_exit_handler();
 }
 
-/// A watcher does not keep its view alive, and stops when the view goes.
-///
-/// The loop polls every quarter second for the life of the window. Holding the
-/// view strongly would mean a panel removed from a dock is never dropped — the
-/// runtime it points at is never dropped either — and the poller goes on stating
-/// a directory for a panel nobody can see. Mount and unmount a few and they
-/// accumulate.
+/// Checks that a watcher releases its view. It polls every 250 ms and must
+/// stop when the view disappears. A strong reference would keep a removed
+/// panel and its runtime alive and leave the watcher polling its directory.
 #[gpui::test]
 fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6799,7 +6701,7 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
         view.downgrade()
     });
 
-    // Nothing else is holding it: the panel it stood for has been removed.
+    // Only the weak reference remains, as when a dock removes a panel.
     context
         .executor()
         .advance_clock(crate::watch::POLL_INTERVAL * 2);
@@ -6813,12 +6715,8 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-/// Two runtimes coexist on one thread, each under its own authority.
-///
-/// This used to be refused: the grant and the store were thread state, so a
-/// second runtime would silently run under the first one's permissions. They now
-/// live on a `Policy` that travels on the call frame, so the two cannot collide
-/// and the refusal has nothing left to protect.
+/// Checks that two runtimes can share a thread. Each call carries a `Policy`
+/// with its own grant and store, so the runtimes can use different permissions.
 #[gpui::test]
 fn two_runtimes_share_a_thread_without_sharing_a_grant(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6827,12 +6725,9 @@ fn two_runtimes_share_a_thread_without_sharing_a_grant(cx: &mut TestAppContext) 
     let _second = ShellRuntime::new_isolated().expect("the second runtime");
 }
 
-/// A scope opened under a policy answers `fs` with *that* grant.
-///
-/// This is the seam every capability check goes through, and the half of the
-/// P0 fix that the scheduler's capture relies on: a task that kept its policy
-/// is only correct if restoring that policy actually changes what the engine
-/// sees.
+/// Checks that filesystem access follows the active scope's policy. When the
+/// scheduler restores a task's policy, capability checks must see its grants
+/// for the duration of the call.
 #[gpui::test]
 fn a_scope_answers_with_the_policy_it_was_opened_under(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6852,7 +6747,7 @@ fn a_scope_answers_with_the_policy_it_was_opened_under(cx: &mut TestAppContext) 
             "the default grants nothing"
         );
 
-        // No view: the case a plugin's module top level runs in.
+        // A plugin's top-level module code runs without a view.
         let (guard, _) = crate::scope::enter_with_runtime(
             &runtime,
             window,
@@ -6874,10 +6769,8 @@ fn a_scope_answers_with_the_policy_it_was_opened_under(cx: &mut TestAppContext) 
     });
 }
 
-/// Two policies hold two grants at the same time.
-///
-/// The point the single process-wide slot could not reach: authority belongs to
-/// the code that is running, not to the moment it runs in.
+/// Keeps a read-only policy and a write-only policy alive together. Neither
+/// should acquire the other's permissions.
 #[gpui::test]
 fn two_policies_hold_two_grants_at_once(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6896,14 +6789,12 @@ fn two_policies_hold_two_grants_at_once(cx: &mut TestAppContext) {
     assert!(writer.capabilities().has_write_access());
     assert!(!writer.capabilities().has_read_access());
 
-    // Both are alive at the same instant, and neither is the other.
     assert!(!Rc::ptr_eq(&reader, &writer));
 }
 
-/// A focus handle created during `render` would be a new one every frame, so
-/// the focus a script thought it was tracking would be dropped by the next
-/// repaint. That is the same failure `InputState.new(...)` is refused for, and
-/// it is refused the same way.
+/// Checks that `render` rejects new focus handles for the same reason it rejects
+/// `InputState.new(...)`. A fresh handle on each render would lose track of
+/// focus on the next rebuild.
 #[gpui::test]
 fn a_focus_handle_cannot_be_created_during_render(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -6979,17 +6870,10 @@ export default class LateFocus extends View {
     );
 }
 
-/// A script hears the keys typed at an element it holds the focus of.
-///
-/// The whole point is the round trip through the focus path: a handler is
-/// installed, the window's focus is moved onto the element tracking the
-/// handle, real keystrokes are simulated, and what the script recorded is read
-/// back out of the next frame. A test that only asserted the description
-/// carried `on_key_down` would pass with nothing wired to GPUI at all.
-///
-/// The chord is asserted rather than the bare key, because that is the form a
-/// script compares against and the form that would silently disagree if the
-/// modifiers were dropped on the way across.
+/// Focuses the element that tracks the script's handle and reads the recorded
+/// chord from the next frame. An `on_key_down` entry in the description alone
+/// could hide a disconnected handler. Checking only the key could miss dropped
+/// modifiers.
 #[gpui::test]
 fn a_script_hears_the_keys_typed_at_a_focused_element(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7033,9 +6917,8 @@ export default class Keys extends View {
 "#;
     let view_type = runtime.load_source("keys", source).expect("load");
     let runtime_for_view = Rc::clone(&runtime);
-    // A real window root rather than a detached draw: a key event is routed
-    // down the window's focus path, so an element painted outside one is never
-    // on it and would hear nothing however well it was wired.
+    // Make the view the window root. A detached draw would leave the element
+    // off the focus path that GPUI uses to route key events.
     let window = cx.add_window(move |window, cx| {
         let view = runtime_for_view
             .instantiate_view(&view_type, window, cx)
@@ -7055,10 +6938,8 @@ export default class Keys extends View {
     context.update(|window, cx| window.draw(cx).clear(cx));
 
     context.simulate_keystrokes("cmd-s escape");
-    // `simulate_keystrokes` sends only the press half — GPUI's
-    // `Window::dispatch_keystroke` dispatches a `KeyDownEvent` and stops — so
-    // the release is posted directly. Without it `on_key_up` would be asserted
-    // by a test that never delivered one.
+    // `simulate_keystrokes` uses `Window::dispatch_keystroke` to send only a
+    // `KeyDownEvent`. Send the release directly to exercise `on_key_up`.
     context.simulate_event(gpui::KeyUpEvent {
         keystroke: gpui::Keystroke::parse("escape").expect("keystroke"),
     });
@@ -7081,7 +6962,7 @@ export default class Keys extends View {
     );
 }
 
-/// A script receives modifier-only transitions on the focused element.
+/// Sends modifier changes to the focused element without pressing another key.
 #[gpui::test]
 fn a_script_hears_modifier_changes_at_a_focused_element(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7169,17 +7050,13 @@ export default class Modifiers extends View {
     );
 }
 
-/// A script binds a chord to an action, and the action reaches its handler.
+/// Routes a chord through GPUI's keymap and the window's focus path. The
+/// script adds the binding, sets the element's key context, and registers a
+/// handler by action ID. The shell uses `ShellAction` to carry every script
+/// action ID.
 ///
-/// This is the whole loop, and every step of it is the real one: the script
-/// installs a binding through GPUI's keymap, names a key context on an
-/// element, registers a handler for an action id, and a simulated chord walks
-/// the focus path to it. Nothing here is a shell shortcut — the only thing the
-/// shell contributes is that every script action is one `ShellAction` type
-/// with the id inside.
-///
-/// The unbound chord is asserted alongside, because a handler that fired for
-/// every keystroke would pass the first assertion on its own.
+/// Send an unbound chord too. A handler that fired on every keystroke would
+/// otherwise pass.
 #[gpui::test]
 fn a_script_binds_a_chord_and_the_action_reaches_its_handler(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7244,8 +7121,7 @@ export default class Pane extends View {
     context.update(|window, cx| handles[0].focus(window, cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    // `cmd-q` is bound to nothing, and must reach neither handler.
-    // `cmd-q` is bound to nothing, and must reach neither handler.
+    // `cmd-q` is unbound and should reach neither handler.
     context.simulate_keystrokes("cmd-s cmd-q ctrl-shift-k");
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -7263,15 +7139,10 @@ export default class Pane extends View {
     );
 }
 
-/// An accordion item passes its own `open` down to the trigger under it.
-///
-/// That pass-down is the whole of what base contributes here — none of the
-/// five parts draws anything — and it is what stops a script from having to
-/// set the state twice in agreement with itself. It is observable because
-/// `AccordionTrigger` asks for the *opposite* of what it was told: pressing
-/// the trigger of an open item reports `false`, and pressing a shut one
-/// reports `true`. A trigger that never received the item's state would report
-/// the same value for both.
+/// Presses the trigger of an open accordion item. Base passes the item's `open`
+/// state through the header, so the script draws all five parts but sets the
+/// state only once. The trigger requests the opposite state and should report
+/// `false`.
 #[gpui::test]
 fn an_accordion_item_passes_its_open_state_down_to_its_trigger(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7358,9 +7229,7 @@ export default class Faq extends View {
         "the announced heading level and the mounting policy must reach their parts: {tree}"
     );
 
-    // The first item is open and the second is shut. Both triggers are 40 tall,
-    // and the open item's panel sits between them, so the second trigger is
-    // found by walking down rather than by assuming a fixed offset.
+    // Click the first item's 40 px trigger. That item starts open.
     context.simulate_click(point(px(20.), px(20.)), Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -7378,14 +7247,10 @@ export default class Faq extends View {
     );
 }
 
-/// A single date is stored as one, not as a range with no end.
-///
-/// `set_value("2026-08-15")` and `set_value(["2026-08-01", null])` mean
-/// different things to base — `Date::is_single`, `is_complete` and
-/// `is_in_range` all answer differently — but they read back as the same
-/// string, because a range whose end is unset renders as its start. So the
-/// round trip a script can see agrees either way, and only the state behind it
-/// tells them apart. That is what this asserts.
+/// Checks that a date string selects a single day rather than starting a range.
+/// Both can hold one date, but Base uses `Date::Single` for a single selection
+/// and `Date::Range` for a pair with an unset end. Only the single selection is
+/// complete.
 #[gpui::test]
 fn a_single_calendar_date_is_not_stored_as_an_open_range(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7429,12 +7294,8 @@ export default class Picker extends View {
     );
 }
 
-/// A range is stored as one, and reads back as a pair.
-///
-/// The other half of the same wire question. A pair going in has to arrive as
-/// `Date::Range`, and a range coming out has to arrive as a pair rather than
-/// collapsing to its start — which is what would happen if the two directions
-/// disagreed about how many slots a range takes.
+/// Sends both complete and open ranges through `Date::Range`. JavaScript must
+/// receive a pair even when the end date is unset.
 #[gpui::test]
 fn a_calendar_range_survives_the_round_trip_as_a_range(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7478,9 +7339,8 @@ export default class Picker extends View {
         .first_calendar()
         .expect("the script created a calendar state");
     let date = context.update(|_, cx| state.read(cx).date());
-    // The state was left holding the half-finished range, which is the case
-    // worth pinning: it holds one date, exactly as a single selection does, and
-    // only the variant tells them apart.
+    // The last assignment left the range incomplete. Only the Rust variant
+    // distinguishes it from a single selection with the same date.
     assert!(
         matches!(date, gpui_base::Date::Range(Some(_), None)),
         "a pair with an unset end must stay a range, not become a single date: got {date:?}"
@@ -7508,19 +7368,12 @@ export default class Picker extends View {
     );
 }
 
-/// Every name this change adds is reachable from a script, under its documented
-/// name and in its documented place.
+/// Checks that the prelude exposes the script APIs under their documented
+/// names. A host binding can work in isolation but still be missing from the
+/// prelude.
 ///
-/// A breadth test rather than a behavior one: each API's behavior is pinned by
-/// its own test above, and what this catches is the other failure — a member
-/// bound in the host but never reachable from the prelude, or reachable under
-/// a name the documentation does not use. That mistake compiles, passes every
-/// behavioral test, and is only found by someone reading the docs and typing
-/// what they say.
-///
-/// The reads are called; the mutations are only checked to *be* functions,
-/// because calling `toggle_fullscreen()` in a test window is not a breadth
-/// check, it is a side effect.
+/// Call the window getters. For methods that change the window, check only
+/// that they're functions to avoid side effects like toggling fullscreen.
 #[gpui::test]
 fn every_added_script_api_is_reachable_under_its_documented_name(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7653,16 +7506,10 @@ export default class Surface extends View {
     );
 }
 
-/// A `CalendarState` answers the month grid, and moves it.
-///
-/// The grid is the reason the state is bound at all — which dates fall in
-/// which week, where the neighbouring months' days go, and how many weeks the
-/// month needs — so it is what the test pins down, on a month whose shape is
-/// not in doubt. August 2026 begins on a Saturday, so the first week is six
-/// days of July followed by the 1st, and the last week runs into September.
-///
-/// `prev_month` is asserted in the same test because a grid that never moved
-/// would pass every assertion about a single month.
+/// Checks the week boundaries in the calendar grid. August 2026 starts on a
+/// Saturday and spans six weeks. The first week includes six days of July,
+/// and the last extends into September. Calling `prev_month` should switch the
+/// grid to July.
 #[gpui::test]
 fn a_calendar_state_answers_the_month_grid_and_moves_it(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7741,13 +7588,9 @@ export default class Month extends View {
     );
 }
 
-/// `pagination_items` lays the page numbers out, gaps and all.
-///
-/// The layout is the only thing base contributes here — the root is a
-/// navigation landmark and the buttons are the script's — so it is what the
-/// test asserts, and it asserts a total large enough to need both gaps. An
-/// ellipsis naming the pages it covers is the part a script could not work out
-/// from the item list alone.
+/// Checks the page numbers and gaps from `pagination_items`. The root provides a
+/// navigation landmark and the script supplies the buttons. Use enough pages
+/// to need two ellipses and check the range of pages each represents.
 #[gpui::test]
 fn pagination_items_lay_out_the_pages_and_their_gaps(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7808,13 +7651,9 @@ export default class Pager extends View {
     );
 }
 
-/// An `Avatar` renders its image slot, and falls back to the other when there
-/// is none.
-///
-/// The choice is the only thing base's `Avatar` does — it draws no circle, no
-/// size and no background — so it is the only thing worth asserting, and both
-/// directions have to be, because a root that always rendered the fallback
-/// would pass a test that only checked the second.
+/// Renders an `Avatar` with and without an image. Base chooses the image slot
+/// if present and the fallback otherwise. The script supplies the size, shape,
+/// and background.
 #[gpui::test]
 fn an_avatar_renders_its_image_or_its_fallback(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7874,13 +7713,10 @@ export default class People extends View {
     );
 }
 
-/// An action nobody claimed carries on to an element further out.
-///
-/// This is the half of the routing GPUI would have given for free if every
-/// script action were its own Rust type. They share one, so one listener per
-/// element does the matching, and an action that listener does not handle has
-/// to re-open propagation explicitly. Without that, an inner element handling
-/// any action at all would silently swallow every other one on its way out.
+/// Checks that an unhandled action reaches the outer element. All script
+/// actions share one Rust type, so each element has one listener that matches
+/// actions by ID. The listener must explicitly resume propagation when it
+/// doesn't handle an ID.
 #[gpui::test]
 fn an_unclaimed_action_carries_on_to_an_outer_element(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -7950,8 +7786,8 @@ export default class Nested extends View {
     context.update(|window, cx| handles[0].focus(window, cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    // The keyboard is on the inner element for both. The first is its own; the
-    // second is not, and has to reach past it.
+    // Focus stays on the inner element. Only the outer element handles the
+    // second action.
     context.simulate_keystrokes("ctrl-shift-i ctrl-shift-o");
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -7968,12 +7804,8 @@ export default class Nested extends View {
     );
 }
 
-/// The window answers its own measurements, and refuses to be changed mid-frame.
-///
-/// The measurements are asserted against the size the test window was actually
-/// given, so a stub answering zero would fail. The refusal is asserted in the
-/// same test because the two halves are one decision: reading during `render`
-/// is the point, and writing during it is a frame arguing with itself.
+/// Checks that `render` can read the window's actual measurements but can't
+/// change the window mid-frame.
 #[gpui::test]
 fn the_window_answers_its_measurements_and_refuses_changes_during_render(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8047,14 +7879,10 @@ export default class Metrics extends View {
     );
 }
 
-/// A script hears a press, a release, and a press that landed somewhere else.
-///
-/// The three are asserted together because they are three different GPUI
-/// dispatch paths — bubble on the hitbox, bubble on the hitbox, and capture
-/// *off* it — and a mistake in the wiring shows up as one of them firing when
-/// another should have. The right-button press is what proves the button
-/// argument reaches GPUI rather than being recorded and ignored: a left press
-/// on the same element must not trigger it.
+/// Checks pointer presses and releases on the element and presses outside it.
+/// GPUI delivers the first two as events that bubble from the hitbox. It
+/// delivers outside presses during capture. A left press on the same element
+/// must not trigger the right-button handler.
 #[gpui::test]
 fn a_script_hears_presses_releases_and_presses_outside(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8115,7 +7943,7 @@ export default class Surface extends View {
         .expect("root view")
         .read_with(&context, |root, _| root.0.clone());
 
-    // Inside the 100x50 box, then well outside it.
+    // Press inside the 100 × 50 px box and then well outside it.
     let inside = point(px(20.), px(20.));
     let outside = point(px(250.), px(160.));
     context.simulate_mouse_move(inside, gpui::MouseButton::Left, Modifiers::default());
@@ -8139,18 +7967,12 @@ export default class Surface extends View {
     );
 }
 
-/// Input reaches base's own controls, not just a plain element.
+/// Sends key and pointer events to Base controls. The description alone can't
+/// show whether GPUI calls the script's handlers on the elements Base builds.
 ///
-/// `Button.new("save").on_key_down(...)` is a reasonable thing to write and for
-/// two commits it was recorded and never wired — the handler sat in a
-/// description while base's `Button` built its own element and hung its own
-/// listeners on it.
-///
-/// The two halves are asserted on different controls on purpose, because they
-/// need different things. A key event travels the focus path, so it can only
-/// reach a control that accepts a script's focus handle — `Button` and
-/// `Checkbox` do. A pointer event travels the hitbox, so it reaches a `Tab`,
-/// which accepts no focus handle at all and could never hear a key.
+/// Key events follow the focus path. Both `Button` and `Checkbox` accept a focus
+/// handle from the script. A `Tab` takes no such handle, but its hitbox can still
+/// receive pointer events.
 #[gpui::test]
 fn input_reaches_a_base_control_not_only_a_plain_element(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8237,7 +8059,7 @@ export default class Toolbar extends View {
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.simulate_keystrokes("space");
 
-    // The tab is the first 40-tall row.
+    // The tab occupies the first 40 px of the window.
     context.simulate_mouse_move(
         point(px(20.), px(20.)),
         gpui::MouseButton::Right,
@@ -8269,13 +8091,9 @@ export default class Toolbar extends View {
     );
 }
 
-/// `cx.stop_propagation()` keeps an event at the element that handled it.
-///
-/// GPUI delivers a key event to every handler on the focus path, so a nested
-/// element with its own handler fires both by default. That default is what
-/// makes the call worth having, and asserting it in the same test is what
-/// stops a no-op implementation from passing: the first keystroke must reach
-/// both handlers, and the second must reach only the inner one.
+/// Sends two keystrokes along the same focus path. By default both handlers
+/// receive the first one. The inner handler calls `cx.stop_propagation()` on
+/// the second to keep it from reaching the outer handler.
 #[gpui::test]
 fn stop_propagation_keeps_a_key_event_at_the_element_that_handled_it(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8360,12 +8178,8 @@ export default class Nested extends View {
     );
 }
 
-/// The keyboard actually reaches a script's controls.
-///
-/// Not "the description carries `tab_index`" — a real window, a real `ShellRoot`
-/// with its Tab binding, a real Tab keystroke, and the assertion that the
-/// window's focus is now the handle the script created and gave to the second
-/// button. Anything less would pass while `tab_index` set a field nobody read.
+/// Follows the script's `tab_index` order with the `ShellRoot` Tab binding.
+/// Compare the window's focus with the script's handles after each keystroke.
 #[gpui::test]
 fn the_tab_key_walks_the_focus_order_a_script_declared(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8432,16 +8246,14 @@ export default class Form extends View {
     let handles = runtime.entities().focus_handles();
     assert_eq!(handles.len(), 4, "the script created four focus handles");
 
-    // Nothing is focused until something puts focus in the window, and while
-    // nothing is, the root's Tab binding has no dispatch path to reach — a
-    // ShellRoot limitation that predates focus reaching scripts at all. So the
-    // first step is taken directly; every step after it is a real keystroke.
+    // `ShellRoot` needs a focus path to dispatch Tab. Give the window initial
+    // focus directly, then send keystrokes.
     assert_eq!(context.update(|window, cx| window.focused(cx)), None);
     context.update(|window, cx| window.focus_next(cx));
 
-    // One keystroke per control, in the order the script numbered them: a
-    // Button, a Checkbox and a Toggle through base's own focus builders, and a
-    // plain element through GPUI's.
+    // The script numbers a button, a checkbox, a toggle, and a plain element
+    // in that order. The first three use Base's focus builders and the last
+    // uses GPUI's.
     for (step, expected) in handles.iter().enumerate() {
         context.simulate_keystrokes("tab");
         assert_eq!(
@@ -8460,11 +8272,8 @@ export default class Form extends View {
     );
 }
 
-/// `is_focused()` answers about the element the handle was given to.
-///
-/// The round trip is the whole point of a script-owned handle: the script asks
-/// for focus, GPUI moves it, and the next render reads it back. A handle that
-/// only ever answered `false` would still make every other assertion here pass.
+/// Checks that `is_focused()` reports the focus that the script requested and
+/// GPUI assigned. The script reads the result on the next render.
 #[gpui::test]
 fn a_tracked_handle_reports_the_focus_it_was_given(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8522,9 +8331,8 @@ export default class Panel extends View {
         "nothing has focus before the script asks for it"
     );
 
-    // The click lands on the plain element above the button, which is not
-    // itself focusable — so the focus that arrives is the one the script moved,
-    // not one GPUI handed out on a press.
+    // Click the nonfocusable element above the button. Only the script can
+    // move focus to the button in response to this press.
     context.simulate_click(point(px(10.), px(30.)), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -8542,8 +8350,8 @@ export default class Panel extends View {
     );
 }
 
-/// A role and a selected state reach the description, and a name that is not a
-/// role fails where it was written rather than turning into silence.
+/// Checks that the description includes the role, selection state, and active
+/// descendant.
 #[gpui::test]
 fn accessibility_semantics_reach_the_description(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8597,14 +8405,14 @@ export default class Options extends View {
         "exactly one option is the active descendant: {tree}"
     );
 
-    // And it materializes: `role` needs a stateful element, so a plain `div`
-    // that never grew an identity would fail here rather than in a story.
+    // Draw the tree too. A `role` requires a stateful element, so the plain
+    // container needs an identity.
     let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime, object)));
     draw(&mut context, &view);
 }
 
-/// An unknown role is silence in the accessibility tree, which is exactly what
-/// calling `role` was meant to prevent — so it fails at the call site.
+/// Checks that `role` rejects an unknown name at the call site instead of
+/// silently omitting the role from the accessibility tree.
 #[gpui::test]
 fn an_unknown_role_fails_where_it_was_written(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8635,12 +8443,9 @@ export default class Wrong extends View {
     );
 }
 
-/// The source the popover tests render, with the open state substituted in.
-///
-/// The trigger sits 100 pixels down so the surface, anchored to its top-left
-/// corner, extends past the bottom of the trigger. The click target is in that
-/// overhang: it is inside the content and outside the trigger, so a click there
-/// can only be reporting that the content is on screen.
+/// A popover with a configurable initial `open` state. Its trigger starts 100 px
+/// from the top of the window. The top-left anchor puts part of the content
+/// below the trigger so a click there can only hit the content.
 const POPOVER: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, Popover } from "gpui-base";
@@ -8672,18 +8477,18 @@ export default class Menu extends View {
 }
 "#;
 
-/// Where the content lands: below the trigger, inside the surface.
+/// Returns a point inside the popover and below the trigger.
 fn inside_the_surface() -> gpui::Point<gpui::Pixels> {
     point(px(100.), px(200.))
 }
 
-/// Where the trigger is.
+/// Returns a point inside the trigger.
 fn on_the_trigger() -> gpui::Point<gpui::Pixels> {
     point(px(100.), px(120.))
 }
 
-/// Renders the popover source with the given open state, clicks where the
-/// content sits when it is drawn, and returns the description that came out.
+/// Renders the popover, clicks where its content would appear, and returns the
+/// resulting description.
 fn popover_tree(cx: &mut TestAppContext, open: bool) -> String {
     cx.update(|cx| crate::init(cx));
 
@@ -8700,8 +8505,8 @@ fn popover_tree(cx: &mut TestAppContext, open: bool) -> String {
         ScriptView::new(runtime_for_view, object)
     });
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    // Twice: a popup measures its trigger while painting and only places the
-    // surface on the frame after it knows where the trigger is.
+    // The popup measures its trigger during paint and positions the surface
+    // on the next frame.
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.simulate_click(inside_the_surface(), Modifiers::default());
@@ -8716,9 +8521,8 @@ fn popover_tree(cx: &mut TestAppContext, open: bool) -> String {
     })
 }
 
-/// An open `Popover` draws the element in its `content` slot where a click can
-/// reach it, and both slots reach the description as slots rather than as
-/// children.
+/// Checks that the open popover accepts clicks on its content and records the
+/// trigger and content as slots rather than children.
 #[gpui::test]
 fn an_open_popover_draws_its_content_where_it_can_be_clicked(cx: &mut TestAppContext) {
     let tree = popover_tree(cx, true);
@@ -8734,7 +8538,6 @@ fn an_open_popover_draws_its_content_where_it_can_be_clicked(cx: &mut TestAppCon
     );
 }
 
-/// A closed one describes the same content and draws none of it.
 #[gpui::test]
 fn a_closed_popover_describes_its_content_without_drawing_it(cx: &mut TestAppContext) {
     let tree = popover_tree(cx, false);
@@ -8743,8 +8546,8 @@ fn a_closed_popover_describes_its_content_without_drawing_it(cx: &mut TestAppCon
         tree.contains(":open[Bool(false)]"),
         "the closed state must be described: {tree}"
     );
-    // The description is open-agnostic: `open` gates what is rendered, not what
-    // the script said. The trigger proves the popover itself is on screen.
+    // The trigger shows that the popover itself is on screen. Only drawing
+    // the content depends on `open`.
     assert!(
         tree.contains("@content"),
         "a closed popover still describes its content: {tree}"
@@ -8759,13 +8562,12 @@ fn a_closed_popover_describes_its_content_without_drawing_it(cx: &mut TestAppCon
     );
 }
 
-/// The open state goes out through `on_open_change` and comes back in through
-/// `open`, which is the whole of what "controlled" means here.
+/// Checks that the script receives changes through `on_open_change` and passes
+/// the new state back through `open`.
 ///
-/// Nothing else can tell the story: the description carries the content whether
-/// or not it is showing, so the proof that the pointer opened the surface is
-/// that a click 60 pixels below the trigger started landing, and the proof that
-/// pressing outside closed it again is that the same click stopped landing.
+/// The description always includes the content. To check visibility, click
+/// 60 px below the trigger before and after dismissing the popover. Only the
+/// open popover should register the click.
 #[gpui::test]
 fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8811,8 +8613,7 @@ fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext)
         "the content the script re-rendered must be on screen and clickable: {clicked}"
     );
 
-    // Below the surface as well as beside it, so this is outside and nothing
-    // else.
+    // Click below and to the right of the surface to dismiss it.
     context.simulate_click(point(px(300.), px(380.)), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
     let dismissed = tree(&mut context);
@@ -8830,8 +8631,8 @@ fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext)
     );
 }
 
-/// The anchor grammar mirrors `gpui::Anchor`, so an unknown corner is a script
-/// error rather than a surface that quietly opens in the default one.
+/// Passes an unknown corner name to `anchor`. The script should get an error
+/// instead of a surface in the default corner.
 #[gpui::test]
 fn an_unknown_anchor_is_rejected_at_the_call_site(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8866,8 +8667,8 @@ export default class BadAnchor extends View {
     }
 }
 
-/// A `HoverCard` opens after the pointer rests on its trigger and closes after
-/// it leaves, and the script's content is what is on screen in between.
+/// Hovers over a `HoverCard` trigger until the script's content appears, then
+/// moves the pointer away to check that the card closes.
 #[gpui::test]
 fn a_hover_card_opens_after_its_delay_and_closes_once_the_pointer_leaves(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -8962,14 +8763,10 @@ export default class Card extends View {
     );
 }
 
-/// The source the combobox tests render.
-///
-/// The layout is fixed so the click targets can be named rather than searched
-/// for: a 60-pixel button that moves the focus onto the select, a 40-pixel
-/// spacer under it, and then the select itself at y=100 with a 300×40 trigger.
-/// The list is 200×160 anchored to the popup's top-left corner, so its overhang
-/// — inside the list, below and beside the trigger — is the one place a click
-/// can only mean "the list is on screen".
+/// A select with fixed click targets. A 60 px button focuses the select.
+/// After a 40 px spacer, the 300 × 40 px trigger starts at y = 100.
+/// The 200 × 160 px list uses the top-left anchor, so a click below the
+/// trigger can reach the list without hitting the trigger.
 const SELECT: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, Select, Popup } from "gpui-base";
@@ -9041,18 +8838,17 @@ export default class Picker extends View {
 }
 "#;
 
-/// Where the select's trigger sits.
+/// Returns a point on the select's trigger.
 fn on_the_select_trigger() -> gpui::Point<gpui::Pixels> {
     point(px(100.), px(120.))
 }
 
-/// Inside the list and outside the trigger, so a click here can only land when
-/// the popup is showing.
+/// Returns a point inside the open list but outside the trigger.
 fn inside_the_list() -> gpui::Point<gpui::Pixels> {
     point(px(100.), px(200.))
 }
 
-/// Opens a window on [`SELECT`] and hands back the pieces the tests drive.
+/// Opens a window on [`SELECT`] and returns its context and script view.
 fn select_harness(cx: &mut TestAppContext) -> (VisualTestContext, gpui::Entity<ScriptView>) {
     cx.update(|cx| crate::init(cx));
 
@@ -9068,8 +8864,8 @@ fn select_harness(cx: &mut TestAppContext) -> (VisualTestContext, gpui::Entity<S
         ScriptView::new(runtime_for_view, object)
     });
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    // Twice: a popup measures itself while painting and only places the surface
-    // on the frame after it knows where it is.
+    // The popup measures the trigger on one frame and positions the surface
+    // on the next.
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
     let view = window.root(&mut context).expect("view");
@@ -9085,21 +8881,20 @@ fn described(context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>) -
     })
 }
 
-/// Two frames, because a popup that has just been given content places it on
-/// the frame after the one that measured the trigger.
+/// Draws two frames so the popup can measure its trigger and then position
+/// new content.
 fn settle_popup(context: &mut VisualTestContext) {
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-/// The whole controlled loop, driven from the keyboard base actually binds.
+/// Opens a select with the pointer, dismisses it with Escape, and reopens it
+/// with Down Arrow. A click 60 px below the trigger should reach the list only
+/// while it's open.
 ///
-/// ↓ opens: base reports the new state through `on_open_change`, the script
-/// stores it, and the next render fills the popup's `content` slot. The proof
-/// that the list is really on screen is that a click 60 pixels below the
-/// trigger starts landing — and the proof that Escape closed it again is that
-/// the same click stops landing. Escape also reports through `on_dismiss`
-/// first, which is what lets a script commit a pending value on the way out.
+/// Escape reports `on_dismiss` before `on_open_change` so the script can commit
+/// a pending value. When the select reopens, the script stores the new state
+/// and fills the popup's `content` slot on the next render.
 #[gpui::test]
 fn a_select_carries_its_open_state_both_ways_and_draws_its_list_in_a_popup(
     cx: &mut TestAppContext,
@@ -9116,8 +8911,7 @@ fn a_select_carries_its_open_state_both_ways_and_draws_its_list_in_a_popup(
         "a select starts shut: {before}"
     );
 
-    // The pointer path first: the trigger the script drew owns the press, and
-    // the list it drew appears in the popup above the window.
+    // The script handles the trigger click and draws the list in the popup.
     context.simulate_click(on_the_select_trigger(), Modifiers::default());
     settle_popup(&mut context);
     let opened = described(&mut context, &view);
@@ -9138,8 +8932,7 @@ fn a_select_carries_its_open_state_both_ways_and_draws_its_list_in_a_popup(
         "an open select must draw its list where a click reaches it: {chosen}"
     );
 
-    // Escape needs the keyboard, and the root's actions are dispatched down the
-    // focus path — a select nothing has focused hears no keys at all.
+    // Focus the select first. GPUI dispatches Escape along the focus path.
     context.simulate_click(point(px(10.), px(30.)), Modifiers::default());
     settle_popup(&mut context);
     context.simulate_keystrokes("escape");
@@ -9162,8 +8955,7 @@ fn a_select_carries_its_open_state_both_ways_and_draws_its_list_in_a_popup(
         "a closed select draws no list, so the click in it opens nothing: {after}"
     );
 
-    // And the keyboard opens it again, which is the other half of the loop: the
-    // value goes out through `on_open_change` and comes back in through `open`.
+    // The script passes the value from `on_open_change` back through `open`.
     context.simulate_keystrokes("down");
     settle_popup(&mut context);
     let reopened = described(&mut context, &view);
@@ -9173,8 +8965,8 @@ fn a_select_carries_its_open_state_both_ways_and_draws_its_list_in_a_popup(
     );
 }
 
-/// Enter on an open root confirms; Enter on a shut one opens it instead, which
-/// is base's rule rather than ours.
+/// Exercises both uses of Enter in Base. Enter opens a closed select and
+/// confirms the choice in an open one.
 #[gpui::test]
 fn enter_confirms_an_open_select_and_opens_a_shut_one(cx: &mut TestAppContext) {
     let (mut context, view) = select_harness(cx);
@@ -9199,8 +8991,8 @@ fn enter_confirms_an_open_select_and_opens_a_shut_one(cx: &mut TestAppContext) {
     );
 }
 
-/// A `Popup` has no trigger to fall back on, so an omitted one is refused where
-/// it was written rather than drawn as an empty box that anchors nothing.
+/// Checks that `Popup` reports a missing trigger at the call site. Without a
+/// trigger the popup has nowhere to anchor its content.
 #[gpui::test]
 fn a_popup_without_a_trigger_is_refused_at_the_call_site(cx: &mut TestAppContext) {
     let message = render_error(
@@ -9221,9 +9013,8 @@ export default class NoTrigger extends View {
     );
 }
 
-/// The anchor grammar is one table shared by every anchored surface, so a
-/// corner spelled the JavaScript way fails on a `Popup` exactly as it does on a
-/// `Popover`.
+/// Checks that `Popup` rejects camel case just as `Popover` does. All anchored
+/// surfaces share the same table of corner names.
 #[gpui::test]
 fn a_popup_with_an_unknown_anchor_is_refused_at_the_call_site(cx: &mut TestAppContext) {
     let message = render_error(
@@ -9246,10 +9037,8 @@ export default class BadAnchor extends View {
     }
 }
 
-/// Base's `DatePicker::new` takes the focus handle, so there is no picker to
-/// build without one — and no builder to add one afterwards. The message has to
-/// say both, because "expects a FocusHandle" alone reads like a call that could
-/// be moved down the chain.
+/// Checks that the error explains why `DatePicker::new` requires a focus handle.
+/// Base takes it in the constructor and has no builder method to add it later.
 #[gpui::test]
 fn a_date_picker_without_a_focus_handle_says_why_it_needs_one(cx: &mut TestAppContext) {
     let message = render_error(
@@ -9278,19 +9067,14 @@ export default class NoHandle extends View {
     );
 }
 
-/// A picker holds no date, and in the shell it holds no keyboard either.
+/// Moves focus to the date picker in tab order and checks that Enter and
+/// Escape leave it there. The script owns the date and supplies the trigger's
+/// focus handle and `open` state.
 ///
-/// What it does hold is the trigger's focus handle and the announced open
-/// state, and both are real: Tab lands on the handle the script created, and
-/// `open` reaches the element that announces it.
-///
-/// Enter and Escape are the part that is missing, and the reason is worth
-/// pinning down: base's `DatePicker` sets no key context, while every binding
-/// base installs is scoped to one. `crates/component` supplies both — its own
-/// `"DatePicker"` context and its own bindings — and the shell has no
-/// key-binding layer to supply either. So the assertion below is that Escape
-/// changes nothing. If it ever starts changing something, this test is the
-/// place that says the `.d.ts` needs updating.
+/// Base scopes its key bindings to key contexts, but its `DatePicker` sets none.
+/// The picker in `crates/component` adds a `DatePicker` context and bindings.
+/// The shell supplies neither, so Enter and Escape can't change the open state.
+/// Update the `.d.ts` if the shell gains those bindings.
 #[gpui::test]
 fn a_date_picker_carries_focus_and_an_announced_open_state(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -9335,8 +9119,7 @@ export default class Due extends View {
     let handles = runtime.entities().focus_handles();
     assert_eq!(handles.len(), 1, "the script created one focus handle");
 
-    // The whole of what base wires for a picker: the constructor's handle is
-    // its tab stop, so the window's focus order reaches the picker itself.
+    // The handle passed to the constructor should be the picker's tab stop.
     context.update(|window, cx| window.focus_next(cx));
     assert_eq!(
         context.update(|window, cx| window.focused(cx)).as_ref(),
@@ -9344,8 +9127,7 @@ export default class Due extends View {
         "the constructor's handle must be the picker's tab stop"
     );
 
-    // And the documented gap: no key context, so no binding matches and the
-    // controlled open state never moves.
+    // Neither key should move focus away from the picker.
     context.simulate_keystrokes("escape");
     context.simulate_keystrokes("enter");
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -9356,16 +9138,13 @@ export default class Due extends View {
     );
 }
 
-/// A tooltip is the one bound thing whose content outlives the render that
-/// described it, so this walks the path rather than the description: a real
-/// window with a `ShellRoot`, a real pointer resting on a real button, base's
-/// own half-second delay, and the window's overlay reporting that something is
-/// now up.
+/// Holds the pointer over a button until Base's half-second delay expires.
+/// The `ShellRoot` overlay can show a tooltip after the render that described
+/// it has finished.
 ///
-/// Base's `TooltipOverlay` exposes no reader for what it is showing, so what is
-/// asserted is its notification — which it emits when the delayed show lands
-/// and again when the grace period after the pointer leaves runs out, and at no
-/// other time. A trigger that never reached the overlay produces neither.
+/// `TooltipOverlay` doesn't expose its current content. Observe notifications
+/// instead. Expect one when the tooltip appears and another when the grace
+/// period expires after the pointer leaves.
 #[gpui::test]
 fn a_tooltip_reaches_the_window_overlay_after_the_pointer_rests(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -9426,8 +9205,7 @@ export default class Toolbar extends View {
     let _subscription =
         context.update(|_, cx| cx.observe(&overlay, move |_, _| counter.set(counter.get() + 1)));
 
-    // On the button, and still nothing: the delay is what stops a tooltip
-    // appearing under a pointer that was only passing over the toolbar.
+    // Moving across a toolbar shouldn't show a tooltip immediately.
     context.simulate_mouse_move(point(px(20.), px(20.)), None, Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(
@@ -9446,8 +9224,7 @@ export default class Toolbar extends View {
         "resting on the trigger must put the label up"
     );
 
-    // And the layer actually renders what it was handed: the label view, the
-    // positioner around it and the enter animation all run here.
+    // Draw the overlay to exercise label placement and the entrance animation.
     context.update(|window, cx| window.draw(cx).clear(cx));
 
     context.simulate_mouse_move(point(px(20.), px(300.)), None, Modifiers::default());
@@ -9463,10 +9240,9 @@ export default class Toolbar extends View {
     );
 }
 
-/// Moving the pointer straight from one button onto the next keeps the next
-/// one's tooltip up. GPUI reports the pointer entering the right-hand button
-/// before it reports the pointer leaving the left-hand one, and that late leave
-/// used to cancel the switch to the right-hand button's tooltip.
+/// Moves the pointer directly between two buttons. GPUI can report entry into
+/// the right button before it reports leaving the left one. The late leave
+/// must not cancel the new tooltip.
 #[gpui::test]
 fn a_tooltip_stays_up_after_the_pointer_moves_onto_the_next_button(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -9537,13 +9313,10 @@ export default class Toolbar extends View {
     );
 }
 
-/// A tooltip that is not a string is refused where it was written.
-///
-/// Coercing it, or dropping it, would leave an element that looks tooltipped
-/// and shows nothing when the pointer rests on it. The second half of the
-/// message is the only place a script is told that the element form of a
-/// tooltip is not bound yet — a function argument is caught one layer earlier,
-/// by the same conversion that refuses one to `id`, and says only that.
+/// Checks that `tooltip` rejects non-string arguments at the call site. The
+/// error must explain that the binding doesn't support an element as content.
+/// A function fails earlier during argument conversion, just as it does for
+/// `id`, so it gets a different message.
 #[gpui::test]
 fn a_tooltip_that_is_not_a_string_is_refused_at_the_call_site(cx: &mut TestAppContext) {
     let message = render_error(
@@ -9589,7 +9362,7 @@ export default class Toolbar extends View {
     );
 }
 
-/// Renders `source` once and returns the message it failed with.
+/// Renders `source` once and returns the error message.
 fn render_error(cx: &mut TestAppContext, name: &str, source: &str) -> String {
     cx.update(|cx| crate::init(cx));
 
@@ -9628,15 +9401,12 @@ export default class Workspace extends View {
 }
 "#;
 
-/// A resizable group is the first component that reads its children as
-/// descriptions rather than as elements: `size`, `size_range` and `visible`
-/// belong to `ResizablePanel` and have no counterpart on an `AnyElement`, so a
-/// panel built out of a finished element would have lost all three.
+/// Drags a panel boundary and checks the widths reported to the script.
+/// The group needs each panel's description. Converting a `ResizablePanel` to an
+/// `AnyElement` first would lose `size`, `size_range`, and `visible`.
 ///
-/// The drag is the other half. Nothing in the script holds the panel widths —
-/// they live in the window under the group's id — so this asserts both that
-/// dragging works with no state on the view and that the sizes reach the script
-/// as ordinary numbers.
+/// The window stores the widths under the group ID. The script can receive the
+/// new widths in pixels without managing panel sizes itself.
 #[gpui::test]
 fn a_resizable_group_sizes_its_panels_and_reports_a_drag(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -9686,9 +9456,9 @@ fn a_resizable_group_sizes_its_panels_and_reports_a_drag(cx: &mut TestAppContext
         "visibility is a panel builder, so it must be described: {described}"
     );
 
-    // The boundary sits at 220; the handle straddles it, four pixels either
-    // side. Each event is followed by a frame, because the group reads the
-    // panel being dragged out of the state the previous frame left behind.
+    // The handle extends 4 px on either side of x = 220. Draw a frame after
+    // each event because the group uses the previous frame's state to find
+    // the panel being dragged.
     context.simulate_mouse_down(
         point(px(218.), px(100.)),
         gpui::MouseButton::Left,
@@ -9721,10 +9491,9 @@ fn a_resizable_group_sizes_its_panels_and_reports_a_drag(cx: &mut TestAppContext
     );
 }
 
-/// A `resizable_panel()` renders only inside a group — base's panel reads its
-/// size out of the group's state and panics without one — so putting it
-/// anywhere else is refused where the script can be pointed at the line that
-/// did it.
+/// Checks that the script gets an error at the call site if it uses
+/// `resizable_panel()` outside a group. Base reads the panel's size from the
+/// group's state and panics without it.
 #[gpui::test]
 fn a_resizable_panel_outside_a_group_is_refused_at_the_call_site(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -9782,13 +9551,9 @@ export default class Workspace extends View {
     );
 }
 
-/// The script every virtual list test below renders, parameterized by what the
-/// item renderer does beyond describing a row.
-///
-/// The list is nested in a box of a known height so the visible range is a
-/// number the test can predict, and the range the last prepaint asked for is
-/// written back onto the view — which is how a pass that happens inside GPUI's
-/// layout is observable from outside it at all.
+/// Builds a virtual list script with extra code in the item renderer. A fixed
+/// height makes the visible range predictable. The view records the range
+/// requested during prepaint so the test can read it after layout.
 fn virtual_list_source(extra: &str) -> String {
     format!(
         r#"
@@ -9896,7 +9661,7 @@ export default class Rows extends View {
         .expect("view")
         .read_with(&context, |root, _| root.0.clone());
 
-    // The second row spans 40..80; press ten pixels into it.
+    // Press 10 px into the second row. It spans y = 40..80.
     context.simulate_mouse_move(
         point(px(150.), px(50.)),
         gpui::MouseButton::Right,
@@ -9916,20 +9681,17 @@ export default class Rows extends View {
             .map(crate::RenderSnapshot::debug_tree)
             .unwrap_or_default()
     });
-    // The key names the row, the press is measured from that row's own box,
-    // and a right press is not a click.
+    // A secondary press reports the row key and an offset within the row.
+    // It shouldn't fire the click handler.
     assert!(
         tree.contains("pressed beta right at 10 of 40 clicked none"),
         "a right press must reach the list's secondary handler with the row it landed on:\n{tree}"
     );
 }
 
-/// Rebuilds the description so that what the item renderer recorded during the
-/// last layout shows up in the tree.
-///
-/// A virtual list writes its state during GPUI's layout pass, which is *after*
-/// the render that produced the description being laid out. Nothing about that
-/// is a re-render, and it must not be — so the test asks for one.
+/// Rebuilds the view to read what the item renderer recorded during layout.
+/// Layout runs after the script has described the view and doesn't trigger a
+/// new render on its own.
 fn redraw_and_read(context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>) -> String {
     context.update(|_, cx| {
         view.update(cx, |view, cx| {
@@ -9946,7 +9708,7 @@ fn redraw_and_read(context: &mut VisualTestContext, view: &gpui::Entity<ScriptVi
     })
 }
 
-/// The `start..end` the item renderer was last asked for, read out of the tree.
+/// Returns the last range requested from the item renderer.
 fn reported_range(tree: &str) -> (usize, usize) {
     let text = tree
         .split("range ")
@@ -10001,10 +9763,9 @@ fn a_virtual_lists_handlers_do_not_accumulate_while_it_is_scrolled(cx: &mut Test
         "the list registers its renderer, key resolver and click handler"
     );
 
-    // Forty passes over the item renderer — two per frame, one to measure and
-    // one to place. Each describes twenty rows. If a row could register a
-    // handler, or if a batch's descriptions outlived the frame that drew them,
-    // this is where it would show.
+    // Scroll for 20 frames. Each frame measures one row and places the visible
+    // range. Registering handlers during either pass would let the callback
+    // count grow as the list scrolls.
     for step in 0..20 {
         scroll_by(&mut context, if step % 2 == 0 { -60. } else { 40. });
     }
@@ -10016,10 +9777,9 @@ fn a_virtual_lists_handlers_do_not_accumulate_while_it_is_scrolled(cx: &mut Test
          anything registered from one would never be released"
     );
 
-    // And a real script render does not accumulate either. The count settles at
-    // two generations rather than one because the view deliberately keeps the
-    // previous snapshot alive — a build that throws still has an interface to
-    // show — and that is a fixed two however many renders follow.
+    // A successful rebuild keeps two generations of callbacks. Events can
+    // still target the preceding frame until GPUI repaints. Older generations
+    // must retire even as the script keeps rendering.
     for _ in 0..5 {
         redraw_and_read(&mut context, &view);
     }
@@ -10052,10 +9812,9 @@ fn a_row_cannot_register_a_handler_of_its_own(cx: &mut TestAppContext) {
     );
 }
 
-/// The row helpers an application already has all take the `cx` of the render
-/// they were written in — `label(text, cx)`, `surface(cx)`, and so on. The item
-/// renderer is a closure inside that same `render()`, so that `cx` is what it
-/// has in hand, even though GPUI calls it from a layout pass of its own.
+/// Uses the enclosing render's `cx` in an item renderer. Helpers like
+/// `label(text, cx)` and `surface(cx)` need that context even though GPUI calls
+/// the renderer later during layout.
 #[gpui::test]
 fn an_item_renderer_may_use_the_cx_of_the_render_that_registered_it(cx: &mut TestAppContext) {
     let (_runtime, _window, view, mut context) = mount_virtual_list(
@@ -10071,9 +9830,8 @@ fn an_item_renderer_may_use_the_cx_of_the_render_that_registered_it(cx: &mut Tes
     );
 }
 
-/// And no further than that. Adopting one generation is what keeps the rule
-/// checkable: a `cx` from a render that has already been replaced is as dead
-/// inside a list as it is anywhere else.
+/// Checks that the item renderer can use only the context of the render that
+/// registered it. A replacement render invalidates the old `cx`.
 #[gpui::test]
 fn an_item_renderer_still_refuses_a_cx_from_an_earlier_render(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -10134,8 +9892,8 @@ export default class Rows extends View {
         .expect("view")
         .read_with(&context, |root, _| root.0.clone());
 
-    // The first pass has no earlier render to reach for; the second does, and
-    // the third is what shows what the second decided.
+    // The second pass tries the first pass's context. The third shows the
+    // result of that attempt.
     redraw_and_read(&mut context, &view);
     let tree = redraw_and_read(&mut context, &view);
     assert!(
@@ -10149,9 +9907,9 @@ fn a_virtual_list_reports_which_row_was_clicked(cx: &mut TestAppContext) {
     assert_a_click_reports_the_row_key(cx, &virtual_list_source(""), 50.);
 }
 
-/// The hit box belongs to the item it was painted for, not to the position the
-/// item happened to occupy. A queued event from the previous snapshot
-/// deliberately arrives after the first handler has reordered the collection.
+/// Delivers a queued click after the first handler reorders the collection.
+/// The click must target the key from the previous snapshot, not the item
+/// now at the same index.
 #[gpui::test]
 fn a_virtual_list_click_keeps_the_stable_item_key_across_reordering(cx: &mut TestAppContext) {
     cx.update(crate::init);
@@ -10229,8 +9987,7 @@ export default class Rows extends View {
 
     context.simulate_click(point(px(150.), px(20.)), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
-    // Emulate a queued event from the hit box painted by the previous
-    // snapshot. Its payload is the key captured before the reorder.
+    // Simulate a queued event with the key captured before the reorder.
     context.update(|window, cx| runtime.dispatch_item_key(old_callback, "alpha", window, cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -10275,10 +10032,9 @@ export default class Both extends View {
             .expect("render")
     });
 
-    // One number and three numbers describe the same three items: the count is
-    // the list's own argument either way, which is what keeps a hundred
-    // thousand uniform rows from crossing the boundary a hundred thousand
-    // times.
+    // The list takes its item count separately. Both size arguments describe
+    // three items here. Even a list of 100,000 uniform rows needs to pass only
+    // one extent to Rust.
     assert!(
         tree.contains("v_virtual_list \"uniform\" \u{d7}3"),
         "a uniform extent must still size every item: {tree}"
@@ -10339,19 +10095,16 @@ export default class LargeLists extends View {
 "#,
     );
     assert!(
-        // "lists", not "virtual lists": one budget covers every lazy list in a
-        // render, `list` and `uniform_list` included.
+        // All lazy lists in the render share this budget, including `list` and
+        // `uniform_list`.
         message.contains("lists in one render"),
         "the error must identify the aggregate host allocation boundary: {message}"
     );
 }
 
-/// An overlay's content is a function, and what it closes over is another
-/// view's state -- the only contract `open_dialog` can have, since it answers a
-/// depth and not a handle. So the overlay has to rebuild from the script, not
-/// from the description it was opened with: a dialog that looks up what
-/// somebody typed would otherwise show the answer to nothing for as long as it
-/// is open.
+/// Changes a value captured by a dialog's content function. `open_dialog`
+/// returns a depth rather than a view handle. The dialog must rebuild from
+/// the script to show the new value.
 #[gpui::test]
 fn a_dialog_rebuilds_from_the_state_it_closes_over(cx: &mut TestAppContext) {
     cx.update(|cx| crate::init(cx));
@@ -10408,8 +10161,8 @@ export default class Probe extends View {
     });
     assert!(opened.contains("dialog:pending"), "{opened}");
 
-    // The state the closure reads moves, and nothing here is the dialog's own
-    // view to notify -- `window.refresh()` is the call for exactly that.
+    // The timer changes the captured state and calls `window.refresh()` because
+    // the script has no dialog handle to notify directly.
     context
         .executor()
         .advance_clock(std::time::Duration::from_millis(20));
@@ -10464,11 +10217,9 @@ export default class SparseSizes extends View {
     );
 }
 
-/// An application effect installs native state that outlives the render that
-/// asked for it. Retiring the generation that asked must take that state back
-/// down: keys are scoped per generation, so a reload cannot replace the
-/// previous generation's install, and waiting for the root view to be released
-/// would leave a reloading application accumulating one install per reload.
+/// Checks that retiring an application generation removes its native effects.
+/// Each generation has its own keys, so a reload can't replace the old effects.
+/// Waiting for the root view to close would accumulate one set per reload.
 #[gpui::test]
 fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut TestAppContext) {
     use std::sync::{
@@ -10555,8 +10306,7 @@ fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut Test
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-// ---------------------------------------------------------------------------
-// `list` and `uniform_list`: GPUI's own lazy lists, driven from script.
+// GPUI's lazy lists in JavaScript (`list` and `uniform_list`).
 
 fn uniform_list_source() -> &'static str {
     r#"
@@ -10596,8 +10346,8 @@ export default class Rows extends View {
 "#
 }
 
-/// Rows of two heights, so the list has to measure each one: a uniform guess
-/// from the first row would place every later row wrong.
+/// Builds a list with alternating row heights. Measuring only the first row
+/// would misplace later rows.
 fn measured_list_source() -> &'static str {
     r#"
 import { div, View, list } from "gpui-kit";
@@ -10640,8 +10390,8 @@ export default class Rows extends View {
 "#
 }
 
-/// A 200px box of 20px rows shows about ten of them, and scrolling moves which
-/// ten the script is asked for. Shared by the two lists that take a range.
+/// Scrolls a 200 px viewport that fits ten 20 px rows. Both `uniform_list`
+/// and the virtual list should request a new range.
 fn assert_the_visible_window_follows_the_scroll(cx: &mut TestAppContext, source: &str) {
     let (_runtime, _window, view, mut context) = mount_list_source(cx, source);
 
@@ -10652,10 +10402,8 @@ fn assert_the_visible_window_follows_the_scroll(cx: &mut TestAppContext, source:
         "a 200px box of 20px rows shows about ten of five hundred, not {end}"
     );
 
-    // Ten rows down. The script has to be asked again, with a different range:
-    // that it is asked at all is the whole of what separates these components
-    // from every other one, and that the range moves is what makes them lists
-    // rather than a window onto the first screenful.
+    // Scroll down ten rows. The script should receive a new range starting
+    // at row 10.
     scroll_by(&mut context, -200.);
 
     let (scrolled_start, scrolled_end) = reported_range(&redraw_and_read(&mut context, &view));
@@ -10669,8 +10417,8 @@ fn assert_the_visible_window_follows_the_scroll(cx: &mut TestAppContext, source:
     );
 }
 
-/// Rows are twenty pixels tall and the list starts at the top of the window, so
-/// the third one covers 40..60 and its stable key is `2`.
+/// Clicks the third row and checks for its stable key, `2`. The caller supplies
+/// a y coordinate that accounts for the row heights.
 fn assert_a_click_reports_the_row_key(cx: &mut TestAppContext, source: &str, y: f32) {
     let (_runtime, _window, view, mut context) = mount_list_source(cx, source);
 
@@ -10684,12 +10432,9 @@ fn assert_a_click_reports_the_row_key(cx: &mut TestAppContext, source: &str, y: 
     );
 }
 
-/// Loads one script source as the window's own root view and draws it once.
-///
-/// The view has to be the window's own root. A helper that drew it once into a
-/// throwaway element would leave every later frame going to the real root
-/// instead, and a lazy list only says anything once it has been laid out more
-/// than once.
+/// Loads a script as the window's root view and draws it once. A temporary
+/// element would disappear on the next frame, before the test could observe
+/// the list across successive layout passes.
 fn mount_list_source(
     cx: &mut TestAppContext,
     source: &str,
@@ -10738,10 +10483,8 @@ fn a_list_measures_each_item_and_follows_the_scroll(cx: &mut TestAppContext) {
 
     let (start, end) = reported_range(&redraw_and_read(&mut context, &view));
     assert_eq!(start, 0, "an unscrolled list starts at its first item");
-    // 20 + 40 + 20 + 40 + 20 + 40 + 20 fills the 200px box with seven rows, and
-    // the list draws a short band past the fold so it has measured ground to
-    // scroll into. A list that placed every row by the first one's 20px would
-    // put eighteen in the same space.
+    // Seven alternating rows of 20 and 40 px fill the 200 px viewport. The
+    // list measures a few more rows below it so it can scroll into them.
     assert!(
         (7..=13).contains(&end),
         "a 200px box of alternating 20px and 40px rows shows about seven plus the \
@@ -10759,7 +10502,6 @@ fn a_list_measures_each_item_and_follows_the_scroll(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_list_reports_which_item_was_clicked(cx: &mut TestAppContext) {
-    // Alternating heights: row 0 covers 0..20, row 1 covers 20..60, row 2
-    // covers 60..80.
+    // The first three rows span 0..20, 20..60, and 60..80 px.
     assert_a_click_reports_the_row_key(cx, measured_list_source(), 70.);
 }

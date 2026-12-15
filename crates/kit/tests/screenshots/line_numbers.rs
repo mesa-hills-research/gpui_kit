@@ -68,8 +68,8 @@ impl TextSize {
         }
     }
 
-    /// The height of a frame showing `rows` rows, the editor's 8 px top and bottom padding and
-    /// the frame's border.
+    /// Returns the height of `rows` rows plus 8 px of padding above and below and the frame
+    /// border.
     fn frame_height(self, rows: usize) -> f32 {
         self.line_height() * rows as f32 + 18.
     }
@@ -130,9 +130,9 @@ fn repeat(lines: &[&str], count: usize) -> String {
         .join("\n")
 }
 
-/// Code editors on the left and text editors on the right, with 9, 10, 99, 100 and 1,000 lines,
-/// each scrolled to its end with the caret on the last line, then both with the caret on a
-/// wrapped line. Every editor draws its text at the same size.
+/// Shows code editors on the left and text editors on the right at the same font size. Each pair
+/// has 9, 10, 99, 100, or 1,000 lines and scrolls to the caret on the last line. The final pair
+/// puts the caret on a wrapped line.
 fn line_numbers_in(mut app: ScreenshotApp, text_size: TextSize) -> Screenshot {
     let opened: Rc<RefCell<Option<LineNumbers>>> = Rc::default();
     let window = open(&mut app, text_size.window(), SCALE, {
@@ -318,13 +318,14 @@ fn read_row(
     }
 }
 
-/// The code editor and the text editor share one gutter at the same text size, in light and
-/// dark and at both sizes. Read from the renders: the line numbers end at the same x, the line at
-/// the gutter's edge sits at the same x, the text starts at the same x to within a glyph's side
-/// bearing, and the current line's fill spans the same columns. The gutter widens by one digit
-/// at 100 lines and at 1,000, and by the same amount each time. The space before the numbers
-/// and between them and the gutter's edge is one digit each, and the space after the edge is
-/// two digits and at least 18 px.
+/// Compares code and text editor gutters at both text sizes in light and dark themes. For each
+/// pair, the line numbers end at the same x coordinate, the gutter edges align, and the
+/// current-line fills span the same columns. Text starts within a glyph's side bearing of the same
+/// position.
+///
+/// The gutter widens by one digit at 100 lines and again at 1,000. The gap on either side of the
+/// numbers is one digit wide. The gap after the gutter edge spans two digits and measures at least
+/// 18 px.
 #[test]
 fn every_editor_follows_one_gutter() {
     for mode in [ThemeMode::Light, ThemeMode::Dark] {

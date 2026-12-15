@@ -37,8 +37,8 @@ const MENU_IMAGE_SIZE: u32 = 16;
 
 /// Show a native popup menu and dispatch the selected item's action.
 ///
-/// The Win32 tracking loop (`TrackPopupMenuEx`) blocks, so — like macOS — it is
-/// run from a foreground task to avoid re-entering GPUI while it is borrowed.
+/// `TrackPopupMenuEx` blocks while Win32 tracks the menu. As on macOS, run the
+/// loop from a foreground task to avoid reentering GPUI while it's borrowed.
 pub(super) fn show(
     items: Vec<NativeMenuItem>,
     asset_source: Arc<dyn AssetSource>,
@@ -50,7 +50,8 @@ pub(super) fn show(
     let Some(hwnd) = hwnd_ptr(window) else {
         return;
     };
-    // `position` is logical pixels; Win32 wants physical pixels.
+    // Convert `position` from logical pixels to the physical pixels Win32
+    // expects.
     let scale = window.scale_factor();
     let client_x = (f32::from(position.x) * scale).round() as i32;
     let client_y = (f32::from(position.y) * scale).round() as i32;
@@ -98,12 +99,11 @@ fn run_menu(
     // SAFETY: Win32 menu calls on a live window owned by the calling (main)
     // thread. The menu (and its submenus) is destroyed before returning.
     unsafe {
-        // Start GDI+ so item images can be loaded into bitmaps. If it fails, the menu is still
-        // built (images are skipped).
+        // Try to start GDI+ for non-SVG images. Build the menu even if startup fails.
         let gdiplus = GdiplusSession::start();
         let mut actions: Vec<&Box<dyn Action>> = Vec::new();
 
-        // Bitmaps attached to menu items must outlive the menu; freed below.
+        // Keep the bitmaps alive until the menu is destroyed.
         let mut bitmaps: Vec<HBITMAP> = Vec::new();
         let menu = build_menu(items, asset_source, &mut actions, &mut bitmaps, image_px)?;
 
@@ -127,7 +127,8 @@ fn run_menu(
         }
         drop(gdiplus);
 
-        // Ids are 1-based (0 means "no selection"); map back to `actions`.
+        // Menu IDs start at 1 because 0 means no selection. Subtract 1 to
+        // index `actions`.
         match selected.0 {
             id if id > 0 => actions
                 .get((id - 1) as usize)
@@ -188,12 +189,12 @@ unsafe fn apply_menu_theme(hwnd: HWND, dark_mode: bool) {
 /// Recursively create an `HMENU`. Each actionable leaf gets a 1-based id equal
 /// to its index in `actions` plus one, so the returned id maps back to its action.
 ///
-/// Any bitmaps created for item images are pushed onto `bitmaps`; the caller
-/// must free them after destroying the menu with `DeleteObject`. Item images
-/// are sized to `image_px` (physical pixels).
+/// Store the item bitmaps in `bitmaps`. Each side measures `image_px` physical
+/// pixels. After destroying the menu, the caller must free each bitmap with
+/// `DeleteObject`.
 ///
 /// # Safety
-/// Win32 menu creation; the returned `HMENU` must be destroyed by the caller.
+/// The caller must destroy the returned Win32 `HMENU`.
 unsafe fn build_menu<'a>(
     items: &'a [NativeMenuItem],
     asset_source: &dyn AssetSource,
@@ -203,8 +204,8 @@ unsafe fn build_menu<'a>(
 ) -> Option<HMENU> {
     let menu = unsafe { CreatePopupMenu() }.ok()?;
 
-    // 0-based position of the next item appended, used to attach bitmaps by position (separators
-    // and submenus advance it too).
+    // Attach bitmaps by the zero-based position of each new item. Separators and submenus count
+    // too.
     let mut position: u32 = 0;
     for item in items {
         match item {
@@ -227,7 +228,7 @@ unsafe fn build_menu<'a>(
                     flags |= MF_CHECKED;
                 }
                 let wide: Vec<u16> = label.encode_utf16().chain(std::iter::once(0)).collect();
-                // Actionable, enabled items get an id; others use 0.
+                // Only enabled items with actions get a nonzero ID.
                 let id = match action {
                     Some(action) if !*disabled => {
                         actions.push(action);
@@ -278,8 +279,8 @@ unsafe fn build_menu<'a>(
 
 /// RAII guard for a GDI+ session (`GdiplusStartup` / `GdiplusShutdown`).
 ///
-/// Loading image files into bitmaps requires GDI+ to be initialized. A `None` token means startup
-/// failed; image loading is then skipped gracefully.
+/// Non-SVG images require GDI+. `start` returns `None` if initialization fails. SVG rasterization
+/// is independent of GDI+.
 struct GdiplusSession {
     token: usize,
 }
@@ -310,18 +311,18 @@ impl Drop for GdiplusSession {
     }
 }
 
-/// Load an image into an `HBITMAP`, scaled to `image_px` square so it
-/// doesn't overflow the menu row.
+/// Load an image into a square `HBITMAP` with sides of `image_px` so it fits in
+/// the menu row.
 ///
-/// SVG files are rasterized with `resvg` (see [`rasterize_svg`]); GDI+ has no
-/// SVG codec. Every other format (PNG, JPEG, BMP, ...) is decoded by GDI+, which
-/// must already be initialized (see [`GdiplusSession`]).
+/// GDI+ has no SVG codec, so use `resvg` for SVG files (see [`rasterize_svg`]).
+/// GDI+ decodes the other formats, including PNG, JPEG, and BMP. Initialize it
+/// first (see [`GdiplusSession`]).
 ///
 /// Returns `None` if the file can't be read or decoded. The returned bitmap
 /// must be freed with `DeleteObject`.
 ///
 /// # Safety
-/// Calls GDI+ /GDI flat APIs; the returned handle is owned by the caller.
+/// This calls the GDI+ and GDI flat APIs. The caller owns the returned handle.
 unsafe fn load_hbitmap(
     icon: &crate::Icon,
     asset_source: &dyn AssetSource,
@@ -347,7 +348,8 @@ unsafe fn load_hbitmap(
 }
 
 unsafe fn thumbnail_hbitmap(gp_bitmap: *mut GpBitmap, image_px: u32) -> Option<HBITMAP> {
-    // Scale to a menu icon sized thumbnail; GDI+ does not resize on display.
+    // Scale the thumbnail to the menu icon size because GDI+ won't resize it
+    // for display.
     let mut thumb: *mut GpImage = std::ptr::null_mut();
     let status = unsafe {
         GdipGetImageThumbnail(
@@ -407,7 +409,7 @@ fn hwnd_ptr(window: &Window) -> Option<isize> {
     Some(handle.hwnd.get())
 }
 
-/// Rasterize SVG bytes into an `HBITMAP`, scaled to `image_px` square.
+/// Rasterize SVG bytes into a square `HBITMAP` with sides of `image_px`.
 ///
 /// GDI+ has no SVG codec, so SVG data is rendered with `resvg` and wrapped in a
 /// 32-bit DIB section. The SVG is scaled uniformly to fit the square and centered.
@@ -415,7 +417,7 @@ fn hwnd_ptr(window: &Window) -> Option<isize> {
 /// with `DeleteObject`.
 ///
 /// # Safety
-/// Creates a GDI DIB section; the returned handle is owned by the caller.
+/// This creates a GDI DIB section. The caller owns the returned handle.
 unsafe fn rasterize_svg(data: &[u8], image_px: u32) -> Option<HBITMAP> {
     use resvg::{tiny_skia, usvg};
 
@@ -433,9 +435,9 @@ unsafe fn rasterize_svg(data: &[u8], image_px: u32) -> Option<HBITMAP> {
 
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
-    // tiny-skia produces premultiplied RGBA; a 32 bit DIB is laid out RGBA, so
-    // swap the red and blue channels in place. The alpha is already
-    // premultiplied, which is what the menu's alpha blending expects.
+    // tiny-skia produces premultiplied RGBA. Swap red and blue in place for the
+    // DIB's BGRA layout. The menu's alpha blending expects premultiplied
+    // colors.
     let mut pixels = pixmap.take();
     for px in pixels.chunks_exact_mut(4) {
         px.swap(0, 2)
@@ -444,13 +446,13 @@ unsafe fn rasterize_svg(data: &[u8], image_px: u32) -> Option<HBITMAP> {
     unsafe { create_dib(&pixels, size, size) }
 }
 
-/// Wrap premultiplied-RGBA `pixels` (top-down, `width` x `height`) in a 32-bit
-/// DIB section `HBITMAP`. Returns `None` if creation fails; the returned bitmap
-/// must be freed with `DeleteObject`.
+/// Wrap the top-down `width` × `height` array of premultiplied BGRA `pixels` in
+/// a 32-bit DIB section `HBITMAP`. Return `None` on failure. Free the bitmap
+/// with `DeleteObject`.
 ///
 /// # Safety
-/// Calls GDI flat APIs and copies `pixels` into the section's backing store,
-/// which must be `width * height * 4` bytes.
+/// This calls the GDI flat APIs and copies `pixels` into the DIB's backing
+/// store. The backing store must have `width * height * 4` bytes.
 unsafe fn create_dib(pixels: &[u8], width: u32, height: u32) -> Option<HBITMAP> {
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {

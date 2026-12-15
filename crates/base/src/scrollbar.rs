@@ -32,11 +32,9 @@ const THUMB_ACTIVE_WIDTH: Pixels = px(8.);
 const THUMB_ACTIVE_RADIUS: Pixels = Pixels::ZERO;
 const THUMB_ACTIVE_INSET: Pixels = px(4.);
 
-/// How long visibility is held after the last activity, when the styled layer
-/// projects no [`ScrollbarMotion`] of its own.
-///
-/// This is a visibility hold rather than motion: without it [`ScrollbarMode::Scrolling`]
-/// could never reveal the scrollbar.
+/// Time the scrollbar stays visible after the last activity unless the styled
+/// layer supplies [`ScrollbarMotion`]. [`ScrollbarMode::Scrolling`] needs this
+/// interval to show the scrollbar even when motion is off.
 const DEFAULT_IDLE: Duration = Duration::from_secs(2);
 
 fn clamp_thumb_radius(radius: Pixels, bounds: Bounds<Pixels>) -> Pixels {
@@ -295,7 +293,7 @@ impl WidthAnimation {
 
 /// How a scrollbar becomes visible.
 ///
-/// The styled layer chooses the choreography; Base only plays it.
+/// The styled layer chooses the animation and Base runs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScrollbarEntrance {
     /// Fade in without moving.
@@ -307,9 +305,9 @@ pub enum ScrollbarEntrance {
 
 /// Motion tokens used by [`Scrollbar`].
 ///
-/// Base installs no motion of its own: every transition duration defaults to
-/// zero, so visibility and thumb width snap. Product timing belongs to the
-/// styled layer, which projects it through [`crate::ScrollbarTheme`].
+/// Base defaults every transition duration to zero, so visibility and thumb
+/// width change instantly. The styled layer sets the timing through
+/// [`crate::ScrollbarTheme`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollbarMotion {
     idle: Duration,
@@ -910,9 +908,8 @@ impl Scrollbar {
         Self::new(scroll_handle).axis(ScrollbarAxis::Vertical)
     }
 
-    /// Set a specific element id, default is the [`Location::caller`].
-    ///
-    /// NOTE: In most cases, you don't need to set a specific id for scrollbar.
+    /// Set an explicit element ID. The default of [`Location::caller`] works
+    /// for most scrollbars.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -976,11 +973,9 @@ impl Scrollbar {
         self
     }
 
-    /// Set maximum frames per second for scrolling by drag. Default is 120 FPS.
-    ///
-    /// If you have very high CPU usage, consider reducing this value to improve performance.
-    ///
-    /// Available values: 30..120
+    /// Limit the frame rate while dragging the scrollbar. The default is 120
+    /// FPS and the range is 30 to 120 inclusive. Lower the limit if dragging
+    /// uses too much CPU.
     #[doc(hidden)]
     pub fn max_fps(mut self, max_fps: usize) -> Self {
         self.max_fps = max_fps.clamp(30, 120);
@@ -1062,21 +1057,9 @@ impl Scrollbar {
         )
     }
 
-    /// The thumb colour a scrollbar falls back to when nothing has overridden
-    /// it, taken from the active theme rather than fixed.
-    ///
-    /// It used to be literal black at these alphas. That reads as an ordinary
-    /// grey thumb on a light surface and as very nearly nothing at all on a
-    /// dark one, and no palette an application installed could change it:
-    /// `Theme` carries `scrollbar` beside `tokens` rather than derived from
-    /// them, so a theme swap moved every token except the ones the scrollbar
-    /// actually paints with.
-    ///
-    /// `foreground` is the token that already means "ink on this surface" and
-    /// already flips with the appearance, so on a light theme this stays within
-    /// a hair of the old constant and on a dark one it becomes visible. An
-    /// explicit `ScrollbarStyles` still wins: this is the bottom of the
-    /// cascade, not a new top of it.
+    /// Returns the default thumb background at `alpha`. The active theme's
+    /// `foreground` adapts to light and dark surfaces. An explicit
+    /// `ScrollbarStyles` takes precedence.
     fn thumb_default_background(cx: &App, alpha: f32) -> Background {
         cx.theme().tokens.colors.foreground.alpha(alpha).into()
     }
@@ -1248,11 +1231,9 @@ struct AxisQuads {
     radius: Pixels,
 }
 
-/// The track, border and thumb of one axis, without the listeners.
-///
-/// They are an element of their own so that the fade and the slide can be a paint
-/// effect, which GPUI applies to what an element painted, in every frame, without
-/// laying out the view around it again.
+/// The track, border, and thumb for one axis without the event listeners.
+/// Keeping them in a separate element lets GPUI fade and slide them during
+/// paint without repeating layout for the surrounding view.
 struct ScrollbarQuads {
     clip: Bounds<Pixels>,
     quads: AxisQuads,
@@ -1335,7 +1316,7 @@ impl Element for ScrollbarQuads {
     }
 }
 
-/// The same longitudinal geometry drives painting, track clicks and dragging.
+/// The same longitudinal geometry drives painting, track clicks, and dragging.
 /// `length` excludes the inset, while `travel` excludes the full logical thumb.
 #[derive(Clone, Copy)]
 struct ThumbGeometry {
@@ -1699,10 +1680,9 @@ impl Element for Scrollbar {
             })
         }
 
-        // A hidden scrollbar paints nothing. One on its way in or out paints each axis
-        // with the opacity and the offset of each frame, which the animation below
-        // works out from the clock, and the window asks for those frames until it
-        // ends. Nothing notifies this view for them.
+        // Skip hidden scrollbars. During transitions the animation computes
+        // each axis's opacity and offset from the clock. The window requests
+        // frames until the transition ends without notifying this view.
         let mut quads = Vec::new();
         if visibility.opacity > 0.0 || visibility.running {
             let duration = if visibility.running {
@@ -2055,8 +2035,8 @@ mod tests {
         );
     }
 
-    /// Timing standing in for what a styled layer projects. Base itself ships
-    /// none of these; see [`motionless_base_snaps_every_transition`].
+    /// Timing a styled layer might supply. Base supplies none. See
+    /// [`motionless_base_snaps_every_transition`].
     const ENTER: Duration = Duration::from_millis(300);
     const EXIT: Duration = Duration::from_millis(500);
     const EXPAND: Duration = Duration::from_millis(300);

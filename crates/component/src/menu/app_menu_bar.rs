@@ -52,13 +52,14 @@ pub fn init(cx: &mut App) {
 
 /// The application menu bar, for Windows and Linux.
 ///
-/// Besides the pointer, the keyboard reaches it the way Windows users
-/// expect: F10 or a tap of Alt focuses the first menu's title, Left and
-/// Right move between titles, Down, Enter or Space open the focused menu,
-/// and Escape goes back. Alt with a menu's underlined letter opens that menu
-/// directly, and the letters are underlined while Alt is held or the bar has
-/// focus. These need the window's root, which [`gpui_kit::open_window`]
-/// mounts.
+/// Use the pointer or the standard Windows keyboard shortcuts. Keyboard support
+/// requires the window root mounted by [`gpui_kit::open_window`].
+///
+/// - Press F10 or tap Alt to focus the first menu title. Use Left and Right to
+///   move between titles.
+/// - Press Down, Enter, or Space to open the focused menu. Escape goes back.
+/// - Hold Alt or focus the bar to underline the access keys. Press Alt with an
+///   underlined letter to open that menu directly.
 pub struct AppMenuBar {
     menus: Vec<Entity<AppMenu>>,
     selected_index: Option<usize>,
@@ -66,8 +67,8 @@ pub struct AppMenuBar {
     focus_handle: FocusHandle,
     /// The menu whose title has keyboard focus while no menu is open.
     highlighted_index: Option<usize>,
-    /// Each menu's access key: the byte offset of its letter in the name
-    /// and the letter, lowercase.
+    /// The byte offset and lowercase letter of each access key in the menu
+    /// name.
     mnemonics: Vec<Option<(usize, char)>>,
     /// Whether Alt is held, so the access keys are underlined.
     alt_held: bool,
@@ -75,8 +76,8 @@ pub struct AppMenuBar {
     _focus_out: Option<Subscription>,
 }
 
-/// Each name's access key: its first letter or digit not taken by an earlier
-/// name, as `(byte offset, lowercase letter)`.
+/// Assign each name the first letter or digit not taken by an earlier name.
+/// Return each access key as `(byte offset, lowercase letter)`.
 fn mnemonics<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Option<(usize, char)>> {
     let mut taken = Vec::new();
     names
@@ -134,8 +135,7 @@ impl AppMenuBar {
         cx.notify();
     }
 
-    /// Whether the bar has the keyboard: a menu's title is focused or a
-    /// menu is open.
+    /// Returns whether a menu title has keyboard focus or a menu is open.
     pub fn is_active(&self) -> bool {
         self.selected_index.is_some() || self.highlighted_index.is_some()
     }
@@ -193,8 +193,8 @@ impl AppMenuBar {
         }
     }
 
-    /// Focus went somewhere: if it left the bar and its open menu (the user
-    /// clicked another control), keyboard mode ends where focus now is.
+    /// End keyboard mode when focus leaves both the bar and its open menu.
+    /// Leave focus on the control the user chose.
     fn on_focus_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_active() || self.focus_handle.contains_focused(window, cx) {
             return;
@@ -233,7 +233,7 @@ impl AppMenuBar {
         }
     }
 
-    /// While a title has focus, its access key opens its menu.
+    /// Open the focused title's menu with its access key.
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         if self.highlighted_index.is_none()
@@ -320,7 +320,7 @@ impl AppMenuBar {
 
 impl Render for AppMenuBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The window's root routes F10, Alt and Alt with a letter here.
+        // The window's root routes F10, Alt, and Alt with a letter here.
         let this = cx.entity().downgrade();
         crate::root::WindowState::try_update(window, cx, |state, _, _| {
             state.register_app_menu_bar(this)
@@ -359,11 +359,11 @@ pub(super) struct AppMenu {
     name: SharedString,
     menu: OwnedMenu,
     popup_menu: Option<Entity<PopupMenu>>,
-    /// Registered on the menu's title and never focused, so the popup can look
-    /// its shortcuts up through the menu bar's key contexts on the frame it
-    /// opens, when nothing has focus or focus is outside those contexts. GPUI
-    /// finds a handle in the previously rendered frame, where the popup's own
-    /// element is not yet.
+    /// A handle registered on the menu title but never focused. GPUI looks up
+    /// handles in the previous frame. That frame lacks the popup element when
+    /// the popup first opens. The title's handle lets it resolve shortcuts in
+    /// the menu bar's key contexts even when focus is elsewhere or nothing has
+    /// focus.
     trigger_focus: FocusHandle,
 
     _subscription: Option<Subscription>,
@@ -587,9 +587,8 @@ mod tests {
         }
     }
 
-    /// The menu opens complete: its first frame lays out the shortcuts beside
-    /// the items, at the width it keeps, whether or not the document has
-    /// focus.
+    /// Checks that the menu opens at its final width with shortcuts beside the
+    /// items on the first frame, whether or not the document has focus.
     #[gpui::test]
     fn a_menu_opens_with_its_shortcuts(cx: &mut TestAppContext) {
         cx.update(|cx| {

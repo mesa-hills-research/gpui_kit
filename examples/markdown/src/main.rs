@@ -330,7 +330,8 @@ impl MarkdownPlugin for InlineMathPlugin {
                 .with_baseline(px(image.baseline))
             });
         }
-        // None represents pending or unavailable; both use TextView's atomic text fallback.
+        // `None` covers pending or unavailable content. Both use TextView's
+        // atomic text fallback.
         cache.images.insert(key.clone(), None);
         drop(cache);
         let cache = Arc::downgrade(&self.cache);
@@ -1051,8 +1052,8 @@ fn svg_color(color: Hsla) -> (String, f32) {
     )
 }
 
-/// Serialize a table to CSV: `,` separated, quoting only cells that contain
-/// `"`, `,` or a newline, with `"` doubled inside quotes.
+/// Separate CSV cells with commas. Quote a cell only if it contains `"`, `,`,
+/// or a newline. Double any `"` inside a quoted cell.
 fn table_to_csv(headers: &[String], rows: &[Vec<String>]) -> String {
     let field = |cell: &str| {
         if cell.contains(['"', ',', '\n']) {
@@ -1069,8 +1070,9 @@ fn table_to_csv(headers: &[String], rows: &[Vec<String>]) -> String {
         .join("\n")
 }
 
-/// Serialize a table to TSV: tab separated, never quoted; tabs and newlines
-/// inside a cell become literal `\t` / `\n` so rows stay intact.
+/// Separate TSV cells with tabs and leave them unquoted. Escape tabs, newlines,
+/// and carriage returns as literal `\t`, `\n`, and `\r` to preserve the row
+/// structure.
 fn table_to_tsv(headers: &[String], rows: &[Vec<String>]) -> String {
     let field = |cell: &str| {
         cell.replace('\t', "\\t")
@@ -1091,17 +1093,18 @@ fn table_to_tsv(headers: &[String], rows: &[Vec<String>]) -> String {
         .join("\n")
 }
 
-/// Example [`DocumentRangeSemanticTokensProvider`]: tags `TODO` / `FIXME` /
-/// `XXX` / `HACK` / `NOTE` markers anywhere in the document, each with its
-/// own semantic token type so they render in distinct theme colors.
+/// A [`DocumentRangeSemanticTokensProvider`] that tags `TODO`, `FIXME`, `XXX`,
+/// `HACK`, and `NOTE` anywhere in a document. Each marker gets its own semantic
+/// token type and theme color.
 ///
-/// Installed on `input_state.lsp.semantic_tokens_provider`, exactly like the
-/// other LSP providers (`document_color_provider`, `hover_provider`, …). The
-/// editor fetches it (debounced) on document change, caches the result, and
-/// composes it into the render pipeline on top of the tree-sitter syntax
-/// highlighting. This example scans synchronously and returns a ready task;
-/// a real language server would return tokens from an async request, and a
-/// heavy local parser (syntect, …) would offload to a background task.
+/// Set `state.lsp_mut().semantic_tokens_provider` as you would
+/// `document_color_provider` or `hover_provider`. The editor debounces requests
+/// after document changes, caches the result, and draws the tokens over the
+/// syntax highlighting from the tree-sitter API.
+///
+/// This example scans synchronously and returns a ready task. A language server
+/// would return tokens asynchronously. Run a costly local parser such as
+/// syntect in a background task.
 struct MarkerHighlighter;
 
 impl DocumentRangeSemanticTokensProvider for MarkerHighlighter {
@@ -1177,8 +1180,8 @@ pub struct Example {
     text_view: Entity<TextViewState>,
     inline_math: InlineMathPlugin,
     preview_zoom: f32,
-    /// When `true`, tables wrap cell content to fit the width; when `false`
-    /// (the default), tables keep cells on one line and scroll horizontally.
+    /// Wrap table cells to fit the width. The default (`false`) keeps each cell
+    /// on one line and scrolls horizontally.
     table_wrap: bool,
     /// Whether copying a selection yields the rendered text or its Markdown
     /// source.
@@ -1277,8 +1280,8 @@ impl Example {
         self.current_match = self.current_match.min(self.matches.len().saturating_sub(1));
         let query_changed = self.searched.is_none();
         self.searched = Some(text);
-        // Typing a query scrolls to its first match; content changing
-        // under an unchanged query leaves the view where it is.
+        // Scroll to the first match for a new query. Preserve the scroll
+        // position when only the content changes.
         self.paint_matches(query_changed, cx);
     }
 
@@ -1332,8 +1335,8 @@ impl Example {
         cx.notify();
     }
 
-    /// Build the markdown style: tables scroll horizontally unless `table_wrap`
-    /// is on, in which case the default wrapping layout is used.
+    /// Enable horizontal table scrolling unless `table_wrap` requests the
+    /// default wrapping layout.
     fn text_view_style(&self) -> TextViewStyle {
         if self.table_wrap {
             return TextViewStyle::default();

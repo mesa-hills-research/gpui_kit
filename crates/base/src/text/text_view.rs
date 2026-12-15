@@ -57,12 +57,12 @@ impl TextViewDefaults {
         self
     }
 
-    /// Sets the syntax highlighter used for fenced code blocks, for one that
-    /// keeps the highlights it hands out (see [`CodeBlockHighlights::shared`]).
+    /// Sets a syntax highlighter that retains and shares its ranges for fenced
+    /// code blocks (see [`CodeBlockHighlights::shared`]).
     ///
-    /// A block renders its highlights every frame, and a streamed block is a
-    /// new block for every chunk, so for a long block a highlighter that
-    /// builds a new list of ranges each time copies the whole list per chunk.
+    /// The view renders highlights every frame. Each streamed chunk produces a
+    /// new block, so rebuilding the ranges copies the entire list for every
+    /// chunk of a long block.
     pub fn with_shared_code_block_highlighter<F>(mut self, highlighter: F) -> Self
     where
         F: Fn(&CodeBlock) -> CodeBlockHighlights + Send + Sync + 'static,
@@ -71,14 +71,16 @@ impl TextViewDefaults {
         self
     }
 
-    /// Sets whether text views without an explicit [`TextView::style`] follow
-    /// the text color their container sets, default false.
+    /// Sets whether views without an explicit [`TextView::style`] inherit the
+    /// container's text color. Defaults to `false`.
     ///
-    /// The body text takes that color. On a surface inverted from the page,
-    /// such as a `primary` fill, links, muted text, code, borders and
-    /// selection are derived from it too, and the installed syntax highlighter
-    /// is left out because its colors are made for the page. Enable this only
-    /// when every window sets a text color at its root, as Component's does.
+    /// The body text inherits that color. On an inverted surface like a
+    /// `primary` fill, the view also derives its link, muted text, code, border,
+    /// and selection colors from it. It skips the installed syntax highlighter
+    /// there because its colors assume the page background.
+    ///
+    /// Enable this only when every window sets a root text color, as Component
+    /// does.
     pub fn with_inherit_text_color(mut self, inherit: bool) -> Self {
         self.inherit_text_color = inherit;
         self
@@ -286,9 +288,10 @@ impl TextView {
 
     /// Overrides the source of every document image, including embedded data URLs.
     ///
-    /// Used for both rendering and intrinsic-size measurement. The returned source
-    /// is authoritative: pending or failed loads never fall back to the document URL.
-    /// Without this override, images use Base's default URI and data URL handling.
+    /// The view uses the returned source both to render the image and to
+    /// measure its intrinsic size. Pending and failed loads don't fall back to
+    /// the document URL. Without an override, Base handles URIs and data URLs
+    /// as usual.
     pub fn image_source<F>(mut self, resolver: F) -> Self
     where
         F: Fn(&gpui::SharedUri) -> gpui::ImageSource + Send + Sync + 'static,
@@ -318,61 +321,56 @@ impl TextView {
         self
     }
 
-    /// Places this view at `position` within `document` for the window's
-    /// selection, for a document the application shows as several views,
-    /// such as the messages of a conversation.
+    /// Sets this view's `position` within `document` for window selection. Use
+    /// this when several views show parts of a document, for example the
+    /// messages in a conversation.
     ///
-    /// Views of one document are ordered by position, frame after frame, so
-    /// give them positions that rise in reading order. A view that stops
-    /// being drawn while the selection covers it, scrolled out of a list for
-    /// instance, stays in the selection. An end of the selection in it holds,
-    /// its text is copied with the rest, and it shows as selected again when
-    /// it comes back. Use a `document` no other document in the window uses,
-    /// such as the entity id of the conversation's state.
+    /// Choose a `document` ID unique within the window, like the entity ID of
+    /// the conversation state. Give views increasing positions in reading order
+    /// and keep that order across frames. A selected view that scrolls off
+    /// screen retains its selection endpoints. Its text still copies with the
+    /// rest and appears selected when it returns.
     ///
-    /// Without it, a [`TextViewState::block_range`] view takes its document
-    /// and its first block, and any other view is ordered by where it is
-    /// drawn.
+    /// Without an explicit position, a [`TextViewState::block_range`] view uses
+    /// its document and first block. Other views follow their positions on
+    /// screen.
     pub fn document_position(mut self, document: u64, position: u64) -> Self {
         self.document_position = Some((document, position));
         self
     }
 
-    /// Set the text view to be scrollable, default is false.
+    /// Enables scrolling. Defaults to `false`.
     ///
     /// ## If true for `scrollable`
     ///
-    /// The `scrollable` mode used for large content,
-    /// will show scrollbar, but requires the parent to have a fixed height,
-    /// and use [`gpui::list`] to render the content in a virtualized way.
+    /// For large documents, give the parent a fixed height. The view shows a
+    /// scrollbar and uses [`gpui::list`] to virtualize the content.
     ///
     /// ## If false to fit content
     ///
-    /// The TextView will expand to fit all content, no scrollbar.
-    /// This mode is suitable for small content, such as a few lines of text, a label, etc.
+    /// The view expands to fit the content without a scrollbar. Use this mode
+    /// for a label or a few lines of text.
     pub fn scrollable(mut self, scrollable: bool) -> Self {
         self.scrollable = scrollable;
         self
     }
 
-    /// Clamp the rendered content to at most `n` lines of body text.
+    /// Limits the height to `n` times the base line height.
     ///
-    /// The view's height is capped at `n` × the base line height, and a line
-    /// of glyphs is never cut in half: a line that would straddle the bottom
-    /// of the box is left out whole, across paragraphs, lists, headings, code
-    /// blocks and tables. Nothing is shown with less than a line of itself to
-    /// show, so the border and padding a table row leads with never strands at
-    /// the bottom; whatever has more than that is cut on the box edge and keeps
-    /// the part that fits, rather than disappearing and leaving blank space
-    /// behind.
+    /// If a line of text would cross the bottom edge, the view omits the whole
+    /// line. This applies to paragraphs, lists, headings, code blocks, and
+    /// tables. At least one line of an item must fit, so a table row never
+    /// leaves just its top border and padding at the bottom. If at least one
+    /// line fits but the whole item doesn't, the view clips the item at the
+    /// edge rather than leaving blank space.
     ///
-    /// Check [`TextViewState::is_clamped`] (which answers for the frame that
-    /// was last painted) to decide whether to show an "expand" affordance.
+    /// Check [`TextViewState::is_clamped`] for the last painted frame to decide
+    /// whether to show an expand control.
     ///
-    /// `n` counts lines of body text, so paragraph spacing and taller lines
-    /// mean fewer of them fit inside the capped height. A line taller than the
-    /// whole budget keeps the part that fits rather than emptying the box.
-    /// Ignored when [`Self::scrollable`] is set.
+    /// The limit counts lines of body text. Paragraph spacing and taller lines
+    /// leave room for fewer lines. If a single line is taller than the entire
+    /// limit, the view shows the part that fits rather than leaving the box
+    /// empty. The limit is ignored when [`Self::scrollable`] is set.
     pub fn max_lines(mut self, max_lines: usize) -> Self {
         self.max_lines = Some(max_lines);
         self
@@ -471,14 +469,14 @@ impl TextView {
         self
     }
 
-    /// Scroll a container that does not follow scroll requests to the line
-    /// of [`TextViewState::reveal_range`].
+    /// Registers a handler to scroll a container to the line requested by
+    /// [`TextViewState::reveal_range`].
     ///
-    /// A `gpui::list` scrolls to that line by itself; a `div` with
-    /// `overflow_y_scroll`, for one, does not. After a frame in which the
-    /// line was laid out but not visible, the handler receives its bounds in
-    /// window coordinates, to scroll the container, e.g. through its
-    /// `ScrollHandle`, until the line is visible.
+    /// A `gpui::list` follows these requests automatically. Other containers
+    /// like a `div` with `overflow_y_scroll` need a handler. After a frame that
+    /// laid out the line outside the visible area, the handler receives the
+    /// line's bounds in window coordinates. Use them to scroll the container
+    /// until the line is visible, for example with its `ScrollHandle`.
     pub fn on_reveal<F>(mut self, handler: F) -> Self
     where
         F: Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
@@ -497,8 +495,8 @@ impl TextView {
         self
     }
 
-    /// Set the motion policy; see [`TextViewMotion`]. Without one, the
-    /// state's own policy applies, which plays no motion by default.
+    /// Sets the motion policy (see [`TextViewMotion`]). Otherwise the view uses
+    /// the state's policy. Motion is off by default.
     pub fn motion(mut self, motion: TextViewMotion) -> Self {
         self.motion = Some(motion);
         self
@@ -580,12 +578,11 @@ pub struct TextViewPrepaintState {
     touch_handles: crate::TouchHandleLayout,
 }
 
-/// Absorbs sub-pixel layout jitter: a line ending within a pixel of the box
-/// bottom counts as fitting inside it.
+/// Tolerance for subpixel layout jitter. A line fits if its bottom is within
+/// one pixel of the bottom of the box.
 const CLIP_EPSILON: Pixels = px(1.);
 
-/// The bottom of the last whole line at or above `y`, with the height of a line
-/// where it sits.
+/// Returns the bottom and line height of the last whole line at or above `y`.
 fn last_line_bottom_above(spans: &[LineSpan], y: Pixels) -> Option<(Pixels, Pixels)> {
     let mut last: Option<(Pixels, Pixels)> = None;
     let mut keep = |bottom: Pixels, line_height: Pixels| {
@@ -610,15 +607,13 @@ fn last_line_bottom_above(spans: &[LineSpan], y: Pixels) -> Option<(Pixels, Pixe
     last
 }
 
-/// Where to clip, given the lines a descendant `Inline` reported. `None` leaves
-/// the clip on the box edge.
+/// Returns the clip position for the lines reported by a descendant `Inline`.
+/// `None` keeps the clip at the box edge.
 ///
-/// Two things are never shown: half a line of glyphs, and anything with less
-/// than a line of itself to show. A line straddling `box_bottom` is left out
-/// whole, and so is the strip between it and the line before — the border and
-/// padding a table row leads with reads as a rendering fault rather than as a
-/// row. Whatever has more than a line to show is cut on the edge and keeps the
-/// part that fits, so the box holds no blank space it could have filled.
+/// Exclude a line that crosses `box_bottom` unless that would leave the box
+/// empty. If content overflows and less than a line remains below the last
+/// whole line, hide that strip too. Otherwise a table row might show only its
+/// top border and padding. Keep larger strips to show as much content as fits.
 fn line_safe_clip_bottom(
     spans: &[LineSpan],
     box_bottom: Pixels,
@@ -642,16 +637,12 @@ fn line_safe_clip_bottom(
     }
 
     let Some((last_line_bottom, line_height)) = last_line_bottom_above(spans, clip) else {
-        // Leaving the straddling line out would leave nothing at all — a first
-        // line taller than the whole budget, a heading in a one-line box. It
-        // keeps the part that fits instead, because an empty clamp reads as
-        // broken where a cut one reads as more to come.
+        // Even the first line is too tall, as for a heading in a one-line box.
+        // Show the part that fits rather than an empty box.
         return None;
     };
 
-    // Snap away a scrap. Only content that continues past the box can leave
-    // one: the space under the last line of a document that fits is the box's
-    // own, not a piece of something below.
+    // When the document fits, the space below the last line belongs to the box.
     if content_bottom > box_bottom + CLIP_EPSILON {
         let strip = clip - last_line_bottom;
         if strip > CLIP_EPSILON && strip < line_height {
@@ -706,8 +697,8 @@ impl Element for TextView {
         // whole line, so it only applies to the fit-content mode.
         let max_lines = self.max_lines.filter(|_| !self.scrollable);
 
-        // Resolve the style by reference: this runs every frame, and the
-        // style only reaches the state when it changed.
+        // Resolve the style by reference each frame. Only pass it to the state
+        // when it changes.
         let defaults = cx.try_global::<TextViewDefaults>();
         let theme_style;
         let mut text_view_style = match (
@@ -775,9 +766,9 @@ impl Element for TextView {
 
         let focus_handle = state.read(cx).focus_handle.clone();
         let list_state = state.read(cx).list_state.clone();
-        // Cap the box at `n` body-text lines (the effective text style may be
-        // refined by this view's own style, e.g. `.text_sm()`); hidden
-        // overflow also clips descendant hitboxes to the box during prepaint.
+        // Cap the height at `n` body lines after applying style refinements
+        // like `.text_sm()`. Hidden overflow also clips descendant hitboxes to
+        // the box during prepaint.
         let max_lines_cap = max_lines.map(|max_lines| {
             let mut text_style = window.text_style();
             text_style.refine(&self.style.text);
@@ -1663,10 +1654,10 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
 
-        // `Image` keys the asset system by a hash of its bytes, so rebuilding it
-        // from the same body finds the entry the text view's `img` registered
-        // when it rendered — proof the body was decoded in place instead of
-        // being fetched over HTTP.
+        // `Image` keys assets by a hash of their bytes. Rebuilding from the
+        // same body finds the entry registered when the text view rendered
+        // `img`. That confirms the body was decoded locally rather than fetched
+        // over HTTP.
         let bytes = data_url::DataUrl::process(&format!("data:image/png;base64,{PNG_BASE64}"))
             .unwrap()
             .decode_to_vec()
@@ -2280,11 +2271,9 @@ mod tests {
         );
     }
 
-    /// A clamped view nested the way an application nests one: inside a card,
-    /// inside a region that fills a window of a known height. The height an
-    /// ancestor hands down must not reach the clamped content and hide the
-    /// overflow the clamp measures — with the content stretched to the capped
-    /// box, nothing looks clipped and lines get cut in half.
+    /// A clamped view inside a card in a region that fills a window of known
+    /// height. Stretching the content to the height of an ancestor would hide
+    /// overflow from the clamp and cut lines in half.
     struct ClampedPageRoot {
         text_view: Entity<TextViewState>,
         max_lines: usize,
@@ -2500,11 +2489,9 @@ mod tests {
     /// must use the heading's resolved typography rather than the ambient body
     /// style that remains after the heading's style stack has been popped.
     ///
-    /// This is a real request-layout → measured-layout → prepaint → paint test:
-    /// the deterministic text system makes bold glyphs wider than body glyphs.
-    /// Before the fix, the code heading was allocated using normal body metrics
-    /// but its fragments painted bold, so the wrapped heading text crossed into
-    /// the following paragraph.
+    /// The test runs layout requests, measurement, prepaint, and paint. The
+    /// test font has wider bold glyphs. Measuring a heading in the body font
+    /// but painting it in bold would wrap text into the next paragraph.
     #[test]
     fn inline_code_heading_reserves_painted_wrapped_lines_and_list_baseline() {
         use crate::text::inline::test_fonts::{MONO, WideMonoTextSystem};
@@ -2588,11 +2575,11 @@ mod tests {
                 .map(|bounds| bounds.bottom())
                 .max()
                 .expect("markdown must paint text");
-            // This is intentionally not a fragment-count or selection-only
-            // assertion: `text_bounds` are the shaped Inline layouts produced
-            // during paint. No painted wrapped line may reach the following
-            // paragraph's origin, and the TextView allocation must contain the
-            // complete painted document.
+            // Check `text_bounds` from the shaped `Inline` layouts at paint
+            // time. Wrapped lines must end before the next paragraph's origin,
+            // and the TextView allocation must contain the entire painted
+            // document. Fragment counts and selection alone can't establish
+            // either condition.
             assert!(
                 text_bounds[..text_bounds.len() - 1]
                     .iter()
@@ -2681,9 +2668,9 @@ mod tests {
         );
     }
 
-    /// Markdown painted with a background behind every run of text, its code
-    /// blocks on a background of their own and its checkboxes in a color of
-    /// their own, so a test can see where each run and block starts and ends.
+    /// Markdown with distinct backgrounds for text runs and code blocks and a
+    /// separate color for checkboxes. Tests can locate the edges of each run
+    /// and block by color.
     struct PaintedListRoot {
         text_view: Entity<TextViewState>,
     }
@@ -3024,11 +3011,11 @@ mod tests {
         );
     }
 
-    /// A marker column is as wide as its widest marker lays out, rounded up
-    /// to a whole pixel and then a whole device pixel, so no marker starts
-    /// left of its list, and a nested list's markers start at its item's
-    /// text. At a rem of 15px the test font's glyphs are 7.5px wide, so "100. "
-    /// and "A. " are 37.5px and 22.5px, here at 1.25 device pixels to a pixel.
+    /// Checks that markers stay inside their list and nested markers start at
+    /// the parent item's text. Round the widest marker up to a whole pixel and
+    /// then to a whole device pixel. At 15px per rem, glyphs are 7.5px wide.
+    /// "100. " measures 37.5px and "A. " measures 22.5px at 1.25 device pixels
+    /// per logical pixel.
     #[test]
     fn markers_stay_inside_their_list_at_fractional_widths() {
         let lines = painted_list_at("98. a\n99. b\n100. c\n", 15., Some(1.25)).lines;
@@ -3110,10 +3097,10 @@ mod tests {
         );
     }
 
-    /// A line with inline code takes `InlineFlow` and a plain line takes the
-    /// ordinary text path; both must be the same height, or a list with one
-    /// code item is unevenly spaced (#3162). The fractional scale factor and
-    /// zooms give line heights that are not whole logical pixels.
+    /// Checks that a line of inline code (`InlineFlow`) and a line of ordinary
+    /// text have equal heights. Otherwise a list with one code item has uneven
+    /// spacing (#3162). Fractional scaling and zoom give line heights that
+    /// aren't whole logical pixels.
     #[test]
     fn inline_code_line_is_as_tall_as_a_plain_line() {
         use crate::text::inline::test_fonts::{MONO, WideMonoTextSystem};
@@ -3215,9 +3202,9 @@ mod tests {
         }
     }
 
-    /// The code-bearing list item takes `InlineFlow`; the plain item takes the
-    /// ordinary text path. Their first body glyphs must begin at the same row
-    /// position relative to their own TextView origins.
+    /// Checks that the first body glyph of a list item starts at the same row
+    /// relative to its `TextView` origin whether it uses `InlineFlow` for
+    /// inline code or the ordinary text path.
     #[test]
     fn inline_code_list_body_paint_origin_matches_plain_list_item() {
         use crate::text::inline::test_fonts::{MONO, WideMonoTextSystem};
@@ -3620,9 +3607,9 @@ mod tests {
         );
     }
 
-    /// A tall selectable TextView clipped by a short `overflow_hidden` viewport,
-    /// with a large blank footer below so a drag can extend the selection band
-    /// past the bottom of the clip while still proxy-anchoring to the view.
+    /// A tall selectable TextView in a short `overflow_hidden` viewport. A
+    /// large blank footer lets a drag extend past the clip while the view still
+    /// acts as the proxy anchor.
     struct ClippedTallTextViewTestRoot {
         text_view: Entity<TextViewState>,
     }
@@ -3962,11 +3949,10 @@ mod tests {
         assert_eq!(selected_text.trim(), "quick select value");
     }
 
-    // Regression: markdown `TextView` items inside an outer `gpui::list` with
-    // `measure_all` must keep a stable total content height while scrolling.
-    // Before synchronous full-replace parsing, off-screen markdown views were
-    // first measured with empty content and the scrollbar thumb jittered as the
-    // total height grew during scrolling.
+    // Markdown `TextView` items in a `gpui::list` with `measure_all` must keep
+    // a stable total height during scrolling. Parsing full replacements
+    // synchronously avoids measuring empty content off screen and making the
+    // scrollbar thumb jump as items appear.
     #[gpui::test]
     fn outer_list_content_total_stable_while_scrolling(cx: &mut TestAppContext) {
         use gpui::{ListAlignment, ListState, list};

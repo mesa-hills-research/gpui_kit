@@ -343,15 +343,11 @@ mod tests {
     #[test]
     fn test_prev_next_with_empty_sections() {
         let mut row_cache = RowsCache::default();
-        // section 0: 2 items
-        // section 1: 0 items (empty, should be skipped)
-        // section 2: 3 items
-        // section 3: 0 items (empty, should be skipped)
-        // section 4: 1 item
+        // Sections 1 and 3 are empty. Navigation should skip both.
         row_cache.sections = Rc::new(vec![2, 0, 3, 0, 1]);
         row_cache.entities = Rc::new(build_entities(&[2, 0, 3, 0, 1]));
 
-        // Test next: should skip empty sections
+        // Move forward through the nonempty sections.
         assert_eq!(
             row_cache.next(Some(IndexPath::new(0).section(0))),
             IndexPath::new(1).section(0)
@@ -373,7 +369,7 @@ mod tests {
             IndexPath::new(0).section(0) // Wrap around to first item
         );
 
-        // Test prev: should skip empty sections
+        // Move backward through the nonempty sections.
         assert_eq!(
             row_cache.prev(Some(IndexPath::new(0).section(0))),
             IndexPath::new(0).section(4) // Wrap around to last item, skip empty sections

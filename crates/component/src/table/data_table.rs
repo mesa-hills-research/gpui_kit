@@ -54,23 +54,22 @@ impl Default for TableOptions {
 ///
 /// # Features
 ///
-/// - **Multiple Selection Modes**: Support for row, column, and cell selection
-/// - **Cell Selection**: Click to select individual cells, with keyboard navigation
-/// - **Virtual Scrolling**: Efficient rendering of large datasets
-/// - **Resizable Columns**: Drag column borders to resize
-/// - **Movable Columns**: Drag column headers to reorder
-/// - **Fixed Columns**: Pin columns to the left side
-/// - **Sortable Columns**: Click column headers to sort
-/// - **Context Menus**: Right-click support for rows and cells
+/// - Use virtual scrolling to render large datasets efficiently.
+/// - Drag a column border to resize the column.
+/// - Drag a column header to move the column.
+/// - Pin columns to the left.
+/// - Click a column header to sort.
+/// - Right-click a row or cell to open a context menu.
 ///
 /// # Cell Selection Mode
 ///
-/// When cell selection is enabled via [`TableState::cell_selectable()`]:
-/// - Click on cells to select them
-/// - A row header column appears on the left for selecting entire rows
-///   (use [`TableState::row_header()`] to hide it)
-/// - Keyboard navigation (arrow keys, Tab, Home, End, PageUp, PageDown) works at cell level
-/// - Right-click and double-click events are supported
+/// When you enable cell selection with [`TableState::cell_selectable()`]:
+/// - Click a cell to select it.
+/// - Select entire rows from the header column on the left. Use
+///   [`TableState::row_header()`] to hide it.
+/// - Move between cells with the arrow keys or Tab. Home, End, Page Up, and Page Down also work at
+///   the cell level.
+/// - Cells support right-click and double-click events.
 ///
 /// See [`TableState`] for more details on cell selection.
 ///

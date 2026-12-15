@@ -1,30 +1,31 @@
 //! Spell checking for ordinary text.
 //!
-//! A [`TextareaState`] asks an application's [`SpellChecker`] which words are
-//! misspelled and underlines them. The checker owns the dictionary, what
-//! counts as a word and how suggestions are ranked. The textarea owns when to
-//! check, the underlines, and the fixes the context menu offers.
+//! A [`TextareaState`] asks the application's [`SpellChecker`] to identify
+//! misspelled words. The checker defines word boundaries, maintains the
+//! dictionary, and ranks suggestions. The textarea schedules checks, underlines
+//! misspellings, and offers corrections in the context menu.
 //!
 //! # When the text is checked
 //!
-//! All of the text is checked once the textarea first renders with a checker.
-//! After that, an edit marks its lines, and once typing pauses for
-//! [`SpellChecker::debounce`] only those lines are checked again. The
-//! underlines are marks, so between checks they move with the text.
+//! The first render with a checker checks the entire document. Subsequent edits
+//! mark the affected lines. Once typing pauses for [`SpellChecker::debounce`],
+//! only those lines are checked again. Underlines move with the text between
+//! checks because they're marks.
 //!
-//! The word being typed is never marked: a misspelling at the caret right
-//! after typing or deleting, as with Backspace, is held back, and typing or
-//! deleting in a marked word takes its underline away. A word is checked at
-//! once when it is finished, when the user types a space, punctuation or a
-//! line break after it or moves the caret away, so its underline appears or
-//! goes without waiting for typing to pause.
+//! The textarea leaves the current word unmarked while you type. Typing or
+//! deleting (for example, with Backspace) removes any existing underline from
+//! that word and suppresses new ones at the caret.
+//!
+//! Typing a space, punctuation, or a line break after a word finishes it. Moving
+//! the caret away also finishes the word. The textarea checks it immediately
+//! and updates the underline without waiting for a pause.
 //!
 //! # Fixes
 //!
-//! The context menu of a misspelled word lists the checker's suggestions,
-//! **Add to Dictionary** and **Ignore**. Each is an action carrying what it
-//! does ([`ReplaceMisspelling`], [`AddToDictionary`], [`IgnoreMisspelling`]),
-//! dispatched to the textarea, which applies it and reports a [`SpellEvent`].
+//! The context menu for a misspelled word lists the checker's suggestions,
+//! **Add to Dictionary**, and **Ignore**. Choosing one dispatches
+//! [`ReplaceMisspelling`], [`AddToDictionary`], or [`IgnoreMisspelling`] to the
+//! textarea. The textarea applies the action and reports a [`SpellEvent`].
 
 use std::{
     collections::HashSet,
@@ -80,21 +81,23 @@ pub struct IgnoreMisspelling {
 
 /// Checks the spelling of a [`TextareaState`]'s text.
 ///
-/// Every method is called on the main thread while the textarea is being
-/// updated, so a checker must not read or update the textarea's entity: what
-/// it needs arrives as arguments.
+/// All methods run on the main thread during a textarea update. Use the
+/// arguments provided. The checker must not read or update the textarea's
+/// entity.
 pub trait SpellChecker {
     /// Finds the misspelled words in the request's ranges.
     ///
-    /// The ranges are whole lines: all of them the first time, then the lines
-    /// edited since the last check. A task that is ready when returned is
-    /// applied at once. A pending one is applied when it finishes, with its
-    /// ranges moved along with any edits made meanwhile. An error is logged
-    /// and leaves the underlines as they were.
+    /// Each range covers whole lines. The first check covers all lines and
+    /// later checks cover only those edited since the last check.
+    ///
+    /// The textarea applies a ready task's result immediately. If a task is
+    /// pending, the textarea waits for it to finish and adjusts the ranges for
+    /// any intervening edits. On error it logs the error and leaves the
+    /// underlines unchanged.
     fn check(&self, request: &SpellCheckRequest, cx: &mut App) -> Task<Result<SpellCheck>>;
 
-    /// Replacements for `word`, best first. The context menu lists the first
-    /// five.
+    /// Returns replacements for `word` in order of preference. The context menu
+    /// lists the first five.
     fn suggestions(&self, word: &str, cx: &mut App) -> Vec<SharedString>;
 
     /// Accept `word` from now on, for example by adding it to the user's
@@ -135,8 +138,8 @@ impl SpellCheckRequest {
         &self.text
     }
 
-    /// The byte ranges to check: runs of whole lines, in order and apart from
-    /// each other.
+    /// Returns the ordered, disjoint byte ranges to check. Each spans whole
+    /// lines.
     pub fn ranges(&self) -> &[Range<usize>] {
         &self.ranges
     }
@@ -278,15 +281,15 @@ pub fn refresh_spelling(cx: &mut App) {
     cx.default_global::<SpellingRevision>().0 += 1;
 }
 
-/// A textarea's spell checking: the checker, the lines waiting for a check
-/// and the check in flight.
+/// The textarea's spell checker, the lines waiting for a check, and the check
+/// in progress.
 pub(crate) struct Spelling {
     checker: Option<Rc<dyn SpellChecker>>,
     enabled: bool,
     /// The marks collection the underlines live in, created on first use.
     layer: Option<DecorationCollectionId>,
-    /// Whether all of the text waits for a check: nothing was checked yet, or
-    /// the dictionary changed.
+    /// Whether the entire text needs checking, either for the first time or
+    /// after a dictionary change.
     full: bool,
     /// Byte ranges edited since they were last checked, in the current text.
     dirty: Vec<Range<usize>>,
@@ -305,7 +308,7 @@ pub(crate) struct Spelling {
     held: Option<Range<usize>>,
     /// Where the last edit ended, while the caret has not moved from there.
     typed_to: Option<usize>,
-    /// Whether the user typed the last edit, rather than pasting, undoing
+    /// Whether the user typed the last edit, rather than pasting, undoing,
     /// or the program changing the text, while the caret has not moved.
     typing: bool,
     observing: Option<Subscription>,
@@ -364,8 +367,8 @@ impl Spelling {
 /// How far [`TextareaState::word_around`] looks on each side, in characters.
 const WORD_AROUND_CHARS: usize = 128;
 
-/// Whether `c` belongs to a word, for telling when one is finished: a
-/// letter, a digit, an apostrophe, a hyphen or an underscore.
+/// For detecting the end of a word, `c` belongs to the word if it's a letter, a
+/// digit, an apostrophe, a hyphen, or an underscore.
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}' | '-' | '_')
 }
@@ -399,8 +402,7 @@ fn marked_text(text: &Rope, range: &Range<usize>) -> Option<String> {
     (range.end <= text.len()).then(|| text.slice(range.clone()).to_string())
 }
 
-/// Whether an edit of `edit` touches `range`: overlaps it or reaches either
-/// edge.
+/// Whether `edit` overlaps `range` or touches either edge.
 fn touches(edit: &Range<usize>, range: &Range<usize>) -> bool {
     edit.start <= range.end && range.start <= edit.end
 }
@@ -438,8 +440,7 @@ impl TextareaState {
         cx.notify();
     }
 
-    /// Whether spelling is checked: a checker is installed and checking is
-    /// on.
+    /// Returns whether a checker is installed and spell checking is enabled.
     pub fn is_spell_checking(&self) -> bool {
         self.extras.spelling.active_checker().is_some()
     }
@@ -524,8 +525,8 @@ impl TextareaState {
             edits.push((range.clone(), new_len));
         }
         spelling.typed_to = Some(range.start + new_len);
-        // Deleting at the caret, such as with Backspace, edits the word
-        // there as typing does: it isn't underlined until it is finished.
+        // Like typing, deleting at the caret with a key such as Backspace
+        // suppresses the underline until the word is complete.
         let deleted = new_len == 0 && !range.is_empty();
         spelling.typing = deleted;
         self.schedule_spell_check(checker.debounce(), cx);
@@ -535,9 +536,9 @@ impl TextareaState {
         }
     }
 
-    /// After the user typed `text`, which ends at the caret: a word that
-    /// `text` finished is checked at once, and the word still being typed
-    /// loses its underline. See [`crate::input::InputModeKind::on_text_typed`].
+    /// The typed `text` ends at the caret. Check any word it completed
+    /// immediately and remove the underline from the word still being typed.
+    /// See [`crate::input::InputModeKind::on_text_typed`].
     pub(crate) fn spelling_after_typing(&mut self, text: &str, cx: &mut Context<Self>) {
         if self.extras.spelling.active_checker().is_none() || text.is_empty() {
             return;
@@ -557,9 +558,9 @@ impl TextareaState {
         }
     }
 
-    /// The run of word characters around `offset`, up to
-    /// [`WORD_AROUND_CHARS`] on each side: longer than any word a checker
-    /// marks, and short of a pasted run of letters.
+    /// Word characters around `offset`, up to [`WORD_AROUND_CHARS`] on either
+    /// side. This covers any word a checker marks without scanning an
+    /// arbitrarily long run of pasted letters.
     fn word_around(&self, offset: usize) -> Range<usize> {
         let before: usize = self
             .text
@@ -633,7 +634,7 @@ impl TextareaState {
         if spelling.typed_to == caret {
             return;
         }
-        // The caret left what was typed: the word there is finished.
+        // Moving the caret away finishes the typed word.
         let left_a_word = spelling.typed_to.is_some() && spelling.typing;
         spelling.typed_to = None;
         spelling.typing = false;
@@ -753,8 +754,8 @@ impl TextareaState {
         }
     }
 
-    /// Whether `word` can be marked: a nonempty range on character
-    /// boundaries, and a word the user did not ignore.
+    /// A word can be marked if its range is nonempty, both ends are character
+    /// boundaries, and the user hasn't ignored it.
     fn is_markable(&self, word: &Range<usize>) -> bool {
         word.start < word.end
             && word.end <= self.text.len()
@@ -1235,10 +1236,9 @@ mod tests {
         assert_eq!(test.marked(), ["teh", "cta"]);
     }
 
-    /// Pausing in the middle of a word marks nothing at the caret, and the
-    /// rest of the word typed after the pause doesn't mark its start. A
-    /// space after the word checks it at once: a correct word stays
-    /// unmarked, a misspelled one is marked without waiting for a pause.
+    /// A pause midword leaves the word at the caret unmarked. Continuing to
+    /// type must leave the first part unmarked too. A space triggers an
+    /// immediate check. Only misspelled words get a mark.
     #[gpui::test]
     fn a_word_is_checked_once_it_is_finished(cx: &mut TestAppContext) {
         let mut words = WORDS.to_vec();
@@ -1296,9 +1296,8 @@ mod tests {
         assert_eq!(checker.requests.borrow().len(), checks + 1);
     }
 
-    /// Backspace edits the word at the caret as typing does: after a pause it
-    /// is still held back, leaving it checks it at once, and Backspace in an
-    /// underlined word takes the underline away.
+    /// Backspace removes an existing underline. As with typing, a pause after
+    /// Backspace leaves the word unchecked. Moving away checks it immediately.
     #[gpui::test]
     fn a_word_edited_with_backspace_is_held_until_the_caret_leaves(cx: &mut TestAppContext) {
         let mut words = WORDS.to_vec();

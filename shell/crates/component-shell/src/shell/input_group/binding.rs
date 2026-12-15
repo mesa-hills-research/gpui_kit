@@ -173,8 +173,8 @@ impl Binding {
                 .as_ref()
                 .filter(|value| state.read(cx).value().as_ref() != value.as_str())
             {
-                // set_value is silent. Reassert only a different controlled
-                // value so ordinary renders preserve selection and undo history.
+                // `set_value` emits no event. Skip it when the value hasn't changed
+                // to preserve the selection and undo history across renders.
                 state.update(cx, |state, cx| state.set_value(value.clone(), window, cx));
             }
             if let Some(placeholder) = placeholder.as_ref().filter(|value| {

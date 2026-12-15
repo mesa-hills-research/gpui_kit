@@ -1,17 +1,10 @@
-//! The window's own measurements and controls.
+//! The `window` global exposes GPUI window dimensions, type metrics, and
+//! platform state. Scripts can read them during `render` to size a view from
+//! the viewport.
 //!
-//! `Window` in GPUI answers three things a script has had no way to ask: how
-//! big it is, what the type metrics under it are, and what state the platform
-//! window is in. Every one of them is a method on `Window`, so every one of
-//! them is a member of the `window` global — the same mapping the overlays
-//! already follow.
-//!
-//! The split between the two halves here is the same one `render` enforces
-//! everywhere else. Reading a measurement during a render pass is not only
-//! legal but the point: a view that sizes itself from the viewport has to ask
-//! while it is drawing. Changing the window — the rem size, the focus, the
-//! platform state — is a mutation, and a mutation from inside `render` is a
-//! frame arguing with itself, so those take the same guard the overlays do.
+//! Changing the rem size, focus, or platform state mutates the window. Apply
+//! the same phase checks as for overlays to prevent changes during render or
+//! layout.
 
 use gpui::{Window, WindowAppearance};
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
@@ -52,11 +45,8 @@ pub(super) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
             })
         }),
     )?;
-    // Three host functions rather than one answering three flags. An earlier
-    // shape returned them together on the theory that they are read together;
-    // the prelude then spelled each reader as its own method, so every one of
-    // them paid for all three and for the object carrying them. `Window` has
-    // three methods, the script has three methods, and now so does this.
+    // Read each flag separately so a single query doesn't fetch all three and
+    // allocate an object.
     globals.set(
         "__window_is_active",
         Func::from(|ctx: Ctx<'_>| -> JsResult<bool> {
@@ -76,9 +66,7 @@ pub(super) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
         }),
     )?;
 
-    // The mutations. Refused from `render` for the reason `cx.notify()` is:
-    // a frame that changes the window it is drawing into is a frame arguing
-    // with itself.
+    // Like `cx.notify()`, window changes require an event or task.
     globals.set(
         "__window_set_rem_size",
         Func::from(|ctx: Ctx<'_>, size: f32| -> JsResult<()> {
@@ -161,17 +149,12 @@ pub(super) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     Ok(())
 }
 
-/// Installs key bindings, from a list of `{ keystroke, action, context? }`.
+/// Installs a list of `{ keystroke, action, context? }` bindings. Validate the
+/// entire list before changing the keymap so a typo cannot leave part of it
+/// installed.
 ///
-/// Whole-list rather than one at a time, and validated before any of it is
-/// installed: a keymap half applied because the fourth entry had a typo is a
-/// worse state than one not applied at all, and the script has no way to see
-/// which half made it.
-///
-/// The bindings are the application's, not the element's — `App::bind_keys` is
-/// what this mirrors — so a chord bound here is live in every window. Which
-/// element it reaches is the `context` predicate's job, matched against the
-/// `key_context(...)` an element declares.
+/// `App::bind_keys` applies to all windows. The optional `context` predicate
+/// matches the `key_context(...)` declared by an element.
 fn bind_keys(ctx: Ctx<'_>, bindings: Vec<Object<'_>>) -> JsResult<u32> {
     let phase = scope::current_phase();
     if !phase.is_some_and(ScopePhase::allows_notify) {
@@ -206,9 +189,9 @@ fn bind_keys(ctx: Ctx<'_>, bindings: Vec<Object<'_>>) -> JsResult<u32> {
             ));
         }
         let context: Option<String> = binding.get("context").ok();
-        // `KeyBinding::new` panics on a bad keystroke or a bad predicate, and a
-        // script typo must not take the process down, so both are parsed here
-        // where the failure is a thrown error naming the entry.
+        // Parse the keystrokes and predicate before calling `KeyBinding::new`.
+        // It panics on malformed input, but the script needs an error naming
+        // the binding.
         for source in keystroke.split_whitespace() {
             gpui::Keystroke::parse(source).map_err(|error| {
                 Exception::throw_type(
@@ -250,11 +233,9 @@ fn bind_keys(ctx: Ctx<'_>, bindings: Vec<Object<'_>>) -> JsResult<u32> {
     Ok(installed)
 }
 
-/// The three measurements that answer an object.
-///
-/// Free functions rather than closures because each has to name one `'js` for
-/// both the `Ctx` it takes and the `Object` it answers, and a closure cannot
-/// unify the two.
+/// Returns the viewport dimensions. Use named functions for measurements that
+/// return objects so the input `Ctx` and returned `Object` share a lifetime. A
+/// closure would infer two independent lifetimes.
 fn viewport_size<'js>(ctx: Ctx<'js>) -> JsResult<Object<'js>> {
     let size = read(&ctx, "window.viewport_size()", |window| {
         window.viewport_size()
@@ -285,16 +266,9 @@ fn mouse_position<'js>(ctx: Ctx<'js>) -> JsResult<Object<'js>> {
     Ok(object)
 }
 
-/// The four platform appearances, as the two a script can act on.
-///
-/// The vibrancy variants differ in how the platform paints *behind* the
-/// window, which a script cannot influence and does not need to branch on —
-/// what it needs to know is whether it is drawing on light or on dark.
-///
-/// A free function so it can be tested against all four. The test window
-/// reports `Light` and offers no way to change it from outside GPUI, so
-/// exercising this through a rendered window would only ever prove one arm —
-/// the same hole that let a platform-dependent keystroke spelling ship here.
+/// Maps four platform appearances to `light` and `dark`. Vibrancy affects how
+/// the platform paints behind the window. Test this mapping directly because
+/// the test window always reports `Light`.
 fn appearance_name(appearance: WindowAppearance) -> &'static str {
     match appearance {
         WindowAppearance::Dark | WindowAppearance::VibrantDark => "dark",

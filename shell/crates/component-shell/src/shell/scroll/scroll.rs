@@ -45,10 +45,8 @@ fn resolve_ops<'a>(
 
 fn axis_method() -> MethodDescriptor {
     MethodDescriptor::new(
-        // Not `axis`: the runtime's element prototype checks that name against
-        // `horizontal | vertical` before the call can reach a registered
-        // component, so `both` — which this surface does support — would be
-        // refused there and never arrive.
+        // The element prototype restricts `axis` to `horizontal` or `vertical`.
+        // Use `scroll_axis` so `both` reaches the component too.
         "scroll_axis",
         vec![ArgumentDescriptor::new(
             "axis",

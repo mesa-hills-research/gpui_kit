@@ -170,7 +170,7 @@ impl<T: SpeechRecognizer + ?Sized> SpeechRecognizer for Rc<T> {
     }
 }
 
-/// One running recognition, opened by [`SpeechRecognizer::start`].
+/// A recognition session started by [`SpeechRecognizer::start`].
 ///
 /// Dropping it cancels the session.
 pub trait RecognitionSession: 'static {
@@ -184,9 +184,9 @@ pub trait RecognitionSession: 'static {
 
 /// Where a [`SpeechRecognizer`] reports its session's progress.
 ///
-/// The sink is cheap to clone and may outlive its session. Once the session is
-/// stopped, cancelled or replaced, its calls are ignored. Calls are applied
-/// after the current update, so they never re-enter the [`SpeechState`].
+/// The sink is cheap to clone and can outlive its session. It ignores calls
+/// after the session stops or is cancelled or replaced. Calls take effect after
+/// the current update to avoid re-entering [`SpeechState`].
 #[derive(Clone)]
 pub struct SpeechSink {
     pub(super) state: WeakEntity<SpeechState>,
@@ -207,8 +207,8 @@ impl SpeechSink {
 
     /// Commit a recognized phrase and clear the hypothesis.
     ///
-    /// Phrases are joined verbatim, so include any separator the language
-    /// needs, such as a leading space between English sentences.
+    /// Phrases are joined verbatim. Include any separator the language needs
+    /// (for example, a leading space between English sentences).
     pub fn phrase(&self, text: impl Into<SharedString>, cx: &mut App) {
         let text = text.into();
         self.apply(cx, move |state, cx| state.on_phrase(text, cx));
@@ -235,7 +235,7 @@ impl SpeechSink {
     }
 }
 
-/// A source of audio for a [`SpeechState`], such as the microphone.
+/// An audio source for [`SpeechState`]. One example is the microphone.
 ///
 /// Enable the `speech` feature for the built-in `Microphone`,
 /// or implement this trait to feed audio from elsewhere, e.g. a file in tests.
@@ -264,8 +264,8 @@ impl<T: AudioInput + ?Sized> AudioInput for Rc<T> {
 
 /// Where an [`AudioInput`] delivers captured audio.
 ///
-/// Like [`SpeechSink`], it is cheap to clone, ignored once its session ends and
-/// applied after the current update.
+/// Like [`SpeechSink`], this sink is cheap to clone. It applies changes after
+/// the current update and ignores them once the session ends.
 #[derive(Clone)]
 pub struct AudioSink {
     pub(super) state: WeakEntity<SpeechState>,
@@ -281,7 +281,7 @@ impl AudioSink {
         self.apply(cx, move |state, cx| state.on_audio(&samples, cx));
     }
 
-    /// Capture failed, and the session ends with this error.
+    /// Reports a capture failure and ends the session with this error.
     pub fn error(&self, error: SpeechError, cx: &mut App) {
         self.apply(cx, move |state, cx| state.on_error(error, cx));
     }

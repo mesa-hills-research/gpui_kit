@@ -1,14 +1,14 @@
-//! Reads `PrivateUsage` through `GetProcessMemoryInfo`: this process' private
-//! commit, which is what Task Manager's Commit size column shows.
+//! Reads `PrivateUsage` through `GetProcessMemoryInfo`. Task Manager shows this
+//! process's private commit in the Commit size column.
 //!
-//! It counts the pages the process itself asked the memory manager for, and not
-//! the image pages its working set holds in common with every other process
-//! mapping the same DLL — which on a windowed application is the whole graphics
-//! stack. Private commit rather than the private *working set*, which is closer
-//! to what the other platforms report but is only reachable per page through
-//! `QueryWorkingSetEx`, a walk of the whole address space; the difference is
-//! the process' own memory that has been paged out, which is memory it is still
-//! responsible for.
+//! Private commit counts the pages this process requested from the memory
+//! manager. It excludes image pages shared with other processes that map the
+//! same DLLs, including the graphics stack in a windowed application.
+//!
+//! The private *working set* is closer to what the other platforms report. But
+//! querying it page by page with `QueryWorkingSetEx` would require walking the
+//! whole address space. Private commit also counts memory that has been paged
+//! out but still belongs to the process.
 
 use std::mem::size_of;
 
@@ -23,8 +23,8 @@ pub(super) struct Probe {
 
 impl Probe {
     pub(super) fn new() -> Option<Self> {
-        // Doubles as the support check: without `PROCESS_QUERY_INFORMATION` the
-        // call fails, and the HUD stays on the resident set rather than at zero.
+        // Check access now. Without `PROCESS_QUERY_INFORMATION` the call fails
+        // and the HUD uses the resident set instead of showing zero.
         read()?;
         Some(Self { _private: () })
     }

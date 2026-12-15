@@ -1,5 +1,5 @@
-//! Operators, the regions they act on, and what each leaves behind: the
-//! registers it fills and where the caret goes.
+//! Operators determine which regions to edit, which registers to fill and
+//! where to leave the caret.
 
 use std::ops::Range;
 
@@ -65,8 +65,8 @@ pub(super) enum Region {
     Chars(Range<usize>),
     /// Whole rows.
     Lines(Range<usize>),
-    /// The same columns of several rows: `left` up to `right`, or to each
-    /// line's end.
+    /// The same columns across several rows, from `left` up to `right` or to
+    /// each line's end.
     Block {
         rows: Range<usize>,
         left: usize,
@@ -75,10 +75,10 @@ pub(super) enum Region {
 }
 
 impl Region {
-    /// The region a motion from `from` to `target` covers, with Vim's rules
-    /// for exclusive motions that end at the start of a line: the end moves
-    /// back to the end of the line before, and when the motion started in
-    /// its line's indentation, it takes whole lines.
+    /// Region covered by the motion from `from` to `target`. If an exclusive
+    /// motion ends at the start of a line, Vim moves the endpoint back to the
+    /// previous line's end. If the motion also began in the indentation, it
+    /// covers whole lines.
     pub(super) fn for_motion(text: &Rope, from: usize, target: &Target) -> Self {
         let (start, end) = (from.min(target.offset), from.max(target.offset));
         match target.kind {
@@ -166,8 +166,8 @@ impl Region {
     }
 }
 
-/// The range deleting whole `rows` removes: their text and a line break,
-/// the one before them on the last line.
+/// Deleting whole `rows` removes the text and the following line break. For a
+/// range reaching the last line, take the preceding break instead.
 pub(super) fn delete_rows_range(text: &Rope, rows: &Range<usize>) -> Range<usize> {
     let last_row = text::last_row(text);
     if rows.end <= last_row {
@@ -380,8 +380,8 @@ pub(super) fn shift_edits(
                 }
                 return Some((start..start, unit.repeat(times)));
             }
-            // Remove up to `times` steps of leading blanks: a tab, or as
-            // many spaces as a step is wide.
+            // Remove up to `times` steps of indentation. Each step removes one
+            // tab or a step's width in spaces.
             let indent = text::indentation(text, row);
             let mut removed = 0;
             let mut steps = 0;

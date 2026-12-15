@@ -7,12 +7,11 @@ const VOCABULARY_FILE: &str = "vocabulary.json";
 /// The default name of the user's word list in the data folder.
 const USER_DICTIONARY_FILE: &str = "user-dictionary.txt";
 
-/// Where the writing aids keep their files, and which words the dictionary
-/// accepts.
+/// File locations and word lists for the writing aids.
 ///
-/// Without a data folder nothing is read or saved: the vocabulary starts
-/// empty and lasts the session, and **Add to Dictionary** lasts the session
-/// too.
+/// Without a data folder, the writing aids neither read nor save user data. The
+/// vocabulary starts empty. Learned words and additions made with **Add to
+/// Dictionary** last only for the session.
 ///
 /// ```
 /// use gpui_kit_writing::{WordList, WritingOptions};
@@ -47,51 +46,52 @@ impl Default for WritingOptions {
 }
 
 impl WritingOptions {
-    /// No data folder, `vocabulary.json` and `user-dictionary.txt` as the
-    /// file names, the bundled English word list and a 16 MiB vocabulary.
+    /// Returns the defaults. The vocabulary limit is 16 MiB and the file names
+    /// are `vocabulary.json` and `user-dictionary.txt`. The bundled English
+    /// list is used when the `english` feature is enabled. No data folder is
+    /// set.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The folder the vocabulary and the user's word list live in, such as
-    /// the application's configuration folder. It is created at the first
-    /// save.
+    /// Sets the folder for the vocabulary and the user's word list. You can use
+    /// the application's configuration folder. The first save creates the
+    /// folder if needed.
     pub fn with_data_dir(mut self, data_dir: impl Into<PathBuf>) -> Self {
         self.data_dir = Some(data_dir.into());
         self
     }
 
-    /// The name of the file in the data folder that holds what the word
-    /// suggestions learned. Default: `vocabulary.json`. A lock file with the
-    /// same stem and the extension `lock` sits beside it.
+    /// Sets the file name for the vocabulary learned by word suggestions. It
+    /// defaults to `vocabulary.json` in the data folder. The lock file has the
+    /// same stem and a `lock` extension in the same folder.
     pub fn with_vocabulary_file(mut self, vocabulary_file: impl Into<String>) -> Self {
         self.vocabulary_file = vocabulary_file.into();
         self
     }
 
-    /// The name of the file in the data folder that **Add to Dictionary**
-    /// appends to, one word per line. It is read with the word lists.
-    /// Default: `user-dictionary.txt`.
+    /// Sets the name of the user dictionary file in the data folder. It
+    /// defaults to `user-dictionary.txt`. **Add to Dictionary** appends one
+    /// word per line. The dictionary reads this file along with the word lists.
     pub fn with_user_dictionary_file(mut self, user_dictionary_file: impl Into<String>) -> Self {
         self.user_dictionary_file = user_dictionary_file.into();
         self
     }
 
-    /// The word lists the dictionary accepts, in place of the default
-    /// [`WordList::English`].
+    /// Replaces the default [`WordList::English`] with the given word lists.
     pub fn with_word_lists(mut self, word_lists: impl IntoIterator<Item = WordList>) -> Self {
         self.word_lists = word_lists.into_iter().collect();
         self
     }
 
-    /// The most bytes the vocabulary file may take. A save that would make
-    /// it larger drops the rarest entries until it takes seven eighths of
-    /// this. Default: 16 MiB.
+    /// Limits the size of the vocabulary file in bytes. The default is 16 MiB.
+    /// If a save would exceed the limit, it drops the rarest entries until the
+    /// file fits in seven eighths of the limit.
     ///
-    /// The vocabulary in memory takes about six and a half times its file:
-    /// about 100 MB at the default cap. A save in the background briefly
-    /// needs that much again, to read the file another process may have
-    /// added to. A smaller cap keeps less of what the user types.
+    /// The vocabulary uses about 6.5 times its file size in memory (about 100
+    /// MB at the default limit). A background save briefly needs that much
+    /// again to read any additions from other processes. A smaller limit
+    /// retains less of what the user types.
     pub fn with_vocabulary_cap(mut self, bytes: u64) -> Self {
         self.vocabulary_cap = bytes;
         self
@@ -117,19 +117,19 @@ impl WritingOptions {
         self.vocabulary_cap
     }
 
-    /// Where the vocabulary is saved, when there is a data folder.
+    /// Returns the vocabulary path if a data folder is set.
     pub fn vocabulary_path(&self) -> Option<PathBuf> {
         Some(self.data_dir.as_ref()?.join(&self.vocabulary_file))
     }
 
-    /// Where **Add to Dictionary** writes, when there is a data folder.
+    /// Returns the path used by **Add to Dictionary** if a data folder is set.
     pub fn user_dictionary_path(&self) -> Option<PathBuf> {
         Some(self.data_dir.as_ref()?.join(&self.user_dictionary_file))
     }
 }
 
-/// Options that create a file only its owner can read and write, on Unix:
-/// the vocabulary and the user's word list hold what the user wrote.
+/// On Unix, create files with read and write access for the owner alone. The
+/// vocabulary and word list contain text the user wrote.
 pub(crate) fn private_file() -> std::fs::OpenOptions {
     let mut options = std::fs::OpenOptions::new();
     owner_only(&mut options);
@@ -145,8 +145,8 @@ fn owner_only(options: &mut std::fs::OpenOptions) {
 #[cfg(not(unix))]
 fn owner_only(_: &mut std::fs::OpenOptions) {}
 
-/// Makes the file at `path` readable and writable by its owner alone, on
-/// Unix, whatever mode it had: for a file this process didn't create.
+/// On Unix, give only the owner read and write access to `path`. Replace the
+/// previous mode even if another process created the file.
 #[cfg(unix)]
 pub(crate) fn make_private(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -158,22 +158,23 @@ pub(crate) fn make_private(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Words a dictionary accepts: one per line, with blank lines and lines
-/// starting with `#` skipped. Hunspell affix flags (`word/MS`) are stripped
-/// but not expanded, so a Hunspell `.dic` gives only its stems.
+/// A list of words the dictionary accepts. Use one word per line. Blank lines
+/// and lines starting with `#` are skipped. Hunspell affix flags (`word/MS`)
+/// are stripped without expansion, so a Hunspell `.dic` supplies only stems.
 ///
-/// A dictionary needs at least 10,000 words in all to check spelling. With
-/// fewer, such as a user's word list alone, it accepts every word.
+/// The dictionary needs at least 10,000 words in total to check spelling. With
+/// fewer words it accepts every word. This can happen if you load only the
+/// user's word list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WordList {
-    /// American English up to SCOWL size 70, about 170,000 words, with each
-    /// accented word also listed without its accents. Bundled by the
-    /// `english` feature, on by default.
+    /// American English through SCOWL size 70 (about 170,000 words). Each
+    /// accented word is also listed without accents. The `english` feature
+    /// bundles this list by default.
     #[cfg(feature = "english")]
     English,
-    /// A file, read when the dictionary loads. A missing or unreadable file
-    /// is skipped.
+    /// A file read when the dictionary loads. Missing or unreadable files are
+    /// skipped.
     File(PathBuf),
     /// Words given as text.
     Text(Arc<str>),

@@ -302,7 +302,8 @@ impl BlockNode {
                         for cell in row.children.iter() {
                             row_texts.push(match kind {
                                 BlockTextKind::All => cell.children.text(),
-                                // Source is handled above; only Selected reaches here.
+                                // The branch above handles Source. Only
+                                // Selected reaches this point.
                                 _ => cell.children.selected_text(),
                             });
                         }
@@ -917,14 +918,11 @@ fn image_markdown(image: &ImageNode) -> String {
     format!("![{}]({}{})", alt, image.url, title)
 }
 
-/// Reconstruct the Markdown source for the `selection` sub-range of a text run
-/// carrying `marks`.
+/// Reconstructs Markdown for the selected byte range of `text`.
 ///
-/// `selection` is a byte range into `text`. For each mark that overlaps the
-/// selection, the overlapping slice is wrapped in the mark's Markdown syntax
-/// (see [`wrap_with_mark`]); slices not covered by any mark are emitted
-/// verbatim. This lets a rendered-offset selection be copied back as Markdown
-/// source (e.g. selecting inside a `**bold**` run yields `**bold**`).
+/// Wraps each marked part of the selection in the corresponding Markdown syntax
+/// (see [`wrap_with_mark`]) and copies unmarked text verbatim. For example,
+/// selecting the rendered word in `**bold**` yields `**bold**`.
 #[cfg(test)]
 pub(crate) fn reconstruct_markdown(
     text: &str,
@@ -936,12 +934,11 @@ pub(crate) fn reconstruct_markdown(
     source.finish()
 }
 
-/// Reconstruct the Markdown source of the selected cells of `table`.
+/// Reconstructs a Markdown table from the selected cells.
 ///
-/// Cells emit their own selected source; rows are piped (`| a | b |`) and the
-/// delimiter/alignment row is inserted after the first row, so a selected
-/// table round-trips as a Markdown table. Returns an empty string when no cell
-/// is selected.
+/// Each cell supplies its selected source. Join cells with pipes (`| a | b |`)
+/// and insert a delimiter row with alignment markers after the first row.
+/// Returns an empty string if the selection contains no cells.
 fn table_selected_source(table: &Table) -> String {
     let cell_source = |cell: &TableCell| cell.children.selected_source().replace('\n', " ");
 
@@ -983,15 +980,13 @@ fn table_selected_source(table: &Table) -> String {
     lines.join("\n")
 }
 
-/// Reconstruct the Markdown source of the selected items of a list.
+/// Reconstructs Markdown for the selected list items. Restores each item's
+/// marker (`- ` or `N. `) and any task checkbox (`[x] ` or `[ ] `). Skipped
+/// items still count toward the numbering in an ordered list.
 ///
-/// Restores the list marker (`- ` / `N. `) and task-list checkbox (`[x] ` /
-/// `[ ] `) of each item, and recurses into nested lists with a deeper `indent`
-/// so nesting is preserved. `indent` is the leading whitespace for this level;
-/// nested levels are indented by the width of the parent marker so continuation
-/// and sub-list lines align under the item text. Items with no selected content
-/// are skipped but still consume an ordered number, so the remaining items keep
-/// their original numbering.
+/// `indent` is the leading whitespace at this level. Add the parent marker's
+/// width when recursing so continuations and nested lists line up with the item
+/// text.
 fn list_selected_source(
     children: &[BlockNode],
     ordered: bool,
@@ -1140,27 +1135,23 @@ impl InlineNode {
 pub(crate) struct Paragraph {
     pub(super) span: Option<Span>,
     pub(super) children: Vec<InlineNode>,
-    /// The link references in this paragraph, used for reference links.
-    ///
-    /// The key is the identifier, the value is the url.
+    /// Link reference URLs by identifier.
     pub(super) link_refs: HashMap<SharedString, SharedString>,
 
     pub(crate) state: Arc<Mutex<InlineState>>,
-    /// What the plain (text-only) render path derives from `children`, kept
-    /// between frames; see [`ParagraphRender`].
+    /// Cached [`ParagraphRender`] for text-only paragraphs.
     pub(super) render_cache: ParagraphRenderCache,
 }
 
-/// Derived state, invisible to `Debug` and equality.
+/// Render cache for one style. `Debug` and equality comparisons ignore it.
 ///
-/// A clone carries what was cached so far: the cached value is a pure
-/// function of the children and the style it is keyed on, a clone has the
-/// same children, and every mutation of the children replaces the cache
-/// (`invalidate_render_cache`). A block is cloned when the view changes one
-/// it shares with the parser, such as the last block of a finished text, and
-/// an empty clone made that paragraph rebuild. A shared block has one cache,
-/// keyed on the style, so views that draw it under different styles rebuild
-/// it.
+/// The view clones a shared block before changing it, for example when it
+/// updates the last block of a finished document. The clone can reuse the cache
+/// because it has the same children. Any change to the children calls
+/// `invalidate_render_cache`.
+///
+/// Views that share a block but use different styles rebuild the cache on a
+/// style change.
 #[derive(Default)]
 pub(super) struct ParagraphRenderCache(Mutex<Option<Arc<ParagraphRender>>>);
 
@@ -1177,15 +1168,15 @@ impl std::fmt::Debug for ParagraphRenderCache {
     }
 }
 
-/// The text, highlights and links a text-only paragraph renders with.
+/// Text, highlights, and links for a text-only paragraph.
 ///
-/// They are a pure function of the paragraph's children and the style they
-/// are rendered under, yet every frame rebuilt them: the paragraph's text was
-/// re-concatenated and copied into a fresh `SharedString`, and its marks
-/// merged into highlights through `combine_highlights` once per child. On a
-/// scroll that was ~8% of the frame for nothing. Streamed fades change every
-/// frame and are layered on afterwards; reference links are resolved
-/// afterwards too, since a definition can arrive later in the document.
+/// Only the children and style affect this data. Rebuilding it on every scroll
+/// frame took about 8% of the frame time to concatenate the text into a new
+/// `SharedString` and call `combine_highlights` once per child.
+///
+/// Apply streamed fades separately because they change every frame. Resolve
+/// reference links separately too. Their definitions can arrive later in the
+/// document.
 struct ParagraphRender {
     style: Arc<TextViewStyle>,
     mono_font: SharedString,
@@ -1215,7 +1206,7 @@ impl Paragraph {
         }
     }
 
-    /// The text, highlights and (unresolved) links of a text-only paragraph,
+    /// The text, highlights, and (unresolved) links of a text-only paragraph,
     /// from the cache when the style has not changed since they were built.
     fn plain_render(
         &self,
@@ -1438,25 +1429,20 @@ impl Paragraph {
         selected
     }
 
-    /// Reconstruct the Markdown source for the current selection.
+    /// Reconstructs Markdown for the current selection.
     ///
-    /// Mirrors [`selected_text`](Self::selected_text), but emits Markdown
-    /// instead of the rendered text, using each inline node's `marks` (see
-    /// [`reconstruct_markdown`]).
+    /// Follows [`selected_text`](Self::selected_text) but uses each inline
+    /// node's `marks` to restore the markup (see [`reconstruct_markdown`]).
     ///
-    /// Selection offsets index an `InlineState.text`, and one such state spans
-    /// *several* children: [`Paragraph::render`] concatenates children until it
-    /// hits an inline image, stores that run in the image child's state, then
-    /// starts over; whatever follows the last image is stored in `self.state`.
-    /// So walk the children in the same runs and map each selected byte back to
-    /// the child it was rendered from — mapping against a single child's text
-    /// would attribute the same offsets to children in other runs.
+    /// Selection offsets are relative to `InlineState.text`.
+    /// [`Paragraph::render`] groups children into runs. It stores the run
+    /// before each image in the image child's state and the final run in
+    /// `self.state`. Walk the same runs here to map each selected byte back to
+    /// the right child. Different runs can have identical offsets.
     ///
-    /// An image has no selection of its own, so it is emitted when the
-    /// selection runs into it: reaching the end of the run before it, and
-    /// starting at the beginning of the run after it. A paragraph that begins
-    /// or ends with an image has no run on that side, which counts as reaching
-    /// it.
+    /// An image has no selection of its own. Include it if the selection
+    /// reaches both the end of the preceding run and the start of the following
+    /// one. A missing run at either end of the paragraph counts as selected.
     pub(super) fn selected_source(&self) -> String {
         let mut source = MarkdownSource::default();
         let mut pending_images: Vec<String> = Vec::new();
@@ -1552,22 +1538,20 @@ pub(crate) struct Table {
     pub(crate) children: Vec<TableRow>,
     pub(crate) column_aligns: Vec<ColumnumnAlign>,
     pub(crate) span: Option<Span>,
-    /// The [`TableData`] handed to the `table_actions` hook, kept between
-    /// frames; see [`Table::cached_table_data`].
+    /// Cached [`TableData`] for `table_actions`. See
+    /// [`Table::cached_table_data`].
     pub(crate) table_data_cache: TableDataCache,
     pub(crate) column_widths_cache: TableColumnWidthsCache,
-    /// The text ends in the last row, which starts with a pipe and still
-    /// lacks a cell or its closing pipe.
+    /// The text ends in a row that starts with a pipe but still lacks a cell or
+    /// the closing pipe.
     pub(crate) last_row_open: bool,
 }
 
-/// Derived state, invisible to `Debug` and equality.
+/// Table cache. `Debug` and equality comparisons ignore it.
 ///
-/// A clone carries what was cached so far: a parsed table does not change
-/// after parsing (cell mutations only touch selection state, which
-/// [`TableData`] does not read), so a clone has the same data. A block is
-/// cloned when the view changes one it shares with the parser, and an empty
-/// clone made that table rebuild.
+/// The view clones a shared block before changing it. The clone can reuse the
+/// cache because only the selection can change after parsing and [`TableData`]
+/// ignores it.
 #[derive(Default)]
 pub(crate) struct TableDataCache(Mutex<Option<Arc<TableData>>>);
 
@@ -1644,9 +1628,9 @@ pub struct TableData {
     /// Byte range of the table in the Markdown source, for callers that need
     /// to map the table back to the document.
     ///
-    /// Not needed to keep element ids apart: the actions row is wrapped in its
-    /// own identified element, so plain ids like `"copy"` are already scoped
-    /// per table.
+    /// You don't need the span to distinguish element ids. Each table wraps its
+    /// actions row in an element with its own id, so plain ids like `"copy"`
+    /// are already scoped to that table.
     pub span: Option<Range<usize>>,
 }
 
@@ -1698,9 +1682,9 @@ impl Table {
         lines.join("\n")
     }
 
-    /// The rows shown. While text streams in, a last row still being written
-    /// shows once it is whole: drawn as it comes, each word it got could
-    /// widen its column and re-wrap the cells of every row.
+    /// Returns the rows to display. While streaming, wait for the last row to
+    /// finish. Otherwise each word could widen a column and force every row to
+    /// wrap again.
     fn shown_rows(&self, streaming: bool) -> &[TableRow] {
         match self.children.split_last() {
             Some((_, rows)) if streaming && self.last_row_open => rows,
@@ -1726,10 +1710,9 @@ impl Table {
         }
     }
 
-    /// [`Self::table_data`], built on the first render and reused by later
-    /// ones: serializing every cell and the whole table back to Markdown on
-    /// every scroll or stream frame is wasted work, and a parsed table does
-    /// not change after parsing (a reparse builds a new one).
+    /// Caches [`Self::table_data`] on first render to avoid serializing each
+    /// cell and the whole table to Markdown on every frame during scrolling or
+    /// streaming. Reparsing creates a new table.
     fn cached_table_data(&self) -> Arc<TableData> {
         if let Ok(cache) = self.table_data_cache.0.lock()
             && let Some(cached) = cache.as_ref()
@@ -1856,12 +1839,12 @@ pub struct CodeBlock {
     pub span: Option<Span>,
 }
 
-/// How many lines past the lines a view shows of a code block are
-/// highlighted with them, so that what follows the cut, such as the rest of
-/// a string or comment, colors them as the whole code would.
+/// Number of extra lines to highlight below the visible part of a code block.
+/// The highlighter may need the end of a string or comment to color the visible
+/// lines correctly.
 const CAPPED_HIGHLIGHT_MARGIN_LINES: usize = 20;
 
-/// The first lines of a code block, shown in its place.
+/// The visible prefix of a code block.
 struct CappedCode {
     lines: usize,
     /// The code the lines were taken from.
@@ -1869,11 +1852,10 @@ struct CappedCode {
     /// The length of the lines.
     len: usize,
     state: Arc<Mutex<InlineState>>,
-    /// The [`CodeBlockHighlights::id`] of the highlights of the whole code,
-    /// and those highlights cut to the lines.
+    /// The [`CodeBlockHighlights::id`] for the full block and the highlights
+    /// for just the visible lines.
     highlights: Option<(u64, CodeBlockHighlights)>,
-    /// The code highlighted for the lines, which is them and a few after, so
-    /// that what follows the cut can't change how they read.
+    /// The visible lines and the extra lines used for highlighting.
     highlighted: CodeBlock,
 }
 
@@ -1907,12 +1889,13 @@ pub fn refresh_code_block_highlights(cx: &mut App) {
 /// The syntax highlights of a [`CodeBlock`], byte ranges of
 /// [`CodeBlock::code`] in order with their styles.
 ///
-/// Cloning shares the ranges rather than copying them, so a highlighter can
-/// keep the highlights it hands out and extend them as a block streams in,
-/// and a block renders them every frame without a copy. Each value made by
-/// [`Self::new`] or [`Self::shared`] is told apart from every other, even
-/// one sharing the same ranges, so a highlighter that changes its ranges in
-/// place hands out a new value for them.
+/// Clones share the ranges. A highlighter can retain the ranges and extend them
+/// as the block streams in. The block can render them every frame without
+/// copying them.
+///
+/// Each call to [`Self::new`] or [`Self::shared`] creates a distinct value even
+/// when the ranges are shared. Return a new value after changing ranges in
+/// place.
 #[derive(Clone)]
 pub struct CodeBlockHighlights {
     id: u64,

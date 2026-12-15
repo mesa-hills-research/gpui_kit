@@ -1,18 +1,12 @@
-//! The QuickJS engine.
+//! QuickJS runs JavaScript applications written with ES modules, classes, and
+//! arrow functions. Code outside `engine/` works with [`SpecId`], [`Bridged`],
+//! and [`ShellError`] instead of JavaScript values.
 //!
-//! Application code is JavaScript: ES modules, classes, arrow functions. This
-//! module is the only place that knows that — everything above `engine/` deals
-//! in [`SpecId`]s, [`Bridged`] values and [`ShellError`]s.
-//!
-//! Two shapes are worth knowing before reading:
-//!
-//! - **Elements are plain JS objects** carrying an integer `__id`, sharing one
-//!   prototype that holds every bound method. A method call is therefore an
-//!   ordinary prototype lookup rather than a proxy trap, which matters because
-//!   per-call cost is the whole viability question (design doc §20).
-//! - **The prototype is built by a JS prelude**, not by 3000 Rust closures: the
-//!   prelude loops over the style-name list and installs one small JS function
-//!   per name, each forwarding to a single Rust entry point.
+//! Elements are ordinary objects with an integer `__id` and a shared
+//! prototype. Method calls use prototype lookup rather than proxy traps to
+//! keep the cost per call low (design doc §20). The JavaScript prelude
+//! installs one function per style name on the prototype. These functions
+//! share a Rust entry point.
 
 use std::{
     cell::{Cell, RefCell, RefMut},
@@ -54,7 +48,7 @@ use crate::{
 
 const MAX_MODULE_BYTES: u64 = 8 * 1024 * 1024;
 
-/// A script value that defines a view type — a JS class.
+/// The JavaScript class that defines a view type.
 #[derive(Clone)]
 pub struct ViewType {
     value: Persistent<Object<'static>>,
@@ -881,13 +875,13 @@ mod component_callback_value_tests {
     }
 }
 
-/// An application entry loaded by one [`ShellRuntime`].
+/// An application entry loaded by one [`ShellRuntime`] for a single mount.
 ///
-/// The JavaScript class stays opaque so hosts cannot bypass initialization,
-/// policy, task ownership, or application-generation cleanup. It is a
-/// single-mount handle: the owning runtime consumes it on its first mount
-/// attempt, including an attempt whose construction or initialization fails.
-/// A foreign runtime is rejected before that consumption.
+/// The JavaScript class is opaque so hosts cannot bypass initialization,
+/// policy, task ownership, or cleanup of the application generation. The
+/// owning runtime consumes the handle on the first mount attempt even if
+/// construction or initialization fails. Another runtime rejects the handle
+/// without consuming it.
 pub struct LoadedApplication {
     runtime: Weak<ShellRuntime>,
     view_type: ViewType,
@@ -895,13 +889,9 @@ pub struct LoadedApplication {
 }
 
 impl ViewType {
-    /// A view class handed straight to the host rather than read off a
-    /// module's default export.
-    ///
-    /// It holds no module lease: the class object is itself a live reference
-    /// into the module that defined it, so QuickJS keeps that module alive for
-    /// exactly as long as this does — which a lease taken here would only
-    /// duplicate.
+    /// Wraps a panel class supplied directly to the host rather than exported
+    /// as a module's default. The class keeps the defining module alive
+    /// without a separate lease.
     fn from_panel_class(class: Persistent<Object<'static>>) -> Self {
         Self {
             value: class,
@@ -1005,9 +995,9 @@ struct NestedViewAlias {
     provenance: NestedViewProvenance,
 }
 
-/// A synchronous-looking script operation deferred until the active
-/// `Context::with` entry has returned. This is what lets the implementation
-/// reuse the ordinary, non-reentrant transactional job drains.
+/// A script operation that appears synchronous but runs after `Context::with`
+/// returns. Deferring it lets the runtime drain jobs transactionally without
+/// reentering QuickJS.
 enum PendingNestedOperation {
     Create {
         runtime: Weak<ShellRuntime>,
@@ -1033,25 +1023,15 @@ enum PendingNestedOperation {
         token: u32,
         provenance: NestedViewProvenance,
     },
-    /// A change to a dock area's layout.
-    ///
-    /// Deferred for the same reason a nested view is, and in two cases it *is*
-    /// one. `load` rebuilds every panel through the registry, which constructs
-    /// views; `add_panel` is given a view from `cx.new(Class)`, which has not
-    /// been constructed yet when the call is made. Neither can happen while
-    /// QuickJS holds its runtime lock, which is exactly where both are called
-    /// from.
-    ///
-    /// Removal is queued too, though nothing about it needs to be: an edit that
-    /// jumped the queue would apply to a layout the script had already asked to
-    /// change, and "the calls take effect in the order they were made" is worth
-    /// more than one saved hop.
+    /// A queued change to a dock layout. `load` constructs views through the
+    /// registry. `add_panel` takes a view from `cx.new(Class)` that does not
+    /// exist yet. Both must wait for QuickJS to release its runtime lock.
+    /// Queue removals as well to preserve the order of the script calls.
     EditDock {
         runtime: Weak<ShellRuntime>,
         dock: EntityHandle,
-        /// Boxed: a whole persisted layout is by far the largest thing this
-        /// enum can carry, and every queued operation would otherwise be
-        /// sized for it.
+        /// A saved layout can be large. Box it so other queued operations do
+        /// not need space for one.
         edit: Box<dock_api::DockEdit>,
         provenance: NestedViewProvenance,
     },
@@ -1100,16 +1080,12 @@ mod template;
 mod theme_api;
 mod window_api;
 
-/// The names each built-in module exports.
+/// The names exported by each built-in module. Scripts import components from
+/// `"gpui-base"`, the overlay from `"gpui-fps"`, and core APIs from
+/// `"gpui-kit"`. `"gpui"` is a compatibility alias for `"gpui-kit"`.
 ///
-/// One module per crate that provides the capability, so an import says which
-/// layer a script depends on: `gpui-base`'s components come from `"gpui-base"`,
-/// `gpui-fps`'s overlay from `"gpui-fps"`, and `"gpui-kit"` carries only what GPUI
-/// itself and this runtime provide. `"gpui"` is an explicit compatibility alias
-/// for that module; other names belong to exactly one layer.
-///
-/// Anything installed onto `globalThis.__gpui` must be listed in one of these
-/// or no `import { … }` will see it.
+/// List each value installed on `globalThis.__gpui` here to make it available
+/// through `import { … }`.
 pub(crate) mod exports {
     /// GPUI's own elements and this runtime's script surface.
     pub(crate) const GPUI: &[&str] = &[
@@ -1119,15 +1095,15 @@ pub(crate) mod exports {
         "div",
         "svg",
         "image",
-        // GPUI's own lazy lists. Base's virtual lists live in `gpui-base`;
-        // these are GPUI's, and are exported where `div` is.
+        // Export GPUI's lazy lists alongside `div`. Base's virtual lists
+        // belong to `gpui-base`.
         "list",
         "uniform_list",
         "PathBuilder",
         "Background",
     ];
 
-    /// Components, layout helpers and the theme, all owned by `gpui-base`.
+    /// Components, layout helpers, and theme from `gpui-base`.
     pub(crate) const GPUI_BASE: &[&str] = &[
         // Layout.
         "h_flex",
@@ -1192,8 +1168,7 @@ pub(crate) mod exports {
         "SliderThumb",
         "OtpState",
         "OtpInput",
-        // Dock. The area is the state and `dock_area` is one description of
-        // it, which is the split `v_virtual_list` already has.
+        // `DockArea` holds state. `dock_area` describes one rendering of it.
         "DockArea",
         "dock_area",
         "dock_content",
@@ -1202,8 +1177,8 @@ pub(crate) mod exports {
         "set_theme",
     ];
 
-    /// The performance overlay, owned by `gpui-fps`: the element form, and
-    /// the root-owned HUD a script switches on and off.
+    /// The `gpui-fps` overlay as an element and as a HUD the script can toggle
+    /// on the root.
     pub(crate) const GPUI_FPS: &[&str] = &[
         "fps_monitor",
         "show_fps_monitor",
@@ -1216,13 +1191,9 @@ pub(crate) mod exports {
     pub(crate) const GPUI_SHELL: &[&str] = &[];
 }
 
-/// Defines one `ModuleDef` per built-in module and the loader wiring for all of
-/// them, so adding a layer — `gpui-component`, when its components arrive — is
-/// a list and a line rather than another copy of the same three impls.
-///
-/// Every module re-exports values that were built at startup and stashed on
-/// `globalThis.__gpui`; the split is in what each one names, not in where the
-/// values live.
+/// Defines a `ModuleDef` for each built-in module and connects it to the
+/// loader. Each module exports a subset of the values installed on
+/// `globalThis.__gpui` at startup.
 macro_rules! builtin_modules {
     ($(($module:ident, $specifier:literal, $names:expr)),+ $(,)?) => {
         $(
@@ -1252,15 +1223,13 @@ macro_rules! builtin_modules {
             }
         )+
 
-        /// The specifiers a script may import, and nothing else.
+        /// Builds a resolver for the built-in module specifiers.
         fn builtin_resolver() -> BuiltinResolver {
             BuiltinResolver::default()$(.with_module($module::SPECIFIER))+
         }
 
-        /// Named in the refusal when a bare specifier is not one of them, so a
-        /// script written against a different runtime than the one running it
-        /// is told which it is talking to rather than only that the import
-        /// failed.
+        /// Lists the supported built-ins for errors about unknown bare
+        /// specifiers. Scripts may target a runtime with different modules.
         fn builtin_specifiers() -> String {
             [$($module::SPECIFIER),+, crate::DEFAULT_COMPONENT_MODULE]
                 .map(|specifier| format!("`{specifier}`"))
@@ -1271,14 +1240,14 @@ macro_rules! builtin_modules {
             ModuleLoader::default()$(.with_module($module::SPECIFIER, $module))+
         }
 
-        /// The built-in specifiers, for the test that keeps
-        /// [`crate::RESERVED_SPECIFIERS`] honest.
+        /// Lists the built-ins for comparison with
+        /// [`crate::RESERVED_SPECIFIERS`].
         #[cfg(test)]
         fn builtin_specifier_list() -> Vec<&'static str> {
             vec![$($module::SPECIFIER),+, crate::DEFAULT_COMPONENT_MODULE]
         }
 
-        /// Which module exports `name`, if any.
+        /// Returns the built-in module that exports `name`, if any.
         #[cfg(test)]
         fn module_exporting(name: &str) -> Option<&'static str> {
             $(
@@ -1299,15 +1268,10 @@ builtin_modules![
     (GpuiFpsModule, "gpui-fps", exports::GPUI_FPS),
 ];
 
-/// A value a script cannot derive, proving that a retained-state handle came
-/// from this runtime's own component module.
-///
-/// Retained state travels as an ordinary object, the way elements and entities
-/// already do, so the proof is what separates a handle the module produced from
-/// one a script wrote by hand. That means it must not be reconstructible from
-/// anything a script can observe — a process id, a clock, a counter — so it
-/// comes from `RandomState`'s OS-seeded keys, the same secret Rust relies on to
-/// keep hash maps from being collided on purpose.
+/// Generates a proof that a retained state handle came from this runtime's
+/// component module. Handles are ordinary objects, so a script could otherwise
+/// construct one itself. Use the OS-seeded keys in `RandomState` rather than
+/// values a script can predict from a process id, clock, or counter.
 fn random_component_state_proof() -> String {
     use std::hash::{BuildHasher as _, Hasher as _, RandomState};
 
@@ -1330,9 +1294,9 @@ struct InstalledAppEffect {
 
 struct ComponentAppEffectGeneration {
     application: Rc<ApplicationGeneration>,
-    /// The root view the effects were installed for. Retiring a generation
-    /// runs its cleanups through this view, so a reload does not have to wait
-    /// for the window to close before native state is restored.
+    /// The root view used to install and clean up these effects. Retiring a
+    /// generation restores native state through this view without waiting for
+    /// the window to close.
     view: WeakEntity<ScriptView>,
     pending: HashMap<String, String>,
     installed: HashMap<String, InstalledAppEffect>,
@@ -1360,9 +1324,9 @@ fn queue_component_app_effect(
 }
 
 pub struct ShellRuntime {
-    /// Declared first because fields drop in declaration order and every
-    /// `Persistent` handle must be released while the context still exists.
-    /// QuickJS aborts the process if a value outlives its runtime.
+    /// Callback handles must drop before the context. Rust drops fields in
+    /// declaration order. QuickJS aborts the process if a `Persistent` value
+    /// outlives its runtime.
     callbacks: RefCell<CallbackArena<Persistent<Function<'static>>>>,
     components: FrozenComponentRegistry,
     component_state_proof: String,
@@ -1372,76 +1336,61 @@ pub struct ShellRuntime {
     component_app_effects: RefCell<HashMap<usize, ComponentAppEffectGeneration>>,
     warned_deprecated_exports: RefCell<HashSet<&'static str>>,
     arena: RefCell<SpecArena>,
-    /// Templates the script has defined, indexed by the id its closure keeps.
-    ///
-    /// An entry is emptied when the application that defined it is released —
-    /// a hot reload re-evaluates the module and defines its templates again, so
-    /// without that this would grow by one arena per call site per save. The
-    /// slot itself stays, because the id is the index.
+    /// Script templates indexed by the id in each closure. When the
+    /// application is released, clear its entries without shifting the
+    /// indices. Otherwise hot reload would retain another arena per call site
+    /// on every save.
     templates: RefCell<Vec<Option<Rc<crate::spec::Template>>>>,
     /// The template being discovered, while one is. See [`template`].
     discovery: RefCell<Option<template::Discovery>>,
-    /// Retained state created by this runtime's scripts, and only this one's.
-    /// Declared before `context` for the same reason `callbacks` is: releasing
-    /// an entity can run script destructors.
+    /// State retained by this runtime's scripts. Dropping an entity can run
+    /// script destructors, so this field must precede `context`.
     entities: RefCell<EntityStore>,
-    /// Operations requested by a native function are applied immediately
-    /// after the enclosing QuickJS entry unlocks the context. The queue is
-    /// declared before `context` because it owns persistent JS values.
+    /// Operations to run after the enclosing QuickJS call unlocks the context.
+    /// The queue owns persistent JavaScript values and must drop before
+    /// `context`.
     pending_nested: RefCell<VecDeque<PendingNestedOperation>>,
     flushing_nested: Cell<bool>,
     in_flight_nested: RefCell<HashMap<u32, NestedViewProvenance>>,
     initializing_views: RefCell<Vec<ViewObject>>,
     nested_view_handles: RefCell<HashMap<u32, NestedViewAlias>>,
     next_nested_view_token: Cell<u32>,
-    /// The panel builders this runtime registered, by their interned name.
-    ///
-    /// Declared here rather than only in the process-wide
-    /// [`PanelRegistry`](gpui_base::dock::PanelRegistry) because a panel the
-    /// script *adds* needs the same `serialize`/`deserialize` hooks a restored
-    /// one gets, and the registry hands out builders rather than the script
-    /// behind them. Each holds a `Persistent` class, so this drops before
-    /// `context` like every other field that does.
+    /// Panel builders indexed by interned name. The process-wide
+    /// [`PanelRegistry`](gpui_base::dock::PanelRegistry) provides builders but
+    /// not the underlying scripts. Keep the scripts here so newly added panels
+    /// get the same `serialize` and `deserialize` hooks as restored panels.
+    /// Each holds a `Persistent` class and must drop before `context`.
     panel_scripts: RefCell<HashMap<String, Rc<dock_api::ScriptPanelClass>>>,
-    /// A runtime whose opaque QuickJS job queue could not reach an ownership
-    /// boundary safely is never entered again. QuickJS exposes no selective
-    /// pending-job removal, so terminal quarantine is the only way to prevent
-    /// the unfinished wave from later running under another view.
+    /// A permanent error if QuickJS cannot finish the pending jobs under their
+    /// current owner. QuickJS cannot remove individual jobs. Refuse further
+    /// calls so unfinished work cannot run under a different view.
     terminal_job_error: RefCell<Option<String>>,
     /// What the runtime is spending. See [`Self::metrics`].
     metrics: Metrics,
-    /// An HTTP client supplied by tests that exercise a loopback server.
-    ///
-    /// This is deliberately runtime-scoped rather than process state: tests
-    /// run concurrently, and changing proxy environment variables would leak
-    /// into unrelated runtimes. Production builds do not carry this field and
-    /// continue to construct the normal system-configured client in `fetch`.
+    /// An HTTP client for loopback tests. Configure it per runtime to avoid
+    /// changing proxy settings for concurrent tests. Production `fetch` uses
+    /// the normal system configuration.
     #[cfg(test)]
     test_http_client: RefCell<Option<reqwest::blocking::Client>>,
-    /// The QuickJS context currently executing, while one is.
+    /// The active QuickJS context, if any. `Context::with` takes the runtime
+    /// lock. Calling it again inside a host function panics on a reentrant
+    /// borrow. Most host functions receive a `Ctx` directly. A hook called by
+    /// Base may have only an `&App`, as when `dock.dump()` calls each panel's
+    /// `serialize()` through `Panel::dump`.
     ///
-    /// `Context::with` takes the runtime's lock, so calling it from inside a
-    /// host function — which is already running under that lock — panics on a
-    /// re-entrant borrow. Almost nothing needs to: a host function is handed
-    /// the `Ctx` it was called with. The exception is a hook base calls on the
-    /// shell's behalf from deep inside an operation the script started, and
-    /// `Panel::dump` is one — `dock.dump()` reaches every panel's `serialize()`
-    /// with only an `&App` in between.
-    ///
-    /// A field rather than a thread-local, so two runtimes on one thread cannot
-    /// hand each other a context. Safe for the reason [`crate::scope`]'s
-    /// pointers are: it is installed by a frame on the stack and cleared before
-    /// that frame returns, so nothing can read it after the borrow it names has
-    /// ended.
+    /// Store the context per runtime so two runtimes sharing a thread cannot
+    /// use each other's contexts. As in [`crate::scope`], the stack frame that
+    /// installs the pointer clears it before returning. The pointer cannot
+    /// outlive the borrow.
     active_context: Cell<Option<std::ptr::NonNull<rquickjs::qjs::JSContext>>>,
     context: JsContext,
-    /// Incremented per `load_app`, so a reload re-reads every module rather
-    /// than serving the first version from QuickJS's module cache.
+    /// Module registrations by load generation. A fresh generation on each
+    /// `load_app` prevents reloads from reusing cached modules.
     app_modules: AppModules,
     dependency_store: GitDependencyStore,
     next_application_generation: Cell<u64>,
-    /// Held so the context stays alive, and so the module loader can be scoped
-    /// to an application directory when one is loaded.
+    /// The runtime that keeps the context alive and scopes the module loader
+    /// to the application directory.
     js_runtime: JitRuntime,
 }
 
@@ -1483,25 +1432,22 @@ impl Drop for ShellRuntime {
         // released after its runtime aborts the process.
         scheduler::shutdown(self);
         self.callbacks.borrow_mut().clear();
-        // Each holds a `Persistent` view class, which must be released while
-        // the context is still alive — and the panel registry keeps a second
-        // reference to every one of them in an `App` global that outlives this,
-        // so clearing the map is not enough on its own.
+        // Release each `Persistent` view class while the context is alive.
+        // Clearing the map alone would leave a reference in the app's panel
+        // registry, which outlives the runtime.
         for script in self.panel_scripts.borrow().values() {
             script.retire();
         }
         self.panel_scripts.borrow_mut().clear();
-        // Retained entities are owned by GPUI but reachable only through this
-        // runtime's handles; leaving them registered outlives the app that owns
-        // them, which GPUI reports as a leaked handle on shutdown.
+        // Release GPUI entity handles before shutdown so they don't outlive
+        // the application that owns them.
         self.entities.borrow_mut().clear();
     }
 }
 
-/// The App can find its default runtime without becoming its owner.
-///
-/// Shell views and host state own runtime lifetime. Once they are gone,
-/// `ShellRuntime::new` can replace this expired registration naturally.
+/// A weak registration for the app's default runtime. Shell views and host
+/// state own the runtime. Once they release it, `ShellRuntime::new` can
+/// replace the expired registration.
 struct RuntimeGlobal(Weak<ShellRuntime>);
 
 impl Global for RuntimeGlobal {}
@@ -1519,10 +1465,9 @@ impl ShellRuntime {
     }
 
     /// Loads an application's JavaScript entry without exposing engine values.
-    ///
-    /// Resolution, declaration refresh, module generations, capabilities and
-    /// watcher-compatible module leases are identical to the shell's own app
-    /// loading path.
+    /// Uses the same resolution, declaration updates, module generations,
+    /// capabilities, and module leases as the shell's own loader. The leases
+    /// support source watching.
     pub fn load_application(
         self: &Rc<Self>,
         directory: &Path,
@@ -1535,11 +1480,12 @@ impl ShellRuntime {
         })
     }
 
-    /// Creates, initializes and mounts a loaded application as a [`ScriptView`].
+    /// Creates, initializes, and mounts a loaded application as a
+    /// [`ScriptView`].
     ///
-    /// The owner consumes the handle before construction. This makes a failed
-    /// attempt terminal too, matching the application-generation cleanup that
-    /// construction and initialization failures perform.
+    /// The owning runtime consumes the handle before construction. If
+    /// construction or initialization fails, the runtime cleans up the
+    /// application generation and you cannot retry with that handle.
     pub fn mount_application(
         self: &Rc<Self>,
         application: &LoadedApplication,
@@ -1587,11 +1533,10 @@ impl ShellRuntime {
         Ok(runtime)
     }
 
-    /// Creates a runtime without installing it as the application's default.
+    /// Creates a runtime without making it the application's default.
     ///
-    /// More than one may be alive on a thread because authority travels on the
-    /// call frame rather than in runtime-global state. Use this only when a host
-    /// deliberately owns multiple isolated runtimes.
+    /// Use this only if the host needs multiple isolated runtimes. They can
+    /// share one thread because each call frame carries its own permissions.
     pub fn new_isolated() -> Result<Rc<Self>> {
         Self::new_isolated_with_components_and_dependency_store(
             FrozenComponentRegistry::default(),
@@ -1666,12 +1611,9 @@ impl ShellRuntime {
             specifier: components.module_specifier(),
             source: components.javascript_module_source(&component_state_proof),
         };
-        // Order is the namespace policy. The runtime's own modules resolve
-        // first, so a host cannot take `gpui-kit` or `path` from under a script;
-        // the application's files resolve last, so a HostModule cannot be
-        // shadowed by a file that happens to share its name. `host_modules`
-        // refuses reserved names at registration, which is what turns the first
-        // half of that from a silent shadowing into a sentence.
+        // Resolve runtime modules before host modules and application files
+        // last. Files can't shadow host modules, and `host_modules` rejects
+        // reserved names such as `gpui-kit` and `path` at registration.
         js_runtime.set_loader(
             (
                 component_module.clone(),
@@ -1689,10 +1631,8 @@ impl ShellRuntime {
             ),
         );
 
-        // Resource limits belong to the sandbox policy, but only the engine
-        // owns the runtime handle, so the policy hands out values and this is
-        // where they are applied. A runaway script must not be able to hold the
-        // UI thread (§19.3).
+        // Apply the sandbox limits to the runtime so a runaway script can't
+        // monopolize the UI thread (§19.3).
         js_runtime.set_memory_limit(sandbox::memory_limit_bytes());
         js_runtime.set_max_stack_size(sandbox::max_stack_size_bytes());
         js_runtime.set_interrupt_handler(Some(Box::new(sandbox::interrupt_handler())));
@@ -1899,15 +1839,11 @@ impl ShellRuntime {
         }
     }
 
-    /// Runs the cleanups an application generation installed, at the moment
-    /// that generation retires.
-    ///
-    /// Without this, a reload would leave the previous generation's native
-    /// state — menus, globals, window chrome — installed until the root view
-    /// was released, and the replacing generation could not reach it: keys are
-    /// scoped per generation, so the new install adds to the old rather than
-    /// replacing it. The release subscription remains the backstop for paths
-    /// that have no `App` to run cleanups against.
+    /// Runs cleanup handlers when an application generation retires. Keys
+    /// belong to individual generations. Without cleanup, a reload would
+    /// install new menus, globals, and window chrome alongside the old ones.
+    /// The release subscription handles cleanup when no `App` is available
+    /// here.
     fn retire_component_app_effects(
         &self,
         application: &Rc<ApplicationGeneration>,
@@ -1992,12 +1928,8 @@ impl ShellRuntime {
             .and_then(|global| global.0.upgrade())
     }
 
-    /// What the runtime is spending: script renders and materializations, with
-    /// the time each took.
-    ///
-    /// The two counters follow different things — application activity and
-    /// frame count — and the gap between them is what the snapshot lifecycle
-    /// exists to produce. See [`crate::metrics`].
+    /// Returns the live counters for script renders, materializations, and
+    /// their durations. See [`crate::metrics`] for when each counter advances.
     pub(crate) fn metrics(&self) -> &Metrics {
         &self.metrics
     }
@@ -2015,23 +1947,17 @@ impl ShellRuntime {
         self.test_http_client.borrow().clone()
     }
 
-    /// Evaluates a fragment of script in this runtime's context.
-    ///
-    /// Test-only, and used by one caller: `tests::benchmark` has to time a loop
-    /// of bare `__apply` calls to separate the cost of crossing the language
-    /// boundary from the cost of what happens on the far side, and a view's
-    /// `render()` cannot express that loop without the surrounding element
-    /// construction being part of the measurement.
+    /// Evaluates a script fragment in this runtime's context.
+    /// `tests::benchmark` times bare `__apply` calls to measure the cost of
+    /// crossing the language boundary without building elements in `render()`.
     #[cfg(test)]
     pub(crate) fn eval_for_benchmark(&self, source: &str) -> Result<()> {
         self.with_js(|ctx| ctx.eval::<(), _>(source))
     }
 
-    /// Empties the scratch arena between benchmark rounds.
-    ///
-    /// A script render resets it on the way in; a benchmark that never renders
-    /// would otherwise accumulate every round's nodes and measure the growth of
-    /// the arena rather than the cost of writing to it.
+    /// Clears the scratch arena between benchmark rounds. A benchmark that
+    /// skips `render` also skips its reset and would otherwise measure arena
+    /// growth across rounds.
     #[cfg(test)]
     pub(crate) fn reset_arena_for_benchmark(&self) {
         self.arena.borrow_mut().reset();
@@ -2044,21 +1970,18 @@ impl ShellRuntime {
         self.js_runtime.metrics()
     }
 
-    /// A reading of the two counters, taken now.
+    /// Returns a snapshot of the runtime counters.
     ///
-    /// The host gets the reading rather than the instrument: `Metrics` is the
-    /// timing side, and a host holding it could reset the counters under a
-    /// measurement someone else was taking. Subtract two readings with
-    /// [`RuntimeMetrics::since`](crate::RuntimeMetrics::since) to measure an
-    /// interval.
+    /// The host receives a reading rather than the live `Metrics` so it cannot
+    /// reset the counters during another measurement. Use
+    /// [`RuntimeMetrics::since`](crate::RuntimeMetrics::since) to subtract two
+    /// readings and measure an interval.
     pub fn read_metrics(&self) -> crate::metrics::RuntimeMetrics {
         self.metrics.read()
     }
 
-    /// This runtime's retained state.
-    ///
-    /// Scoped to the runtime rather than shared, so one runtime cannot resolve
-    /// another's handle — see [`crate::entities`].
+    /// Returns the state retained by this runtime. A runtime cannot resolve
+    /// another runtime's handles. See [`crate::entities`].
     pub(crate) fn entities(&self) -> RefMut<'_, EntityStore> {
         self.entities.borrow_mut()
     }
@@ -2099,11 +2022,10 @@ impl ShellRuntime {
         self.retire_templates(application);
     }
 
-    /// The `Drop`-path counterpart of [`Self::release_application_generation`].
-    ///
-    /// Application effects are deliberately left to the release subscription
-    /// here: their cleanups need an `App`, and this path exists precisely for
-    /// callers that have none.
+    /// Releases a generation during `Drop` without an `App`. Unlike
+    /// [`Self::release_application_generation`], this leaves application
+    /// effects to the release subscription because their cleanup requires an
+    /// `App`.
     pub(crate) fn release_application_generation_without_context(
         &self,
         application: &Rc<ApplicationGeneration>,
@@ -2152,11 +2074,10 @@ impl ShellRuntime {
         anyhow!(message)
     }
 
-    /// Loads `main.js` from an application directory.
-    ///
-    /// Module resolution is scoped to that directory: an application can import
-    /// its own files and the built-in modules, and nothing else. That is
-    /// the first half of the sandbox's module policy (design doc §19.1).
+    /// Loads the requested entry from the application directory. Registers the
+    /// application root and any dependencies in its manifest for module
+    /// resolution. Built-in modules remain available. See the module policy in
+    /// the design doc §19.1.
     pub(crate) fn load_app(self: &Rc<Self>, dir: &Path, entry: &str) -> Result<ViewType> {
         let root = crate::runtime::resolve_app_root(dir, entry)?;
         if let Err(error) = self.write_type_declarations(&root) {
@@ -2169,12 +2090,9 @@ impl ShellRuntime {
         let dependencies = if root.join(crate::plugin::MANIFEST_FILE).is_file() {
             let manifest = crate::plugin::PluginManifest::read(&root)?;
             let dependencies = self.dependency_store.materialize_all(&manifest)?;
-            // Beside the declarations, and for the same reason: the process
-            // that will resolve these imports is the one that tells an editor
-            // where they are, so a package cannot be typed against a checkout
-            // this load is not going to use. Best-effort, like the
-            // declarations — a read-only directory is not a reason to refuse to
-            // run.
+            // Point the editor at the dependency checkouts this load will use.
+            // Log link failures without stopping the application, as for
+            // declaration files. A checkout can be read-only.
             if let Err(error) = self.dependency_store.link_for_editor(&root, &dependencies) {
                 tracing::debug!(
                     "could not link dependencies for an editor in {}: {error:#}",
@@ -2186,8 +2104,7 @@ impl ShellRuntime {
             BTreeMap::new()
         };
 
-        // Every load is a new generation, which is what makes a reload pick up
-        // a change in an imported module rather than only in the entry point.
+        // A fresh generation picks up edits to imported modules on reload.
         let module_lease = self
             .app_modules
             .register_with_dependencies(root.clone(), dependencies);
@@ -2203,9 +2120,7 @@ impl ShellRuntime {
         let entry = root.join(entry);
         let source = read_module_source(&entry)?;
 
-        // The entry carries the generation too: it is a cached module like any
-        // other, and a reload that re-read every import but served a stale
-        // `main.js` would be the same bug one level up.
+        // Include the generation in the entry module's cache key too.
         let _application_scope = scope::enter_application(application.clone());
         let loaded = self.load_source_with_lease(
             &format!("{}?v={}", entry.to_string_lossy(), generation),
@@ -2219,8 +2134,7 @@ impl ShellRuntime {
         loaded
     }
 
-    /// Evaluates a module and returns its default export, which must be a view
-    /// class.
+    /// Evaluates a module and returns the view class from its default export.
     #[cfg(test)]
     pub(crate) fn load_source(self: &Rc<Self>, name: &str, source: &str) -> Result<ViewType> {
         self.load_source_with_lease(name, source, None, None)
@@ -2255,11 +2169,8 @@ impl ShellRuntime {
         })
     }
 
-    /// Constructs one instance of a view class.
-    ///
-    /// `init` is where a view creates the state it keeps across frames, and
-    /// creating an entity needs a `Window` and an `App`. So construction opens
-    /// a scope of its own rather than running in the gap between host calls.
+    /// Constructs a view in its own scope so `init` has the `Window` and `App`
+    /// it needs to create retained entities.
     #[cfg(test)]
     pub(crate) fn instantiate(
         self: &Rc<Self>,
@@ -2295,11 +2206,9 @@ impl ShellRuntime {
         Ok(instance)
     }
 
-    /// Constructs and initializes a script view under its final owner.
-    ///
-    /// `init()` may start asynchronous work. Creating the GPUI entity first is
-    /// what gives those tasks an owner, so a later `cx.notify()` can invalidate
-    /// this view and dropping the view can cancel its work.
+    /// Creates the GPUI entity before calling `init()` so the view owns any
+    /// asynchronous work started there. A later `cx.notify()` can invalidate
+    /// the view and dropping it cancels its tasks.
     #[cfg(test)]
     pub(crate) fn instantiate_view(
         self: &Rc<Self>,
@@ -2360,13 +2269,10 @@ impl ShellRuntime {
         Ok(view)
     }
 
-    /// Constructs, retains and initializes a nested view under its final GPUI
-    /// entity owner.
-    ///
-    /// The handle enters the entity store before `init(props)` runs so anything
-    /// init creates is tagged with the exact child owner. A failed init removes
-    /// that handle and all records/tasks owned by the candidate child without
-    /// touching application-wide state.
+    /// Constructs, retains, and initializes a nested view. Register the handle
+    /// before `init(props)` so the child owns the records and tasks created
+    /// there. On failure remove the handle and the child's records and tasks
+    /// without changing application-wide state.
     pub(crate) fn instantiate_nested_view(
         self: &Rc<Self>,
         view_type: &ViewType,
@@ -2375,9 +2281,9 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<EntityHandle> {
-        // Establish an empty queue boundary while the caller's scope is still
-        // installed. Otherwise an older parent reaction would be executed by
-        // the child-init drain and acquire the child's ownership/authority.
+        // Drain pending jobs in the caller's scope before initializing the
+        // child. Otherwise older promise callbacks from the parent could run
+        // under the child's policy and ownership.
         scheduler::drain_jobs_transactionally(self, window, cx)?;
         let entity_checkpoint = { self.entities().checkpoint() };
         let task_checkpoint = scheduler::checkpoint_runtime_tasks(self);
@@ -2431,9 +2337,9 @@ impl ShellRuntime {
         );
         let initialized = self.initialize(&object, initial_props);
         let nested = self.flush_pending_nested_views(window, cx);
-        // The queue was empty before init entered. Draining its whole causal
-        // wave here therefore assigns only init continuations to the child and
-        // prevents a throwing init from leaving work beyond local rollback.
+        // The queue was empty before `init`. Drain its continuations in the
+        // child's scope so even work queued by an `init` that throws stays
+        // within the rollback boundary.
         let init_jobs = scheduler::drain_jobs_transactionally(self, window, cx);
         if let Err(error) = initialized.and(nested).and(init_jobs) {
             scheduler::rollback_runtime_tasks(task_checkpoint);
@@ -2447,10 +2353,10 @@ impl ShellRuntime {
         Ok(handle)
     }
 
-    /// Defers creation until the native host call has returned to Rust and the
-    /// active `Context::with` lock has been released. The opaque token is all
-    /// JavaScript keeps; it is resolved to the typed entity handle before the
-    /// enclosing engine entry returns.
+    /// Defers view creation until the host call returns to Rust and
+    /// `Context::with` releases the lock. JavaScript keeps an opaque token.
+    /// The runtime resolves it to a typed entity handle before returning from
+    /// the enclosing engine call.
     fn queue_nested_view_creation(
         self: &Rc<Self>,
         ctx: &Ctx<'_>,
@@ -2635,9 +2541,9 @@ impl ShellRuntime {
                 "this Entity has been released and can no longer be released",
             ));
         }
-        // Authority is checked before resolving entity liveness or changing
-        // the alias table. A foreign caller must not distinguish a live token
-        // from a dead one, nor clean up an alias owned by another application.
+        // Check ownership before looking up the entity or changing aliases.
+        // Other applications mustn't learn whether the token is live or remove
+        // an alias they don't own.
         if resolved
             .as_ref()
             .is_some_and(|alias| self.entities().view(alias.handle).is_none())
@@ -2658,9 +2564,9 @@ impl ShellRuntime {
         Ok(true)
     }
 
-    /// Applies native nested-view requests only at an unlocked QuickJS
-    /// boundary. Construction therefore goes through Task 2's exact
-    /// `instantiate_nested_view` seam and its three bounded causal drains.
+    /// Applies queued requests after QuickJS releases its lock.
+    /// `instantiate_nested_view` runs three bounded job drains during
+    /// construction.
     pub(super) fn flush_pending_nested_views(
         &self,
         window: &mut Window,
@@ -2863,13 +2769,12 @@ impl ShellRuntime {
         Ok(())
     }
 
-    /// Delivers props to the child under a bounded ordinary-state/resource
-    /// rollback boundary, and refreshes only after the causal wave succeeds.
-    /// Ordinary properties on reachable objects and callable objects are
-    /// restorable only while their post-update descriptors remain legally
-    /// redefinable/deletable. Private/internal JS state, non-configurable
-    /// additions/hardening and destructive release of pre-existing native
-    /// handles are outside that boundary.
+    /// Delivers props and refreshes the child only after the update and the
+    /// jobs it triggers succeed. Rollback covers new resources and ordinary
+    /// properties on reachable objects and functions if their descriptors
+    /// still allow redefinition or deletion. Rollback cannot restore private
+    /// or internal state, properties added or changed to be nonconfigurable,
+    /// or existing native handles released by the update.
     fn update_nested_view(
         self: &Rc<Self>,
         handle: EntityHandle,
@@ -2890,13 +2795,10 @@ impl ShellRuntime {
                 child.application_generation(),
             )
         };
-        // Only when the child has an `update` to run. Nothing else in this
-        // path is script, so a child without one has nothing that could need
-        // rolling back -- and the checkpoint is the most expensive thing here
-        // by a wide margin: it walks every object reachable from the instance
-        // and reads a descriptor for every property on each. A view that holds
-        // its application, which is the ordinary way to write one, therefore
-        // paid for the whole model on every `set_props`.
+        // Checkpoint script state only if the child has an `update` method.
+        // Without it, no script runs here. A checkpoint reads every property
+        // descriptor on every reachable object, which can include the entire
+        // application model on each `set_props` call.
         let state_checkpoint = self.checkpoint_view_object_if_updatable(&object)?;
         let entity_checkpoint = { self.entities().checkpoint() };
         let task_checkpoint = scheduler::checkpoint_runtime_tasks(self);
@@ -2988,18 +2890,14 @@ impl ShellRuntime {
         })
     }
 
-    /// Captures reachable ordinary objects and callable objects without invoking getters.
-    /// The returned closure restores descriptors in place only when their
-    /// post-update state still permits the required redefinition/deletion,
-    /// preserving object identity for callbacks and tasks that already captured
-    /// the instance. Private/internal slots, non-configurable additions, and a
-    /// property hardened from configurable to non-configurable cannot be
-    /// restored by JavaScript reflection.
-    /// The checkpoint, for a child that has script to run.
+    /// Checkpoints reachable objects and functions without invoking getters.
+    /// Skip the traversal when the child has no `update` method.
     ///
-    /// `update_in_context` returns without calling anything when the instance
-    /// has no `update`, so for such a child the walk journals a graph nothing
-    /// is going to touch.
+    /// The returned closure restores property descriptors in place to preserve
+    /// object identity for existing callbacks and tasks. Reflection can only
+    /// restore properties that still permit redefinition or deletion. It
+    /// cannot restore private or internal slots, new nonconfigurable
+    /// properties, or properties made nonconfigurable by the update.
     fn checkpoint_view_object_if_updatable(
         &self,
         object: &ViewObject,
@@ -3070,18 +2968,14 @@ impl ShellRuntime {
         update.call::<_, ()>((This(instance), props))
     }
 
-    /// Runs the script's `render` and freezes what it described.
+    /// Calls `render` when the view needs a new description. This is the only
+    /// path to the script's `render` method. Repainting alone does not call
+    /// it.
     ///
-    /// This is the only path into the VM's render function, and it is called
-    /// only when a view says its description may be out of date — never once
-    /// per frame. Everything it produces belongs to the returned snapshot:
-    /// the element descriptions, the root, and the handlers registered while
-    /// building it.
-    ///
-    /// The build is transactional. The scratch arena and an open callback
-    /// generation are staging; they are published together at the end, and a
-    /// script that throws discards both, leaving whatever snapshot the caller
-    /// already had untouched.
+    /// The snapshot owns the root, element descriptions, and handlers
+    /// registered during the build. Publish the scratch arena and callback
+    /// generation together. If the script throws, discard both and leave the
+    /// previous snapshot intact.
     pub(crate) fn build_snapshot(
         self: &Rc<Self>,
         object: &ViewObject,
@@ -3090,9 +2984,9 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RenderSnapshot> {
-        // One theme sync per description makes cx.theme() a JS-only cache read.
-        // The native snapshot crosses the boundary only when this revision
-        // changes, rather than once per component asking for the theme.
+        // Sync the theme once per description. `cx.theme()` reads the
+        // JavaScript cache, and the native snapshot crosses into JavaScript
+        // only when its revision changes.
         crate::theme_tokens::sync(cx);
         self.arena.borrow_mut().reset();
         let callbacks = self.callbacks.borrow_mut().begin();
@@ -3147,11 +3041,9 @@ impl ShellRuntime {
             view.as_ref().map(Entity::downgrade),
         );
 
-        // Promise callbacks only run when the host drains QuickJS's job queue.
-        // That drain is deferred to the event loop rather than run here: a
-        // continuation is application code of unbounded length, and a render is
-        // the last path it belongs on. It costs one check when nothing is
-        // queued, which is the usual case.
+        // Promise callbacks run when the host drains the QuickJS job queue.
+        // Defer that work to the event loop so application code doesn't delay
+        // rendering. An empty queue needs only a check.
         if let Some(view) = view {
             scheduler::drain_after_render(self, view, policy, window, cx);
         }
@@ -3159,12 +3051,10 @@ impl ShellRuntime {
         Ok(snapshot)
     }
 
-    /// Runs the script and returns the element description as text.
-    ///
-    /// The description is plain data, so interface structure can be asserted in
-    /// tests that never paint a frame. This runs the script; to read a
-    /// description that has already been built, use
-    /// [`RenderSnapshot::debug_tree`] instead — that path never enters the VM.
+    /// Runs the script and returns the element description as text for tests
+    /// that inspect the tree without painting. Use
+    /// [`RenderSnapshot::debug_tree`] to inspect an existing snapshot without
+    /// entering the VM.
     #[cfg(test)]
     pub(crate) fn render_to_spec(
         self: &Rc<Self>,
@@ -3182,10 +3072,8 @@ impl ShellRuntime {
             .debug_tree())
     }
 
-    /// Releases the handlers registered while one snapshot was built.
-    ///
-    /// Called by [`RenderSnapshot`] as it drops, which is what ties handler
-    /// lifetime to snapshot lifetime rather than to a frame.
+    /// Releases the handlers registered by one snapshot. [`RenderSnapshot`]
+    /// calls this on drop so the handlers survive across frames.
     pub(crate) fn retire_callbacks(&self, generation: u64) {
         self.callbacks.borrow_mut().retire(generation);
     }
@@ -3212,30 +3100,18 @@ impl ShellRuntime {
         self.callbacks.borrow().ids()
     }
 
-    /// Describes one window of a virtualized list's items.
+    /// Describes a range of virtual list items during layout or prepaint. The
+    /// script runs under [`ScopePhase::Layout`] with the render time budget.
+    /// The renderer cannot call `cx.notify()` or create retained state. See
+    /// [`crate::materialize`].
     ///
-    /// The one call into script that is *not* a snapshot build and *not* an
-    /// event: GPUI runs it from inside layout and prepaint, so it happens on a
-    /// frame's budget rather than on an application's. See the exception
-    /// recorded in [`crate::materialize`] for why that trade is the right one
-    /// here and nowhere else.
+    /// Swap in a temporary arena for the batch and restore the previous one on
+    /// return. Otherwise row descriptions could appear in the snapshot being
+    /// built.
     ///
-    /// Three things make it safe to enter the VM from there:
-    ///
-    /// * The scope is [`ScopePhase::Layout`], which forbids `cx.notify()` —
-    ///   a re-render requested from inside layout is a loop — along with
-    ///   creating retained state, and runs on the render-time budget.
-    /// * The batch describes itself into an arena of its own, swapped in for
-    ///   the duration. The runtime's scratch arena belongs to whichever script
-    ///   render is in progress; a batch writing into it would survive into that
-    ///   render's snapshot. Swapping is strictly nested, so a list inside a
-    ///   list is no different from one on its own.
-    /// * Nothing is drained afterwards. `dispatch_click` runs QuickJS's job
-    ///   queue on the way out because an event handler may have resolved a
-    ///   promise; a continuation is application code of unbounded length, and
-    ///   running one part-way through GPUI's layout pass is the last place it
-    ///   belongs. Queued jobs wait for the event loop, as they would have
-    ///   anyway.
+    /// Unlike `dispatch_click`, this leaves queued jobs for the event loop. A
+    /// promise continuation can run arbitrary application code and must not
+    /// run in the middle of layout.
     pub(crate) fn render_virtual_items(
         self: &Rc<Self>,
         id: CallbackId,
@@ -3270,10 +3146,9 @@ impl ShellRuntime {
             policy,
             entry.application.clone(),
         );
-        // The renderer is a closure the script wrote inside `render(cx)`, and
-        // the row helpers it calls take that `cx`. Layout is a frame of its own,
-        // so without this the enclosing render's `cx` would read as stale here
-        // and every helper would need a second, list-only plumbing.
+        // The item renderer closes over the `cx` passed to `render`. Adopt
+        // that generation so row helpers can use it in the separate layout
+        // scope.
         scope::adopt(entry.registered_in);
 
         let outer = std::mem::take(&mut *self.arena.borrow_mut());
@@ -3323,27 +3198,18 @@ impl ShellRuntime {
         }
     }
 
-    /// Draws one piece of a dock's chrome.
+    /// Describes a piece of dock chrome for the dock's bounded cache. The
+    /// cache key combines the callback and its payload.
     ///
-    /// The second call into script that runs on a frame's budget rather than an
-    /// application's, and it is safe there for the same three reasons a virtual
-    /// list's item renderer is: a [`ScopePhase::Layout`] scope, which forbids
-    /// `cx.notify()` and creating retained state; an arena of its own, swapped
-    /// in so the description cannot leak into whichever snapshot is being
-    /// built; and no job drain on the way out, because a promise continuation
-    /// is unbounded application code and GPUI's layout pass is the last place
-    /// to run one.
+    /// As with virtual list rows, [`ScopePhase::Layout`] forbids
+    /// `cx.notify()`, creating retained state, and registering callbacks. A
+    /// temporary arena keeps chrome out of the current snapshot. Leave pending
+    /// jobs for the event loop. Elements use
+    /// [`DockCommand`](crate::dock::DockCommand) instead of new handlers.
     ///
-    /// It differs from the list in one way. A chrome handler is called once per
-    /// callback-and-payload combination, then its description is replayed from
-    /// the owning dock's bounded cache. It may not register callbacks of its
-    /// own — the `Layout` phase already refuses that — and its elements report
-    /// what they do through
-    /// [`DockCommand`](crate::dock::DockCommand)s instead.
-    ///
-    /// The outer `None` means the handler was unavailable or threw and must not
-    /// be cached. An inner `None` root is a successful `null`: valid empty
-    /// chrome which the caller can cache like any other description.
+    /// An outer `None` means the handler was unavailable or threw. Do not
+    /// cache it. An inner `None` means the handler returned `null` and the
+    /// caller can cache the empty chrome.
     pub(super) fn describe_dock_chrome(
         self: &Rc<Self>,
         id: CallbackId,
@@ -3378,11 +3244,8 @@ impl ShellRuntime {
                 policy,
                 entry.application.clone(),
             );
-            // The handler is a closure the script wrote inside `render(cx)`,
-            // and the element helpers it calls take that `cx`. Layout is a
-            // frame of its own, so without this the enclosing render's `cx`
-            // would read as stale here — the same reason a list's item renderer
-            // adopts it.
+            // As in a list's item renderer, element helpers need the `cx`
+            // captured in `render`. Adopt that generation for the layout call.
             scope::adopt(entry.registered_in);
 
             let outer = std::mem::take(&mut *self.arena.borrow_mut());
@@ -3409,8 +3272,8 @@ impl ShellRuntime {
         })
     }
 
-    /// Teaches the panel registry to rebuild `panel` from `class`, and answers
-    /// with the interned name it registered under.
+    /// Registers `class` to rebuild `panel` and returns the interned panel
+    /// name.
     pub(super) fn register_panel_class(
         self: &Rc<Self>,
         ctx: &Ctx<'_>,
@@ -3446,11 +3309,8 @@ impl ShellRuntime {
         Ok(name.to_owned())
     }
 
-    /// The script behind an already-registered panel name.
-    ///
-    /// A panel the script *adds* gets the same `serialize`/`deserialize` hooks
-    /// a restored one does — otherwise a layout would round-trip only after a
-    /// restart, which is the one time nobody is watching.
+    /// Looks up a registered panel script by name so newly added panels use
+    /// the same `serialize` and `deserialize` hooks as restored panels.
     pub(super) fn panel_script(&self, name: &str) -> Option<Rc<dyn crate::dock::PanelScript>> {
         self.panel_scripts
             .borrow()
@@ -3458,12 +3318,10 @@ impl ShellRuntime {
             .map(|script| script.clone() as Rc<dyn crate::dock::PanelScript>)
     }
 
-    /// One panel's `serialize()`, or `None` for a panel that has none.
-    ///
-    /// No scope is opened, and none can be: `Panel::dump` is a read, so there
-    /// is no `&mut Window` to open one with. A `serialize()` that calls back
-    /// into the host therefore fails the way any host call outside a scope
-    /// does, which is the contract this method's caller documents.
+    /// Calls a panel's `serialize()` or returns `None` if it has no
+    /// serializer. `Panel::dump` has no `&mut Window`, so this call cannot
+    /// open a scope. A serializer that calls the host fails as it would
+    /// outside any scope.
     pub(super) fn call_panel_serialize(&self, object: &ViewObject) -> Option<serde_json::Value> {
         let produced = self.with_js_nested(|ctx| {
             let instance = object.value.clone().restore(ctx)?;
@@ -3571,10 +3429,8 @@ impl ShellRuntime {
         }
     }
 
-    /// Tells a script that the layout it is watching changed.
-    ///
-    /// The event carries nothing: what changed is the whole layout, and
-    /// `dump()` is how a subscriber reads it.
+    /// Notifies a subscriber that the layout changed. The event has no
+    /// payload. Call `dump()` to read the new layout.
     pub(super) fn dispatch_dock_event(
         self: &Rc<Self>,
         handler: &Persistent<Function<'static>>,
@@ -3624,9 +3480,9 @@ impl ShellRuntime {
         });
     }
 
-    /// Delivers a secondary press on a virtual list row: the row's key, then
-    /// the press exactly as `on_mouse_down` would report it, with
-    /// `local_position` measured from the row's own box.
+    /// Reports a secondary press on a virtual list row. Sends the row key
+    /// followed by the `on_mouse_down` payload with `local_position` relative
+    /// to the row bounds.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch_item_mouse_button(
         self: &Rc<Self>,
@@ -3647,9 +3503,8 @@ impl ShellRuntime {
         });
     }
 
-    /// The lifetime checks, scope entry and job drain every row-level dispatch
-    /// shares. The call itself is the caller's, because the two row events
-    /// hand the handler different argument lists.
+    /// Checks lifetimes, enters the scope, and drains jobs for row events. The
+    /// caller supplies the arguments for each event type.
     fn dispatch_item(
         self: &Rc<Self>,
         id: CallbackId,
@@ -3805,10 +3660,9 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
-    /// Delivers an input event to a long-lived script subscription.
-    ///
-    /// Unlike a rendered callback this handler outlives the pass that created
-    /// it, so it lives with the entity rather than in the per-frame arena.
+    /// Delivers an input event to a script subscription. The handler lives
+    /// with the entity rather than a snapshot so it survives subsequent
+    /// renders.
     pub(super) fn dispatch_input_event(
         self: &Rc<Self>,
         handler: &Persistent<Function<'static>>,
@@ -3819,10 +3673,10 @@ impl ShellRuntime {
     ) {
         use gpui_base::input::InputEvent;
 
-        // Both owner and policy are captured when the script subscribes. The
-        // input entity may outlive a view, so only a weak owner is retained; if
-        // that owner is gone the callback may still run, but notify has no dead
-        // view to keep alive or invalidate.
+        // The subscription captures its policy and a weak reference to the
+        // view. If the input outlives the view, the callback can still run
+        // while its application is active, but `notify` has no view to
+        // invalidate.
         if owner
             .application
             .as_ref()
@@ -3864,16 +3718,8 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
-    /// Delivers a slider event to a long-lived script subscription.
-    ///
-    /// The value is the whole payload rather than a field of an object,
-    /// because the value is the whole of what a slider event carries: one
-    /// number, or the pair a two-thumbed slider moves between.
-    /// Hands one selected date to a calendar's handler.
-    ///
-    /// The payload is the same two-slot array `value()` answers, and the
-    /// prelude narrows it the same way — so a handler and a read see the same
-    /// shape for the same date.
+    /// Delivers the selected date to the calendar handler. The prelude
+    /// converts one slot for a day or two for a range just as `value()` does.
     pub(super) fn dispatch_calendar_event(
         self: &Rc<Self>,
         handler: &Persistent<Function<'static>>,
@@ -3903,9 +3749,7 @@ impl ShellRuntime {
             owner.application.clone(),
         );
 
-        // The same conversion `value()` answers with, not a second copy of it:
-        // a handler and a read that disagreed about the shape of one date
-        // would be a bug nobody could see from either side alone.
+        // Use the same date representation for callbacks and `value()`.
         let parts = entity_api::date_to_parts(date);
         let result = self.with_js(|ctx| {
             let handler = handler.clone().restore(ctx)?;
@@ -3920,6 +3764,8 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
+    /// Delivers the current slider value to a long-lived subscription.
+    /// The payload is a number for one thumb or a pair for a range.
     pub(super) fn dispatch_slider_event(
         self: &Rc<Self>,
         handler: &Persistent<Function<'static>>,
@@ -3931,9 +3777,8 @@ impl ShellRuntime {
         use gpui_base::slider::SliderValue;
         use rquickjs::IntoJs as _;
 
-        // Captured when the script subscribed, for the same reason an input's
-        // are: the state outlives any one view, so the grant a handler runs
-        // under has to be the one it was registered with.
+        // The state can outlive the view. Run the callback under the policy
+        // captured at subscription time.
         if owner
             .application
             .as_ref()
@@ -3973,13 +3818,10 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
-    /// Reports the panel sizes of a resizable group after a drag, in pixels and
-    /// in the group's child order.
-    ///
-    /// Sizes are not state the script has to keep: base files them in window
-    /// element state under the group's own id, so a drag survives every repaint
-    /// that never enters the VM. This is a notification — persist it, mirror it
-    /// into a title bar — and a group that ignores it still resizes.
+    /// Reports panel sizes in pixels after a drag. The order matches the
+    /// group's children. Base stores the sizes under the group id in window
+    /// element state. The handler is optional and the script need not retain
+    /// the sizes for repaint.
     pub(crate) fn dispatch_resize(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4104,12 +3946,8 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
-    /// Delivers one dispatched action to a script handler.
-    ///
-    /// The id is handed over even though the handler was registered for one
-    /// action: a script that routes several ids into one function has the name
-    /// it needs without closing over it, and a handler that ignores the
-    /// argument costs nothing.
+    /// Dispatches a named action. Passing the id lets one handler route
+    /// several actions without capturing their names.
     pub(crate) fn dispatch_action(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4125,18 +3963,13 @@ impl ShellRuntime {
         });
     }
 
-    /// Delivers one mouse press or release to a script handler.
+    /// Delivers a mouse press or release. `on_mouse_down`, `on_mouse_up`, and
+    /// `on_mouse_down_out` share a payload. GPUI filters the events before
+    /// dispatch.
     ///
-    /// One method for four element builders because the payload is the same
-    /// shape in all four: `on_mouse_down`, `on_mouse_up` and `on_mouse_up_out`
-    /// differ only in which button and phase GPUI filtered on before calling,
-    /// and `on_mouse_down_out` differs only in where the pointer was — which
-    /// the caller can read off `local_position` for itself.
-    ///
-    /// `bounds` is what the element measured on its last prepaint. An element
-    /// that has not been painted yet has none, and rather than refuse the event
-    /// the local coordinates are simply omitted: a press is still a press, and
-    /// the window position is always there.
+    /// The window position is always available. Local coordinates depend on
+    /// `bounds` from the last prepaint. If the element has not painted yet,
+    /// send the event without local coordinates.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch_mouse_button(
         self: &Rc<Self>,
@@ -4199,13 +4032,9 @@ impl ShellRuntime {
         });
     }
 
-    /// The lifetime checks, scope entry and job drain every dispatch shares,
-    /// with only the payload left to the caller.
-    ///
-    /// "Simple" is about the payload, not the event: what these have in common
-    /// is that the handler takes one object and a `cx` and its return value is
-    /// ignored. A dispatch that has to read an answer back — a controlled
-    /// value, a confirm — does its own thing.
+    /// Checks lifetimes, enters the scope, and drains jobs for handlers that
+    /// take one payload object and a `cx`. The caller builds the payload.
+    /// Dispatch ignores the return value.
     fn dispatch_simple_event(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4275,19 +4104,12 @@ impl ShellRuntime {
         });
     }
 
-    /// Delivers one key press or release to a script handler.
+    /// Delivers a key press or release. `KeyUpEvent` has no held state, so
+    /// `is_held` is `None` on release and the payload omits that field.
     ///
-    /// `is_held` distinguishes the two events rather than a second method
-    /// doing it: `KeyUpEvent` carries a keystroke and nothing else, so `None`
-    /// is what "this was a release" looks like on the wire, and the payload
-    /// keeps the same shape either way.
-    ///
-    /// The keystroke is handed over twice, and both forms earn their place.
-    /// `key` and `modifiers` are what GPUI holds, and a script that wants one
-    /// half of a chord reads them. `keystroke` is `Keystroke`'s own `unparse`
-    /// — the `"cmd-shift-s"` spelling a key binding is written in — which is
-    /// the form a comparison is actually written against, and reproducing it
-    /// from the parts is exactly the fiddly work that belongs on this side.
+    /// `key` and `modifiers` give scripts the individual parts of the chord.
+    /// `keystroke` gives the portable binding string for comparisons, such as
+    /// `"cmd-shift-s"`.
     pub(crate) fn dispatch_key(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4349,8 +4171,8 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
-    /// Controlled-value handlers report intent; the script stores the value and
-    /// notifies. The host never mutates script state on its behalf.
+    /// Reports a requested change to a controlled value. The script stores the
+    /// value and notifies the view.
     pub(crate) fn dispatch_change(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4452,13 +4274,9 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
-    /// Reports which way a `NumberInput` stepped, by the two names base's
-    /// `StepAction` carries.
-    ///
-    /// A string rather than a boolean, and not because two directions could not
-    /// be one: `dispatch_change`'s `true` means "checked", and a handler reading
-    /// `true` as "up" would be reading the wrong word. The script gets
-    /// `"increment"` or `"decrement"`, which is what base calls them.
+    /// Reports a `NumberInput` step as `"increment"` or `"decrement"`. These
+    /// correspond to the two Base `StepAction` variants. A boolean in
+    /// `dispatch_change` already means checked or unchecked.
     pub(crate) fn dispatch_step(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4512,13 +4330,9 @@ impl ShellRuntime {
         scheduler::drain_runtime_jobs(self, window, cx);
     }
 
-    /// Delivers a handler that reports only that something happened.
-    ///
-    /// `on_confirm` and `on_dismiss` have no value to carry: the combobox root
-    /// they come from holds neither the options nor the selection, so the news
-    /// is the action itself. The script still receives `(payload, cx)` with an
-    /// empty payload, so every rendered handler has the same shape whether or
-    /// not there was anything to put in it.
+    /// Dispatches `on_confirm` or `on_dismiss` with an empty payload. The
+    /// combobox root stores neither options nor selection. Keep the usual
+    /// `(payload, cx)` calling convention.
     pub(crate) fn dispatch_signal(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4947,18 +4761,17 @@ impl ShellRuntime {
         body(window, cx)
     }
 
-    /// Renders once, and on a "not a function" failure renders again with the
-    /// diagnostic prototype installed so the error can name the method and
-    /// suggest a correction. See the prelude for why this is two passes.
+    /// Runs `render` once. On a "not a function" error, retries with the
+    /// diagnostic prototype so the error can name the method and suggest a
+    /// correction.
     fn call_render(&self, object: &ViewObject, generation: u64) -> Result<SpecId> {
         match self.call_render_once(object, generation) {
             Ok(id) => Ok(id),
             Err(error) if error.to_string().contains("not a function") => {
                 self.set_diagnostics(true);
                 self.arena.borrow_mut().reset();
-                // The first attempt already recorded handlers into the open
-                // generation; the retry describes the same tree again, so it
-                // must start from an empty index space.
+                // Discard handlers from the first attempt so the retry starts
+                // with an empty callback list.
                 self.callbacks.borrow_mut().rollback();
                 let diagnosed = self.call_render_once(object, generation);
                 self.set_diagnostics(false);
@@ -5021,23 +4834,20 @@ impl ShellRuntime {
         }
     }
 
-    /// Runs `body` against the context already executing, when one is.
+    /// Runs `body` in the active context or calls [`Self::with_js`] if none is
+    /// active. Base can invoke a hook during an operation started by the
+    /// script. Reacquiring the runtime lock in that hook would panic.
     ///
-    /// For a hook base calls on the shell's behalf from inside an operation the
-    /// script started: the runtime's lock is already held, so asking
-    /// [`Self::with_js`] for it again would panic on a re-entrant borrow.
-    /// Outside such a call this is exactly `with_js`.
-    ///
-    /// It deliberately does not re-enter the sandbox's host-execution guard or
-    /// take a pending-operation checkpoint. The call it is nested inside took
-    /// both, and they are what that call will unwind to.
+    /// The outer call already established the sandbox's host execution guard
+    /// and a checkpoint for pending operations. Nested calls unwind to that
+    /// checkpoint.
     fn with_js_nested<T>(&self, body: impl FnOnce(&Ctx<'_>) -> JsResult<T>) -> Result<T> {
         let Some(raw) = self.active_context.get() else {
             return self.with_js(body);
         };
-        // Safe under the same condition `Ctx::from_raw` names: the runtime's
-        // lock is held for as long as the call that installed this pointer is
-        // on the stack, and this borrow does not outlive `body`.
+        // SAFETY: The outer call that installed this pointer still holds the
+        // runtime lock required by `Ctx::from_raw`. The borrow lasts only for
+        // `body`.
         let ctx = unsafe { Ctx::from_raw(raw) };
         match body(&ctx) {
             Ok(value) => Ok(value),
@@ -5051,12 +4861,10 @@ impl ShellRuntime {
             "hover" => "hover",
             "active" => "active",
             "focus" => "focus",
-            // Not a runtime state, but the same mechanism: a detached node
-            // collecting ordinary style methods. A `SliderIndicator` draws its
-            // filled part from this one.
+            // `SliderIndicator` collects styles for the fill in a detached
+            // node, just like a state style.
             "range_style" => "range_style",
-            // An `OtpInput`'s three: one template for every cell, one layered
-            // on the cell taking the next digit, and one for the caret in it.
+            // `OtpInput` styles every cell, the active cell, and its caret.
             "cell_style" => "cell_style",
             "cell_active_style" => "cell_active_style",
             "caret_style" => "caret_style",
@@ -5080,12 +4888,9 @@ impl ShellRuntime {
         Ok(node)
     }
 
-    /// Fills a named element slot, detaching the element from the tree.
-    ///
-    /// The same `claim` a state style's declarations use: an element a
-    /// component renders in a place of its own must not also be rendered among
-    /// its children, and a script that tries to use it twice gets an error
-    /// rather than a duplicate.
+    /// Detaches the element from the tree and puts it in a named slot. The
+    /// same `claim` used for state styles rejects a second use so the element
+    /// cannot also appear as a child.
     fn fill_slot(&self, ctx: &Ctx<'_>, id: SpecId, name: &str, element: SpecId) -> JsResult<()> {
         let interned = match name {
             "content" => "content",
@@ -5095,10 +4900,9 @@ impl ShellRuntime {
             "footer" => "footer",
             "panel" => "panel",
             "trigger" => "trigger",
-            // A number input's three. Unlike the two above, none of them is
-            // optional in practice: base's step buttons are unstyled, so an
-            // undecorated one is invisible and unhittable, and the frame has no
-            // editor of its own.
+            // Base leaves the step buttons unstyled and the editor slot empty.
+            // The shell supplies a bare editor when `input` is omitted.
+            // Scripts style the buttons to make them visible and clickable.
             "input" => "input",
             "decrement_button" => "decrement_button",
             "increment_button" => "increment_button",
@@ -5126,8 +4930,8 @@ impl ShellRuntime {
         self.push_node(component)
     }
 
-    /// The description being recorded, for a binding whose node needs a check
-    /// the arena is the one holding — a dock area, which may be mounted once.
+    /// Borrows the current description for checks that need the arena. For
+    /// example, a dock area can be mounted only once.
     pub(super) fn arena_mut(&self) -> std::cell::RefMut<'_, SpecArena> {
         self.arena.borrow_mut()
     }
@@ -5140,10 +4944,11 @@ impl ShellRuntime {
 fn shell_jit_config() -> Result<JitConfig> {
     let builder = JitConfig::builder();
 
-    // Debug builds exercise many short-lived runtimes concurrently. Keep them on
-    // the interpreter tier: native compilation currently crashes inside the JIT
-    // backend on Linux and Windows under that workload. Release builds retain the
-    // production thresholds and continue to tier hot functions up to native code.
+    // Debug builds can run many short-lived runtimes concurrently. Native
+    // compilation under that workload has crashed the JIT backend on Linux and
+    // Windows. Raise the thresholds in debug builds to keep execution in the
+    // interpreter. Release builds use the production thresholds for compiling
+    // hot functions.
     #[cfg(debug_assertions)]
     let builder = builder.call_threshold(u32::MAX).loop_threshold(u32::MAX);
 
@@ -5152,17 +4957,11 @@ fn shell_jit_config() -> Result<JitConfig> {
         .map_err(|error| anyhow!("invalid JavaScript JIT configuration: {error}"))
 }
 
-/// Resolves and loads an application's own modules, and nothing else.
-///
-/// `FileResolver` from rquickjs is not usable here: it tests candidate paths
-/// relative to the process working directory, so an absolute application path
-/// never matches. Owning the resolver also puts the sandbox's module policy in
-/// one place — a module must live inside the application root, which is what
-/// stops `import "../../../etc/passwd"` before it reaches the filesystem.
+/// The resolver and loader for the registered component module. It accepts
+/// only the catalog's own specifier.
 #[derive(Clone)]
 struct RegisteredComponentModule {
-    /// The name this catalog answers to, or `None` for the empty catalog, which
-    /// answers to nothing.
+    /// The module name or `None` for an empty catalog.
     specifier: Option<&'static str>,
     source: String,
 }
@@ -5204,19 +5003,18 @@ impl Loader for RegisteredComponentModule {
     }
 }
 
+/// Resolves modules under the application root and its declared dependency
+/// roots. The rquickjs `FileResolver` checks paths relative to the process
+/// working directory. This resolver uses the registered roots instead and
+/// rejects imports that resolve outside the applicable root.
 #[derive(Clone, Default)]
 struct AppModules {
     applications: Rc<RefCell<Vec<ApplicationModules>>>,
-    /// Bumped on every load so a reload re-reads every file.
-    ///
-    /// QuickJS caches an evaluated module by name, and an ES module cannot be
-    /// unloaded — so re-evaluating `main.js` alone left every module it imports
-    /// at the version that was on disk the first time. A hot reload that
-    /// silently ignores every file except the entry point is worse than no hot
-    /// reload, because it looks like it worked. Tagging the resolved name with
-    /// a generation makes each reload a different module as far as the cache is
-    /// concerned. The previous generation stays in the cache until the runtime
-    /// shuts down; that is the cost, and it is a development-only one.
+    /// The generation assigned on the next load. QuickJS caches evaluated
+    /// modules by name and cannot unload an ES module. Tag every resolved name
+    /// with the generation so hot reload reads imported files as well as the
+    /// entry point. Previous generations remain cached until the runtime shuts
+    /// down.
     next_generation: Rc<Cell<u32>>,
 }
 
@@ -5369,11 +5167,8 @@ impl Resolver for AppModules {
             ));
         };
         let Some((path, boundary)) = self.candidate(&application, base, name) else {
-            // A bare specifier reached the last resolver in the chain, so it is
-            // neither a built-in nor a file. Saying which built-ins this
-            // runtime does have is the difference between "you typed it wrong"
-            // and "this binary is older than the script it is loading" — and
-            // the second is what a moved module looks like from here.
+            // List the available built-ins so a script author can distinguish
+            // a misspelled name from a module missing in this runtime version.
             if !name.starts_with('.') && !name.contains('/') {
                 return Err(Exception::throw_message(
                     ctx,
@@ -5450,8 +5245,8 @@ fn read_module_source(path: &Path) -> Result<String> {
     Ok(source)
 }
 
-/// Installed once per context. It builds the element prototype from the style
-/// name list, which is why adding a style method upstream needs no change here.
+/// The prelude installed once per context. It builds the element prototype
+/// from the style name list, so new styles need no edits here.
 const PRELUDE: &str = r#"
 globalThis.__gpui = (() => {
   const methods = {};
@@ -7006,10 +6801,9 @@ impl ShellRuntime {
         self.with_js(move |ctx| {
             let globals = ctx.globals();
 
-            // Two tables rather than one list of names: the prelude binds a
-            // different prototype method over each, and both close over the
-            // index that identifies the style, so that recording one never
-            // puts its name on the wire.
+            // The prelude binds methods with and without arguments separately.
+            // Both capture indices so each call passes an index rather than
+            // the style name.
             let nullary = rquickjs::Array::new(ctx.clone())?;
             let nullary_indexes = rquickjs::Array::new(ctx.clone())?;
             for (position, (name, index)) in style::nullary_styles().into_iter().enumerate() {
@@ -7526,9 +7320,8 @@ impl ShellRuntime {
                 }),
             )?;
 
-            // A `cx` for code the host is not calling with one in hand: the
-            // `View` constructor, and `init` through it. Ambient, so it works
-            // wherever a call is running and says so where none is.
+            // The `View` constructor uses an ambient `cx` for `init`. It
+            // resolves the current call on demand.
             globals.set(
                 "__async_cx",
                 Func::from(async_context_object),
@@ -7613,13 +7406,10 @@ impl ShellRuntime {
                 }),
             )?;
 
-            // Test-only probes for `tests::benchmark`. Each one accepts a
-            // prefix of `__apply`'s signature and does nothing with it, so the
-            // difference between two of them is the cost of converting the one
-            // argument that was added — and the difference between the last one
-            // and `__apply` is everything `apply` itself does. There is no way
-            // to measure that split from script alone: a crossing that does
-            // nothing has to exist for the crossing to be priced.
+            // `tests::benchmark` compares no-op calls with successively longer
+            // prefixes of `__apply`'s signature. Each difference estimates the
+            // cost of converting one more argument. Comparing the last probe
+            // with `__apply` isolates the work inside `apply`.
             #[cfg(test)]
             {
                 globals.set("__benchId", Func::from(|_id: u32| {}))?;
@@ -7630,16 +7420,15 @@ impl ShellRuntime {
                 )?;
             }
 
-            // Before the prelude, which builds the `window` object over these.
+            // The prelude needs these to build `window`.
             overlay::install(ctx, &ctx.globals())?;
             window_api::install(ctx)?;
 
             ctx.eval::<(), _>(PRELUDE)?;
 
-            // Registered exports live apart from the built-in module object.
-            // Names such as `InputState` exist in both `gpui-base` and
-            // `gpui-component`; sharing `__gpui` would make the latter silently
-            // replace the former for every module that reads the global table.
+            // Keep registered exports separate from `__gpui` so names like
+            // `InputState` in `gpui-component` don't replace their `gpui-base`
+            // counterparts.
             let module: Object = ctx.globals().get("__gpui")?;
             let component_module = Object::new(ctx.clone())?;
             ctx.globals()
@@ -7725,10 +7514,8 @@ impl ShellRuntime {
 
     /// Adds an element to another element's children.
     fn attach(&self, ctx: &Ctx<'_>, id: SpecId, child: SpecId) -> JsResult<()> {
-        // A `resizable_panel()` is not an element anywhere else: base's panel
-        // reads its size out of the group's state and panics outright without
-        // one. Refused here, where the script can be pointed at the line that
-        // did it, rather than at paint time.
+        // A `resizable_panel()` reads its size from the group. Reject other
+        // parents at the call site instead of letting Base panic during paint.
         let orphan = {
             let arena = self.arena.borrow();
             let component = |node| arena.node(node).and_then(crate::spec::SpecNode::component);
@@ -7746,12 +7533,9 @@ impl ShellRuntime {
         self.push_op_checked(ctx, attached)
     }
 
-    /// Records a style method that takes an argument, addressed by index.
-    ///
-    /// The dispatch `apply` would do for the same call has already happened:
-    /// the prelude closed over the position in the parametric table when it
-    /// bound the method, so this resolves a name by indexing rather than by
-    /// looking a string up.
+    /// Records a style method with one argument. The prelude captures the
+    /// index when binding the method, so we can read its name from the
+    /// parameter table without a string lookup.
     fn apply_param_style(
         &self,
         ctx: &Ctx<'_>,
@@ -7763,10 +7547,8 @@ impl ShellRuntime {
             .ok_or_else(|| Exception::throw_type(ctx, "unknown element method"))?;
         let value = match value {
             Some(StyleArgument::Value(value)) => value,
-            // The value is not known yet, so neither is whether it is valid.
-            // A placeholder is recorded, the position is noted, and the same
-            // `style::apply_param` check runs at instantiation with the real
-            // argument in hand — so a bad colour still reports, one call later.
+            // Record the placeholder and its position. Validate the actual
+            // value with `style::apply_param` when instantiating the template.
             Some(StyleArgument::Slot(argument)) => {
                 let placeholder: SmallVec<[Bridged; 2]> = smallvec::smallvec![Bridged::Nil];
                 self.push_op_checked(ctx, self.push_op(id, SpecOp::ParamStyle(name, placeholder)))?;
@@ -7796,10 +7578,9 @@ impl ShellRuntime {
     }
 
     fn apply(&self, ctx: &Ctx<'_>, id: SpecId, method: &str, args: Arguments) -> JsResult<()> {
-        // A sentinel among the arguments means this call is being recorded into
-        // a template rather than into a description, and the position it landed
-        // in is a slot. Checked before the dispatch below because the ordinary
-        // path would reject the sentinel as neither a value nor a function.
+        // A sentinel marks the position of a template argument. Check before
+        // ordinary dispatch, which would reject it as neither a value nor a
+        // function.
         if let Some((position, argument)) = args.first_slot() {
             if self.is_registered_component(id) {
                 return Err(Exception::throw_type(
@@ -7813,8 +7594,8 @@ impl ShellRuntime {
         }
 
         let registered_method = self.registered_method_descriptor(id, method);
-        // The declarations withhold these from a registered component that does
-        // not declare them, so the two lists must agree — see the test below.
+        // Use the same list as the declarations so editors expose only the
+        // behaviors a registered component supports.
         let registered_common_behavior =
             crate::typings::REGISTERED_COMMON_BEHAVIORS.contains(&method);
         let registered_common_slot = matches!(
@@ -7919,9 +7700,8 @@ impl ShellRuntime {
                     })? as SpecId;
                 self.fill_slot(ctx, id, method, element)
             }
-            // The script's own name for an action, plus the handler. It is not
-            // a `Callback` op because the name is discovered at run time and a
-            // `Callback` holds a `&'static str`; see `SpecOp::ActionCallback`.
+            // Action names come from the script at run time. Use
+            // `SpecOp::ActionCallback` because `Callback` takes a static name.
             "on_action" => {
                 if scope::current_phase() == Some(ScopePhase::Layout)
                     && !self.interactive_inline_layout.get()
@@ -7961,10 +7741,8 @@ impl ShellRuntime {
                     self.push_op(id, SpecOp::ActionCallback(action.into(), callback)),
                 )
             }
-            // The only two element methods that take an argument *and* a
-            // handler. The button is folded into the recorded op name — three
-            // fixed names GPUI's own `MouseButton` maps onto — so the op stays
-            // the `(&'static str, CallbackId)` pair every other callback uses.
+            // Include the mouse button in the operation name so each callback
+            // still fits in a `(&'static str, CallbackId)` pair.
             "on_mouse_down" | "on_mouse_up" => {
                 if scope::current_phase() == Some(ScopePhase::Layout)
                     && !self.interactive_inline_layout.get()
@@ -8045,16 +7823,11 @@ impl ShellRuntime {
             | "empty_group"
             | "drop_indicator"
             | "dock" => {
-                // A handler registered from inside a virtual list's item
-                // renderer has nowhere to live. Callbacks belong to the
-                // snapshot that registered them and are retired with it; the
-                // snapshot outlives thousands of frames, while the rows are
-                // rebuilt on every one — so twenty handlers a frame would
-                // accumulate, unreachable and unreleased, for as long as the
-                // description stood. Refused where it was written rather than
-                // leaked quietly. `on_item_click` on the list is the one
-                // handler that covers the rows, and it is registered from
-                // `render()` like every other.
+                // Callbacks belong to a snapshot. Registering one each time a
+                // virtual list rebuilds a row would retain unused handlers
+                // until the snapshot retires. Register `on_item_click` or
+                // `on_item_secondary_click` on the list during `render()`
+                // instead.
                 if scope::current_phase() == Some(ScopePhase::Layout)
                     && !self.interactive_inline_layout.get()
                 {
@@ -8202,9 +7975,8 @@ impl ShellRuntime {
                          must not change between renders",
                     ));
                 }
-                // Dropping a non-string here would leave an element that
-                // looks tooltipped and shows nothing on hover. It is also the
-                // one place to say that the element form is not bound yet.
+                // Report unsupported element tooltips here instead of silently
+                // showing nothing on hover.
                 if name == "tooltip"
                     && bridged
                         .first()
@@ -8271,10 +8043,9 @@ impl ShellRuntime {
                         &format!("{name}(count) expects a non-negative whole finite number"),
                     ));
                 }
-                // An unknown role is silence in the accessibility tree, and
-                // silence is exactly what `role` was called to prevent. The
-                // one filtered variant is named separately, because "unknown
-                // role" is not the answer to a script that asked for it.
+                // An invalid role would leave the element out of the
+                // accessibility tree. Distinguish GPUI's filtered role from an
+                // unknown name.
                 if name == "role" {
                     let Some(named) = bridged.first().and_then(|value| value.as_str().ok()) else {
                         return Err(Exception::throw_type(
@@ -8300,9 +8071,8 @@ impl ShellRuntime {
                         ));
                     }
                 }
-                // A tab index of 1.5 is not a position in the tab order; it is
-                // a number the script computed wrongly, and rounding it here
-                // would put the control somewhere nobody chose.
+                // Reject fractional indices. Rounding could put a control in
+                // the wrong position in tab order.
                 if name == "tab_index"
                     && !bridged
                         .first()
@@ -8327,11 +8097,9 @@ impl ShellRuntime {
                 }
                 self.push_op_checked(ctx, self.push_op(id, SpecOp::Method(name, bridged)))
             }
-            // A dock command carries no script value: it names a container in
-            // the area and what to ask it. That is why a tab can report its
-            // click at all — a chrome handler runs once per frame for as long
-            // as the dock is on screen, so a callback registered inside one
-            // would pile up the way a virtual list's row handlers would.
+            // Record the container and operation instead of a script callback.
+            // Rebuilding the chrome can then reuse the command without
+            // accumulating handlers.
             "select_tab" | "close_panel" | "toggle_zoom" | "drag_tab" | "drop_tab"
             | "toggle_dock" | "resize_dock" => {
                 let bridged = args.values(method)?;
@@ -8719,14 +8487,11 @@ fn text_constructor(
     )
 }
 
-/// A constructor whose second argument is a one-based accessibility index.
-///
-/// `TableRow::new(id, row_index)` and the two cell types take their index in
-/// the constructor rather than through a builder, because a cell that does not
-/// know its column is not merely unstyled — it announces itself in the wrong
-/// place. The script side refuses anything that is not a whole number of at
-/// least one, so the cast here cannot quietly floor a fraction into a
-/// plausible-looking index.
+/// Builds a row or cell with a one-based accessibility index.
+/// `TableRow::new(id, row_index)` takes a row number. The two cell
+/// constructors take a column number. Before the cast, the script rejects
+/// fractions and values below one so a screen reader announces the right
+/// position.
 fn indexed_constructor(
     globals: &Object<'_>,
     name: &str,
@@ -8743,12 +8508,9 @@ fn indexed_constructor(
     )
 }
 
-/// How far apart a virtualized list's items are: `number | number[]`.
-///
-/// Two forms rather than base's one vector, because the length of that vector
-/// is also the item count — so mirroring it literally would put one number per
-/// row across the language boundary on every script render. A hundred thousand
-/// rows of a fixed height is one number here.
+/// Item extents for a virtual list. Scripts can pass one number for a uniform
+/// size or an array for variable sizes. Base requires one entry per item. For
+/// 100,000 equal rows, only one number needs to cross from JavaScript.
 enum ItemExtents {
     Uniform(f64),
     PerItem(Vec<f64>),
@@ -8782,11 +8544,9 @@ impl<'js> FromJs<'js> for ItemExtents {
     }
 }
 
-/// A script function taken as a constructor argument, saved on the way in.
-///
-/// Persisted inside `FromJs` for the reason [`Arguments`] gives: a closure
-/// cannot unify the `Ctx<'js>` it takes with a borrowed value of the same
-/// lifetime, so the crossing happens where both are still one lifetime.
+/// A script function passed to the list constructor. As with [`Arguments`],
+/// save it in `FromJs` while the value and `Ctx` share a lifetime. A closure
+/// cannot express that constraint.
 struct ItemRenderer(Persistent<Function<'static>>);
 
 impl<'js> FromJs<'js> for ItemRenderer {
@@ -8816,23 +8576,15 @@ impl<'js> FromJs<'js> for ItemKeyResolver {
     }
 }
 
-/// The aggregate item count whose native extent vectors one render may own.
-///
-/// Base wants one `Size` per item and the vector is built here, so a count the
-/// script fat-fingered — a byte offset, a timestamp — would be an allocation
-/// measured in gigabytes before anything else had a chance to notice. This is
-/// shared across every list in the description so several individually valid
-/// lists cannot bypass it.
+/// The total number of items allowed across all lazy lists in one render. Base
+/// needs a `Size` per virtual list item. An accidental timestamp or byte
+/// offset used as a count could otherwise allocate gigabytes. A shared limit
+/// also covers several individually valid lists.
 const MAX_VIRTUAL_ITEMS_PER_RENDER: usize = 1_000_000;
 
-/// The guard both lazy-list constructors run before they allocate anything.
-///
-/// The phase check is why an item renderer cannot build a list: callbacks
-/// belong to the snapshot that registered them, and by the time a renderer
-/// runs that generation is closed, so a callback pushed there is one no lookup
-/// could ever match. The budget claim has to come before the size table,
-/// because a count the script fat-fingered is an allocation measured in
-/// gigabytes.
+/// Checks the phase and reserves the item budget before allocating a size
+/// table. An item renderer runs after the snapshot's callback generation has
+/// closed, so it cannot register another list renderer.
 fn guard_lazy_list(
     ctx: &Ctx<'_>,
     runtime: &Weak<ShellRuntime>,
@@ -8880,13 +8632,8 @@ fn register_item_callbacks(
     (entry(get_key.0), entry(render.0))
 }
 
-/// `v_virtual_list` and `h_virtual_list`.
-///
-/// The item renderer is registered as an ordinary callback, so it belongs to
-/// the snapshot being built and is retired with it. That is also why it cannot
-/// be registered from inside another item renderer: by then the generation that
-/// would own it has been committed, and a callback pushed with no open
-/// generation is one no lookup can ever match.
+/// Builds a `v_virtual_list` or `h_virtual_list`. The snapshot owns the
+/// renderer callback and retires it on drop.
 fn virtual_list_constructor(
     globals: &Object<'_>,
     name: &str,
@@ -8912,10 +8659,8 @@ fn virtual_list_constructor(
                             "every item size must be a finite, non-negative number of pixels",
                         ));
                     }
-                    // Only the extent along the list's own axis is read; the
-                    // other is inferred by measuring one item. Writing zero
-                    // there says so, rather than inventing a number base would
-                    // ignore.
+                    // Base reads only the extent along the list axis. It
+                    // measures one item to determine the other dimension.
                     Ok(match axis {
                         gpui::Axis::Vertical => gpui::size(gpui::px(0.), gpui::px(value as f32)),
                         gpui::Axis::Horizontal => gpui::size(gpui::px(value as f32), gpui::px(0.)),
@@ -8972,13 +8717,9 @@ fn virtual_list_constructor(
     )
 }
 
-/// `list` and `uniform_list`.
-///
-/// The same registration as a virtual list's, and confined for the same
-/// reasons: the renderer belongs to the snapshot being built, and cannot be
-/// registered from inside another list's item renderer. The item budget is
-/// claimed too, because `gpui::list` keeps one entry per item whether or not
-/// the item is ever drawn.
+/// Builds `list` and `uniform_list` with the same renderer lifetime and
+/// nesting restrictions as a virtual list. Charge the item budget even for
+/// rows never drawn because `gpui::list` keeps one entry per item.
 fn list_constructor(
     globals: &Object<'_>,
     name: &str,
@@ -9007,14 +8748,11 @@ fn list_constructor(
     )
 }
 
-/// The spec a `render` returned.
-///
-/// A retained child view counts, the way an `Entity<V>` is itself renderable in
-/// GPUI: a view whose whole job is to hold one child should be able to say so
-/// by returning it, rather than wrapping it in a container it does not want.
+/// Returns the spec id of the result of `render`. A retained child view is
+/// renderable like an `Entity<V>` in GPUI and needs no container.
 fn element_id(ctx: &Ctx<'_>, value: &Value<'_>) -> JsResult<SpecId> {
-    // A string is an element, so a view whose whole output is a word may say so
-    // — `render` returns `impl IntoElement` in GPUI, and `&str` implements it.
+    // A view can return a string directly because `&str` implements GPUI's
+    // `IntoElement`.
     if value.as_string().is_some() {
         let make: rquickjs::Function = ctx.globals().get("__text")?;
         return make.call((value.get::<String>()?,));
@@ -9268,22 +9006,17 @@ fn component_data_into_js<'js>(ctx: &Ctx<'js>, value: &ComponentDataValue) -> Js
     })
 }
 
-/// How a `cx` reaches the host call it speaks for.
-///
-/// GPUI draws this line with the borrow checker: `App` and `Context<T>` are
-/// borrows that cannot outlive their call, and `AsyncApp` is the one flavor you
-/// may hold across an `await`. A script has no borrow checker, so the same line
-/// is drawn at run time — and it is the *only* difference between the two
-/// kinds of `cx`. Every member gates on [`ContextBinding::check`] and then does
-/// the same ambient work, so the two cannot drift apart.
+/// The lifetime of a script `cx`. In GPUI, borrows of `App` and `Context<T>`
+/// end with the call but `AsyncApp` can survive an `await`. Scripts enforce
+/// the same distinction at runtime. After [`ContextBinding::check`], both
+/// kinds of `cx` use the same implementation.
 #[derive(Clone, Copy)]
 pub(crate) enum ContextBinding {
-    /// One host call, named by its generation. Refuses once that call has
-    /// returned, which is what catches a `cx` stashed in a closure and used
-    /// from a later frame.
+    /// The generation of a single host call. Using a captured `cx` after the
+    /// call returns fails.
     Call(u64),
-    /// Whichever host call is running now. Survives an `await`, because it
-    /// names no frame that could go stale — the mirror of GPUI's `AsyncApp`.
+    /// The current host call. Like `AsyncApp`, this can survive an `await`
+    /// because it does not refer to a particular frame.
     Ambient,
 }
 
@@ -9293,7 +9026,7 @@ impl ContextBinding {
         self.with_app(ctx, |_| ())
     }
 
-    /// The `App` of the call this `cx` speaks for.
+    /// Runs `body` with the `App` for this call.
     fn with_app<R>(self, ctx: &Ctx<'_>, body: impl FnOnce(&mut App) -> R) -> JsResult<R> {
         match self {
             Self::Call(generation) => scope::with_context(generation, |_, app| body(app))
@@ -9310,11 +9043,9 @@ impl ContextBinding {
     }
 }
 
-/// `pagination_items(current, total, visible)`.
-///
-/// A plain calculation rather than a component: what it answers is which page
-/// numbers to draw and where the gaps fall, and the buttons themselves are the
-/// script's. Legal from `render`, because that is where a script builds them.
+/// Calculates the page numbers and gaps for `pagination_items(current, total,
+/// visible)`. Scripts can call this from `render` while building the page
+/// buttons.
 fn pagination_items<'js>(
     ctx: Ctx<'js>,
     current_page: f64,
@@ -9340,8 +9071,8 @@ fn pagination_items<'js>(
         let object = Object::new(ctx.clone())?;
         match item {
             gpui_base::PaginationItem::Page(page) => object.set("page", page as u32)?,
-            // Base's range is half-open; a script showing "pages 4–8" wants
-            // the last page the gap covers, not the one after it.
+            // Base excludes the end of the range. Scripts need the last page
+            // in the gap, as in “pages 4–8”.
             gpui_base::PaginationItem::Ellipsis(range) => {
                 let bounds = Array::new(ctx.clone())?;
                 bounds.set(0, range.start as u32)?;
@@ -9354,29 +9085,18 @@ fn pagination_items<'js>(
     Ok(out)
 }
 
-/// One chord, spelled the same way on every platform.
-///
-/// Not `Keystroke::unparse`, and the difference is the whole point of this
-/// function. GPUI spells the platform modifier for the platform it was built
-/// for — `cmd-` on macOS, `super-` on Linux, `win-` on Windows — which is right
-/// for a keymap a person reads and wrong for a string a program compares.
-/// A script is one file running on all three, so
+/// Formats a key chord the same way on every platform. `Keystroke::unparse`
+/// uses `cmd-` on macOS, `super-` on Linux, and `win-` on Windows. Using its
+/// output here would make this comparison work only on macOS:
 ///
 /// ```js
 /// if (event.keystroke === "cmd-s") this.save();
 /// ```
 ///
-/// would work on macOS and silently do nothing everywhere else. That failure
-/// is invisible in review and invisible in a test suite that runs on one
-/// platform.
-///
-/// `cmd` is the spelling because the other side of this API already accepts it
-/// everywhere: `Keystroke::parse`, which `cx.bind_keys` goes through, takes
-/// `cmd`, `super` and `win` on every platform. Picking the one that parses
-/// everywhere makes a binding and the event it produces agree by construction.
-///
-/// The modifier order is GPUI's own, so a chord that round-trips through
-/// `parse` comes back identical.
+/// Always use `cmd` in events. `cx.bind_keys` uses `Keystroke::parse`, which
+/// accepts `cmd`, `super`, and `win` on every platform. Keep GPUI's modifier
+/// order so scripts can compare the event string directly to a binding written
+/// with `cmd`.
 fn script_keystroke(keystroke: &gpui::Keystroke) -> String {
     let mut out = String::new();
     if keystroke.modifiers.function {
@@ -9409,16 +9129,10 @@ fn modifiers_object<'js>(ctx: &Ctx<'js>, modifiers: gpui::Modifiers) -> JsResult
     Ok(object)
 }
 
-/// The window position, and the element-relative position and box when the
-/// element has been painted.
-///
-/// `local_position` and `bounds` are omitted rather than zeroed for an element
-/// that has not been prepainted yet, so a script reading `undefined` knows the
-/// geometry was unavailable instead of being told the press landed at its
-/// top-left corner.
-/// The object an `on_mouse_down` or `on_mouse_up` handler is handed, built in
-/// one place so a press reported through a row carries the same fields as one
-/// reported through the element it landed on.
+/// Builds the payload for `on_mouse_down`, `on_mouse_up`, and row presses.
+/// Always include the window position. Omit `local_position` and `bounds`
+/// until prepaint supplies the geometry so `undefined` is distinct from a
+/// press at the top left.
 fn mouse_button_payload<'js>(
     ctx: &Ctx<'js>,
     button: gpui::MouseButton,
@@ -9480,11 +9194,9 @@ fn async_context_object<'js>(ctx: Ctx<'js>) -> JsResult<Object<'js>> {
     context_object(&ctx, ContextBinding::Ambient)
 }
 
-/// The script-side `cx`.
-///
-/// It carries no state a script can reach — only the binding above, closed over
-/// by the members — so `Object.keys(cx)` still shows nothing but methods and a
-/// generation cannot be forged.
+/// Builds `cx` for the script. Its methods capture the binding privately.
+/// `Object.keys(cx)` lists only methods and a script cannot forge a
+/// generation.
 fn context_object<'js>(ctx: &Ctx<'js>, binding: ContextBinding) -> JsResult<Object<'js>> {
     let object = Object::new(ctx.clone())?;
 
@@ -9556,10 +9268,8 @@ fn context_object<'js>(ctx: &Ctx<'js>, binding: ContextBinding) -> JsResult<Obje
                         }
                     };
                     if let Some(view) = view {
-                        // Two halves, and both matter. Invalidating says the script
-                        // description may have moved, which is the only thing that
-                        // lets the next frame enter the VM; notifying hands the
-                        // scheduling and coalescing of that frame back to GPUI.
+                        // Invalidate the snapshot so the script reruns on the
+                        // next render. GPUI schedules and coalesces repaints.
                         view.update(app, |view, cx| view.refresh(cx));
                     }
                     Ok(())
@@ -9568,11 +9278,8 @@ fn context_object<'js>(ctx: &Ctx<'js>, binding: ContextBinding) -> JsResult<Obje
         ),
     )?;
 
-    // GPUI dispatches an event to every handler on the path unless one of them
-    // says otherwise, so a script that puts a handler on a row inside a list
-    // hears both. These are the two halves of `App`'s own answer to that, under
-    // their own names — the mirror is exact, so what a script learns here is
-    // what GPUI documents.
+    // Expose GPUI's propagation controls directly. For example, a row can stop
+    // an event before it reaches the enclosing list.
     object.set(
         "stop_propagation",
         Func::from(move |ctx: Ctx<'_>| -> JsResult<()> {
@@ -9599,11 +9306,9 @@ fn context_object<'js>(ctx: &Ctx<'js>, binding: ContextBinding) -> JsResult<Obje
     Ok(object)
 }
 
-/// One converted argument.
-///
-/// A JS closure cannot unify the `Ctx<'js>` lifetime with a `Vec<Value<'js>>`
-/// parameter, so conversion happens inside `FromJs`, where both lifetimes are
-/// still the same one. Handlers become `Persistent` here for the same reason.
+/// A converted argument. A closure cannot express the shared lifetime of `Ctx`
+/// and the values in `Vec<Value>`. Convert the arguments and save handlers as
+/// `Persistent` values in `FromJs` while the lifetimes still match.
 enum Argument {
     Value(Bridged),
     Handler(Persistent<Function<'static>>),
@@ -9614,9 +9319,8 @@ enum Argument {
         proof: String,
     },
     Array(Vec<Argument>),
-    /// A template's sentinel: this position is filled per call rather than now.
-    /// Only reachable while a template body is being discovered, because
-    /// nothing else hands one out.
+    /// A template parameter to fill on each call. Only template discovery
+    /// supplies this sentinel.
     Slot(u16),
 }
 
@@ -9663,13 +9367,10 @@ fn state_operation_error(ctx: &Ctx<'_>, error: anyhow::Error) -> rquickjs::Error
 
 struct Arguments(SmallVec<[Argument; 2]>);
 
-/// The single argument of a parametric style method.
-///
-/// Separate from [`Argument`] only because it arrives without an array around
-/// it: a style takes one value, and building a JavaScript array to carry it was
-/// measurable in the description pass. A function is carried as a marker rather
-/// than saved, because no style takes one and the only thing left to do with it
-/// is name the method that was handed one.
+/// The argument of a parametric style method. Unlike [`Argument`], it arrives
+/// without an array. Creating an array for a single value added measurable
+/// cost to description building. Styles do not accept functions, so keep only
+/// a marker to report the offending method.
 enum StyleArgument {
     Value(Bridged),
     Handler,
@@ -9689,12 +9390,8 @@ impl<'js> FromJs<'js> for StyleArgument {
     }
 }
 
-/// The template parameter a value stands for, if it is a sentinel.
-///
-/// Costs one tag check for the values a description is actually made of — a
-/// string, a number, a boolean — because only an object can carry the marker.
-/// The property lookup happens for objects, which reach a builder call rarely
-/// and reached one as an error before templates existed.
+/// Returns the template parameter index for a sentinel. Only objects can carry
+/// the marker. Strings, numbers, and booleans need only a tag check.
 fn slot_index(value: &Value<'_>) -> Option<u16> {
     let object = value.as_object()?;
     let index: Option<f64> = object.get(template::SENTINEL).ok()?;
@@ -9702,10 +9399,8 @@ fn slot_index(value: &Value<'_>) -> Option<u16> {
     (index.is_finite() && index >= 0.0 && index <= f64::from(u16::MAX)).then_some(index as u16)
 }
 
-/// Converts one non-function script value.
-///
-/// The one place the four bridged cases are named, so that [`Arguments`] and
-/// [`StyleArgument`] cannot come to disagree about what a script value is.
+/// Converts a non-function value. [`Arguments`] and [`StyleArgument`] share
+/// the same conversions.
 fn bridge(ctx: &Ctx<'_>, value: &Value<'_>) -> JsResult<Bridged> {
     Ok(if value.is_null() || value.is_undefined() {
         Bridged::Nil
@@ -9755,8 +9450,7 @@ impl Arguments {
             .collect()
     }
 
-    /// The first sentinel among these arguments, and which parameter it stands
-    /// for.
+    /// Returns the first sentinel and its parameter index.
     fn first_slot(&self) -> Option<(usize, u16)> {
         self.0
             .iter()
@@ -9778,8 +9472,8 @@ impl Arguments {
         self.handler_at(0)
     }
 
-    /// The handler at one position, for the two methods that take an argument
-    /// before it.
+    /// Returns the handler at the given index. Some methods take an argument
+    /// before the handler.
     fn handler_at(&self, index: usize) -> Option<Persistent<Function<'static>>> {
         match self.0.get(index) {
             Some(Argument::Handler(handler)) => Some(handler.clone()),
@@ -9935,12 +9629,10 @@ fn collect_component_elements(argument: &ComponentArgument, elements: &mut Vec<S
     }
 }
 
-/// Binds `__template_instantiate`, which is the one global taking live script
-/// values alongside its `Ctx`.
-///
-/// A closure would give the two elided lifetimes no reason to be the same one,
-/// and `Value<'js>` is invariant — so the binding is built by a function that
-/// names the lifetime once and quantifies over it.
+/// Binds `__template_instantiate` with a shared lifetime for the `Ctx` and
+/// live script values. `Value` is invariant in its lifetime. A function can
+/// name the lifetime explicitly while a closure would infer two independent
+/// lifetimes.
 fn instantiate_template_binding(
     runtime: Weak<ShellRuntime>,
 ) -> impl for<'js> Fn(Ctx<'js>, u32, Vec<rquickjs::Value<'js>>) -> JsResult<SpecId> {
@@ -9950,11 +9642,9 @@ fn instantiate_template_binding(
     }
 }
 
-/// The recorded op name for a method that takes one handler and nothing else.
-///
-/// The list the `apply` arm matches on, in a form the template path can reach
-/// too: a slot in a handler position has to record the same `SpecOp::Callback`
-/// name the ordinary path would, and two copies of this list would drift.
+/// Returns the operation name for a method taking a single handler. A template
+/// slot in handler position must record the same `SpecOp::Callback` name as a
+/// direct call through `apply`.
 fn callback_op_name(method: &str) -> Option<&'static str> {
     Some(match method {
         "on_click" => "on_click",
@@ -9985,13 +9675,9 @@ fn callback_op_name(method: &str) -> Option<&'static str> {
     })
 }
 
-/// The element methods the prelude checks against a fixed vocabulary, read out
-/// of the prelude source itself.
-///
-/// Two lists of the same names would drift, and the drift is invisible: a
-/// descriptor method that disagrees simply stops working, for every value. So
-/// the list lives in `component_registry`, where registration can refuse the
-/// disagreement, and this reads the truth back out of the prelude to check it.
+/// Reads the method names and allowed values checked by the prelude. Compare
+/// them with `component_registry` so registration can reject enum literals
+/// that the prelude would refuse.
 #[cfg(test)]
 fn prelude_checked_vocabularies() -> Vec<(String, Vec<String>)> {
     let mut found = Vec::new();
@@ -10001,8 +9687,8 @@ fn prelude_checked_vocabularies() -> Vec<(String, Vec<String>)> {
             continue;
         };
         let name = rest[..end].to_owned();
-        // Only this method's own body: a fixed window spills into the next
-        // method's comment and reads its check as this one's.
+        // Stop at the end of the method. A fixed range could include a check
+        // from the next method.
         let body = match rest.find("\n  };") {
             Some(close) => &rest[..close],
             None => rest,
@@ -10098,8 +9784,7 @@ fn upgrade(runtime: &Weak<ShellRuntime>, ctx: &Ctx<'_>) -> JsResult<Rc<ShellRunt
         .ok_or_else(|| Exception::throw_message(ctx, "the shell runtime has already shut down"))
 }
 
-/// Turns a QuickJS error into a message that includes the script's own stack,
-/// which is the part an author actually needs.
+/// Formats a QuickJS error with the script stack.
 fn describe(ctx: &Ctx<'_>, error: JsError) -> String {
     if !matches!(error, JsError::Exception) {
         return error.to_string();
@@ -10125,14 +9810,9 @@ fn js_setup_error(error: JsError) -> anyhow::Error {
 mod keystroke_tests {
     use gpui::{Keystroke, Modifiers};
 
-    /// The chord a script compares against is the same on every platform.
-    ///
-    /// Built from `Modifiers` directly rather than from a simulated key press,
-    /// so the assertion is about the spelling and not about whichever platform
-    /// this suite happens to run on — which is the exact hole that let
-    /// `Keystroke::unparse` ship here in the first place. On macOS it is right
-    /// and on Linux it answered `super-s`, so a test that ran only on macOS
-    /// agreed with it.
+    /// Build the keystroke from `Modifiers` so the platform running the test
+    /// doesn't determine its spelling. Scripts expect `cmd-s` even on Linux,
+    /// where `Keystroke::unparse` would produce `super-s`.
     #[test]
     fn the_platform_modifier_is_spelled_cmd_everywhere() {
         let chord = |modifiers: Modifiers, key: &str| {
@@ -10154,12 +9834,9 @@ mod keystroke_tests {
         assert_eq!(chord(Modifiers::none(), "escape"), "escape");
     }
 
-    /// And it is a spelling `Keystroke::parse` accepts, on every platform.
-    ///
-    /// This is what makes a binding and the event it produces agree: the same
-    /// text a script passes to `cx.bind_keys` is the text it will be handed
-    /// back. Asserted rather than assumed, because `parse` accepting `cmd`
-    /// away from macOS is the property the choice rests on.
+    /// `Keystroke::parse` must accept `cmd` even outside macOS. This lets a
+    /// script match an event against the same chord it passed to
+    /// `cx.bind_keys`.
     #[test]
     fn the_spelling_round_trips_through_gpui_parse() {
         for chord in ["cmd-s", "cmd-shift-p", "ctrl-alt-delete", "escape"] {
@@ -11543,9 +11220,8 @@ mod reserved_element_method_tests {
         assert_eq!(config.loop_threshold(), u32::MAX);
     }
 
-    /// `typings.rs` withholds these from a registered component that does not
-    /// declare them. If the engine started accepting a fourth, the declarations
-    /// would keep offering it on every component and the call would throw.
+    /// The engine and `typings.rs` use the same list to withhold common
+    /// behaviors a registered component doesn't declare.
     #[test]
     fn the_declarations_withhold_exactly_the_behaviors_the_engine_gates() {
         assert_eq!(
@@ -11554,10 +11230,9 @@ mod reserved_element_method_tests {
         );
     }
 
-    /// A descriptor method whose name the prelude also defines is unreachable:
-    /// the prototype entry wins and validates against a different vocabulary.
-    /// `RESERVED_ELEMENT_METHODS` is what stops one being registered, so it has
-    /// to say exactly what the prelude actually defines.
+    /// The prelude checks arguments before dispatching a descriptor method.
+    /// Keep `PRELUDE_CHECKED_VOCABULARIES` in sync so the registry rejects any
+    /// declared enum literal that would fail that check.
     #[test]
     fn the_checked_vocabularies_match_what_the_prelude_enforces() {
         let found = super::prelude_checked_vocabularies();
@@ -11581,8 +11256,8 @@ mod reserved_element_method_tests {
         }
     }
 
-    /// The prelude has to keep defining these by hand for the built-in
-    /// components, which is what makes the vocabulary check necessary at all.
+    /// The registry only needs these checks for methods the prelude defines
+    /// for built-in components.
     #[test]
     fn the_prelude_still_owns_the_names_the_check_covers() {
         let owned = super::prelude_owned_element_methods();

@@ -1,6 +1,6 @@
-//! Text editor spelling workflows: a right-click or Shift-F10 on a misspelled
-//! word opens the context menu GPUI draws on every platform, and its items fix
-//! the word.
+//! Tests spelling corrections in the text editor. Right-click or press
+//! Shift-F10 on a misspelled word to open GPUI's context menu and choose a
+//! correction. GPUI draws the same menu on every platform.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -182,8 +182,8 @@ async fn shift_f10_opens_the_fixes_and_add_to_dictionary_unmarks_the_word(cx: &m
     assert_eq!(value(&document, cx), "teh end, teh start");
 }
 
-/// The menu is driven from the keyboard: Shift-F10 opens it at the caret, the
-/// arrow keys move through the items and Enter chooses one.
+/// Shift-F10 opens the menu at the caret. Arrow keys move between items and
+/// Enter chooses the highlighted one.
 #[gpui_kit::test]
 async fn the_keyboard_opens_the_menu_and_chooses_a_fix(cx: &mut TestAppContext) {
     let (window, document) = writer(cx, "I saw teh cat");

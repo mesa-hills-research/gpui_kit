@@ -178,10 +178,9 @@ impl<T> Area<T> {
         (area_builder.build().ok(), line_builder.build().ok())
     }
 
-    /// Paint the Area, reusing the fill and stroke tessellated by an earlier
-    /// paint while the projected points, baseline and curve style are
-    /// unchanged. `fill` and `line` are the two caches this area keeps
-    /// together; see [`Line::paint_cached`](super::Line::paint_cached).
+    /// Paint the area. The `fill` and `line` caches hold the tessellated fill
+    /// and stroke for reuse until the projected points, baseline, or curve style
+    /// changes. See [`Line::paint_cached`](super::Line::paint_cached).
     pub fn paint_cached(
         &self,
         bounds: &Bounds<Pixels>,
@@ -197,8 +196,8 @@ impl<T> Area<T> {
         }
         let key = key.finish();
         let local = Bounds::new(Point::default(), bounds.size);
-        // One miss builds both paths; the second cache takes the stroke from
-        // the stash instead of building again.
+        // A cache miss builds both paths. Save the stroke for the second cache
+        // rather than building it again.
         let mut stroke_path = None;
         let fill_path = fill.get(key, bounds.origin, || {
             let (area, stroke) = self.path(&local);

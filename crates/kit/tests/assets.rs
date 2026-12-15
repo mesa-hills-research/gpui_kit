@@ -30,9 +30,9 @@ fn component_accepts_shared_names_and_preserves_legacy_views() {
     let _: fn(IconName, &mut gpui_kit::App) -> gpui_kit::Entity<Icon> = IconNameExt::view;
 }
 
-/// The bundled-fonts snippet of the docs, as written: the fonts it sets
-/// survive switching to a theme that names none, which every bundled theme
-/// is.
+/// Checks the bundled fonts example from the docs. Font overrides survive a
+/// switch to a theme that specifies no fonts. This includes every bundled
+/// theme.
 #[cfg(feature = "component")]
 #[gpui::test]
 fn the_documented_bundled_fonts_snippet_keeps_its_fonts(cx: &mut gpui::TestAppContext) {

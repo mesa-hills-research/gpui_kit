@@ -1,10 +1,9 @@
-//! A font picker: choose a font family from the installed fonts or font
-//! files the user adds, then its weight, style, size, line height and
-//! OpenType features.
+//! A picker for installed fonts and font files added by the user. Choose a
+//! family, then set the weight, style, size, line height, and OpenType features.
 //!
-//! - [`FontCatalog`] lists the families, read from the font files.
-//! - [`FontSettings`] is the choice, ready to save and to draw with.
-//! - [`FontPickerState`] and [`FontPicker`] are the control.
+//! - [`FontCatalog`] lists families read from font files.
+//! - [`FontSettings`] stores the selection for saving and drawing.
+//! - [`FontPickerState`] and [`FontPicker`] implement the control.
 
 mod catalog;
 mod features;

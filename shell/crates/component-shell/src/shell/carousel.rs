@@ -231,10 +231,9 @@ struct BoundCarousel {
 
 impl RenderOnce for BoundCarousel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl gpui::IntoElement {
-        // A script that passes `item_count` or `selected_index` owns that
-        // value, so every frame reasserts it. Both setters are silent and only
-        // run when the value actually differs, which keeps a gesture in
-        // progress from being cancelled and cannot loop through `on_change`.
+        // If the script supplies `item_count` or `selected_index`, apply its value
+        // on each frame. Skip unchanged values to preserve gestures in progress.
+        // Neither setter fires `on_change`, so the update can't start a loop.
         if let Some(count) = self.item_count.filter(|count| {
             let state = self.state.read(cx);
             state.item_count() != *count
@@ -674,12 +673,12 @@ mod tests {
                 .unwrap()
         };
 
-        // A script owns the selection and the item count through the root.
+        // The root controls the selection and item count.
         let root = methods("Carousel");
         assert!(root.contains(&"item_count".to_owned()), "{root:?}");
         assert!(root.contains(&"selected_index".to_owned()), "{root:?}");
 
-        // Every part whose Rust builder takes an accessibility label exposes it.
+        // Expose labels on every part whose Rust builder accepts one.
         for component in [
             "Carousel",
             "CarouselItem",

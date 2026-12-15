@@ -181,9 +181,9 @@ pub struct CompletionMenu {
 }
 
 impl CompletionMenu {
-    /// Creates a new `CompletionMenu` with the given offset and completion items.
+    /// Create a completion menu for this editor.
     ///
-    /// NOTE: This element should not call from EditorState::new, unless that will stack overflow.
+    /// Calling this from `EditorState::new` would overflow the stack.
     pub(crate) fn new(
         editor: Entity<EditorState>,
         window: &mut Window,

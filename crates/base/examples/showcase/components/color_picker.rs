@@ -67,8 +67,8 @@ impl BaseShowcase {
                         } else {
                             super::example_rgb(0xffffff)
                         })
-                        // Hovering previews without committing; leaving restores
-                        // the committed color.
+                        // Hover to preview a color without committing it.
+                        // Leaving restores the committed color.
                         .on_hover(move |color, entered, window, cx| {
                             hover_state.update(cx, |state, cx| {
                                 if entered {

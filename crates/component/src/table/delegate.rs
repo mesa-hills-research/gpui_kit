@@ -108,7 +108,7 @@ pub trait TableDelegate: Sized + 'static {
         menu
     }
 
-    /// Render cell at the given row and column.
+    /// Render the cell at the given row and column.
     fn render_td(
         &mut self,
         row_ix: usize,
@@ -117,9 +117,10 @@ pub trait TableDelegate: Sized + 'static {
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement;
 
-    /// Move the column at the given `col_ix` so that it ends up at the index `to_ix`.
+    /// Move the column from `col_ix` to `to_ix`.
     ///
-    /// e.g.: `let col = self.columns.remove(col_ix); self.columns.insert(to_ix, col);`
+    /// For example,
+    /// `let col = self.columns.remove(col_ix); self.columns.insert(to_ix, col);`.
     fn move_column(
         &mut self,
         col_ix: usize,
@@ -129,7 +130,7 @@ pub trait TableDelegate: Sized + 'static {
     ) {
     }
 
-    /// Return a Element to show when table is empty.
+    /// Return an element to show when the table is empty.
     fn render_empty(
         &mut self,
         window: &mut Window,
@@ -143,14 +144,14 @@ pub trait TableDelegate: Sized + 'static {
             .into_any_element()
     }
 
-    /// Return true to show the loading view.
+    /// Return `true` to show the loading view.
     fn loading(&self, cx: &App) -> bool {
         false
     }
 
-    /// Return a Element to show when table is loading, default is built-in Skeleton loading view.
+    /// Return an element to show while the table loads. Defaults to the built-in skeleton view.
     ///
-    /// The size is the size of the Table.
+    /// `size` is the table size.
     fn render_loading(
         &mut self,
         size: Size,
@@ -160,31 +161,32 @@ pub trait TableDelegate: Sized + 'static {
         Loading::new().size(size)
     }
 
-    /// Return true to enable load more data when scrolling to the bottom.
+    /// Return `true` to load more data as the user scrolls toward the bottom.
     ///
-    /// Default: false
+    /// Defaults to `false`.
     fn has_more(&self, cx: &App) -> bool {
         false
     }
 
-    /// Returns a threshold value (n rows), of course, when scrolling to the bottom,
-    /// the remaining number of rows triggers `load_more`.
-    /// This should smaller than the total number of first load rows.
+    /// Return the number of rows that can remain below the visible range before
+    /// the table calls `load_more`. Use a threshold smaller than the number of
+    /// rows in the first batch.
     ///
-    /// Default: 20 rows
+    /// Defaults to 20 rows.
     fn load_more_threshold(&self) -> usize {
         20
     }
 
-    /// Load more data when the table is scrolled to the bottom.
+    /// Load more data as the table scrolls toward the bottom.
     ///
-    /// This will performed in a background task.
+    /// The table calls this method from an async task.
     ///
-    /// This is always called when the table is near the bottom,
-    /// so you must check if there is more data to load or lock the loading state.
+    /// The table can call this method repeatedly near the bottom. Check for
+    /// more data or guard against overlapping loads.
     fn load_more(&mut self, window: &mut Window, cx: &mut Context<TableState<Self>>) {}
 
-    /// Render the last empty column, default to empty.
+    /// Render the extra column after the last data column. By default, it's a
+    /// narrow spacer.
     fn render_last_empty_col(
         &mut self,
         window: &mut Window,
@@ -193,12 +195,12 @@ pub trait TableDelegate: Sized + 'static {
         h_flex().w_3().h_full().flex_shrink_0()
     }
 
-    /// Called when the visible range of the rows changed.
+    /// Handle changes to the range of visible rows.
     ///
-    /// NOTE: Make sure this method is fast, because it will be called frequently.
+    /// Keep this method fast. The table calls it frequently.
     ///
-    /// This can used to handle some data update, to only update the visible rows.
-    /// Please ensure that the data is updated in the background task.
+    /// Use the range to limit updates to visible rows. Run data updates in a
+    /// background task.
     fn visible_rows_changed(
         &mut self,
         visible_range: Range<usize>,
@@ -207,12 +209,12 @@ pub trait TableDelegate: Sized + 'static {
     ) {
     }
 
-    /// Called when the visible range of the columns changed.
+    /// Handle changes to the range of visible columns.
     ///
-    /// NOTE: Make sure this method is fast, because it will be called frequently.
+    /// Keep this method fast. The table calls it frequently.
     ///
-    /// This can used to handle some data update, to only update the visible rows.
-    /// Please ensure that the data is updated in the background task.
+    /// Use the range to limit updates to visible columns. Run data updates in
+    /// a background task.
     fn visible_columns_changed(
         &mut self,
         visible_range: Range<usize>,

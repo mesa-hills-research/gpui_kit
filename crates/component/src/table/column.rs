@@ -26,7 +26,7 @@ pub struct Column {
     pub paddings: Option<Edges<Pixels>>,
     /// The width of the column.
     pub width: Pixels,
-    /// Whether the column is fixed, the fixed column will pin at the left side when scrolling horizontally.
+    /// Whether the column stays pinned to the left during horizontal scrolling.
     pub fixed: Option<ColumnFixed>,
     /// Whether the column is resizable.
     pub resizable: bool,
@@ -35,8 +35,8 @@ pub struct Column {
     /// Whether the column is selectable.
     ///
     /// When `true`:
-    /// - In column selection mode: The entire column can be selected
-    /// - In cell selection mode: Individual cells in this column can be selected
+    /// - Column selection mode lets users select the entire column.
+    /// - Cell selection mode lets users select individual cells in this column.
     ///
     /// When `false`:
     /// - The column and its cells cannot be selected
@@ -177,14 +177,15 @@ impl Column {
         self
     }
 
-    /// Set whether the column is selectable, default is true.
+    /// Set whether the column is selectable. Defaults to `true`.
     ///
-    /// When `false`, this column and its cells will not participate in selection:
-    /// - In column selection mode: The column header cannot be clicked to select
-    /// - In cell selection mode: Cells in this column cannot be selected
+    /// Setting this to `false` excludes the column and its cells from
+    /// selection:
+    /// - In column selection mode, clicking the header won't select the column.
+    /// - In cell selection mode, users can't select cells in this column.
     ///
-    /// This is useful for action columns (e.g., with buttons or checkboxes) that
-    /// should not be part of the selection system.
+    /// Use `false` for columns of buttons or checkboxes that should stay out of
+    /// the selection.
     ///
     /// # Example
     ///

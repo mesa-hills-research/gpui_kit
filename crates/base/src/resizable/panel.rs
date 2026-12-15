@@ -54,8 +54,8 @@ impl ResizablePanelGroup {
 
     /// Hand the painted part of every divider in this group to `appearance`.
     ///
-    /// The hit area, the cursor and the drag stay here; a renderer that
-    /// returns `None` for a given handle leaves the built-in line on it.
+    /// The group still controls the hit area, cursor, and drag behavior. Return
+    /// `None` for a handle to keep its built-in line.
     pub fn with_handle_appearance(mut self, appearance: ResizeHandleRenderer) -> Self {
         self.handle_appearance = Some(appearance);
         self
@@ -217,9 +217,8 @@ impl RenderOnce for ResizablePanelGroup {
 /// constraints (`min_w`/`max_w`/`flex_basis` driven by `ResizableState`)
 /// always win.
 ///
-/// A common override is `.flex_none()`: the panel sets `flex_grow: 1`
-/// internally, so a sized panel that should hold its width when a
-/// sibling collapses needs to opt out of growth via `.flex_none()`.
+/// Panels set `flex_grow: 1` by default. Use `.flex_none()` to keep a sized
+/// panel at its current width when a sibling collapses.
 ///
 /// ```ignore
 /// h_resizable("layout")
@@ -320,13 +319,11 @@ impl RenderOnce for ResizablePanel {
             .flex_grow_1()
             .size_full()
             .relative()
-            // Apply caller style overrides here — between the flex defaults
-            // above and the size management below. This lets callers cancel
-            // the unconditional `.flex_grow_1()` (via `.flex_none()`, the load-
-            // bearing case for sized panels next to a collapsing sibling) and
-            // add their own padding / colors / borders, while keeping the
-            // panel's runtime size constraints (min/max + `flex_basis` driven
-            // by `ResizableState`) authoritative.
+            // Apply overrides after the flex defaults so callers can set
+            // padding, colors, and borders. A sized panel next to a collapsing
+            // sibling can use `.flex_none()` to cancel `.flex_grow_1()`. Apply
+            // the min, max, and `flex_basis` from `ResizableState` last so they
+            // still constrain the panel.
             .refine_style(&self.style)
             .when(self.axis.is_vertical(), |this| {
                 this.min_h(size_range.start).max_h(size_range.end)

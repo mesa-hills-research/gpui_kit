@@ -1,25 +1,25 @@
-//! The main window's options and the one close check.
+//! Main window options and the close check.
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
-/// The main window: a transparent title bar that the app draws itself, with
-/// the macOS traffic lights at (9, 9) and the drag left to the app, as GPUI
-/// Kit's `TitleBar` expects.
+/// Configure the main window for GPUI Kit's `TitleBar`. The app draws the
+/// transparent title bar and handles dragging. On macOS the window controls sit
+/// at (9, 9).
 pub fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
         titlebar: Some(TitlebarOptions {
-            // Hidden in the window, shown by the taskbar, the Window menu and
-            // window switchers.
+            // The taskbar, Window menu, and window switchers show the title
+            // even though the window hides it.
             title: Some(crate::APP_NAME.into()),
             ..TitleBar::title_bar_options()
         }),
         window_bounds: Some(WindowBounds::centered(size(px(1100.), px(720.)), cx)),
         // 500 px or less keeps Windows 11 snap layouts working.
         window_min_size: Some(size(px(400.), px(300.))),
-        // Linux: the app draws its own frame on every compositor, as on macOS
-        // and Windows. `TitleBar::window_options()` leaves this unset, which
-        // gives KDE, Sway and X11 a system title bar above the app's own.
+        // Use a client frame on every Linux compositor, as on macOS and
+        // Windows. `TitleBar::window_options()` leaves this unset, so KDE,
+        // Sway, and X11 add a system title bar above the app's own.
         window_decorations: Some(WindowDecorations::Client),
         // Matches packaging/linux/<APP_ID>.desktop, for the icon and window grouping.
         app_id: Some(crate::APP_ID.into()),
@@ -28,7 +28,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
 }
 
 /// The one close check. The macOS and Windows close buttons, Alt+F4, the
-/// Linux compositor and title bar, Close Window and Quit all end here.
+/// Linux compositor and title bar, Close Window, and Quit all end here.
 ///
 /// To ask about unsaved work, show a dialog, return `false`, and call
 /// `window.remove_window()` (or `quit` again) once the user decides.

@@ -74,10 +74,11 @@ impl SettingFieldRender for NumberField {
             )),
             cx,
             |window, cx| {
-                // Configure stepping and bounds on the engine itself: `+`/`-`
-                // and Up/Down step by `step` with precision handling, and
-                // out-of-range text is tolerated while typing and clamped on
-                // blur. Re-implementing either on `Change` breaks both.
+                // Let the input handle stepping and bounds. The `+` and `-`
+                // controls and the Up and Down keys respect `step` and numeric
+                // precision. The input allows out-of-range values while typing
+                // and clamps them on blur. Handling either rule on `Change`
+                // breaks both.
                 let input = cx.new(|cx| {
                     InputState::new(window, cx)
                         .default_value(value.to_string())

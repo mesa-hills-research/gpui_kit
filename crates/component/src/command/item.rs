@@ -9,8 +9,8 @@ use crate::{Disableable, Icon};
 pub struct CommandItem {
     label: Option<SharedString>,
     keywords: Vec<SharedString>,
-    /// Boxed: an [`Icon`] carries a whole `StyleRefinement`, which would make
-    /// every item — and so the palette's item vector — kilobytes wide.
+    /// Box the [`Icon`] because it contains a full `StyleRefinement`. Storing
+    /// it inline would add kilobytes to every item in the palette's vector.
     pub(crate) icon: Option<Box<Icon>>,
     pub(crate) action: Option<Box<dyn Action>>,
     pub(crate) checked: bool,
@@ -135,9 +135,8 @@ impl CommandItem {
     /// palette can keep its rows and row sizes when a host re-render rebuilds
     /// an unchanged model.
     ///
-    /// An item with a custom child never counts as unchanged, even when it is
-    /// a clone sharing the same closure: the child can read state outside the
-    /// item, so only laying it out again tells whether its height changed.
+    /// Always lay out an item with a custom child again, even if a clone shares
+    /// the closure. The child can read external state that changes its height.
     pub(crate) fn same_layout(&self, other: &Self) -> bool {
         self.content.is_none()
             && other.content.is_none()

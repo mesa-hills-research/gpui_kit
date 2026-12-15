@@ -1,5 +1,6 @@
-//! A diff of one or more files: line numbers, added and removed lines,
-//! hunk headers, syntax colors and unchanged lines that unfold.
+//! A diff viewer for one or more files. It shows hunk headers, line numbers, and
+//! added and removed lines with syntax highlighting. You can expand unchanged
+//! lines.
 
 mod diff;
 
@@ -31,8 +32,8 @@ use crate::{
 
 const CONTEXT: &str = "DiffView";
 
-/// The characters of a line a view shows. A longer line, such as a
-/// minified bundle's, shows its start and how much more it holds.
+/// Maximum characters to show per line. For a longer line like a minified
+/// bundle, show the beginning and the number of omitted characters.
 const MAX_LINE_CHARS: usize = 2000;
 
 /// How far Left and Right scroll a diff sideways.
@@ -54,7 +55,7 @@ pub(crate) fn init(cx: &mut App) {
 /// A row of the flattened view.
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
-    /// A file's path, counts and Copy button.
+    /// A file's path, counts, and Copy button.
     File(usize),
     /// A hunk's header, with the unchanged lines before it that can unfold.
     Hunk {
@@ -68,17 +69,16 @@ enum Row {
     Line { file: usize, line: usize },
 }
 
-/// The syntax highlight names of one file's lines, by line index, such as
-/// `string` or `comment`. They are found once, off the UI thread, and
-/// colored from the theme as each row paints, so a theme switch is a
-/// repaint.
+/// Syntax highlight names such as `string` or `comment` indexed by line within
+/// one file. Find them once off the UI thread. Resolve theme colors when
+/// painting each row so changing themes needs only a repaint.
 #[derive(Default)]
 struct FileHighlights {
     lines: Vec<Vec<(Range<usize>, SharedString)>>,
 }
 
-/// A diff shown by a [`DiffView`]: the diff, which unchanged runs the user
-/// unfolded, the syntax highlights and the scroll position.
+/// The state of a [`DiffView`]. It holds the diff, the ranges of unchanged
+/// lines the user has expanded, the syntax highlights, and the scroll position.
 pub struct DiffViewState {
     diff: Arc<Diff>,
     /// Unfolded gaps, as `(file, gap)`. Gap `n` is the run before hunk `n`.
@@ -104,8 +104,8 @@ impl Focusable for DiffViewState {
 }
 
 impl DiffViewState {
-    /// A view of `diff`, its hunks shown and the unchanged lines between
-    /// them folded.
+    /// Creates a view of `diff` with the hunks visible and unchanged lines
+    /// between them folded.
     pub fn new(diff: Diff, cx: &mut Context<Self>) -> Self {
         let mut state = Self {
             diff: Arc::new(diff),
@@ -167,8 +167,8 @@ impl DiffViewState {
         self.rows.len()
     }
 
-    /// What the diff needs measured once: its largest line number, and
-    /// which files mix line endings among their changes.
+    /// Measure the largest line number and identify files with mixed line
+    /// endings in their changes once per diff.
     fn measure_diff(&mut self) {
         self.max_line = self
             .diff
@@ -209,7 +209,8 @@ impl DiffViewState {
             };
             for (hunk_ix, hunk) in file.hunks.iter().enumerate() {
                 let gap = file.gap_before(hunk_ix);
-                // A one-line gap shows its line: a button would take its row.
+                // Show a one-line gap directly. A button would take the same
+                // space.
                 let unfolded = gap.len() == 1 || self.unfolded.contains(&(file_ix, hunk_ix));
                 if unfolded {
                     rows.extend(lines(gap.clone()));
@@ -311,10 +312,10 @@ fn language_of(path: &str) -> SharedString {
     }
 }
 
-/// The syntax highlight names of every line of `file`. Each side of the
-/// diff is highlighted as one text, the unchanged and removed lines as the
-/// old version and the unchanged and added lines as the new, so a string or
-/// comment spanning lines highlights right within a hunk.
+/// Find syntax highlight names for every line of `file`. Highlight each side as
+/// one text so multiline strings and comments work within a hunk. The old
+/// version includes unchanged and removed lines. The new version includes
+/// unchanged and added lines.
 fn highlight_file(file: &DiffFile) -> FileHighlights {
     let language = file
         .path()
@@ -325,8 +326,8 @@ fn highlight_file(file: &DiffFile) -> FileHighlights {
         return FileHighlights { lines };
     }
     for side in [LineChange::Removed, LineChange::Added] {
-        // The lines of this side that take its colors: unchanged lines take
-        // the new side's.
+        // Apply this side's colors to its lines. Use the new side for unchanged
+        // lines.
         let indices = file
             .lines()
             .iter()
@@ -366,8 +367,8 @@ fn highlight_file(file: &DiffFile) -> FileHighlights {
     FileHighlights { lines }
 }
 
-/// The styles of a line's highlight names in `theme`, where a later name
-/// covers an earlier one it overlaps, cut to the line's first `len` bytes.
+/// Resolve the line's highlight names in `theme` and clip to the first `len`
+/// bytes. Later styles override earlier ones where they overlap.
 fn resolve_highlights(
     names: &[(Range<usize>, SharedString)],
     len: usize,
@@ -415,16 +416,18 @@ fn merge_style(style: &mut HighlightStyle, other: &HighlightStyle) {
     style.fade_out = other.fade_out.or(style.fade_out);
 }
 
-/// A virtualized view of a [`Diff`]: each file's path with its counts and a
-/// Copy button, hunk headers, and lines with their old and new numbers,
-/// added lines on the success color and removed lines on the danger color
-/// (each also marked `+` or `-`, so the change never rests on color alone),
-/// in the code font with syntax colors by file extension. Unchanged lines
-/// between hunks fold into a row that unfolds them.
+/// A virtualized view of a [`Diff`]. Each file has a path, change counts, and a
+/// Copy button. The view shows hunk headers and both old and new line numbers.
+/// A single expandable row replaces each run of unchanged lines between hunks.
 ///
-/// Give it a height (it scrolls inside), let it fill its parent, or let it
-/// take the height of its rows with [`DiffView::max_rows`]. Focused, the
-/// arrow keys, Page Up, Page Down, Home and End scroll it.
+/// The view uses the code font and chooses syntax highlighting by file
+/// extension. Added lines use the success background and a `+` marker. Removed
+/// lines use the danger background and a `-` marker. The markers distinguish
+/// changes even without colour.
+///
+/// Set a height for the view to scroll within, let it fill its parent, or size
+/// it to its rows with [`DiffView::max_rows`]. When the view has focus, scroll
+/// with the arrow keys, Page Up, Page Down, Home, or End.
 #[derive(IntoElement)]
 pub struct DiffView {
     state: Entity<DiffViewState>,
@@ -442,9 +445,9 @@ impl DiffView {
         }
     }
 
-    /// Take the height of the rows, up to `max_rows` of them, and scroll
-    /// past that: for a diff inside a list of variable-height items, such as
-    /// the messages of a chat. Without it, the view fills its parent.
+    /// Sizes the view to fit up to `max_rows` rows and scrolls the rest. Use
+    /// this in a list of variable-height items like chat messages. By default
+    /// the view fills its parent.
     pub fn max_rows(mut self, max_rows: usize) -> Self {
         self.max_rows = Some(max_rows);
         self
@@ -766,8 +769,8 @@ fn render_row(
     }
 }
 
-/// The part of a line a row shows: up to [`MAX_LINE_CHARS`] characters, and
-/// how many more it leaves out.
+/// Return up to [`MAX_LINE_CHARS`] characters of the line and the number
+/// omitted.
 fn shown_text(text: &SharedString) -> (SharedString, Option<usize>) {
     match text.char_indices().nth(MAX_LINE_CHARS) {
         Some((cut, _)) => (
@@ -807,8 +810,8 @@ mod tests {
         assert_eq!(shown_text(&short), (short.clone(), None));
     }
 
-    /// Highlight names resolve against the theme at paint: the same names
-    /// give each theme's colors, and a later name covers an earlier one.
+    /// Tests highlight names at paint time. Each theme supplies its own colors
+    /// for the same names. Later names take precedence over earlier ones.
     #[test]
     fn highlight_names_take_the_theme_they_paint_in() {
         let names = vec![

@@ -97,9 +97,9 @@ export default class StoryGallery extends View {
       .child(
         v_flex()
           .flex_1()
-          // A wide child — a table, a chart — would otherwise refuse to shrink
-          // and push the sidebar off screen. The vertical axis needs no such
-          // line: the scroll area clips the axis it scrolls, so it may shrink.
+          // Let wide children such as tables and charts shrink instead of
+          // pushing the sidebar off screen. The scroll area already clips
+          // vertically, so it can shrink on that axis.
           .min_w_0()
           .overflow_y_scrollbar()
           .p(28)
@@ -146,9 +146,8 @@ export default class StoryGallery extends View {
     return v_flex()
       .w(270)
       .flex_none()
-      // `h_flex` centres its children on the cross axis, so a column that
-      // should fill the window has to say so; without this the sidebar is
-      // sized by its content and centred, which pushes its header off the top.
+      // `h_flex` centers children on the cross axis. Give the sidebar the full
+      // window height or its content can push the header above the window.
       .h_full()
       .border_r(1)
       .border_color(colors.border)

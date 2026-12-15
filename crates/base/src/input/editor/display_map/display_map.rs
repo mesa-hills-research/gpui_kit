@@ -1,9 +1,7 @@
-/// DisplayMap: Public facade for Editor/Input display mapping.
-///
-/// This combines WrapMap and FoldMap to provide a unified API:
-/// - BufferPoint ↔ DisplayPoint conversion
-/// - Fold management (candidates, toggle, query)
-/// - Automatic projection updates on text/layout changes
+/// `DisplayMap` combines `WrapMap` and `FoldMap` for editors and inputs. It
+/// converts between `BufferPoint` and `DisplayPoint`, manages fold candidates,
+/// and lets callers toggle or query folds. Text and layout changes update the
+/// mapping automatically.
 use std::ops::Range;
 
 use gpui::{App, Font, Pixels};
@@ -83,8 +81,8 @@ impl DisplayMap {
         self.wrap_map.wrap_row_to_buffer_line(wrap_row)
     }
 
-    /// Get the display row range for a buffer line: [start, end)
-    /// Returns None if the buffer line is completely hidden
+    /// Returns the half-open range of display rows for a buffer line, or `None`
+    /// if the line is completely hidden.
     pub fn buffer_line_to_display_row_range(&self, line: usize) -> Option<Range<usize>> {
         // Buffer line → Wrap row range
         let wrap_row_range = self.wrap_map.buffer_line_to_wrap_row_range(line);
@@ -298,14 +296,15 @@ impl DisplayMap {
 
     // ==================== Internal Helpers ====================
 
-    /// Rebuild fold projection after wrap_map or fold state changes
-    /// Only rebuilds if there are actually folded ranges
+    /// Rebuild the projection after wrap or fold changes if any ranges are
+    /// folded.
     fn rebuild_fold_projection(&mut self) {
         if !self.fold_map.folded_ranges().is_empty() {
             self.fold_map.rebuild(&self.wrap_map);
         } else {
-            // No active folds: identity mapping (wrap_row == display_row).
-            // Just update cached count so query methods work without Vec allocation.
+            // Without folds, wrap and display rows coincide. Updating the
+            // cached count is enough to answer queries without allocating a
+            // vector.
             self.fold_map
                 .mark_dirty_with_wrap_count(self.wrap_map.wrap_row_count());
         }

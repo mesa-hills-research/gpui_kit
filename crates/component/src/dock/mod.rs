@@ -1,10 +1,12 @@
-//! The gpui-component appearance for the dock.
+//! The dock renderer for GPUI Component.
 //!
-//! The layout tree, the persisted schema, the drag geometry, the active-panel
-//! state machine and the container entities all live in
-//! [`gpui_base::dock`]. This module is the skin over them: it re-exports the
-//! types a consumer needs, adds the presentation half of the panel traits
-//! (see [`panel`]), and implements base's two renderer traits.
+//! [`gpui_base::dock`] manages the layout tree and the schema for saving it. It
+//! also handles drag geometry, the active-panel state machine, and the container
+//! entities.
+//!
+//! This module draws the dock. It re-exports the types you need, extends the
+//! panel traits to control appearance (see [`panel`]), and implements both
+//! renderer traits from `gpui_base`.
 //!
 //! ```ignore
 //! let area = cx.new(|cx| {
@@ -12,8 +14,8 @@
 //! });
 //! ```
 //!
-//! A [`DockArea`] built without [`DockSkin`] still docks, drags and persists —
-//! it simply draws no chrome at all.
+//! Without [`DockSkin`], a [`DockArea`] still supports docking, dragging, and
+//! saving the layout but draws no chrome.
 
 mod dock;
 mod invalid_panel;
@@ -26,25 +28,25 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString, WeakEntity, Window, actions};
 
-/// The behavior half of the panel traits, which every panel implements
-/// alongside [`Panel`]. Exported under this name because `Panel` in this
-/// module is the presentation half that extends it.
+/// Every panel implements this behavior trait and [`Panel`]. We re-export the
+/// behavior trait as `BasePanel` because `Panel` extends it to define how the
+/// panel looks.
 pub use gpui_base::dock::Panel as BasePanel;
-/// The object-safe counterpart of [`BasePanel`], for the same reason.
+/// The object-safe counterpart of [`BasePanel`].
 pub use gpui_base::dock::PanelView as BasePanelView;
-/// Everything [`gpui_base::dock`] exports, so a consumer never has to depend
-/// on the foundation crate directly to write a skin or read a container's
-/// state. Kept in step with base's own list by
-/// `every_base_dock_export_is_reachable_from_here`.
+/// Use these re-exports to write a skin or read a container's state without
+/// depending directly on [`gpui_base::dock`]. The
+/// `every_base_dock_export_is_reachable_from_here` test checks the list against
+/// the exports in `gpui_base`.
 ///
-/// Two names are handled elsewhere and one is deliberately absent:
-/// base's `Panel` and `PanelView` arrive as [`BasePanel`] and [`BasePanelView`]
-/// because this module's `Panel`/`PanelView` are the presentation halves that
-/// extend them, and base's `Dock` — a plain state struct holding one dock's
-/// open, collapsible, size and resizing flags — is not re-exported at all,
-/// because the name meant a panel container in every released version of this
-/// crate and handing it back with a different meaning is worse than dropping
-/// it. A skin reads a dock through [`DockContext`].
+/// We re-export `Panel` and `PanelView` as [`BasePanel`] and [`BasePanelView`].
+/// This module uses the original names for the traits that extend them to
+/// control appearance.
+///
+/// We omit `Dock` because that name referred to a panel container in every
+/// release of this crate. In `gpui_base` it means the state of one dock. It
+/// records the size and whether the dock is open, collapsible, or being resized.
+/// A skin reads this state through [`DockContext`].
 pub use gpui_base::dock::{
     AnyDrag, DockArea, DockAreaRenderer, DockAreaState, DockContext, DockEvent, DockLayout,
     DockPlacement, DockSizing, DockState, DragPanel, DropIndicator, DropPlaceholderBounds,
@@ -59,10 +61,10 @@ pub use tab_panel::DragPanelPreview;
 actions!(dock, [ToggleZoom, ClosePanel]);
 
 pub(crate) fn init(cx: &mut App) {
-    // `gpui_base::dock::PanelRegistry::init` is crate-private, but the global
-    // it installs is not: `DockArea::new` and `register_panel` both create it
-    // on demand, and this keeps the old guarantee that it exists as soon as
-    // `gpui_component::init` has run.
+    // Only `gpui_base` can call `gpui_base::dock::PanelRegistry::init`, but the
+    // global registry is public. `DockArea::new` and `register_panel` create it
+    // on demand. Install it here too so callers can use it as soon as
+    // `gpui_component::init` returns.
     if cx.try_global::<PanelRegistry>().is_none() {
         cx.set_global(PanelRegistry::new());
     }
@@ -70,17 +72,16 @@ pub(crate) fn init(cx: &mut App) {
 
 /// What every part of the skin reads, and the dock area it belongs to.
 ///
-/// The renderer is the only skin-owned object in the picture, so the settings
-/// the old `DockArea` carried — the panel style, whether dock collapse
-/// affordances are offered at all — live here. It is shared by reference with
-/// the per-container renderers, which are built once each and outlive any one
-/// frame.
+/// Only the renderer belongs to the skin, so it stores the panel style and
+/// whether to show dock collapse controls. Each container gets a renderer once.
+/// Those renderers share the settings by reference across frames.
 pub(crate) struct SkinShared {
     area: WeakEntity<DockArea>,
     panel_style: Cell<PanelStyle>,
     toggle_button_visible: Cell<bool>,
     close_button_visible: Cell<bool>,
-    /// The dock whose resize handle is being dragged, if any. Only one can be.
+    /// The dock being resized, if any. Only one resize handle can be dragged at
+    /// a time.
     resizing_dock: Cell<Option<DockPlacement>>,
 }
 
@@ -108,28 +109,29 @@ impl SkinShared {
     }
 }
 
-/// The gpui-component appearance for a [`DockArea`], and the handle its
-/// settings are changed through.
+/// Controls how GPUI Component draws a [`DockArea`]. Use the handle to change
+/// its settings.
 ///
-/// Install it at construction, where the area's own weak handle is available:
+/// Install the skin when you create the area so it can get a weak handle to the
+/// area:
 ///
 /// ```ignore
 /// let skin = DockSkin::new(cx);
 /// DockArea::new("main", None, window, cx).with_renderer(skin)
 /// ```
 ///
-/// Keep the returned handle to change a setting later; it is an `Rc`, so a
-/// clone and the installed renderer are the same skin.
+/// Keep a clone of the returned handle to change settings later. It's an `Rc`,
+/// so the clone refers to the same skin as the installed renderer.
 pub struct DockSkin {
     shared: Rc<SkinShared>,
 }
 
 impl DockSkin {
-    /// Build a [`DockArea`] wearing this appearance, together with the handle
-    /// its settings are changed through.
+    /// Create a [`DockArea`] with this skin and return both the area and a
+    /// handle to the skin's settings.
     ///
-    /// The skin needs the area's own weak handle, so it can only be built
-    /// while the area is being constructed; this is that dance done once.
+    /// The skin needs a weak handle to the area, so this method creates the
+    /// skin while constructing the area.
     pub fn dock_area(
         id: impl Into<SharedString>,
         version: Option<usize>,
@@ -165,7 +167,7 @@ impl DockSkin {
         &self.shared
     }
 
-    /// Whether a single-panel tab group draws a plain title or a full tab bar.
+    /// Return the style for a single-panel group (plain title or full tab bar).
     pub fn panel_style(&self) -> PanelStyle {
         self.shared.panel_style()
     }
@@ -175,8 +177,7 @@ impl DockSkin {
         self.shared.notify(cx);
     }
 
-    /// Whether tab bars offer the affordance that collapses a neighbouring
-    /// dock.
+    /// Return whether tab bars show a button to collapse a neighbouring dock.
     pub fn is_toggle_button_visible(&self) -> bool {
         self.shared.is_toggle_button_visible()
     }
@@ -186,8 +187,9 @@ impl DockSkin {
         self.shared.notify(cx);
     }
 
-    /// Show close buttons on closable tabs. Hidden by default; a panel's
-    /// own close constraints still decide whether its button appears.
+    /// Show close buttons on closable tabs. The buttons are hidden by default.
+    /// Each panel's own rules still determine whether it can show a close
+    /// button.
     pub fn set_close_button_visible(&self, visible: bool, cx: &mut App) {
         self.shared.close_button_visible.set(visible);
         self.shared.notify(cx);
@@ -196,20 +198,16 @@ impl DockSkin {
 
 #[cfg(test)]
 mod tests {
-    /// Every name `gpui_base::dock` exports has to be reachable from
-    /// `gpui_component::dock`, or an application cannot write its own skin
-    /// without depending on the foundation crate directly.
+    /// Collects re-exported names matching `prefix`. Applications should be
+    /// able to write a skin using `gpui_component::dock` without depending
+    /// directly on `gpui_base`.
     ///
-    /// This reads both export lists rather than naming them, because the way
-    /// this went wrong was checking the list against a description of base
-    /// instead of against base itself: a hand-written list cannot notice a
-    /// name base gained after it was written; two names were missing when
-    /// this was added.
+    /// Read both export lists from source. A handwritten list can't catch new
+    /// exports from `gpui_base::dock`.
     ///
-    /// The parse is deliberately crude — it takes the braces of each
-    /// `pub use ...::{..}` and the tail of each single-name `pub use a::b;` —
-    /// so a reformat of either file could trip it. That failure says "look at
-    /// the two lists", which is the right thing to do anyway.
+    /// The parser takes the names in braces for `pub use ...::{..}` and the
+    /// last path segment for `pub use a::b;`. Reformatting either file may
+    /// break it. If the test fails, compare the two export lists.
     fn exported_names(source: &str, prefix: &str) -> Vec<String> {
         let mut names = Vec::new();
         let mut rest = source;
@@ -221,7 +219,8 @@ mod tests {
             let item = item.trim();
             let list = match (item.find('{'), item.rfind('}')) {
                 (Some(open), Some(close)) if open < close => &item[open + 1..close],
-                // `pub use a::b;` — the name is the last path segment.
+                // For a single name like `pub use a::b;`, keep the last path
+                // segment.
                 _ => item.rsplit("::").next().unwrap_or(""),
             };
             names.extend(
@@ -249,9 +248,9 @@ mod tests {
         );
 
         let reachable = exported_names(skin, "pub use gpui_base::dock::");
-        // `Panel` and `PanelView` are re-exported under other names because
-        // this module's own `Panel`/`PanelView` extend them; `Dock` is a
-        // documented omission. See the doc on the re-export block.
+        // This module extends `Panel` and `PanelView`, so it re-exports the
+        // base traits under different names. The re-export block explains why
+        // it omits `Dock`.
         let renamed = ["Panel", "PanelView"];
         let omitted = ["Dock"];
 

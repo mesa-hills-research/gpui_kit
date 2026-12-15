@@ -1,9 +1,7 @@
-//! Event-triggered native window effects.
+//! Native buttons that trigger window effects.
 //!
-//! These registrations deliberately render real buttons. Dialogs, sheets, and
-//! notifications are opened only by the button's GPUI click event, never while
-//! the script tree is materialized. Custom footer/action IR is intentionally
-//! omitted; the public surface is limited to native contracts we can close.
+//! A click opens a dialog, sheet, or notification. Materializing the script
+//! tree must not open one. The bindings omit custom footer and action layouts.
 
 #![allow(clippy::double_ended_iterator_last)] // Script methods are folded in source order; last-call-wins is intentional.
 
@@ -518,9 +516,8 @@ fn descriptor(
     kind: Kind,
     methods: Vec<MethodDescriptor>,
 ) -> ComponentDescriptor {
-    // These families share one shape, so the shared sentence is the accurate
-    // one. It is applied here, where the family is known, rather than left for
-    // the registry to invent on everyone's behalf.
+    // Supply fallback documentation here because the registry doesn't know
+    // which methods configure native window effects.
     let methods = methods
         .into_iter()
         .map(|method| match method.documentation() {

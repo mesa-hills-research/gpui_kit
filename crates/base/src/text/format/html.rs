@@ -69,7 +69,7 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
         .map_err(|e| SharedString::from(format!("{:?}", e)))?;
 
     let mut paragraph = Paragraph::default();
-    // NOTE: The outer paragraph is not used.
+    // Discard the outer paragraph.
     let node: BlockNode =
         parse_node(&dom.document, &mut paragraph, cx).unwrap_or(BlockNode::Unknown);
     let node = node.compact();
@@ -139,8 +139,8 @@ fn parse_mark_color(value: &str) -> Option<Hsla> {
     }
 }
 
-/// Get style properties to HashMap
-/// TODO: Use cssparser to parse style attribute.
+/// Returns the properties in the `style` attribute.
+/// TODO: Parse the attribute with cssparser.
 fn style_attrs(attrs: &RefCell<Vec<html5ever::Attribute>>) -> HashMap<String, String> {
     let mut styles = HashMap::new();
     let Some(css_text) = attr_value(attrs, local_name!("style")) else {
@@ -596,14 +596,12 @@ fn parse_node(
                 if BLOCK_ELEMENTS.contains(&name.local.trim()) {
                     let mut children: Vec<BlockNode> = vec![];
 
-                    // Case:
-                    //
-                    // Hello <p>Inner text of block element</p> World
+                    // Consider `Hello <p>Inner text</p> World`.
 
-                    // Insert before text as a node -- The "Hello"
+                    // Flush `Hello` before the block.
                     consume_paragraph(&mut children, paragraph);
 
-                    // Inner of the block element -- The "Inner text of block element"
+                    // Parse `Inner text` inside the block.
                     for child in node.children.borrow().iter() {
                         if let Some(child_node) = parse_node(child, paragraph, cx) {
                             children.push(child_node);
@@ -620,7 +618,7 @@ fn parse_node(
                         })
                     }
                 } else {
-                    // Others to as Inline
+                    // Treat other elements as inline content.
                     parse_paragraph(paragraph, node);
 
                     if paragraph.is_image() {

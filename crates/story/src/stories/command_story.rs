@@ -61,8 +61,8 @@ impl super::Story for CommandStory {
     }
 }
 
-/// The palette used by the inline and dialog examples: two groups of commands,
-/// one of them disabled, the second group carrying shortcut hints.
+/// Builds the palette for the inline and dialog examples. The first group has
+/// one disabled command and the second shows shortcut hints.
 fn suggestions() -> Vec<CommandEntry> {
     vec![
         CommandGroup::new()
@@ -416,13 +416,13 @@ impl CommandStory {
         });
     }
 
-    /// Answer the search panel's queries the way a remote search would: spin
-    /// the field, wait, then replace the entries with the results.
+    /// Simulate remote search. Show a spinner, wait, and replace the entries
+    /// with the results.
     fn on_stock_query(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
-            // Nothing typed is not the same as nothing found: fall back to the
-            // list people would otherwise have to search for.
+            // Show the original list for an empty query. Reserve the empty
+            // result for a search with no matches.
             self._search_task = None;
             self.stock_entries = popular_entries();
             self.stock_results = STOCKS.iter().take(5).copied().collect();
@@ -519,7 +519,8 @@ fn stock_entries_for_render(entries: &[CommandEntry]) -> Vec<CommandEntry> {
     entries.to_vec()
 }
 
-/// A two-line search result: symbol and name on the left, quote on the right.
+/// A two-line result with the symbol and name on the left and the quote on the
+/// right.
 fn stock_item(stock: (&'static str, &'static str, &'static str, f32)) -> CommandItem {
     let (symbol, name, price, change) = stock;
 
@@ -624,8 +625,9 @@ impl Render for CommandStory {
                                                 });
                                             }
                                             let confirm_owner = owner.clone();
-                                            // Cancel intentionally has no local close callback:
-                                            // the propagated action belongs to Dialog.
+                                            // Let Cancel propagate to Dialog
+                                            // instead of closing the palette
+                                            // here.
                                             content.child(with_entries(
                                                 Command::new(&command)
                                                     .bordered(false)

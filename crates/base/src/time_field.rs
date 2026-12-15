@@ -36,7 +36,7 @@ pub enum TimePrecision {
     /// Hours and minutes, e.g. `09:30`.
     #[default]
     Minute,
-    /// Hours, minutes and seconds, e.g. `09:30:15`.
+    /// Hours, minutes, and seconds, e.g. `09:30:15`.
     Second,
 }
 
@@ -145,8 +145,8 @@ impl SegmentEditor {
         }
     }
 
-    /// The displayed value of a segment: the hour follows the cycle, and the
-    /// period is `0` for AM and `1` for PM.
+    /// Returns the displayed value in the configured hour cycle. The period is
+    /// `0` for AM and `1` for PM.
     fn value(&self, segment: TimeSegment) -> u32 {
         let hour = self.time.hour();
         match (segment, self.hour_cycle) {
@@ -218,7 +218,7 @@ impl SegmentEditor {
         true
     }
 
-    /// Move the selected segment by `offset`; returns `false` at either end.
+    /// Moves the selection by `offset` segments. Returns `false` at either end.
     fn move_segment(&mut self, offset: isize) -> bool {
         let segments = self.segments();
         let ix = segments
@@ -273,8 +273,8 @@ impl SegmentEditor {
         self.replace_segment(pm as u32)
     }
 
-    /// Reset the selected segment to its first value: zero, or `12` / AM on a
-    /// 12-hour clock.
+    /// Resets the selected segment to zero. On a 12-hour clock the hour resets
+    /// to `12` and the period to AM.
     fn clear_segment(&mut self) -> bool {
         self.pending_digit = None;
         self.replace_segment(0)
@@ -290,15 +290,18 @@ impl SegmentEditor {
 
 /// Retained editing behavior for a segmented time field.
 ///
-/// The field is one Tab stop. Inside it, one segment is selected at a time:
-/// Up/Down step the selected segment and wrap within it (no carry into the
-/// next unit), Left/Right and Tab/Shift-Tab move between segments, digits are
-/// typed with a two-digit buffer that advances to the next segment once no
-/// further digit could fit, `a`/`p` set the AM/PM segment, and
-/// Backspace/Delete reset the segment.
+/// The field is one Tab stop. Editing applies to one selected segment at a
+/// time:
 ///
-/// The owner supplies the value with [`TimeFieldState::set_time`], which does
-/// not emit; user edits emit [`TimeFieldEvent::Change`].
+/// - Up and Down step the segment and wrap without carrying into the next unit.
+/// - Left, Right, Tab, and Shift-Tab move between segments.
+/// - A two-digit buffer collects typed digits. Selection advances when the
+///   segment can't accept another digit.
+/// - `a` and `p` set the AM/PM segment.
+/// - Backspace and Delete reset the segment.
+///
+/// Setting the value with [`TimeFieldState::set_time`] emits no event. User
+/// edits emit [`TimeFieldEvent::Change`].
 pub struct TimeFieldState {
     focus_handle: FocusHandle,
     editor: SegmentEditor,
@@ -312,7 +315,7 @@ impl TimeFieldState {
         }
     }
 
-    /// Set the precision, default: [`TimePrecision::Minute`].
+    /// Set the precision. Defaults to [`TimePrecision::Minute`].
     pub fn precision(mut self, precision: TimePrecision) -> Self {
         self.editor.set_precision(precision);
         self
@@ -330,7 +333,7 @@ impl TimeFieldState {
         }
     }
 
-    /// Set the hour cycle, default: [`HourCycle::H23`].
+    /// Set the hour cycle. Defaults to [`HourCycle::H23`].
     pub fn hour_cycle(mut self, hour_cycle: HourCycle) -> Self {
         self.editor.set_hour_cycle(hour_cycle);
         self
@@ -465,14 +468,14 @@ impl TimeFieldSegmentState {
         self.segment
     }
 
-    /// The displayed value: the hour on the configured clock, the minute or
-    /// second, or `0` for AM and `1` for PM.
+    /// The hour on the configured clock, the minute, or the second. The AM/PM
+    /// segment displays `0` as AM and `1` as PM.
     pub fn value(&self) -> u32 {
         self.value
     }
 
-    /// Whether keyboard editing applies to this segment: it is the selected
-    /// segment and the field has focus.
+    /// Whether this segment receives keyboard edits. The segment must be
+    /// selected and the field must have focus.
     pub fn is_selected(&self) -> bool {
         self.selected
     }
@@ -525,10 +528,10 @@ impl RenderOnce for TimeFieldSegment {
 
 /// Unstyled segmented time editor.
 ///
-/// Base owns focus, the keyboard model and pointer segment selection; the
-/// presentation lays out and decorates the field with `Styled` and each
-/// segment through [`TimeField::render_segment`]. A `:` separates the numeric
-/// segments; the AM/PM segment follows without one.
+/// Base handles focus, keyboard editing, and pointer selection of segments. Use
+/// `Styled` for the field's layout and appearance and
+/// [`TimeField::render_segment`] for each segment. A `:` separates numeric
+/// segments. The AM/PM segment follows without a colon.
 #[derive(IntoElement)]
 pub struct TimeField {
     id: ElementId,
@@ -554,8 +557,8 @@ impl TimeField {
         self
     }
 
-    /// Decorate each segment. The segment already carries its label: two
-    /// digits, or `AM`/`PM`.
+    /// Decorate each segment. Its label already contains two digits or `AM` or
+    /// `PM`.
     pub fn render_segment(
         mut self,
         render: impl Fn(TimeFieldSegment, TimeFieldSegmentState, &mut Window, &mut App) -> AnyElement

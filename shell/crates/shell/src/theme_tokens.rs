@@ -41,19 +41,16 @@ pub(crate) fn sync(cx: &App) -> ThemeSnapshotKey {
     key
 }
 
-/// Lends the active palette to `read`, from the same two places in the same
-/// order [`sync`] keeps them in.
+/// Calls `read` with the active palette. Try the current `App` first and then
+/// the cache maintained by [`sync`].
 ///
-/// Lends rather than hands over. `SemanticThemeTokens` is around six hundred
-/// bytes and carries two `SharedString`s, and `Theme::global` copies the whole
-/// theme around it — while a description resolves a token for every colour,
-/// spacing and radius it names, and materializing that description resolves
-/// every one of them again. A copy per lookup made `bg("surface")` one of the
-/// most expensive calls a script could make.
+/// Borrow the tokens instead of copying the whole theme with `Theme::global`.
+/// `SemanticThemeTokens` occupies about 600 bytes and includes two
+/// `SharedString` values. Each color, spacing, and radius lookup runs once
+/// while recording and again while building elements.
 fn with_tokens<R>(read: impl FnOnce(&SemanticThemeTokens) -> R) -> Option<R> {
-    // A scoped `App` is authoritative, so it is asked first — and asked
-    // whether it has a theme before `read` is handed to it, because `read` can
-    // only be given away once and the cache is still to try.
+    // `read` can run only once. Check for a theme before passing it to the
+    // scoped `App` so it's still available for the cache lookup.
     if with_current_app(|cx| cx.has_global::<Theme>()) == Some(true) {
         return with_current_app(|cx| cx.try_global::<Theme>().map(|theme| read(&theme.tokens)))
             .flatten();

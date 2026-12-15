@@ -1,9 +1,6 @@
-// The application's own shapes.
-//
-// Hand-written, unlike `gpui-kit.d.ts`: the runtime knows what `div()` returns, and
-// has no idea what a todo is. Declaring them here rather than as `@typedef`
-// blocks in the source keeps the type in one place and the annotations at the
-// call sites down to a name.
+// The runtime generates `gpui-kit.d.ts` for its own APIs, such as `div()`. The
+// app defines its types here by hand. Call sites can use a type name instead of
+// repeating `@typedef` blocks.
 
 /** One item on the list, and the only shape storage round-trips. */
 interface Todo {

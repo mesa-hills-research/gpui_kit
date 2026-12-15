@@ -1,5 +1,5 @@
-//! CUA on each platform: what every key in the tables does, where the
-//! platforms differ, and that the keys stay out of the other schemes.
+//! Checks each CUA binding, platform differences, and isolation from other
+//! schemes.
 
 use std::collections::HashSet;
 
@@ -21,7 +21,7 @@ const LINUX: &[KeymapPlatform] = &[Linux];
 const PC: &[KeymapPlatform] = &[Windows, Linux];
 
 /// Keys pressed in a textarea holding `before`, on each platform in `on`,
-/// and the text, selection and caret they leave. A key that is not a binding,
+/// and the text, selection, and caret they leave. A key that is not a binding,
 /// such as `x`, types itself.
 struct Case {
     on: &'static [KeymapPlatform],
@@ -67,7 +67,7 @@ const CASES: &[Case] = &[
     case(PC, "ab\nˇcde", "end", "ab\ncdeˇ"),
     case(PC, "ab\ncdˇe", "shift-home", "ab\n«ˇcd»e"),
     case(PC, "ab\ncˇde", "shift-end", "ab\nc«de»"),
-    // Select All, the clipboard and the history, on Cmd or Ctrl.
+    // Select All, the clipboard, and the history, on Cmd or Ctrl.
     case(MAC, "aˇb\ncd", "cmd-a", "«ab\ncd»"),
     case(PC, "aˇb\ncd", "ctrl-a", "«ab\ncd»"),
     case(MAC, "a«bc»d", "cmd-c right cmd-v", "abcbcˇd"),
@@ -156,9 +156,9 @@ const CASES: &[Case] = &[
     case(WIN, "aˇb\nab", "ctrl-alt-down x", "axb\naxb"),
     case(LINUX, "ab\naˇb", "shift-alt-up x", "axb\naxb"),
     case(LINUX, "aˇb\nab", "shift-alt-down x", "axb\naxb"),
-    // Moving by word on macOS and Linux: right to the end of a word, left to
-    // its start, across line breaks. An underscore and letters beyond ASCII
-    // join a word, and punctuation is a word of its own.
+    // On macOS and Linux, move right to a word's end and left to its start,
+    // even across line breaks. Words include underscores and non-ASCII letters.
+    // Punctuation counts as a separate word.
     case(MAC, "ˇis_ok, café\nnaïve end", "alt-right", "is_okˇ, café\nnaïve end"),
     case(MAC, "is_okˇ, café\nnaïve end", "alt-right", "is_ok,ˇ café\nnaïve end"),
     case(MAC, "is_ok,ˇ café\nnaïve end", "alt-right", "is_ok, caféˇ\nnaïve end"),
@@ -189,8 +189,8 @@ const CASES: &[Case] = &[
     case(MAC, "is_ok,ˇ café\nnaïve end", "alt-delete", "is_ok,ˇ\nnaïve end"),
     case(LINUX, "is_ok,ˇ café\nnaïve end", "ctrl-delete", "is_ok,ˇ\nnaïve end"),
     case(LINUX, "is_ok, caféˇ\nnaïve end", "ctrl-delete", "is_ok, caféˇ end"),
-    // Moving by word on Windows: to the start of each word, punctuation
-    // included, and to the start and end of each line.
+    // On Windows, move to word starts, including punctuation, and to both ends
+    // of a line.
     case(WIN, "ˇis_ok, café\nnaïve end", "ctrl-right", "is_okˇ, café\nnaïve end"),
     case(WIN, "is_okˇ, café\nnaïve end", "ctrl-right", "is_ok, ˇcafé\nnaïve end"),
     case(WIN, "is_ok, ˇcafé\nnaïve end", "ctrl-right", "is_ok, caféˇ\nnaïve end"),
@@ -221,8 +221,8 @@ const CASES: &[Case] = &[
     case(MAC, "ab\r\ncˇd", "alt-up alt-up", "ˇab\r\ncd"),
 ];
 
-/// Keys tested on their own below: they need long text, the scroll position
-/// or the kill buffer.
+/// These keys need separate tests with long text, a scroll position, or the
+/// kill buffer.
 const ELSEWHERE: &[(&[KeymapPlatform], &str)] = &[
     (PC, "pageup pagedown shift-pageup shift-pagedown"),
     (
@@ -251,7 +251,7 @@ const OUTSIDE: &[(&[KeymapPlatform], &str, &str)] = &[
 ];
 
 /// The keys whose meaning differs between the platforms, and what each binds
-/// on macOS, Windows and Linux. `None` leaves the key free.
+/// on macOS, Windows, and Linux. `None` leaves the key free.
 #[rustfmt::skip]
 const DIFFERENCES: &[(&str, [Option<&str>; 3])] = &[
     ("cmd-z", [Some("Undo"), None, None]),
@@ -429,7 +429,7 @@ fn long_text() -> String {
         .join("\n")
 }
 
-/// The caret's row, the selection's start row and the scroll offset.
+/// The caret's row, the selection's start row, and the scroll offset.
 fn position(test: &mut KeymapTest) -> (usize, usize, f32) {
     test.update(|state, _, _| {
         let row = |offset| state.text.offset_to_point(offset).row;
@@ -469,7 +469,7 @@ fn page_keys_move_the_caret_on_windows_and_linux(cx: &mut TestAppContext) {
     }
 }
 
-/// On macOS, Home, End, Page Up and Page Down scroll and leave the caret
+/// On macOS, Home, End, Page Up, and Page Down scroll and leave the caret
 /// where it is. Option or Control move it a page, and Shift selects.
 #[gpui::test]
 fn macos_page_keys_scroll_without_moving_the_caret(cx: &mut TestAppContext) {

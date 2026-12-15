@@ -98,8 +98,8 @@ struct BoundGroup {
 
 impl gpui::RenderOnce for BoundGroup {
     fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl gpui::IntoElement {
-        // CLI checks materialize outside a frame. Retain subscriptions only
-        // while the control participates in the actual rendering lifecycle.
+        // Retain subscriptions only during rendering. The CLI can materialize
+        // controls outside a frame.
         if let Some(binding) = self.binding {
             binding.apply(window, cx);
         }
@@ -138,8 +138,8 @@ impl ComponentMaterializer for Materializer {
             Part::Root(id) => {
                 leaf(&request, "InputGroup")?;
                 let mut group = InputGroup::new(id).disabled(request.disabled());
-                // `input` is a common shell slot, like Empty's header/content.
-                // Let that lane replace old values before materialization.
+                // Like Empty's header and content, `input` is a common slot. The shell
+                // replaces earlier values before materialization.
                 let mut control = None;
                 let mut binding = None;
                 while let Some(element) = request.take_slot("input")? {

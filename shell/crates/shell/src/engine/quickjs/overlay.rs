@@ -1,51 +1,23 @@
-//! Dialogs, the sheet and toasts, on the script-side `window`.
+//! The global `window` object controls dialogs, the sheet, and toasts. Scripts
+//! supply the content. [`ShellRoot`] manages the stacking order, focus trap,
+//! Escape key, and backdrop presses across all overlays in a window.
 //!
-//! An overlay is a *host* capability, not something a script draws. A dialog is
-//! not a floating `div`: it is a place in the window's stacking order, a focus
-//! trap, an Escape target, and a promise about what a backdrop press means —
-//! all of which [`ShellRoot`] decides for the window as a whole, because only
-//! something that sees every overlay at once can order them. A script that drew
-//! its own dialog would own none of that, and two scripts drawing two dialogs
-//! would own even less. So the script says *what* to put in front of the user,
-//! and the root says where it goes and how it leaves.
+//! A dialog belongs to the window rather than the view that opened it. Use
+//! `cx.notify()` to refresh the view and `window.open_dialog()` to change what
+//! the window displays. `window` uses the current host call instead of
+//! retaining a generation token from an earlier one.
 //!
-//! # Why `window` and not `cx`
+//! # When an overlay can change
 //!
-//! A dialog belongs to the **window**, not to the view that opened it.
-//! `cx.notify()` re-renders this view; `window.open_dialog()` changes what the
-//! window is showing. Hanging both off one object said they were the same kind
-//! of thing. `gpui-component` draws exactly this line — `window.open_dialog`,
-//! `window.push_notification` — and the script API spells it the same way, so a
-//! reader moving between the two halves of an application is reading one
-//! vocabulary rather than two.
+//! Opening or closing an overlay mutates the window. During `Render` or
+//! `Layout` the shell is reading it. Check the phase in [`crate::scope`]
+//! before changing the window (design doc §16.2). Script calls in either phase
+//! throw a `TypeError` naming the phase. [`ShellRoot`] logs and ignores
+//! invalid calls from host code.
 //!
-//! And `window` is somewhere to grow. Overlays are what it carries today;
-//! `Window` in Rust also answers focus, size and appearance, and a script will
-//! want some of that. Those land in a namespace that already exists. Flat
-//! exports would either sprawl across the module or have to be gathered into a
-//! namespace later, which is a rename every application would feel.
+//! # Script API
 //!
-//! It also removed a failure mode. On `cx` these calls carried a generation, so
-//! a `cx` stashed in a closure and used later reached a dead stack frame and had
-//! to be caught. `window` is ambient like `fs` and `store` — it reads the call
-//! that is running *now* — so there is no stale handle to hold.
-//!
-//! # Why every entry point checks the phase first
-//!
-//! Opening or closing an overlay mutates the window, and the render pass is
-//! reading it. GPUI's borrow model has no way to express "the script may notify
-//! from here but not from there", so [`crate::scope`] carries the phase and each
-//! entry point refuses `Render` and `Layout` (design doc §16.2). The check lives
-//! here as well as in [`ShellRoot`] because the two refusals are different
-//! things: the root logs and ignores, which is the right answer for host code
-//! that got it wrong, while a script gets a thrown `TypeError` naming the phase
-//! it called from — the same shape the style layer uses for an unknown method,
-//! and the only shape an author can act on.
-//!
-//! # The script surface
-//!
-//! `window` is a global. There is nothing to import, and unlike `cx`, nothing
-//! hands it to you either.
+//! Use `window` without an import:
 //!
 //! ```js
 //!
@@ -55,13 +27,13 @@
 //!   escape_dismissable: false,
 //!   backdrop_dismissable: false,
 //! });
-//! window.close_dialog();       // -> did anything close?
-//! window.close_all_dialogs();  // -> how many closed
+//! window.close_dialog();       // Returns true if a dialog closed.
+//! window.close_all_dialogs();  // Returns the number closed.
 //! window.has_active_dialog();
 //!
-//! window.open_sheet(() => filters());          // right, the default placement
+//! window.open_sheet(() => filters());          // Defaults to the right.
 //! window.open_sheet_at("left", () => nav());
-//! window.close_sheet();        // -> did anything close?
+//! window.close_sheet();        // Returns true if the sheet closed.
 //! window.has_active_sheet();
 //!
 //! window.push_toast({ title: "Saved", description: "3 files", level: "success",
@@ -70,20 +42,17 @@
 //! window.clear_toasts();
 //! ```
 //!
-//! # Why the content is a function
+//! # Dialog content
 //!
-//! `open_dialog` takes a function returning an element, not an element. An
-//! element belongs to the arena of the render pass that built it, and a dialog
-//! outlives the call that opened it — so an element built at open time would
-//! belong to the wrong pass. The function is called when the dialog renders, and
-//! again whenever it re-renders, which is the same contract a view's `render`
-//! has. Whatever it closes over is the dialog's state.
+//! `open_dialog` takes a function returning an element. Each element belongs
+//! to the arena of the render pass that built it, but a dialog outlives the
+//! call that opened it. The dialog calls the function again each time it
+//! renders.
 //!
-//! What it closes over is usually another view's state, and this call answers a
-//! depth rather than a handle — so there is nothing for a script to notify when
-//! that state moves. `window.refresh()` is the call for it: the root redraws,
-//! and an overlay built from a script rebuilds with it rather than
-//! re-materializing the description it was opened with.
+//! A content function can capture another view's state. `open_dialog` returns
+//! the stack depth rather than a view handle, so use `window.refresh()` when
+//! that state changes. The root redraws and asks the script to rebuild the
+//! overlay.
 
 use std::time::Duration;
 
@@ -103,8 +72,7 @@ use crate::{
 
 use super::{ShellRuntime, ViewObject};
 
-/// The names an error message uses, so a refusal reads like the call that
-/// caused it rather than like the Rust function that answered it.
+/// Script API names for error messages.
 const OPEN_DIALOG: &str = "window.open_dialog(content, options)";
 const CLOSE_DIALOG: &str = "window.close_dialog()";
 const CLOSE_ALL_DIALOGS: &str = "window.close_all_dialogs()";
@@ -118,23 +86,15 @@ const SHOW_FPS_MONITOR: &str = "show_fps_monitor(options)";
 const HIDE_FPS_MONITOR: &str = "hide_fps_monitor()";
 const FPS_MONITOR_VISIBLE: &str = "fps_monitor_visible()";
 
-/// Installs the host half of the script-side `window`.
+/// Installs the functions behind `window`. The prelude wraps the script's
+/// content function in a `{ render }` view instance before passing it here.
 ///
-/// The prelude builds the object; these are the functions behind it. They take
-/// a view instance rather than a class, because the prelude has already wrapped
-/// the author's content function into `{ render }` — which is the whole of what
-/// a script view is.
-///
-/// `ctx` is unused — every value installed here is built by `Object::set` from
-/// the target object's own context, because `Ctx` and `Object` are invariant in
-/// their lifetime and a value built from one cannot be set on the other. It
-/// stays in the signature to match the other installers.
+/// Use the context from the target object for `Object::set`. The `Ctx` and
+/// `Object` lifetimes are invariant. The separate context argument keeps the
+/// signature consistent with other installers.
 pub fn install(_ctx: &Ctx<'_>, globals: &Object<'_>) -> JsResult<()> {
-    // Returns the new depth of the dialog stack rather than a handle: the root
-    // addresses dialogs by position, never by identity, so a handle would have
-    // to promise "close *this* dialog", which is not an operation that exists.
-    // The depth is what a script can actually use — to assert it opened one, or
-    // to unwind to a known level.
+    // Return the new stack depth so a script can close dialogs back to a known
+    // level. The root closes dialogs by position, not by handle.
     globals.set(
         "__open_dialog",
         Func::from(
@@ -166,9 +126,8 @@ pub fn install(_ctx: &Ctx<'_>, globals: &Object<'_>) -> JsResult<()> {
         Func::from(|ctx: Ctx<'_>| -> JsResult<u32> {
             guard(&ctx, CLOSE_ALL_DIALOGS)?;
             with_root(&ctx, CLOSE_ALL_DIALOGS, |root, window, cx| {
-                // Read before clearing: the root reports nothing, and "how many
-                // did I close?" is the same question `close_dialog`'s `bool`
-                // answers for one.
+                // Read the count first because `close_all_dialogs` doesn't
+                // return it.
                 let closed = root.dialog_count() as u32;
                 root.close_all_dialogs(window, cx);
                 Ok(closed)
@@ -176,9 +135,8 @@ pub fn install(_ctx: &Ctx<'_>, globals: &Object<'_>) -> JsResult<()> {
         }),
     )?;
 
-    // Reading the window is not mutating it, so this one is legal from `render`
-    // — a view that draws itself differently while a dialog is up needs to ask
-    // during the pass that draws it.
+    // A view can query the dialog stack during `render` because the query
+    // doesn't change the window.
     globals.set(
         "__has_active_dialog",
         Func::from(|ctx: Ctx<'_>| -> JsResult<bool> {
@@ -231,9 +189,7 @@ pub fn install(_ctx: &Ctx<'_>, globals: &Object<'_>) -> JsResult<()> {
         }),
     )?;
 
-    // A toast is data, not a view: no function, no instance, nothing for the
-    // script to render. That is why it is the one overlay whose whole content
-    // crosses the boundary as an options object.
+    // A toast needs only an options object. It has no script view to render.
     globals.set(
         "__push_toast",
         Func::from(|ctx: Ctx<'_>, toast: ToastArgument| -> JsResult<()> {
@@ -266,9 +222,8 @@ pub fn install(_ctx: &Ctx<'_>, globals: &Object<'_>) -> JsResult<()> {
         }),
     )?;
 
-    // The performance HUD is the root's, not the script's: the script says
-    // whether and where, the host draws it above everything and keeps its
-    // history across a hide and a show. Nothing crosses back but a flag.
+    // The script controls visibility and placement. The root draws the FPS
+    // display above other layers and keeps its history while hidden.
     globals.set(
         "__show_fps_monitor",
         Func::from(
@@ -303,10 +258,8 @@ pub fn install(_ctx: &Ctx<'_>, globals: &Object<'_>) -> JsResult<()> {
     )
 }
 
-/// Refuses an overlay change that is not being made from an event or a task.
-///
-/// Outside any scope there is no window to reach either, so `none` is refused
-/// with the same message: both cases mean the call has no live host frame.
+/// Allows overlay changes only in events and tasks. Without a live host call
+/// there is no window, so report the phase as `none`.
 fn guard(ctx: &Ctx<'_>, api: &str) -> JsResult<()> {
     let phase = scope::current_phase();
     if phase.is_some_and(ScopePhase::allows_notify) {
@@ -323,19 +276,9 @@ fn guard(ctx: &Ctx<'_>, api: &str) -> JsResult<()> {
     ))
 }
 
-/// Runs `body` against the overlay host of the window the call belongs to.
-///
-/// Ambient, like `fs` and `store`: the window comes from the call that is
-/// running now rather than from a handle the script is holding. On `cx` these
-/// calls carried a generation, so a `cx` stashed in a closure and used later
-/// reached a dead stack frame — a failure mode that simply does not exist once
-/// there is nothing to stash.
-///
-/// Two ways this fails, and they are different mistakes. Outside any host call
-/// there is no window to reach, which is the script calling from somewhere it
-/// cannot. A window whose root view is not a [`ShellRoot`] is the *host's*
-/// mistake — it opened the window with something else — and the message says so
-/// rather than blaming the script.
+/// Runs `body` with the overlay host for the current window. Distinguish a
+/// script call outside a host scope from a host that opened the window without
+/// a [`ShellRoot`].
 fn with_root<R>(
     ctx: &Ctx<'_>,
     api: &str,
@@ -376,20 +319,15 @@ fn mount(ctx: &Ctx<'_>, object: ViewObject, cx: &mut App) -> JsResult<AnyView> {
         .into())
 }
 
-/// A view instance, kept alive across the argument conversion.
-///
-/// Its own type because a JS closure cannot unify the lifetime of a `Ctx<'js>`
-/// parameter with that of a `Value<'js>` one — the two elided lifetimes are
-/// independent as far as inference is concerned. Converting inside [`FromJs`],
-/// where both are the same lifetime again, is the pattern `Arguments` in the
-/// spec layer uses for the same reason.
+/// A view instance retained during argument conversion. A closure infers
+/// independent lifetimes for `Ctx` and `Value`. Convert in [`FromJs`] while
+/// both share a lifetime.
 struct ViewInstance(ViewObject);
 
 impl<'js> FromJs<'js> for ViewInstance {
     fn from_js(ctx: &Ctx<'js>, value: Value<'js>) -> JsResult<Self> {
-        // The prelude wraps the author's function; anything else reaching here
-        // means the wrapper was bypassed, which is worth saying plainly rather
-        // than failing later on a missing `render`.
+        // The prelude wraps the script's function in a view object. Report a
+        // missing wrapper before trying to call `render`.
         let Some(object) = value.into_object() else {
             return Err(Exception::throw_type(
                 ctx,
@@ -401,11 +339,8 @@ impl<'js> FromJs<'js> for ViewInstance {
     }
 }
 
-/// `{ escape_dismissable, backdrop_dismissable }`.
-///
-/// No `props`. The content function closes over whatever it needs, so a dialog's
-/// starting state comes from the same place every other value in the script
-/// does, rather than through a channel that existed only for overlays.
+/// The `escape_dismissable` and `backdrop_dismissable` options. A dialog takes
+/// its initial state from the content closure rather than a `props` option.
 #[derive(Default)]
 struct DialogRequest {
     options: DialogOptions,
@@ -432,8 +367,8 @@ impl<'js> FromJs<'js> for DialogRequest {
     }
 }
 
-/// `{ anchor, frame_budget }`, every key optional; `undefined` or `null` is
-/// the default HUD.
+/// Optional `anchor` and `frame_budget` settings. `undefined` and `null` both
+/// select the default HUD.
 struct FpsHudArgument(FpsHudRequest);
 
 const FPS_HUD_KEYS: &[&str] = &["anchor", "frame_budget"];
@@ -513,9 +448,8 @@ impl<'js> FromJs<'js> for ToastArgument {
             toast = toast.with_id(id);
         }
 
-        // An absent `timeout` keeps the default; an explicit `null` is the way
-        // to ask for a toast that stays until it is dismissed, so the two
-        // cannot be collapsed into one `Option`.
+        // An omitted `timeout` keeps the default. Explicit `null` keeps the
+        // toast visible until dismissal.
         let timeout: Value = object.get("timeout")?;
         if !timeout.is_undefined() {
             toast = toast.with_timeout(parse_timeout(ctx, &timeout)?);
@@ -525,11 +459,8 @@ impl<'js> FromJs<'js> for ToastArgument {
     }
 }
 
-/// The object form of an optional trailing options argument.
-///
-/// `None` means "not given": an omitted argument, or an explicit `null` or
-/// `undefined`, all of which mean the defaults. Anything that is not an object
-/// is a mistake worth naming.
+/// Parses a trailing options object. Use defaults for an omitted argument,
+/// `null`, or `undefined`. Reject any other non-object.
 fn options_object<'a, 'js>(
     ctx: &Ctx<'js>,
     value: &'a Value<'js>,
@@ -547,8 +478,8 @@ fn options_object<'a, 'js>(
     }
 }
 
-/// Every placement a script may name. Also what an unknown one is told to use, so
-/// the message cannot drift from the set.
+/// The supported sheet placements. Use the same list in errors for unknown
+/// placements.
 const SHEET_PLACEMENTS: [Placement; 4] = [
     Placement::Left,
     Placement::Right,
@@ -602,10 +533,8 @@ fn parse_level(ctx: &Ctx<'_>, name: &str) -> JsResult<ToastLevel> {
         )
     })
 }
-/// Refuses an option the surface does not have, rather than ignoring it.
-///
-/// A misspelled key that is silently dropped is a setting the author believes
-/// they applied. Naming the valid ones turns the typo into a one-line fix.
+/// Rejects unknown option names and lists the valid ones so a typo cannot
+/// silently disable a setting.
 fn reject_unknown_keys(
     ctx: &Ctx<'_>,
     object: &Object<'_>,
@@ -627,7 +556,7 @@ fn reject_unknown_keys(
     Ok(())
 }
 
-/// `null` is sticky; a number is milliseconds.
+/// Parses a timeout in milliseconds. `null` keeps the toast open.
 fn parse_timeout(ctx: &Ctx<'_>, value: &Value<'_>) -> JsResult<Option<Duration>> {
     if value.is_null() {
         return Ok(None);
@@ -682,10 +611,9 @@ mod tests {
         cx.update(crate::init);
 
         let runtime = cx.update(ShellRuntime::new).expect("runtime");
-        // The views these tests open hold `Persistent` script values, and a
-        // `Persistent` released after its runtime has gone aborts the process.
-        // Teardown order is not ours to choose, so the runtime outlives the
-        // test deliberately — the same trade the scheduler's tests make.
+        // Keep the runtime alive through test teardown. GPUI controls when it
+        // drops the views. Releasing their `Persistent` values after the
+        // runtime would abort the process.
         std::mem::forget(runtime.clone());
 
         let (root, cx) = cx.add_window_view(|window, cx| {
@@ -695,8 +623,8 @@ mod tests {
         (runtime, root, cx)
     }
 
-    /// Evaluates `source` with a script-side `cx` belonging to a fresh scope,
-    /// which is what an overlay call needs and what the phase check reads.
+    /// Evaluates `source` with a fresh `cx` in the requested phase so overlay
+    /// calls can check the current scope.
     fn eval<T>(
         runtime: &Rc<ShellRuntime>,
         cx: &mut VisualTestContext,
@@ -736,8 +664,8 @@ mod tests {
         assert_eq!(depth, 1);
         assert_eq!(root.read_with(cx, |root, _| root.dialog_count()), 1);
 
-        // A second dialog stacks rather than replacing, and closing reports
-        // that it found something to close.
+        // Opening a second dialog leaves the first one underneath it. Closing
+        // it should return `true`.
         let depth: u32 = eval(
             &runtime,
             cx,
@@ -796,11 +724,7 @@ mod tests {
         assert_eq!(root.read_with(cx, |root, _| root.dialog_count()), 0);
     }
 
-    /// What replaced `props`: the content function closes over it.
-    ///
-    /// A dialog used to need a second channel to receive its starting state,
-    /// because it was constructed from a class the script handed over. A
-    /// function carries whatever it was written next to.
+    /// A dialog's content function can capture its initial state directly.
     #[gpui::test]
     fn the_content_function_closes_over_what_the_dialog_shows(cx: &mut TestAppContext) {
         let (runtime, _root, cx) = shell(cx);
@@ -817,8 +741,8 @@ mod tests {
         )
         .expect("open_dialog");
 
-        // Rendered lazily: the function runs when the dialog draws, not when it
-        // is opened, because the element it builds belongs to that pass.
+        // Opening the dialog doesn't call the function. It builds the element
+        // when the dialog draws.
         assert_eq!(name, "");
     }
 
@@ -902,7 +826,7 @@ mod tests {
             eval(&runtime, cx, ScopePhase::Event, "__fps_monitor_visible()").expect("visible");
         assert!(visible);
 
-        // Up means drawn: the root's own layer carries the HUD, not the script's tree.
+        // The root draws the HUD independently of the script's element tree.
         cx.update(|window, cx| window.draw(cx).clear(cx));
 
         let hidden: bool =
@@ -933,9 +857,9 @@ mod tests {
         assert!(!root.read_with(cx, |root, _| root.fps_monitor_visible()));
     }
 
-    /// The render pass is reading the window an overlay would mutate, so the
-    /// call is refused rather than deferred — and the message says which phase
-    /// it came from, because that is the only clue the author has.
+    /// Opening an overlay would change the window while the render pass is
+    /// reading it. Reject the call immediately and name the phase in the
+    /// error.
     #[gpui::test]
     fn overlays_are_refused_during_a_render(cx: &mut TestAppContext) {
         let (runtime, root, cx) = shell(cx);
@@ -954,7 +878,7 @@ mod tests {
         assert_eq!(root.read_with(cx, |root, _| root.dialog_count()), 0);
     }
 
-    /// A mistyped option is a silent no-op unless the host says otherwise.
+    /// Report the misspelled option and suggest the correct name.
     #[gpui::test]
     fn a_misspelled_option_is_refused(cx: &mut TestAppContext) {
         let (runtime, _root, cx) = shell(cx);

@@ -242,10 +242,9 @@ fn random_stocks(size: usize) -> Vec<Stock> {
 
 /// Builds `size` rows of randomized quotes.
 ///
-/// The fields of one row hang together the way a real quote does: the change is
-/// the percentage applied to the price, the previous close sits a change away
-/// from it, and the bid, ask, open, high and low stay within a day's range of
-/// it. A table of unrelated numbers reads as noise.
+/// Derive related fields from the price. Multiply it by the percentage change
+/// and subtract the result to get the previous close. Keep the bid, ask, open,
+/// high, and low near that price.
 fn random_stocks_exact(start: usize, size: usize) -> Vec<Stock> {
     (start..start + size)
         .map(|id| {
@@ -418,8 +417,7 @@ impl StockTableDelegate {
         self.full_loading = false;
     }
 
-    /// The frame shared by the value cells: it fills the row and follows the
-    /// column alignment.
+    /// The shared value cell fills its row and follows the column alignment.
     ///
     /// Columns that carry their own padding (`Column::p_0`) leave it to the cell,
     /// so the frame supplies it for them.
@@ -574,8 +572,8 @@ impl TableDelegate for StockTableDelegate {
         let col = self.column(col_ix, cx);
 
         div()
-            // Same rule as the cells: supply the padding only for the columns
-            // that dropped their own, so a header lines up with its column.
+            // Add the same padding to headers and cells, but only for columns
+            // without their own padding.
             .when(col.paddings.is_some(), |this| {
                 this.table_cell_size(self.size)
             })
@@ -626,14 +624,7 @@ impl TableDelegate for StockTableDelegate {
             }))
     }
 
-    /// NOTE: Performance metrics
-    ///
-    /// last render 561 cells total: 232.745µs, avg: 414ns
-    /// frame duration: 8.825083ms
-    ///
-    /// This is means render the full table cells takes 232.745µs. Then 232.745µs / 8.82ms = 2.6% of the frame duration.
-    ///
-    /// If we improve the td rendering, we can reduce the time to render the full table cells.
+    /// Renders a stock value in the requested row and column.
     fn render_td(
         &mut self,
         row_ix: usize,

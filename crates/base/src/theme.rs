@@ -51,8 +51,7 @@ impl ActiveTheme for App {
 
 /// Global defaults used by [`crate::Scrollbar`].
 ///
-/// `motion` defaults to motionless. Styled layers project their own timing;
-/// Base never installs a fade or slide of its own.
+/// By default `motion` has no fade or slide. Styled layers supply the timing.
 #[derive(Clone, Default)]
 pub struct ScrollbarTheme {
     mode: ScrollbarMode,
@@ -95,8 +94,7 @@ impl ScrollbarTheme {
 
 /// Global defaults used by [`crate::plot`].
 ///
-/// `motion` defaults to motionless. Styled layers project their own timing;
-/// Base never installs a fade or glide of its own.
+/// By default `motion` has no fade or glide. Styled layers supply the timing.
 #[derive(Clone, Default)]
 pub struct PlotTheme {
     motion: PlotMotion,
@@ -119,17 +117,9 @@ impl PlotTheme {
 
 /// Global visual defaults used by resizable panel handles.
 ///
-/// `None` means *unset*, not invisible: a handle with nothing projected onto it
-/// resolves from the active [`SemanticThemeTokens`] -- `border` at rest, `ring`
-/// while dragging -- which are the tokens those two states already mean
-/// everywhere else.
-///
-/// These were plain colors, so the Base default was `Hsla::default()`: fully
-/// transparent. That reads as a deliberate choice next to a styled façade,
-/// which projects its own values and never sees it, and as a missing divider
-/// to anything that does not -- and a consumer with no façade has no way to
-/// project anything. Making them optional keeps the projection exactly as it
-/// was while giving the unprojected case an answer.
+/// `None` means *unset*, not transparent. Unless the styled layer supplies a
+/// color, the handle takes its color from the active [`SemanticThemeTokens`].
+/// It uses `border` at rest and `ring` while dragging.
 #[derive(Clone, Copy, Default)]
 pub struct ResizableTheme {
     pub handle: Option<gpui::Hsla>,

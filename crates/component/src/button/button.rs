@@ -17,8 +17,8 @@ use gpui::{
     prelude::FluentBuilder as _, relative, rems, transparent_white,
 };
 
-/// Ink of the focus line a filled button draws inside its fill: its own
-/// foreground, which the theme already keeps legible against that fill.
+/// Use the button's foreground color for the inner focus line. The theme
+/// already ensures it's legible against the fill.
 const FOCUS_LINE_OPACITY: f32 = 0.6;
 
 #[derive(Default, Clone, Copy)]
@@ -49,52 +49,52 @@ pub struct ButtonCustomVariant {
 pub trait ButtonVariants: Sized {
     fn with_variant(self, variant: ButtonVariant) -> Self;
 
-    /// With the primary style for the Button.
+    /// Applies the primary button style.
     fn primary(self) -> Self {
         self.with_variant(ButtonVariant::Primary)
     }
 
-    /// With the secondary style for the Button.
+    /// Applies the secondary button style.
     fn secondary(self) -> Self {
         self.with_variant(ButtonVariant::Secondary)
     }
 
-    /// With the danger style for the Button.
+    /// Applies the danger button style.
     fn danger(self) -> Self {
         self.with_variant(ButtonVariant::Danger)
     }
 
-    /// With the warning style for the Button.
+    /// Applies the warning button style.
     fn warning(self) -> Self {
         self.with_variant(ButtonVariant::Warning)
     }
 
-    /// With the success style for the Button.
+    /// Applies the success button style.
     fn success(self) -> Self {
         self.with_variant(ButtonVariant::Success)
     }
 
-    /// With the info style for the Button.
+    /// Applies the info button style.
     fn info(self) -> Self {
         self.with_variant(ButtonVariant::Info)
     }
 
-    /// With the ghost style for the Button.
+    /// Applies the ghost button style.
     fn ghost(self) -> Self {
         self.with_variant(ButtonVariant::Ghost)
     }
 
-    /// With the link style for the Button.
+    /// Applies the link button style.
     fn link(self) -> Self {
         self.with_variant(ButtonVariant::Link)
     }
 
-    /// With the text style for the Button, it will no padding look like a normal text.
+    /// Styles the button as plain text without padding.
     fn text(self) -> Self {
         self.with_variant(ButtonVariant::Text)
     }
 
-    /// With the custom style for the Button.
+    /// Applies a custom button style.
     fn custom(self, style: ButtonCustomVariant) -> Self {
         self.with_variant(ButtonVariant::Custom(style))
     }
@@ -186,8 +186,8 @@ impl ButtonVariant {
     }
 }
 
-/// Whether every padded button centres and pads its label and icon by their ink, as
-/// [`Button::trim_to_ink`] makes one button do.
+/// Whether to center and pad every padded button using the visible bounds of
+/// its label and icon. [`Button::trim_to_ink`] does this for one button.
 const PADDED_BUTTONS_BY_INK: bool = false;
 
 /// A Button element.
@@ -197,12 +197,12 @@ pub struct Button {
     base: gpui_base::Button,
     icon: Option<ButtonIcon>,
     label: Option<SharedString>,
-    /// The announced name, when the visible content is not it.
+    /// The name to announce instead of the visible label.
     accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
     disabled: bool,
     pub(crate) selected: bool,
-    /// Held by the popover, menu or dropdown this button triggers, for as long
+    /// Held by the popover, menu, or dropdown this button triggers, for as long
     /// as it is open. Kept apart from `selected` because the two states mean
     /// different things, even though they paint the same today.
     open: bool,
@@ -359,16 +359,16 @@ impl Button {
         self
     }
 
-    /// Join a hover group: while any member is hovered, an idle member shows
-    /// its hover surface at half strength, so a composite such as a split
-    /// button reads as one control with the hovered part emphasized.
+    /// Join a hover group. When the pointer hovers over one member, the others
+    /// show their hover background at half strength. This keeps a split button
+    /// visually connected while emphasizing the hovered half.
     pub(crate) fn hover_group(mut self, group: impl Into<SharedString>) -> Self {
         self.hover_group = Some(group.into());
         self
     }
 
-    /// Keep the hover group's idle surface up without a pointer, for as long as
-    /// the group is held engaged, such as while a sibling's menu is open.
+    /// Keep the group's idle hover background visible without a pointer while
+    /// the group stays active, for example while a sibling's menu is open.
     pub(crate) fn hover_group_held(mut self, held: bool) -> Self {
         self.hover_group_held = held;
         self
@@ -386,15 +386,14 @@ impl Button {
         self
     }
 
-    /// Set the name a screen reader announces, when the visible content is not
-    /// it.
+    /// Sets the name announced by a screen reader without changing the visible
+    /// content.
     ///
-    /// A button's name comes from its [`label`](Self::label) by default, which
-    /// is right for the ordinary case and wrong for two: an icon-only button has
-    /// no label to read, and a button whose content is a row of cells — a table
-    /// row that is also a control — would be read out cell by cell with no
-    /// statement of what pressing it does. Setting this replaces the announced
-    /// name without adding anything to the screen.
+    /// By default, a screen reader announces the button's
+    /// [`label`](Self::label). Supply a name for an icon-only button because it
+    /// has no label. A table row that acts as a button also needs a name.
+    /// Otherwise a screen reader announces each cell without saying what
+    /// pressing the button does.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
         self
@@ -450,14 +449,16 @@ impl Button {
         self
     }
 
-    /// Lays the button out by ink. A padded button centres its label's capitals and its icon's
-    /// drawing in its box and pads them from their ink. An icon button's own layout box becomes
-    /// its glyph's
-    /// drawing, so that alignment, gaps and its parent's padding measure from the glyph, as for
-    /// the close button of a header. It still paints and takes clicks over its whole box. A
-    /// ghost button shows only its icon until hovered, so that's where that fits best. A button
-    /// with a label or children keeps its box, and so does an icon button whose own style sizes
-    /// or pads it relative to its parent, which only layout resolves.
+    /// Uses ink bounds for layout. A padded button centres the capital letters of the label and the
+    /// icon drawing in its box. Padding starts at their ink bounds.
+    ///
+    /// For an icon button, the layout box fits the glyph. Alignment, gaps, and parent padding are
+    /// measured from the glyph, but painting and clicks still use the full box. This works best for
+    /// ghost buttons like the close button in a header. Only the icon is visible until hover.
+    ///
+    /// Buttons with a label or children keep their layout box. An icon button also keeps its box if
+    /// its style specifies size or padding relative to its parent. Those values are only available
+    /// during layout.
     pub fn trim_to_ink(mut self) -> Self {
         self.trim_to_ink = true;
         self
@@ -519,8 +520,8 @@ impl Button {
         self
     }
 
-    /// Whether the button paints its selected styling, which is what both a
-    /// caller-set selection and an open popup look like today.
+    /// Return whether to draw the selected style. Both explicit selection and
+    /// an open popup use it.
     #[inline]
     fn shows_selected_style(&self) -> bool {
         self.selected || self.open
@@ -669,7 +670,7 @@ impl RenderOnce for Button {
                 ))
             })
             .flatten();
-        // Only borderless variants use this; the others tint their border.
+        // Only borderless variants need this. Others tint their border.
         let focus_line = if style.no_padding() {
             FocusLine::Outside
         } else if style.is_ghost() {
@@ -719,7 +720,7 @@ impl RenderOnce for Button {
                 } else {
                     // Normal Button
                     match self.size {
-                        // The height of a line of its label, which trimming takes away.
+                        // Keep the height of one label line after trimming.
                         Size::Size(size) => this
                             .px(size * 0.2)
                             .when(trims_content, |this| this.min_h(rems(1.25))),
@@ -787,8 +788,8 @@ impl RenderOnce for Button {
             .line_height(relative(1.25))
             .refine_style(&instance_style);
 
-        // The explicit name wins: it exists precisely for the cases where the
-        // visible content is not what a listener needs to hear.
+        // An explicit accessible name takes precedence because visible content
+        // may not be what a listener needs to hear.
         let accessibility_label = self
             .accessibility_label
             .clone()
@@ -882,11 +883,9 @@ impl RenderOnce for Button {
             .tab_index(self.tab_index)
             .tab_stop(self.tab_stop)
             .child(content)
-            // Fade the whole button while loading, so every variant is dimmed by
-            // the same amount. Fading `bg`, `border` and `fg` one by one instead
-            // only shows up on variants that have a background to begin with:
-            // `Ghost`, `Link` and `Text` are transparent, so an alpha on their
-            // background changes nothing.
+            // Fade the entire button so every variant dims equally while
+            // loading. Fading `bg`, `border`, and `fg` separately would miss
+            // transparent backgrounds on `Ghost`, `Link`, and `Text`.
             .when(loading && !disabled, |this| this.opacity(0.8))
             .when(!disabled, |this| {
                 this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -950,9 +949,9 @@ impl RenderOnce for Button {
     }
 }
 
-/// The size and padding of an icon button of `size` with its own `style` laid over it, as layout
-/// will give them, or `None` when the style could give it another box: a size or padding relative
-/// to its parent, a minimum or maximum size, an aspect ratio, or room to grow or shrink.
+/// Compute the size and padding of an icon button after applying `style` to `size`. Return `None`
+/// if layout could change the result. That includes parent-relative sizes or padding, minimum or
+/// maximum dimensions, an aspect ratio, and room to grow or shrink.
 fn icon_button_box(
     size: Size,
     style: &StyleRefinement,
@@ -1493,8 +1492,8 @@ mod tests {
     use crate::IconName;
     use gpui::{linear_color_stop, linear_gradient, px};
 
-    /// A button's announced name is its label, unless it was given one — which
-    /// is the case an icon-only button and a row-shaped button both need.
+    /// Checks that an explicit accessible name takes precedence over the button
+    /// label. Icon-only and row-shaped buttons need this override.
     #[test]
     fn an_explicit_accessibility_label_replaces_the_visible_one() {
         let plain = Button::new("save").label("Save");
@@ -1783,9 +1782,8 @@ mod tests {
         assert!(matches!(button.rounded, ButtonRounded::Medium));
     }
 
-    /// A button paints an open popup the way it paints a selection, but the
-    /// two states are stored apart, so a caller can read back which one it set
-    /// and a later design can tell them apart visually.
+    /// Tests the open and selected states. They look the same, but callers can
+    /// read them separately and the styles can change independently.
     #[test]
     fn an_open_trigger_is_stored_apart_from_a_selected_one() {
         let open = Button::new("trigger").open(true);
@@ -1813,7 +1811,7 @@ mod tests {
     }
 
     /// A loading button must be as inert as a disabled one. `interactive` is what
-    /// gates the hover and active styling, the `cursor_pointer` of link buttons and
+    /// gates the hover and active styling, the `cursor_pointer` of link buttons, and
     /// the `mouse_down` handler, none of which depend on a listener being set.
     #[gpui::test]
     fn test_button_loading_is_not_interactive(_cx: &mut gpui::TestAppContext) {
@@ -1832,8 +1830,8 @@ mod tests {
         assert!(!loading.hoverable());
     }
 
-    /// `selected` is styling only; the toggle state must be opted into, so that
-    /// ordinary buttons are not announced as toggle buttons.
+    /// `selected` changes only the style. Require an explicit toggle state so
+    /// screen readers don't announce ordinary buttons as toggles.
     #[gpui::test]
     fn test_button_variant_methods(_cx: &mut gpui::TestAppContext) {
         // Test variant check methods

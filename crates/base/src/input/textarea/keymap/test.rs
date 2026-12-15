@@ -1,9 +1,8 @@
-//! Drive a textarea with keystrokes in a test and check its text, selection
+//! Drive a textarea with keystrokes in a test and check its text, selection,
 //! and caret.
 //!
-//! Text is written with markers: `ˇ` is the caret, and `«` `»` enclose a
-//! selection. The caret of a selection is at `»`, or at `«` when written
-//! `«ˇ`.
+//! Mark the caret with `ˇ` and enclose a selection in `«…»`. The caret is at
+//! `»` unless the selection starts with `«ˇ`.
 //!
 //! ```ignore
 //! let mut test = KeymapTest::new(cx, Keymap::Emacs, KeymapPlatform::MacOS, "heˇllo");
@@ -95,9 +94,9 @@ pub(crate) struct KeymapTest {
 }
 
 impl KeymapTest {
-    /// A textarea following `keymap`, holding `marked` text, with the binding
-    /// tables of `platform`: a test on any platform can check every
-    /// platform's keys.
+    /// A textarea with `marked` text and the given `keymap`. Using the binding
+    /// tables for `platform` lets a test check every platform's keys on any
+    /// host.
     pub(crate) fn new(
         cx: &mut TestAppContext,
         keymap: Keymap,

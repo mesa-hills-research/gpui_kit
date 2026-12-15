@@ -86,7 +86,7 @@ impl Microphone {
         cx: &mut App,
         open: impl FnOnce(&capta::Options, Stream) -> Result<C, SpeechError> + Send + 'static,
     ) -> Subscription {
-        // Count the backlog in frames rather than messages, which vary in size.
+        // Count frames because messages vary in size.
         let (tx, rx) = unbounded();
         let backlog = Arc::new(Backlog::new(self.max_backlog));
         let stream = Stream {
@@ -213,13 +213,13 @@ fn frames_in(duration: Duration, rate: u32) -> usize {
     ((duration.as_secs_f64() * rate as f64) as usize).max(1)
 }
 
-/// The captured audio that waits for the app, counted in frames, shared by the
-/// audio thread and the app's task.
+/// The audio thread and the application task share this count of captured
+/// frames awaiting processing.
 struct Backlog {
     limit: Duration,
     frames: AtomicUsize,
-    /// Set once the stream has sent an overflow or an error, which ends the
-    /// session, so that it sends nothing more.
+    /// Set after the stream reports an overflow or error. Either ends the
+    /// session, so the stream must send nothing more.
     failed: AtomicBool,
 }
 
@@ -285,8 +285,8 @@ impl Backlog {
 struct Converter {
     /// Source samples per output sample.
     step: f64,
-    /// Position of the next output sample, in source samples, where `0.0` is
-    /// the last sample of the previous chunk.
+    /// The next output position in source samples. Position `0.0` is the last
+    /// sample of the previous chunk.
     position: f64,
     previous: f32,
     low_pass: Option<LowPass>,
