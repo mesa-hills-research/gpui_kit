@@ -1,11 +1,11 @@
 # Icon assets in GPUI Kit applications
 
-An `IconName` identifies an SVG path. The application must also register an
-`AssetSource` that can load that path. Depending on `mhr-gpui-kit-assets`, or using
-an `IconName` in a view, does not make every catalog SVG available at runtime.
+An `IconName` identifies an SVG path. Register an `AssetSource` that can load that
+path. Using an `IconName` or depending on `mhr-gpui-kit-assets` alone doesn't make
+the full SVG catalog available at run time.
 
-The application-facing dependency is `mhr-gpui-kit`; its default features already
-include `mhr-gpui-kit-assets` and GPUI Component:
+Add `mhr-gpui-kit` to your app. Its default features include `mhr-gpui-kit-assets`
+and GPUI Component:
 
 ```toml
 [dependencies]
@@ -19,7 +19,7 @@ Choose the source that matches the icons the application uses:
 | Built-in component icons | `gpui_kit::assets::Assets` | Embeds the 101 default component SVGs. |
 | A few additional catalog icons | A composite of `icon_assets!` output and `Assets` | Embeds the selected extras and keeps component icons. |
 | The complete catalog | `gpui_kit::assets::AllAssets` | Embeds all catalog SVGs. |
-| Your own SVG files | An application `AssetSource` | Loads your paths; compose with `Assets` if components also need their built-in icons. |
+| Your own SVG files | An application `AssetSource` | Loads your paths. Combine with `Assets` for built-in component icons. |
 
 For the default icons, register the source before opening windows:
 
@@ -36,12 +36,12 @@ use gpui_kit::assets::icon_assets;
 icon_assets!(ExtraIcons, [Accessibility, AlarmClock]);
 ```
 
-Register a composite source that checks `ExtraIcons` first, then falls back to
-the default `Assets`. The native default source returns an error for unknown
-paths, so lookup order matters. The assets crate's [extra-assets example] has the
-composite `AssetSource`, and this example's [`main.rs`](src/main.rs) loads its own
-SVG files and renders them. Custom SVG filenames do not create new `IconName` variants;
-use `Icon::path` with their asset keys.
+Register a composite source that checks `ExtraIcons` before `Assets`. Order matters
+because the default native source returns an error for unknown paths. See the
+[extra-assets example] for the composite `AssetSource`.
+
+This example's [`main.rs`](src/main.rs) loads and draws custom SVG files. Their
+filenames don't create `IconName` variants. Pass the asset keys to `Icon::path`.
 
 On WebAssembly, built-in `Assets` and `AllAssets` use an endpoint and load icons
 on demand. The assets crate's [README](../../crates/assets/README.md#explicit-complete-bundle)

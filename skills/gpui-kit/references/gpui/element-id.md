@@ -1,26 +1,23 @@
 # ElementId
 
-`ElementId` is a unique identifier for a GPUI element. It is required for elements that need:
-- Mouse event handling (`on_click`, `on_hover`, etc.)
-- State storage via `window.use_keyed_state`
-- Interaction tracking
+An `ElementId` identifies an element within its parent scope. Use an ID to track interactions, handle clicks and hover events, or store state with `window.use_keyed_state`.
 
 ## Making an Element Stateful
 
 Call `.id()` on a `div()` to create a `Stateful<Div>`:
 
 ```rust
-div().id("my-element")          // ElementId from &str
-div().id(42usize)               // ElementId from usize
-div().id(ElementId::from(idx))  // Explicit
+div().id("my-element")
+div().id(42usize)
+div().id(ElementId::from(idx))
 ```
 
-Without `.id()`, a div cannot receive mouse events or store state.
+A plain `div()` can handle mouse events like `on_mouse_down`. Call `.id()` before using stateful handlers like `on_click` and `on_hover` or storing element state.
 
 ## Accepted Types
 
 ```rust
-impl Into<ElementId> for &str      // "my-id"
+impl Into<ElementId> for &'static str // "my-id"
 impl Into<ElementId> for String    // String::from("my-id")
 impl Into<ElementId> for usize     // 0, 1, 2, ...
 impl Into<ElementId> for u64
@@ -29,7 +26,7 @@ impl Into<ElementId> for SharedString
 
 ## Uniqueness Rules
 
-IDs must be unique within the same **stateful parent's scope** — not globally. GPUI builds a `GlobalElementId` by chaining parent IDs:
+IDs must be unique within the scope of a stateful parent. GPUI combines each ID with its ancestors' IDs to form a `GlobalElementId`:
 
 ```rust
 div().id("app").child(
@@ -44,11 +41,11 @@ div().id("app").child(
 )
 ```
 
-Items in different parent scopes can reuse simple IDs (integers, short strings).
+Items in different parent scopes can reuse the same integer or short string.
 
 ## In Component Structs
 
-Components always store `id: ElementId` and pass it in `new()`:
+For a component like `Button`, always accept an ID in `new()`, store it as an `ElementId`, and pass it to the base element:
 
 ```rust
 #[derive(IntoElement)]
@@ -63,7 +60,7 @@ impl Button {
         let id = id.into();
         Self {
             id: id.clone(),
-            base: div().id(id),  // id applied to base
+            base: div().id(id),
             // ...
         }
     }
@@ -71,7 +68,7 @@ impl Button {
 
 impl RenderOnce for Button {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        self.base  // already has .id() applied
+        self.base
             .on_click(/* ... */)
     }
 }
@@ -90,6 +87,6 @@ for (i, item) in items.iter().enumerate() {
 }
 
 // Use descriptive IDs for debugging
-Input::new("search-input")
-Select::new("country-select")
+Input::new(&search_input).id("search-input")
+Select::new(&country_select).id("country-select")
 ```

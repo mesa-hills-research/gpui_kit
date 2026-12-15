@@ -1,16 +1,10 @@
 # Actions & Keybindings
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Key Formats](#key-formats) · [Menu Bar Shortcuts](#menu-bar-shortcuts) · [Action Naming](#action-naming) · [Context-Aware Bindings](#context-aware-bindings) · [Best Practices](#best-practices)
+[Overview](#overview) · [Quick Start](#quick-start) · [Key Formats](#key-formats) · [Menu Bar Shortcuts](#menu-bar-shortcuts) · [Action Naming](#action-naming) · [Context-Aware Bindings](#context-aware-bindings) · [Best Practices](#best-practices)
 
 ## Overview
 
-Actions provide declarative keyboard-driven UI interactions in GPUI.
-
-**Key Concepts:**
-- Define actions with `actions!` macro or `#[derive(Action)]`
-- Bind keys with `cx.bind_keys()`
-- Handle with `.on_action()` on elements
-- Context-aware via `key_context()`
+Declare an action with `actions!` or `#[derive(Action)]`. Bind a key to it with `cx.bind_keys()` and register the handler on an element with `.on_action()`. Use `.key_context()` to limit where a binding applies.
 
 ## Quick Start
 
@@ -43,16 +37,16 @@ impl Render for Editor {
 }
 
 impl Editor {
-    fn move_up(&mut self, _: &MoveUp, cx: &mut Context<Self>) {
+    fn move_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<Self>) {
         // Handle move up
         cx.notify();
     }
 
-    fn move_down(&mut self, _: &MoveDown, cx: &mut Context<Self>) {
+    fn move_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
     }
 
-    fn save(&mut self, _: &Save, cx: &mut Context<Self>) {
+    fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
         // Save logic
         cx.notify();
     }
@@ -62,7 +56,7 @@ impl Editor {
 ### Actions with Parameters
 
 ```rust
-#[derive(Clone, PartialEq, Action, Deserialize)]
+#[derive(Clone, PartialEq, Action, Deserialize, schemars::JsonSchema)]
 #[action(namespace = editor)]
 pub struct InsertText {
     pub text: String,
@@ -79,7 +73,7 @@ cx.bind_keys([
 ]);
 
 impl Editor {
-    fn on_digit(&mut self, action: &Digit, cx: &mut Context<Self>) {
+    fn on_digit(&mut self, action: &Digit, _: &mut Window, cx: &mut Context<Self>) {
         self.insert_digit(action.0, cx);
     }
 }
@@ -89,7 +83,8 @@ impl Editor {
 
 ```rust
 // Modifiers
-"cmd-s"         // Command (macOS) / Ctrl (Windows/Linux)
+"cmd-s"         // Command on macOS, the Windows key on Windows, or Super on Linux
+"secondary-s"   // Command (macOS) / Ctrl (Windows/Linux)
 "ctrl-c"        // Control
 "alt-f"         // Alt
 "shift-tab"     // Shift
@@ -106,24 +101,22 @@ impl Editor {
 
 ## Menu Bar Shortcuts
 
-`cx.set_menus` reads the keymap **at the moment it is called** and bakes each
-item's shortcut into the native menu. A key bound afterwards never appears next
-to its menu item, and the item does not react to that key. There is no event to
-hook: bind first, then build the menus, and rebuild them when the keymap
-changes.
+Bind keys before you call `cx.set_menus`. It copies shortcuts from the current
+keymap into the native menu. If you bind a key later, the menu item won't show
+the shortcut or respond to it until you rebuild the menu. GPUI provides no
+event to trigger the rebuild.
 
 ```rust
 pub fn init(cx: &mut App) {
-    // 1. Bindings first — the menu items copy their shortcuts from these.
     cx.bind_keys([
         KeyBinding::new("cmd-n", NewChat, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-q", Quit, None),
     ]);
 
-    // 2. Then the menu bar.
     cx.set_menus(vec![Menu {
         name: "File".into(),
+        disabled: false,
         items: vec![
             MenuItem::action("New Chat", NewChat),
             MenuItem::action("Settings…", OpenSettings),
@@ -134,21 +127,24 @@ pub fn init(cx: &mut App) {
 }
 ```
 
-Call `cx.set_menus` again after anything that changes bindings or labels: a
-user keymap file loaded later, a locale switch that renames the items. `Undo`,
-`Redo`, `Cut`, `Copy`, `Paste` need no `on_action` of your own — give the item
-an `OsAction` and the platform forwards it to the focused text control.
+Call `cx.set_menus` again whenever bindings or labels change. For example,
+rebuild the menu after loading a user's keymap or switching to a locale that
+changes item names.
+
+For `Undo`, `Redo`, `Cut`, `Copy`, and `Paste`, give the item an `OsAction`.
+The platform forwards it to the focused text control, so you don't need your
+own `on_action` handler.
 
 ## Action Naming
 
-Prefer verb-noun pattern:
+Prefer a verb followed by a noun. `Save` is a common exception:
 
 ```rust
 actions!([
-    OpenFile,      // ✅ Good
-    CloseWindow,   // ✅ Good
-    ToggleSidebar, // ✅ Good
-    Save,          // ✅ Good (common exception)
+    OpenFile,
+    CloseWindow,
+    ToggleSidebar,
+    Save,
 ]);
 ```
 
@@ -164,7 +160,6 @@ cx.bind_keys([
     KeyBinding::new("escape", ClearSelection, Some(EDITOR_CONTEXT)),
 ]);
 
-// Set context on element
 div()
     .key_context(EDITOR_CONTEXT)
     .child(editor_content)
@@ -172,19 +167,17 @@ div()
 
 ## Best Practices
 
-### ✅ Use Contexts
+### Set a Key Context
 
 ```rust
-// ✅ Good: Context-aware
 div()
     .key_context("MyComponent")
     .on_action(cx.listener(Self::handle))
 ```
 
-### ✅ Name Actions Clearly
+### Name Actions Clearly
 
 ```rust
-// ✅ Good: Clear intent
 actions!([
     SaveDocument,
     CloseTab,
@@ -192,12 +185,12 @@ actions!([
 ]);
 ```
 
-### ✅ Handle with Listeners
+### Handle Actions with Listeners
 
 ```rust
-// ✅ Good: Proper handler naming
+// Name the handler after the action.
 impl MyComponent {
-    fn on_action_save(&mut self, _: &Save, cx: &mut Context<Self>) {
+    fn on_action_save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
         // Handle save
         cx.notify();
     }

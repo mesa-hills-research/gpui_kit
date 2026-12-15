@@ -5,27 +5,22 @@ description: Product and interaction design guidance for GPUI Kit applications
 
 # Design Guides
 
-Use this guide before choosing components or writing layout code. It records
-the product judgment accumulated through years of GPUI Kit desktop work:
-an interface should feel native, restrained, precise, and understandable
-without guesswork.
+Use this guide before choosing components or writing layout code. **Must**
+marks a requirement for correctness or compatibility. Follow **should**
+unless you have a specific reason to make an exception. **May** marks an
+option. For individual methods, follow the component API documentation.
 
-This is a normative guide. **Must** identifies a correctness or ecosystem
-constraint, **should** is the default that needs a concrete reason to override,
-and **may** is an optional technique. Component API documentation remains the
-authority for individual methods.
-
-The rules build on behavior in `gpui-base`, the GPUI Component theme and
-component system, and familiar desktop interaction. [shadcn/ui](https://ui.shadcn.com/docs) contributes useful
-methods—open code, composition, and dependable defaults—but does not determine
-how a GPUI application should look. When influences conflict, preserve GPUI's
-lifecycle constraints and the interaction people already understand.
+The rules reflect how `gpui-base` and GPUI Component work and how people use
+desktop applications. Borrow open code, composition, and dependable defaults
+from [shadcn/ui](https://ui.shadcn.com/docs), not a particular appearance.
+When conventions conflict, preserve GPUI's lifecycle constraints and familiar
+desktop interactions.
 
 ## Design thesis
 
-Build interfaces that feel native, quiet, and precise. Let content, hierarchy,
-and interaction carry the experience; decoration should support them rather
-than compete with them.
+Build native desktop interfaces that are quiet, precise, and easy to understand.
+Use decoration to support the content, hierarchy, and interactions rather than
+compete with them.
 
 1. **Clarity before personality.** Make the primary task and next action clear
    before adding brand expression.
@@ -47,61 +42,57 @@ than compete with them.
 
 ## Learning from Shadcn
 
-Shadcn's most useful contribution is not a particular border color. It is a
-way of building a system:
+Borrow these practices from Shadcn:
 
-- own the top layer of the interface instead of fighting a sealed abstraction;
-- compose small, predictable parts into product-specific components;
-- provide defaults that already form one visual language;
-- keep the code and composition legible to both people and AI;
-- separate behavior primitives from the styled layer.
+- Keep control of the application's top layer.
+- Combine small, predictable parts into application components.
+- Choose defaults that look consistent together.
+- Keep code and composition easy for people and AI to follow.
+- Separate behavior from styling.
 
-GPUI Kit applies those ideas through a Rust library and the split between
-`gpui-base` and `gpui-component`. Applications normally compose or wrap the
-published components; contributors move genuinely reusable behavior into Base
-and keep visual policy above it.
+In GPUI Kit, applications usually compose or wrap the published components.
+Contributors put reusable behavior in `gpui-base` and styling in
+`gpui-component` or the application.
 
-Do not copy these web assumptions blindly:
+Adapt web conventions to the desktop:
 
 | Web habit | Native GPUI default |
 | --- | --- |
-| Pointing-hand cursor on every button | Default arrow cursor; pointing hand for links |
+| Pointing-hand cursor on every button | Arrow for controls, pointing hand for links |
 | Page navigation as the main structure | Persistent windows, panes, sidebars, tabs, and menus |
 | Browser focus and scrolling as a fallback | Explicit focus ownership and region-owned scrolling |
 | Mobile-first single column | Resizable desktop shell with a defined minimum window size |
 | Hover-revealed critical actions | Keyboard- and pointer-reachable actions that do not depend on hover |
 | A row of hover-only icon buttons | A visible primary action plus `DropdownMenu` or `ContextMenu` for secondary commands |
-| Link-styled text for application commands | `Button`, `outline`, or `ghost`; Link only for URLs, web resources, or email addresses |
-| Large touch density everywhere | Medium density by default; compact only where information work benefits |
+| Link-styled text for application commands | `Button` (including `outline` or `ghost`) for commands. Reserve `Link` for URLs, web resources, or email addresses. |
+| Large touch density everywhere | Medium density by default. Use compact layouts only when they help people work with data. |
 | CSS overrides across descendants | Typed builders, semantic parts, and application composition |
 
 ## Start from the task
 
-Before drawing a screen, write down:
+Before drawing a screen, write down the following:
 
-- the user's primary task;
-- the object being viewed or changed;
-- the actions that must remain immediately available;
-- the information required to make a decision;
-- empty, loading, error, offline, read-only, and permission-denied states;
-- the keyboard path through the workflow.
+- The user's primary task.
+- The object being viewed or changed.
+- The actions that must remain immediately available.
+- The information required to make a decision.
+- Empty, loading, error, offline, read-only, and permission-denied states.
+- The keyboard path through the workflow.
 
-Organize the window around those answers. Do not begin with a dashboard grid or
-a component catalogue. A good desktop interface exposes the user's mental
-model: documents, accounts, projects, messages, settings, or another stable
-object—not the internal service architecture.
+Organize the window around those answers. Start with the objects the user
+knows, such as documents, accounts, projects, messages, or settings. Don't
+start from a dashboard grid, a component catalog, or the internal services.
 
-Design the primary task before distributing controls. Its visual weight,
-location, and information depth should match its importance to the product. A
-core result must not be reduced to a small count, an icon in a corner, or a
-weak footer action while secondary content consumes the page. When a result set
-is the product's main value, consider a summary region or card that exposes the
-count, representative results, meaningful state, and a clear next action.
+Design the primary task before placing controls. Give it the space, prominence,
+and detail it deserves. If results are the point of the application, don't
+reduce them to a count, a corner icon, or a minor footer action while secondary
+content fills the screen. Consider a summary region or card with a count,
+representative results, their status, and a clear next action.
 
-For every proposed action, name its visible object, current state, scope, and
-result. If the interface does not show or clearly imply those things, the
-action is premature. Do not expose a capability merely because the backend has
-it; first design how the object enters the user's mental model.
+For each action, identify the visible object, its current state, the scope of
+the action, and the result. Show these or make them clear from context before
+adding the action. A backend capability alone doesn't justify a control. First
+decide how the user will recognize the object it affects.
 
 ## Visual language
 
@@ -109,109 +100,102 @@ it; first design how the object enters the user's mental model.
 
 Prefer a small number of clear levels:
 
-- **window or page title** identifies the current object or workspace;
-- **section title** separates meaningful regions;
-- **body text** carries the work;
-- **muted text** provides secondary metadata and help;
-- **labels** identify controls and values.
+- The window or page title identifies the current object or workspace.
+- Section titles separate meaningful regions.
+- Body text presents the main content.
+- Muted text adds secondary metadata and help.
+- Labels identify controls and values.
 
 Use size, weight, spacing, and separators before adding color or containers.
-Avoid nesting cards inside cards: most desktop regions need only a background,
-a hairline boundary, and intentional spacing.
+Avoid nesting cards. Most desktop regions need only a background, a hairline
+boundary, and consistent spacing.
 
-Evaluate hierarchy across the whole feature, not component by component. Hide
-accent color and decoration during review: the primary task, current selection,
-result summary, and next action should still be obvious from structure. A
-screen that contains individually plausible controls can still fail when they
-do not form one reading order and one decision path.
+Review the whole feature with accent colors and decoration hidden. The reading
+order, primary task, current selection, result summary, and next action should
+still be clear. Check that the controls lead to one decision.
 
-Treat emphasis as a limited budget. A local surface needs one clear focal point,
-not a field of competing highlights. If everything is colored, badged, bold,
-boxed, or promoted to an alert, nothing reads as important. Establish priority
-with structure and proximity first; spend stronger color and components only
-where a distinction changes what the user notices or does.
+Give each area a single focus. Establish priority through structure and
+proximity first. Use strong colors, badges, bold text, boxes, and alerts only
+when they change what the user notices or does.
 
 ### Color and themes
 
-Read colors from `cx.theme()` and use them by semantic role:
+Read colors from `cx.theme()` by semantic role:
 
-- `background` and `foreground` for the main surface and text;
-- `group_box`, `popover`, `sidebar`, and their foreground tokens for their
-  named surfaces;
-- `muted` and `muted_foreground` for supporting information;
-- `primary` for the principal action or selection emphasis;
-- `danger`, `warning`, `success`, and `info` only for their meanings;
-- `border`, `input`, and focus-ring tokens for structure and interaction.
+| Tokens | Use |
+| --- | --- |
+| `background`, `foreground` | Main surface and text |
+| `group_box`, `popover`, `sidebar`, and their foreground tokens | Corresponding surfaces and text |
+| `muted`, `muted_foreground` | Supporting information |
+| `primary` | Principal action or selection emphasis |
+| `danger`, `warning`, `success`, `info` | Only the status each token names |
+| `border`, `input`, and focus-ring tokens | Structure and interaction |
 
-Do not use a semantic status color as decoration. Do not encode meaning by
-color alone. Verify every custom surface in light and dark themes and with
-custom theme values; never assume that foreground is black or background is
-white.
+Don't use status colors as decoration or convey meaning by color alone.
+Check every custom surface in light and dark themes and with custom theme
+values. Don't assume black text on a white background.
 
-Use Badge for a short state, count, or classification that benefits from rapid
-scanning—not for every label, metadata value, filter, or section title. Keep
-most badges neutral; reserve semantic variants for states that truly carry
-success, warning, danger, or informational meaning. A row of multicolored
-badges is usually a missing hierarchy or grouping decision.
+Use `Badge` for a short state, count, or classification that people need to
+scan quickly. Avoid badging every label, metadata field, filter, or section
+title. Keep most badges neutral. Reserve colored variants for success,
+warning, danger, or information. If a row needs several colors, check whether
+the items need clearer grouping or priorities.
 
-Application UI should not contain raw hex, `rgb`/`rgba`, or `hsla` colors.
-Resolve colors from `cx.theme()` by semantic role. If the required role does
-not exist, define it in the product's theme/token layer rather than embedding a
-palette value at the call site. Raw colors belong only inside theme definitions
-or in audited data/raster content whose color is itself the data.
+Keep raw hex, `rgb`, `rgba`, and `hsla` values out of application UI. If a
+semantic role is missing, add it to the application's theme instead of using
+a literal at the call site. Raw colors belong only in theme definitions or
+in audited data or raster content where the color itself is data.
 
 ### Radius, spacing, and density
 
 Use a finite radius scale, as with type and control sizes. Choose from the
 theme's named tiers (`sm`, `md`, `lg`, `xl`, and larger surface tiers) instead
 of inventing a radius for each element. Large containers may use a softer tier
-than the controls they contain; compact controls and overlays use tighter
-tiers. For an ordinary rectangle, the radius should remain visibly smaller
-than half its shorter side. Use `radius_full()` only for intentional circles
-and pills; a tooltip must not become a capsule by accident.
+than their controls. Use tighter tiers for compact controls and overlays.
+On a rectangle, keep the radius visibly smaller than half the shorter side.
+Reserve `radius_full()` for intentional circles and pills. Check that it
+doesn't turn a tooltip into a capsule.
 
 Nested surfaces should read as concentric shapes. Use
 `inner radius ≈ max(0, outer radius − gap)` to choose the closest suitable
-theme tier; the visible band should remain even through the turn. Rows
-and tiles keep a small minimum, so a wide gap doesn't square them off
-(`nested_radius` uses 3 px, at most half the outer radius). Add a
-named application token if a repeated composition needs an intermediate
-value. A segmented control is one silhouette: its end segments follow the container's inner
-corners, its middle segments remain square, and each boundary has one divider
-of consistent thickness.
+theme tier. The visible band should be even around the corner. Keep a small
+minimum radius on rows and tiles so a wide gap doesn't square them off.
+`nested_radius` uses 3 px, capped at half the outer radius. Add a named token
+if the application often needs a value between two tiers.
+
+Give a segmented control one outline. Match the end segments to the container's
+inner corners and keep the middle segments square. Draw one divider per
+boundary and keep the thickness consistent.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/radius-hierarchy-dark.svg">
-  <img src="images/radius-hierarchy.svg" alt="Chat composer: the inset surface, both buttons, and placeholder spacing change together; red guide circles show their shared corner center.">
+  <img src="images/radius-hierarchy.svg" alt="In the chat composer, the inset surface, both buttons, and placeholder spacing change together. Red circles show the corners' shared center.">
 </picture>
 
-A radius must govern the entire visible surface, not just its border. Exposed
-corners remain transparent to the surface behind them; child backgrounds,
-selection fills, and scrolling content must also follow the boundary. In GPUI,
+A radius must apply to the whole visible surface. Leave the corners transparent
+so the surface behind shows through. Child backgrounds, selection fills, and
+scrolling content must also follow the boundary. In GPUI,
 do not assume a rounded parent clips its descendants. Give inner surfaces their
 own radius or an appropriate clip, then inspect the composition against a
 contrasting background in both themes. Preserve outward focus rings when
 choosing a clip.
 
-Use a compact spacing scale and repeat it. Related label/control pairs should
-be closer than separate groups; separate groups should be closer than separate
-sections. Prefer component sizes (`xsmall`, `small`, default medium, `large`)
-over one-off heights. Use compact variants for toolbars and data-dense screens,
-not to squeeze an unclear layout into less space.
+Use a small spacing scale consistently. Put a label closer to its control than
+to another group. Leave more space between sections than between groups.
+Prefer component sizes (`xsmall`, `small`, default medium, and `large`) to
+one-off heights. Use compact variants for toolbars and dense data, not to fit
+an unclear layout into less space.
 
-The shared semantic scale is intentionally small: spacing progresses through
-roughly 2, 4, 8, 12, 16, 24, and 32 pixels, while typography stays near 12,
-14, 16, 18, and 20 pixels. Treat these as relationships rather than permission
-to scatter their current values through feature code. GPUI Component currently
-projects a fixed default `SpacingTokens` scale from its global `Theme`; unlike
-colors and radii, `Theme::apply_semantic_tokens` does not persist a custom
-spacing scale. An application that needs different spacing must own that full
-token snapshot and use it consistently in its application components.
+The default spacing steps are roughly 2, 4, 8, 12, 16, 24, and 32 pixels.
+Type sizes are about 12, 14, 16, 18, and 20 pixels. Use the relative sizes,
+not these literals. GPUI Component's global `Theme` returns the default
+`SpacingTokens` scale. `Theme::apply_semantic_tokens` saves custom colors and
+radii but not custom spacing. If your application needs different spacing,
+keep the full token snapshot and use it consistently across components.
 
 ### Spatial grammar
 
-Spacing expresses relationship. Choose a gap from the semantic scale by asking
-what the two things mean to each other:
+Choose a gap based on how the two elements relate:
 
 | Relationship | Typical token | Current scale | Examples |
 | --- | --- | --- | --- |
@@ -231,35 +215,34 @@ context rather than assumed to persist in the global GPUI Component theme.
 
 Use these rules when resolving horizontal and vertical space:
 
-1. **Inside before outside.** A component's padding belongs to the component;
-   the gap between components belongs to their parent.
+1. Let the component set its padding and the parent set the gap between
+   components.
 2. **Vertical rhythm shows grouping.** The gap between a title and its
    description is smaller than the gap from that description to the next
    section. Equal gaps imply equal relationships.
 3. **Horizontal space supports scanning.** Repeated rows keep icons, labels,
    values, badges, and trailing actions on stable columns.
-4. **Leading and trailing are semantic.** Think in reading-order edges even
-   when the current API uses left/right; this keeps future RTL adaptation
-   possible.
+4. Think in leading and trailing edges even when the API uses left and right.
+   That leaves room for right-to-left layouts.
 5. **Do not double padding.** A card placed in an already padded panel should
    not automatically add another full panel inset.
 6. **Use optical alignment sparingly.** A one- or two-pixel correction is valid
    for icon or glyph geometry, but document why it differs from the scale.
 
-Common compositions in the current system illustrate the relationships:
+These examples show how the current components use the scale:
 
-- button contents use 4 px at small sizes and 8 px at normal sizes;
-- dialog headers and footers use an 8 px internal gap;
-- compact list and menu rows use 4 px vertical and 8–12 px horizontal padding;
-- sheet headers use about 16 px leading and 12 px trailing space, leaving room
-  for a close affordance, while footers use 16 px horizontal and 12 px vertical
-  space;
-- notifications use 16 px horizontal padding and a 12 px column gap because
-  icon, message, and action are distinct groups.
+| Component | Spacing |
+| --- | --- |
+| Buttons | 4 px between contents at small sizes and 8 px at normal sizes |
+| Dialog headers and footers | 8 px internal gap |
+| Compact list and menu rows | 4 px vertical and 8–12 px horizontal padding |
+| Sheet headers | About 16 px leading and 12 px trailing space to allow for the close control |
+| Sheet footers | 16 px horizontal and 12 px vertical space |
+| Notifications | 16 px horizontal padding and 12 px between the icon, message, and action columns |
 
-Do not treat these as copy-and-paste recipes for every surface. They reveal the
-system: controls are tighter internally, rows optimize scanning, and
-containers spend more space at their boundary than between their contents.
+Apply the pattern rather than copying the numbers. Keep controls tight inside,
+make rows easy to scan, and leave more space at the edges of containers than
+between their contents.
 
 ### Proportion and layer hierarchy
 
@@ -274,25 +257,23 @@ when one pane has a clearly different role.
   often useful, but content constraints are authoritative.
 - Inspectors and auxiliary sheets should not cover the primary object by
   default. They should be resizable or dismissible when their content grows.
-- Dialog width comes from the decision: short confirmation, medium form, or a
-  dedicated window/page for complex work. Do not enlarge a dialog simply to
-  create whitespace.
+- Use a narrow dialog for a short confirmation and a medium one for a form.
+  Give complex tasks a window or page of their own. Don't widen a dialog just
+  to add whitespace.
 - Reserve the strongest elevation for the topmost decision layer. Within a
-  layer, use background and hairlines—not successively larger shadows—to show
-  hierarchy.
+  layer, show hierarchy with backgrounds and hairlines instead of larger
+  shadows.
 
-Define three size constraints for every major region: the minimum at which its
-task still works, a comfortable default, and how it consumes surplus. Persist
-user-controlled splits when they represent workflow preference, and clamp
-restored values against the current window.
+For each major region, specify the smallest usable size, a comfortable default,
+and how to use extra space. Save split positions that reflect user preferences.
+Clamp them to the current window when restoring them.
 
 ### Alignment details
 
-Alignment is a structural system, not a final polish pass. Establish a small
-set of alignment spines for each surface: shared leading and trailing edges,
-text baselines, center lines, and fixed functional lanes. Elements at the same
-level should attach to the same spine from top to bottom or leading to trailing,
-even when they are different component types.
+Choose shared alignment lines (spines) as you lay out each surface. These can
+be leading and trailing edges, text baselines, center lines, or fixed columns.
+Keep components at the same level on the same line across the whole surface,
+even when they are different types.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/alignment-spines-dark.svg">
@@ -302,8 +283,8 @@ even when they are different component types.
 Vertical red lines sit beside shared edges or control centers for content,
 status, time, and trailing actions. Horizontal lines sit beneath text baselines
 or pass through a row center to show bottom and vertical-center alignment. The
-compact comparison isolates a one-rendered-pixel drift that must be corrected
-at its structural owner.
+compact comparison shows a one-pixel difference in the rendered result. Fix
+it in the layout that controls both positions.
 
 - Give sibling regions a shared content inset. A heading, toolbar, list row,
   empty state, and footer that describe the same level should not each invent a
@@ -322,25 +303,22 @@ at its structural owner.
   surface's reading line.
 - When a nested level ends, return exactly to the parent spine. Do not let
   accumulated padding drift across nested containers.
-- Preserve the spine through optional content. Missing icons, badges,
-  descriptions, or trailing actions must not move the remaining labels; use
-  intentional slots or lanes when cross-row comparison matters.
+- Reserve space for optional content. Missing icons, badges, descriptions, or
+  trailing actions must not move the remaining labels. Use fixed slots or
+  columns when people compare rows.
 - Align major regions with one another where their hierarchy matches. Sidebar
   headers, content titles, split panes, toolbars, and bottom bars need not share
   every coordinate, but coincident levels should form visible continuous lines.
 
-Not every edge should align. A child can indent, a primary value can lead its
-supporting metadata, and a destructive decision can gain separation. Such
-exceptions must communicate hierarchy or meaning; they must not result from
-uncoordinated component padding. Start with the shared spine, then make the
-exception explicit.
+Start with the shared alignment line. Depart from it only to communicate
+meaning or hierarchy, not because components have different padding. For
+example, indent a child, put a primary value ahead of its metadata, or
+separate a destructive action.
 
-Treat exact alignment and repeated gaps as quality invariants. When two edges
-or spaces are intended to be equal, a one-rendered-pixel difference is a defect,
-not an acceptable optical approximation. Inspect resolved bounds with a
-measurement tool at representative window sizes, zoom levels, and display scale
-factors. Compare coordinates and distances; do not approve alignment only from
-a casual screenshot.
+If two edges or gaps should match, even one rendered pixel of difference is a
+defect. Measure the resolved bounds at representative window sizes, zoom
+levels, and display scale factors. Compare coordinates and distances rather
+than relying on a quick look at a screenshot.
 
 The rendered-pixel tolerance is a verification rule, not permission to patch
 the code with raw pixel offsets. Equal relationships should resolve from the
@@ -353,86 +331,80 @@ at particular zoom levels.
   a row.
 - Center icons in a fixed slot so labels do not move when icons differ in
   intrinsic width.
-- Right-align comparable numbers; left-align prose and identifiers unless the
+- Right-align comparable numbers. Left-align prose and identifiers unless the
   locale requires otherwise.
 - Keep trailing row actions and disclosure indicators in fixed-width lanes.
 - Align form controls by their interactive frame, not by help text below them.
-- Use `justify_between` only when the two sides truly own opposite edges; it
-  should not disguise missing structure in the middle.
-- Hairlines belong on the boundary owner. Two adjacent regions must not each
-  draw the same separator.
-- A scrollbar belongs to the region that scrolls and sits against that panel,
-  editor, or window's trailing edge. Content padding may inset text and rows;
-  it must not pull the scrollbar into the middle of the surface. Reserve a
-  deliberate scrollbar gutter when content needs clearance.
+- Use `justify_between` only for items that belong on opposite edges. Don't
+  use it to compensate for missing structure in the middle.
+- Draw each hairline once on the component that owns the boundary.
+- Place a scrollbar at the trailing edge of the panel, editor, or window that
+  scrolls. Content padding can move text and rows inward but must not move the
+  scrollbar. Reserve a gutter when content needs clearance.
 
 ### Density tiers
 
-Medium is the ecosystem default. Change density for the whole local context,
-not one isolated control:
+Use medium density by default. Set density for a whole area rather than one
+control at a time.
 
-- **comfortable / large:** onboarding, sparse forms, prominent decisions;
-- **standard / medium:** most application chrome and workflows;
-- **compact / small:** toolbars, menus, tables, and repeated professional data;
-- **extra compact / xsmall:** exceptional high-density utilities, never the
-  automatic choice for an entire application.
+| Density | Size | Use |
+| --- | --- | --- |
+| Comfortable | large | Onboarding, sparse forms, and prominent decisions |
+| Standard | medium | Most application chrome and workflows |
+| Compact | small | Toolbars, menus, tables, and repeated data in professional tools |
+| Extra compact | xsmall | Exceptionally dense utilities, never the default for a whole application |
 
-The current controls demonstrate a bounded scale rather than arbitrary sizing:
-buttons commonly move through approximately 20, 24, and 32 px frames; input
-and data controls may extend to about 44 px at large size; table rows use about
-26, 30, 32, and 40 px. Use the component's `Size` API so typography, icon,
-padding, and hit target change together. A custom height that changes only the
-outer box is usually incomplete.
+Button frames are commonly about 20, 24, and 32 px high. Large inputs and data
+controls can reach about 44 px. Table rows are about 26, 30, 32, and 40 px.
+Use the component's `Size` API to scale typography, icons, padding, and hit
+targets together. Changing only the outer height usually misses these details.
 
 ### Zoom, base font, and `rem`
 
-A well-designed `rem` system preserves hierarchy while the interface zooms.
-Zoom is successful when the relationship between title and body, control and
-icon, inner and outer spacing, primary and secondary regions still feels the
-same at every scale—not merely when every object becomes larger.
+At every zoom level, preserve the proportions between title and body, control
+and icon, inner and outer spacing, and primary and secondary regions.
 
-GPUI Component adopts the relative-scale idea familiar from [Tailwind CSS](https://tailwindcss.com/docs/theme). The
-theme's base `font_size` becomes the window's `rem` through `Root`, and GPUI
-scale helpers such as `text_sm()`, `gap_2()`, `p_4()`, `h_8()`, and `size_4()`
-resolve against it. This gives typography, spacing, controls, and icons one
-shared zoom axis.
+GPUI Component uses a relative scale like
+[Tailwind CSS](https://tailwindcss.com/docs/theme). `Root` sets the window's
+`rem` to the theme's base `font_size`. Helpers such as `text_sm()`, `gap_2()`,
+`p_4()`, `h_8()`, and `size_4()` use that value so type, spacing, controls, and
+icons scale together.
 
-Design in ratios:
+Keep these proportions as the interface scales:
 
-- type steps keep the same hierarchy around the base body size;
-- spacing steps keep the same grouping relationships around the type;
-- control frames, icons, and hit targets scale with their labels;
-- pane minima and comfortable widths account for the scaled content;
-- corner radii and focus treatment remain optically consistent with the
+- Type steps keep the same hierarchy around the base body size.
+- Spacing steps keep the same grouping relationships around the type.
+- Control frames, icons, and hit targets scale with their labels.
+- Pane minima and comfortable widths account for the scaled content.
+- Corner radii and focus treatment remain optically consistent with the
   control frame.
 
 Do not implement zoom by changing text size alone. A larger label inside a
 fixed-height button, a larger document inside fixed pane minima, or larger rows
 inside a stale virtual-list measurement destroys the original rhythm and can
-clip content. Conversely, multiplying every physical pixel—including
-hairlines—can make the interface visually heavy.
+clip content. Scaling every physical pixel, even hairlines, can make the
+interface look heavy.
 
 As a rule, application layout should not call `px(...)` directly. Use GPUI's
 rem-based scale helpers (`p_2`, `gap_3`, `w_64`, `text_sm`, and related
-builders) or semantic component sizes. Use fixed pixels only when the value
-represents a physical or raster boundary:
-a one-device-pixel hairline, platform window inset, bitmap dimension, minimum
-hit-test tolerance, or geometry that must match an external surface. These are
-audited, documented exceptions. Product spacing, typography, icon size, and
-ordinary control geometry stay on the relative scale.
+builders) or semantic component sizes. Reserve fixed pixels for physical or
+raster boundaries such as a one-device-pixel hairline, a platform window inset,
+a bitmap dimension, a minimum hit-test tolerance, or geometry that must match
+an external surface. Audit and document these exceptions. Keep spacing,
+typography, icon sizes, and ordinary control geometry on the relative scale.
 
 Test interface zoom at several base-font values, not just the default. Verify
 hierarchy, wrapping, truncation, minimum window size, pane resizing, focus-ring
-clearance, popup placement, and virtualized row measurement. Also distinguish
-interface zoom from Dock's panel zoom: Dock zoom makes one container fill its
-area while retaining its chrome; it does not change `rem` or application scale.
+clearance, popup placement, and virtualized row measurement. Dock's panel zoom
+is different. It expands one container to fill its area and keeps its chrome.
+It doesn't change `rem` or the application scale.
 
 ### Surfaces and elevation
 
-Use elevation to explain stacking, not importance. The base window surface is
-flat; separators and background contrast define its regions. Popovers, menus,
-dialogs, and notifications may use progressively stronger shadows because they
-sit above other content. Do not put a shadow on every card.
+Use elevation to show stacking rather than importance. Keep the base window
+flat and separate regions with lines and background contrast. Popovers, menus,
+dialogs, and notifications can use progressively stronger shadows as they stack
+above other content. Don't put a shadow on every card.
 
 All surfaces of the same kind should share one treatment. GPUI Component, for
 example, deliberately gives popup families one themed popover surface so
@@ -446,23 +418,24 @@ Use the platform UI font for interface text and monospace only for code,
 identifiers, shortcuts, and aligned numeric data. Keep body text readable and
 avoid excessive uppercase or letter spacing, especially for CJK text.
 
-Use one icon family in a product. Icons supplement labels; they should not
-replace unfamiliar actions with guesswork. Icon-only buttons always need an
-accessible name. Their visual explanation follows the tooltip policy below.
-Use filled or colored icons to communicate a state, not merely to make a
-toolbar lively.
+Use one icon family across the product. Supplement labels with icons, but
+don't use an icon alone for an unfamiliar action. Give every icon-only button
+an accessible name. Follow the tooltip policy below for visual explanations.
+Reserve filled or colored icons for states.
 
 ## Layout patterns
 
 ### Choose a stable shell
 
-Most applications should use one of these shells:
+Most desktop applications fit one of these layouts:
 
-- **single workspace:** toolbar or title bar above one primary view;
-- **sidebar workspace:** persistent navigation beside a changing detail view;
-- **master–detail:** resizable collection and detail panes;
-- **document workspace:** tabs or a dock area for multiple long-lived objects;
-- **utility window:** one focused task with a short, fixed action path.
+| Layout | Structure |
+| --- | --- |
+| Single workspace | Toolbar or title bar above one primary view |
+| Sidebar workspace | Persistent navigation beside a changing detail view |
+| Master–detail | Resizable collection and detail panes |
+| Document workspace | Tabs or a dock area for multiple long-lived objects |
+| Utility window | One focused task with a short, fixed sequence of actions |
 
 Keep global navigation stable while content changes. Give the primary work area
 the remaining space with `flex_1()` and `min_w_0()` / `min_h_0()` where
@@ -470,81 +443,81 @@ overflowing children must shrink. Use `Scrollable`, `VirtualList`, `Table`, or
 `DockArea` for their intended behavior instead of rebuilding scrolling or pane
 management from nested `div`s.
 
-The title bar is window chrome first. Preserve its drag region and avoid
-binding ordinary title clicks to infrequent editing commands. Rename belongs
-behind an explicit object command, with a keyboard path where appropriate.
+Preserve the title bar's drag region. Don't use ordinary title clicks for
+infrequent edits. Provide an explicit Rename command for the object and a
+keyboard path where appropriate.
 
 ### Responsive desktop windows
 
-Desktop does not mean fixed-size. Decide what happens as a window narrows:
+Plan for narrower windows:
 
-1. preserve the primary task;
-2. allow resizable regions to reach a documented minimum;
-3. collapse secondary labels or inspectors;
-4. move low-frequency actions into a menu;
-5. scroll only the region whose content actually overflows.
+1. Preserve the primary task.
+2. Let resizable regions shrink to a documented minimum.
+3. Collapse secondary labels or inspectors.
+4. Move infrequent actions into a menu.
+5. Scroll only the region that overflows.
 
 Do not hide an action without providing another path to it. Avoid making the
 entire window scroll when only a list or document body should scroll.
 
-GPUI flex layouts have the same intrinsic-size pressure found in other layout
-systems: a `flex_1()` child may still refuse to shrink around long content.
-Design and implementation must agree on which panes may shrink, truncate, wrap,
-or scroll. A clipped region also clips an outward focus ring; never trade away
-keyboard visibility merely to simplify overflow.
+Long content can prevent even a `flex_1()` child from shrinking. Specify which
+panes can shrink, truncate, wrap, or scroll, and implement those rules. Clipping
+a region also clips outward focus rings. Keep keyboard focus visible when you
+handle overflow.
 
 ### Forms and settings
 
 Use a visible label for each field and place help or validation next to the
 field it describes. Align related fields, but do not force long labels into a
-narrow fixed column. Use the appropriate control: `Checkbox` for independent
-choices, `RadioGroup` for a small visible set, `Select` for a longer set, and
-`Switch` for a setting that takes effect immediately.
+narrow fixed column.
 
-Disable submission while an operation is in flight, keep the user's input, and
-show the result near the action. Reserve dialogs for short, focused decisions;
-use a full page or sheet for workflows that need exploration or many fields.
+- Use `Checkbox` for independent choices.
+- Use `RadioGroup` for a few visible options.
+- Use `Select` for a longer list.
+- Use `Switch` for a setting that takes effect immediately.
 
-A loading treatment must represent actual waiting. Switching between settings
-panels whose content is already available should be immediate; a skeleton is
-appropriate only while content is genuinely loading and its shape is known.
+While a submission is in progress, disable resubmission and keep the user's
+input. Show the result near the action. Use dialogs for short decisions and a
+full page or sheet when people need to explore options or fill in many fields.
+
+Show loading indicators only while people have to wait. If a settings panel's
+contents are available, switch to it immediately. Use a skeleton only when the
+content is still loading and you know its shape.
 
 ## Components and composition
 
-Follow the Shadcn principle that components are building material rather than a
-sealed design system. GPUI Component supplies coherent defaults, while the
-application owns composition and product semantics.
+GPUI Component provides consistent defaults. As in Shadcn, combine the parts
+to suit the task and let the application determine what the controls mean.
 
-- Use component variants by meaning. Primary is reserved for the explicit
-  default commit in a decision area—normally the action invoked by Enter. A
-  lone, frequent, or desirable action is not automatically primary. An `Add`
-  command in a management toolbar normally uses a default Button; a form's
-  default `Create` commit may use primary. Use `danger` for destructive
-  commitment and `ghost` for quiet toolbar actions.
+- Choose variants by meaning. Reserve primary for the explicit default action
+  that commits a decision, usually the action Enter invokes. Don't use it just
+  because an action is frequent, desirable, or the only one available. In a
+  management toolbar, `Add` normally takes a default Button. In a form, `Create`
+  may be primary. Use `danger` for destructive actions and `ghost` for toolbar
+  actions that need less emphasis.
 - Prefer explicit compound parts and render callbacks over styling arbitrary
   descendants.
 - Keep a repeated pattern consistent across the product. Wrap it in an
   application component when it carries domain language or policy.
-- Use the standard component for its semantic role. A menu, dropdown menu,
-  popover, select, and command palette are not interchangeable boxes; each owns
-  different selection, focus, keyboard, dismissal, and layout contracts.
+- Choose the standard component for the job. Menus, dropdown menus, popovers,
+  selects, and command palettes have different rules for selection, focus,
+  keyboard handling, dismissal, and layout.
 - Preserve the component family's geometry. Menu rows share vertical and
   horizontal padding, height, icon and checkmark slots, separators, radius, and
   state treatment. Do not imitate one menu with a custom popup whose spacing
   only approximates the system.
 - Do not wrap a library component merely to rename every method or freeze all
   of its capabilities.
-- Move reusable behavior without product styling to `gpui-base`; keep themed,
-  opinionated presentation in GPUI Component or the application.
+- Put reusable behavior in `gpui-base` without application styling. Keep themed
+  presentation in GPUI Component or the application.
 
 ## Interaction states
 
 ### Make the result understandable before the click
 
-A control should predict its result. Use familiar desktop controls and
-placement so people can act without learning the interface first. Its label
-names the action and object, its state shows availability, and its feedback
-confirms the same outcome.
+Use familiar desktop controls and positions so people can predict the result.
+Name the action and object in the label. Show availability through the control's
+state and make feedback match the promised outcome.
 
 Do not label a Button `Save` if it opens a configuration flow, or `Delete` if
 it only removes an item from a group. Name the scope when context does not make
@@ -563,7 +536,7 @@ Every interactive control should be designed for:
 | Focus visible | High-contrast keyboard focus ring |
 | Selected / checked | Persistent state distinct from hover |
 | Disabled | Lower emphasis and no misleading hover/pressed response |
-| Loading | Preserve context, prevent duplicate action, explain long waits |
+| Loading | Preserve context, prevent duplicate actions, and explain long waits |
 | Error | State what happened and how to recover |
 
 Use GPUI's focus system and Actions for commands that should work from the
@@ -571,86 +544,74 @@ keyboard. Match familiar desktop shortcuts, expose shortcuts in menus or
 tooltips, and keep focus in a logical place after opening or dismissing an
 overlay.
 
-Selection is part of the information model, not optional polish. Tabs,
-segmented choices, selectable rows, filters, and navigation destinations must
-show a persistent selected state. A Button that owns a dropdown must remain
-visibly pressed or open until the popup closes; hover alone cannot explain the
-relationship between trigger and surface.
+Keep the selection visible in tabs, segmented choices, selectable rows,
+filters, and navigation. A Button that opens a dropdown must stay visibly
+pressed or open until the popup closes. Hover alone can't show which button
+owns an open popup.
 
 In a segmented control, the selected fill and unselected surface must share
 the container's silhouette. Neither may square off an end corner or make a
 boundary appear heavier than its peers.
 
-Show a selected navigation item, list row, or tab through the item's own
-surface: a selected fill, stronger foreground, or heavier weight. Do not add a
-leading-edge bar or one-sided border as the selection marker. It is a web
-template habit, not a desktop convention; it breaks the item's rounded
-silhouette and adds a second, competing edge to a column that already aligns
-on its text.
+Show selection on the navigation item, list row, or tab itself. Use a fill,
+stronger foreground, or heavier type. Don't add a leading bar or one-sided
+border. That web convention breaks the rounded outline and adds an edge that
+competes with the text alignment.
 
-For destructive actions, distinguish between reversible and irreversible work.
-Prefer undo or a temporary notification for reversible changes. Use an
-`AlertDialog` when the consequence is serious and cannot be undone; name the
-specific object and consequence in the confirmation copy.
+For reversible changes, prefer undo or a temporary notification. For a serious,
+irreversible action, use an `AlertDialog`. Name the specific object and explain
+the consequence in the confirmation.
 
 ### Pointer conventions
 
 Use the default arrow cursor for buttons, checkboxes, menu items, tabs, and
 other native controls. Use a pointing hand for links and content that behaves
 as a link. Use text, resize, grab, and prohibited cursors only when they
-describe the active manipulation. A cursor reinforces an affordance; it does
-not replace the control's visible state or accessible role.
+describe the current action. The cursor can't replace the control's visible
+state or accessible role.
 
-Keep hover effects modest because keyboard and accessibility interaction has no
-hover. Do not reveal the only copy of a destructive or essential action on
-hover. Contextual row actions may become quieter at rest if the same commands
-remain available through selection, keyboard, or a context menu.
+People who use a keyboard or assistive technology may never hover. Keep hover
+effects modest and never make hover the only way to find a destructive or
+essential action. You may reduce emphasis on contextual row actions at rest
+if selection, the keyboard, or a context menu still provides access.
 
 ### Prefer desktop command surfaces over hover toolbars
 
-Use command frequency and scope to choose where an action lives:
+Choose a location based on how often people use the command and what it affects:
 
-- keep the primary or frequent action visible as a labeled Button or familiar
-  toolbar control;
-- put secondary actions for the current region behind a visible
-  `DropdownMenu` trigger;
-- put commands that act on the object under the pointer in a `ContextMenu`;
-- expose the same important command through an [Action](../../gpui-kit/references/gpui/action.md)/[key binding](../../gpui-kit/references/gpui/action.md) when it has a
-  natural keyboard form;
-- use a hover-revealed icon only as a shortcut to a command that remains
-  reachable elsewhere.
+- Keep the main action and frequent commands visible as labeled Buttons or
+  familiar toolbar controls.
+- Use a visible `DropdownMenu` trigger for secondary commands in the current
+  region, such as toolbar overflow, document actions, or an account menu.
+- Use `ContextMenu` for the selection or object under the pointer. Examples
+  include rename, duplicate, reveal, and remove. For essential commands, also
+  provide a menu bar, toolbar, keyboard, or detail view alternative.
+- When a command has a natural shortcut, expose it through an
+  [Action and key binding](../../gpui-kit/references/gpui/action.md).
+- Reveal an icon on hover only as a shortcut to a command available elsewhere.
 
-This is more than a visual preference. GPUI Component's menu system already
-owns directional keyboard navigation, confirmation and cancellation, disabled
-items, separators, submenus, shortcut presentation, focus transfer and
-restoration, and nested-menu dismissal. A custom strip of hover buttons must
-rebuild those behaviors and is invisible to keyboard-only and many assistive
-technology workflows.
+GPUI Component's menus handle arrow keys, confirmation, cancellation, disabled
+items, separators, submenus, shortcuts, focus transfer and restoration, and
+nested-menu dismissal. A custom strip of hover buttons would have to reproduce
+all of this. Keyboard users and many people who use assistive technology
+wouldn't see it.
 
-Choose `DropdownMenu` when users need a visible indication that more commands
-exist—for example a toolbar overflow, document actions, or account menu. Choose
-`ContextMenu` for selection- or object-scoped commands such as rename,
-duplicate, reveal, or remove. The context menu must not be the only way to
-perform an essential command; provide a menu-bar, toolbar, keyboard, or detail
-view path as appropriate.
+Don't hide commands in a menu just to simplify the appearance. Keep dangerous
+actions separate and clearly labeled. Use the same verb, icon, shortcut,
+enabled state, and result wherever a menu item appears.
 
-Do not put every action into a menu to make a screen look minimal. Discovery
-and speed matter: the main action stays visible, dangerous items remain clearly
-labeled and separated, and a menu item should use the same verb, icon, shortcut,
-enabled state, and result everywhere it appears.
+### Buttons for commands and links for external resources
 
-### Button means application action; Link means external resource
+Use a Button to change application state, confirm a decision, open a tool,
+submit data, or run a command.
 
-Use a Button when activation changes application state, confirms a decision,
-opens a tool, submits data, or runs a command. Choose its treatment by local
-hierarchy:
-
-- primary Button for the one emphasized commitment in a decision area;
-- default Button for ordinary visible actions;
-- outline Button when an action needs a clear boundary with less emphasis;
-- ghost Button for familiar, low-emphasis toolbar and inline actions;
-- icon Button only for a well-known symbol, with an accessible name and a
-  tooltip when meaning or scope is unclear.
+| Button | Use |
+| --- | --- |
+| Primary | The one emphasized action that commits a decision |
+| Default | Ordinary visible actions |
+| Outline | A clear boundary with less emphasis |
+| Ghost | Familiar toolbar and inline actions that need little emphasis |
+| Icon | Well-known symbols only. Supply an accessible name and a tooltip when the meaning or scope is unclear. |
 
 Do not assign primary because a Button is the only action on screen, because it
 is placed at the top right, or because the team wants more clicks. Primary
@@ -658,37 +619,37 @@ communicates default commitment and keyboard behavior. If activation is merely
 an ordinary command such as adding an item, opening a tool, or refreshing a
 view, use a default, outline, or ghost Button according to its local hierarchy.
 
-Use an underlined Link only for an external resource target: a URL, web page,
-online documentation, or email address. It uses the pointing-hand cursor
-because its contract is leaving the current application context for that
-resource. Do not use Link styling to make a functional command look quiet. A
-link-shaped Delete, Save, Refresh, Add, Open-menu, or in-app navigation action
-hides the control's affordance and exposes the wrong accessibility role.
+Reserve an underlined Link and the pointing-hand cursor for resources outside
+the application, such as a URL, web page, online documentation, or email
+address. Underline only what opens in a browser or mail client. Don't style
+Delete, Save, Refresh, Add, a menu trigger, or internal navigation as a link
+to reduce emphasis. That hides the control's purpose and gives it the wrong
+accessibility role.
 
-“View” does not make an in-app destination a Link. A full report, analysis,
-details panel, or local record still opens through a Button, row, card, tab, or
-disclosure control. Use concise context-aware labels such as `Full analysis`
-when the containing card already establishes what opens; reserve underlining
-for a resource that actually opens in a browser or mail client.
+The verb “View” doesn't make an internal destination a Link. Open a full
+report, analysis, details panel, or local record with a Button, row, card,
+tab, or disclosure control. Use a short label such as `Full analysis` when the
+card already makes the destination clear.
 
-All internal navigation—sidebar rows, tabs, breadcrumbs, list items, opening a
-local view, or switching workspaces—must use the corresponding native component
-or a Button/Action. Visual emphasis is chosen through Button variant or the
-navigation component's selected state, never by lying about semantics.
+Use the native navigation component or a Button or Action for sidebar rows,
+tabs, breadcrumbs, list items, local views, and workspace changes. Adjust
+emphasis with a Button variant or the navigation component's selected state.
 
 ## Feedback and overlays
 
 Choose the smallest surface that fits the decision:
 
-- tooltip: a short explanation or shortcut;
-- popover: contextual controls that do not interrupt the task;
-- menu: a compact list of actions;
-- notification: asynchronous status that does not require a decision;
-- dialog: a focused decision or short form;
-- alert dialog: explicit confirmation of a consequential action;
-- sheet: supplementary work that benefits from more persistent space.
+| Surface | Use |
+| --- | --- |
+| Tooltip | Short explanation or shortcut |
+| Popover | Contextual controls that don't interrupt the task |
+| Menu | Compact list of actions |
+| Notification | Asynchronous status that doesn't require a decision |
+| Dialog | Focused decision or short form |
+| Alert dialog | Explicit confirmation of a consequential action |
+| Sheet | Supplementary work that needs more persistent space |
 
-A tooltip supplies missing meaning; it does not restate an obvious action.
+Use tooltips to supply missing information rather than restate an obvious action.
 Reserve it for an unfamiliar symbol, ambiguous scope, or a useful shortcut
 that is otherwise hidden. Repeated, recognizable commands such as Copy and
 Download in a message footer need accessible names and keyboard access, but
@@ -706,19 +667,18 @@ and focus should return to the trigger or the next logical target.
 An overlay action must refer to an object or state the overlay actually shows.
 For example, expose `Clear history` only when a distinct recent-history section
 is visible and contains entries. Search results, recent items, and favorites
-are different collections; label and separate them instead of merging them
-into one unexplained list. Hide an inapplicable action or disable it with a
-useful reason—do not park an ambiguous trash icon in a footer.
+are different collections. Label and separate them. Hide an action that
+doesn't apply or disable it and explain why. Avoid an ambiguous trash icon in
+a footer.
 
-Footer space is not a catch-all for capabilities that lacked a place in the
-design. A footer may present shortcuts, status, or actions that apply to the
-whole surface, but each item must answer: what is its object, why is it
-available now, what scope does it affect, and what visible state changes after
-activation?
+Use a footer for shortcuts, status, or actions that apply to the whole surface,
+not as a place for leftover commands. For every item, make it clear which
+object it affects, why it's available now, how far it applies, and what changes
+on screen when someone invokes it.
 
 ## Motion
 
-Motion explains change; it is not ambient decoration. Use short transitions for
+Use motion to explain change, not as decoration. Use short transitions for
 appearance, dismissal, expansion, and spatial continuity. Avoid animating large
 layout changes when opacity or transform communicates the same relationship.
 Honor reduced-motion preferences, never require animation to understand state,
@@ -730,24 +690,22 @@ decide that every product fades or slides. Give independently animated values
 stable identity, and make interruption reverse smoothly from the currently
 sampled value rather than restarting from an old endpoint.
 
-Motion follows the continuity of the interaction. While a pointer or scroll
-position moves among related targets, keep the preview surface stable and
-update its content or position in place. Dismiss it only after the interaction
-ends; repeated fade-out and re-entry on each update reads as flicker.
+As the pointer or scroll position moves among related targets, keep the preview
+visible. Update its content or position in place. Dismiss it only when the
+interaction ends. Fading it out and back in on every update causes flicker.
 
 ## Designing data-heavy interfaces
 
-Dense does not mean cramped. In tables, trees, command palettes, editors, and
-docks:
+In dense tables, trees, command palettes, editors, and docks:
 
-- keep headers and primary row identity visually stable;
-- align comparable values and use tabular numerals where appropriate;
-- distinguish focus, hover, active row, and multi-selection;
-- keep sorting and filtering visible and reversible;
-- preserve selection by domain identity across filtering and reordering;
-- virtualize large collections without changing keyboard semantics;
-- use progressive disclosure for secondary columns and inspectors;
-- provide a useful empty state that explains the next action.
+- Keep headers and primary row identity visually stable.
+- Align comparable values and use tabular numerals where appropriate.
+- Distinguish focus, hover, active row, and multi-selection.
+- Keep sorting and filtering visible and reversible.
+- Preserve selection by domain identity across filtering and reordering.
+- Virtualize large collections without changing keyboard semantics.
+- Use progressive disclosure for secondary columns and inspectors.
+- Provide a useful empty state that explains the next action.
 
 Choose a table for comparison across consistent fields, a list for scanning
 heterogeneous items, a tree for real hierarchy, and a dock only when users need
@@ -756,24 +714,21 @@ as a visual style.
 
 ## Interface language
 
-Words are part of the interface architecture. Write the vocabulary for a
-feature as a system—destinations, objects, commands, states, and outcomes—not as
-isolated translations of implementation features. Prefer the shortest wording
-that remains accurate in its actual context.
+Choose consistent names for a feature's destinations, objects, commands,
+states, and outcomes rather than translating implementation terms one by one.
+Use the shortest wording that stays accurate in context.
 
-### Let context carry context
+### What the layout already says
 
-Do not repeat information that the surrounding surface already establishes. A
-sidebar destination is usually the object or domain itself: use `Users`, not
-`User Management`; `Shortcuts`, not `Shortcut Configuration Management`. A
-column whose rows already contain actions can omit a generic `Operation`
-heading. A dialog titled `Delete “Roadmap”?` does not need body text that asks
-the same question again.
+- Name a sidebar destination after the object or area. Use `Users` instead of
+  `User Management` and `Shortcuts` instead of `Shortcut Configuration Management`.
+- A column of actions can omit an `Operation` heading.
+- A dialog titled `Delete “Roadmap”?` doesn't need to repeat the question in
+  its body.
 
-This is context economy, not deletion for its own sake. Add text when it changes
-the decision: identify the affected scope, an irreversible consequence, an
-unusual prerequisite, or a way to recover. Every extra word should answer a
-question the current layout does not already answer.
+Add text when it changes the decision. Explain the scope, irreversible
+consequences, unusual prerequisites, or ways to recover when the layout alone
+can't answer those questions.
 
 Use nouns for destinations and objects (`Users`, `Appearance`, `Orders`), verbs
 for commands (`Save`, `Duplicate`, `Export`), and adjectives or short phrases
@@ -781,25 +736,22 @@ for states (`Offline`, `Up to date`, `Pending review`). Avoid wrappers such as
 `Management`, `Module`, `Page`, `Function`, `Operation`, and `System` unless the
 word distinguishes a real domain concept.
 
-### Write each language, do not translate its shape
+### Write naturally in each language
 
-Start from shared intent, hierarchy, and terminology, then compose each locale
-as natural interface language. Do not preserve the source language's word
-order, number of words, politeness filler, or grammatical category. English
-`Users` can express a Chinese feature concept that would literally expand to
-“user management”; fidelity means preserving purpose, not preserving tokens.
+Keep the same intent, hierarchy, and terminology across languages. Adapt word
+order, length, politeness, and parts of speech to the language of the interface.
+For example, English `Users` can convey a Chinese term that translates literally
+as “user management.”
 
-Remove words supplied by the enclosing information architecture. Inside a
-`Settings` surface, a destination is often simply `Account`, not `Account
-Settings` and never the unnatural singular `Account Setting`. The correct
-English label is chosen from its role and neighbors, not from the standalone
-source phrase.
+Choose a label by its role and neighbors. Under `Settings`, `Account` is often
+enough. `Account Settings` repeats the heading, and the singular
+`Account Setting` sounds unnatural.
 
 Maintain a small product lexicon for recurring objects, commands, and states.
 Use the same term in the toolbar, menu, context menu, dialog, shortcut search,
-and documentation unless the context genuinely changes its meaning. Review
-copy in the rendered surface: neighboring labels often reveal repetition or
-inconsistent scope that a locale file cannot.
+and documentation unless the context changes its meaning. Review the rendered
+interface. Adjacent labels often reveal repetition or inconsistent scope that
+you'd miss in a locale file.
 
 In localized technical writing, preserve an established framework term when a
 translation would be less precise. Keep API identifiers in their original form
@@ -809,17 +761,15 @@ form throughout the interface, documentation, and API examples.
 
 ### Buttons and confirmation dialogs
 
-Button labels are short by default—usually one or two words—and describe the
-result, not the gesture or the component. Prefer `Save`, `Move`, or `Delete` to
+Use one or two words for most buttons. Name the result rather than the gesture
+or component. Prefer `Save`, `Move`, or `Delete` to
 `Click to save`, `Perform move`, or `Confirm deletion`. Use `Cancel` consistently
 for the action that leaves without committing. Reserve `OK` for acknowledging
 purely informational content.
 
-Short is a default, not a character limit. A deliberately longer label is
-better when its words expose a consequence or distinguish choices that users
-could otherwise confuse, for example `Delete from this group` versus `Delete
-everywhere`, or `Restart without saving`. Length must buy decision-critical
-information; it must not restate the dialog title or body.
+Use a longer label to explain a consequence or distinguish choices that people
+might confuse. Examples include `Delete from this group`, `Delete everywhere`,
+and `Restart without saving`. Don't repeat the dialog title or body.
 
 Use the most specific concise result as the confirmation label when possible:
 
@@ -835,13 +785,12 @@ complex commitment and no shorter result verb is accurate. It should not
 replace a clear command. `Sure` is conversational rather than a stable English
 command and is too ambiguous for the standard vocabulary.
 
-A confirmation dialog should form one compact decision:
+Keep a confirmation dialog to one decision:
 
-- title: the decision or condition, such as `Delete “Roadmap”?`;
-- body: only new scope, consequence, or recovery information;
-- actions: `Cancel` and the result, such as `Delete`;
-- destructive styling: applied to the destructive result, not substituted for
-  precise wording.
+- Name the decision or condition in the title, as in `Delete “Roadmap”?`.
+- Add body text only to explain scope, consequences, or recovery.
+- Offer `Cancel` and the result, such as `Delete`.
+- Style destructive actions accordingly and keep the wording precise.
 
 Avoid generic titles such as `Notice`, `Warning`, `Error`, and `Confirmation`
 when the actual condition can be named. Avoid ritual phrases such as “Are you
@@ -851,8 +800,8 @@ from a calm, respectful tone, not repeated `please`.
 
 ### Capitalization, punctuation, and symbols
 
-Use sentence case for English UI by default: `Reset layout`, not `Reset Layout`
-or `RESET LAYOUT`. Preserve proper nouns and established acronyms. Follow a
+Use sentence case for English UI by default. Write `Reset layout` rather than
+`Reset Layout` or `RESET LAYOUT`. Preserve proper nouns and acronyms. Follow a
 platform convention such as title case for native menu commands only when the
 platform integration benefits from it, and apply that convention consistently
 within the component class.
@@ -861,9 +810,9 @@ ALL CAPS can provide restrained typographic emphasis for very short section
 labels, eyebrows, statuses, established acronyms, and code-like identifiers.
 Its compact shape and measured tracking can form a level similar to bold type,
 but it does not belong on Buttons, long headings, sentences, or dense lists. Do
-not combine uppercase, strong color, and bold weight in the same region, and do
-not transform every string automatically: product names, acronyms, and localized
-content must preserve their intended casing.
+not combine uppercase, strong color, and bold weight in the same region.
+Avoid automatic case conversion. Preserve the intended casing of product names,
+acronyms, and localized text.
 
 Labels, buttons, menu items, tabs, headings, placeholders, and short states do
 not take a final period. Complete explanatory, warning, and error sentences do.
@@ -881,7 +830,7 @@ communicate ongoing work.
 Errors should say what happened and, when useful, the next recovery action.
 Success feedback should name the resulting state only when that state is not
 already visible. Prefer `Couldn’t save. Check your connection and try again.`
-to a technical code or a long apology; omit a `Saved successfully` toast when
+to a technical code or a long apology. Omit a `Saved successfully` toast when
 the document visibly becomes saved.
 
 ## Internationalization and platform fit
@@ -891,11 +840,10 @@ Do not size a control from one English label. Keep text out of raster assets,
 avoid concatenating translated fragments, and let labels wrap or truncate only
 where the product defines a recovery path such as a tooltip.
 
-Respect platform differences that carry meaning: Command versus Control,
-native window decorations, system appearance, scrollbar behavior, menus, and
-notification capabilities. Keep the product's information architecture stable
-across platforms, but do not erase familiar platform behavior for superficial
-pixel equality.
+Respect platform conventions such as Command versus Control, native window
+decorations, system appearance, scrollbar behavior, menus, and notification
+capabilities. Keep the product's information architecture consistent, but
+don't sacrifice familiar behavior to make every pixel match across platforms.
 
 ## Guidance for AI-generated interfaces
 
@@ -905,31 +853,31 @@ state owner, component composition, and keyboard path before generating code.
 It must not infer an API from React/Shadcn examples or invent a GPUI method
 because the name seems plausible.
 
-AI output is incomplete until a human can explain why the hierarchy, density,
-component choice, and exceptional literal values belong in this product. A
-visually plausible screenshot is not proof: keyboard behavior, focus, dynamic
-content, themes, resizing, and failure states are part of the design.
+The work is incomplete until a person can explain why the hierarchy, density,
+components, and any exceptional literal values fit the product. Check keyboard
+behavior, focus, dynamic content, themes, resizing, and failure states. A
+screenshot alone can't show all of these.
 
 ## Accessibility checklist
 
-Before considering a screen complete, verify that:
+Check each item before finishing a screen:
 
-- every action is reachable and operable by keyboard;
-- focus order follows visual and task order;
-- focus remains visible and is restored after overlays;
-- controls have accessible names; icon-only controls use tooltips when their
-  meaning, scope, or shortcut needs explanation;
-- text and meaningful boundaries have sufficient contrast;
-- status is not communicated by color alone;
-- disabled and read-only states are distinguishable;
-- labels, errors, and descriptions remain near their controls;
-- content remains usable with longer translations and larger text;
-- pointer targets are comfortably sized even in a dense layout.
+- Every action is reachable and operable by keyboard.
+- Focus order follows visual and task order.
+- Focus remains visible and is restored after overlays.
+- Controls have accessible names and icon-only controls have tooltips when
+  their meaning, scope, or shortcut needs explanation.
+- Text and meaningful boundaries have sufficient contrast.
+- Status is not communicated by color alone.
+- Disabled and read-only states are distinguishable.
+- Labels, errors, and descriptions remain near their controls.
+- Content remains usable with longer translations and larger text.
+- Pointer targets are comfortably sized even in a dense layout.
 
 ## Design review checklist
 
-A review does not inventory components; it judges whether the interface made
-the right decisions. Ask, in order:
+Review the decisions behind the interface rather than listing components.
+Ask these questions in order:
 
 1. **Is the task clear?** Can a new user recognize the purpose, primary action,
    and next step without learning, guessing, or experimenting?
@@ -950,7 +898,8 @@ the right decisions. Ask, in order:
    focus behavior, empty/loading/failure/permission states, longer translations,
    zoom, minimum window size, and reduced motion.
 8. **Has it been tested in a real window?** Complete the task with real
-   components, copy, and representative content—not only an ideal screenshot.
+   components, copy, and representative content. Don't rely on an ideal
+   screenshot.
 
-Continue with [Coding Guides](../../gpui-kit/references/coding-guides.md) to translate these design
-decisions into GPUI architecture and code.
+Continue with [Coding Guides](../../gpui-kit/references/coding-guides.md) to
+put these decisions into GPUI code.

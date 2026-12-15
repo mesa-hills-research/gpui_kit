@@ -1,15 +1,15 @@
 # GPUI Kit
 
-One dependency for building desktop applications with GPUI:
+Add one dependency to build desktop apps with GPUI:
 
 ```toml
 [dependencies]
 mhr-gpui-kit = "0.8"
 ```
 
-`mhr-gpui-kit` depends on the matching set of GPUI crates, so an application
-never lists GPUI itself. `use gpui_kit::*;` is GPUI, and each layer is
-reachable by name:
+`mhr-gpui-kit` depends on matching versions of the GPUI crates. Import GPUI with
+`use gpui_kit::*;` instead of adding a separate GPUI dependency. You can also
+access each layer by name:
 
 | Path                  | Crate              | Feature          |
 | --------------------- | ------------------ | ---------------- |
@@ -44,15 +44,19 @@ fn main() {
 }
 ```
 
-The `gpui-component` features (`inspector`, `decimal`, `tree-sitter`,
-`tree-sitter-languages`, and each `tree-sitter-<language>`) are available on
-`gpui-kit` under the same names. `test-support` turns on GPUI's test harness
-for `#[gpui_kit::test]`, `TestAppContext`, `VisualTestContext`, and native-platform
-rendering support; enable it under `[dev-dependencies]`. It also exposes
-`gpui_kit::test::{TestWindowExt, TestAppContextExt, TestSupportExt, ElementSnapshot}` for
-UI integration testing: render real components in headless windows, simulate input,
-and verify state, focus, layout and application callbacks. `gpui_kit::TestSupportExt` is also
-available without the feature: `.test_support()` keeps production render chains
-intact and returns the original element in normal builds. Snapshots read native
-accessibility properties without hand-supplied state. See [UI integration testing](TESTING.md) for usage.
-The independent `profiler` feature enables GPUI frame-event instrumentation and is off by default.
+The `inspector`, `decimal`, `tree-sitter`, `tree-sitter-languages`, and individual
+`tree-sitter-<language>` features have the same names in `gpui-kit` and `gpui-component`.
+The independent `profiler` feature enables GPUI frame-event instrumentation. It's
+off by default.
+
+Enable `test-support` under `[dev-dependencies]` for GPUI's test harness, including
+`#[gpui_kit::test]`, `TestAppContext`, `VisualTestContext`, and native rendering support.
+It also exposes the following UI test helpers:
+`gpui_kit::test::{TestWindowExt, TestAppContextExt, TestSupportExt, ElementSnapshot}`.
+Use them to render real components in headless windows, simulate input, and check
+state, focus, layout, and app callbacks. Snapshots read native accessibility properties
+so you don't need to supply state manually.
+
+`gpui_kit::TestSupportExt` is available even without the feature. You can leave
+`.test_support()` in production render chains because it returns the original element
+in normal builds. See [UI integration testing](TESTING.md).

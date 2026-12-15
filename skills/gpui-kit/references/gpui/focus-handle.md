@@ -1,16 +1,10 @@
 # Focus & Keyboard Navigation
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Focus Events](#focus-events) · [Keyboard Navigation](#keyboard-navigation) · [Common Patterns](#common-patterns) · [Best Practices](#best-practices)
+[Overview](#overview) · [Quick Start](#quick-start) · [Focus Events](#focus-events) · [Keyboard Navigation](#keyboard-navigation) · [Common Patterns](#common-patterns) · [Best Practices](#best-practices)
 
 ## Overview
 
-GPUI's focus system enables keyboard navigation and focus management.
-
-**Key Concepts:**
-- **FocusHandle**: Reference to focusable element
-- **Focus tracking**: Current focused element
-- **Keyboard navigation**: Tab/Shift-Tab between elements
-- **Focus events**: on_focus, on_blur
+Use a `FocusHandle` to move focus to an element and check whether it has focus. Register `on_focus` and `on_blur` callbacks to respond to changes. Tab moves to the next tab stop and Shift-Tab moves to the previous one.
 
 ## Quick Start
 
@@ -40,8 +34,10 @@ impl Render for FocusableComponent {
             .on_action(cx.listener(Self::on_enter))
             .child("Focusable content")
     }
+}
 
-    fn on_enter(&mut self, _: &Enter, cx: &mut Context<Self>) {
+impl FocusableComponent {
+    fn on_enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
         // Handle Enter key when focused
         cx.notify();
     }
@@ -52,52 +48,49 @@ impl Render for FocusableComponent {
 
 ```rust
 impl MyComponent {
-    fn focus(&mut self, cx: &mut Context<Self>) {
-        self.focus_handle.focus(cx);
+    fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_handle.focus(window, cx);
     }
 
-    fn is_focused(&self, cx: &App) -> bool {
-        self.focus_handle.is_focused(cx)
+    fn is_focused(&self, window: &Window) -> bool {
+        self.focus_handle.is_focused(window)
     }
 
-    fn blur(&mut self, cx: &mut Context<Self>) {
-        cx.blur();
+    fn blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.blur(cx);
     }
 }
 ```
 
 ## Focus Events
 
-### Handling Focus Changes
+Register the callbacks once when you create the component. In `render`, use `is_focused` to choose the background:
 
 ```rust
 impl Render for MyInput {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_focused = self.focus_handle.is_focused(cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_focused = self.focus_handle.is_focused(window);
 
         div()
             .track_focus(&self.focus_handle)
-            .on_focus(cx.listener(|this, _event, cx| {
-                this.on_focus(cx);
-            }))
-            .on_blur(cx.listener(|this, _event, cx| {
-                this.on_blur(cx);
-            }))
             .when(is_focused, |el| {
-                el.bg(cx.theme().focused_background)
+                el.bg(cx.theme().accent)
             })
             .child(self.render_content())
     }
 }
 
 impl MyInput {
-    fn on_focus(&mut self, cx: &mut Context<Self>) {
-        // Handle focus gained
+    fn watch_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.on_focus(&self.focus_handle, window, Self::on_focus).detach();
+        cx.on_blur(&self.focus_handle, window, Self::on_blur).detach();
+    }
+
+    fn on_focus(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
     }
 
-    fn on_blur(&mut self, cx: &mut Context<Self>) {
-        // Handle focus lost
+    fn on_blur(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
     }
 }
@@ -107,10 +100,10 @@ impl MyInput {
 
 ### Tab Order
 
-A tracked handle is a Tab stop only when the handle says so. `cx.focus_handle()`
-starts with `tab_stop = false`, and an element's own `.tab_index()` /
-`.tab_stop()` do not apply to a handle passed to `track_focus`: build the handle
-with the flag.
+`cx.focus_handle()` sets `tab_stop` to `false` by default. To make the element
+a tab stop, call `.tab_stop(true)` on the handle before passing it to
+`track_focus`. Calling `.tab_index()` or `.tab_stop()` on the element doesn't
+change a handle you supply.
 
 ```rust
 // In the owning entity's constructor:
@@ -124,23 +117,27 @@ div()
     .child(div().track_focus(&hidden).child("container"))
 ```
 
-The Tab table is rebuilt every frame from the elements that painted with a
-tracked handle, in tree order (`tab_index` reorders within a `tab_group`). A
-stateless component may create its handle in `render` through keyed state —
-`window.use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_stop(true))` —
-which survives re-renders, so the order stays stable; `Button` does exactly
-this. A focused element receives `ClickEvent::Keyboard` in `on_click` when
-Enter or Space is released, so a `track_focus` + `on_click` row activates from
-the keyboard without extra bindings.
+Each frame, GPUI rebuilds the tab order from the elements it paints with
+tracked handles. It uses tree order unless `tab_index` changes the order
+within a `tab_group`.
+
+A stateless component can keep its focus handle in keyed state across renders,
+as `Button` does. To keep the tab order stable and make the handle a tab stop,
+use `window.use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_stop(true))`
+in `render`.
+
+A row with `track_focus` and `on_click` needs no extra key bindings. When the
+user presses and releases Enter or Space without modifiers while the row has
+focus, `on_click` receives `ClickEvent::Keyboard` on release.
 
 ### Focus Within Containers
 
 ```rust
 impl Container {
-    fn focus_first(&mut self, cx: &mut Context<Self>) {
+    fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(first) = self.children.first() {
             first.update(cx, |child, cx| {
-                child.focus_handle.focus(cx);
+                child.focus_handle.focus(window, cx);
             });
         }
     }
@@ -153,32 +150,30 @@ impl Container {
 
 ## Common Patterns
 
-### 1. Auto-focus on Mount
+### Focus on Mount
 
 ```rust
 impl MyDialog {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
 
-        // Focus when created
-        focus_handle.focus(cx);
+        focus_handle.focus(window, cx);
 
         Self { focus_handle }
     }
 }
 ```
 
-### 2. Focus Trap (Modal)
+### Keep Focus in a Modal
 
 ```rust
 impl Modal {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, cx| {
-                if event.key == Key::Tab {
-                    // Keep focus within modal
-                    this.focus_next_in_modal(cx);
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "tab" {
+                    this.focus_next_in_modal(window, cx);
                     cx.stop_propagation();
                 }
             }))
@@ -187,18 +182,20 @@ impl Modal {
 }
 ```
 
-### 3. Conditional Focus
+### Conditional Focus
+
+Use keyed state to focus the search field when search becomes active, rather than on every render:
 
 ```rust
 impl Searchable {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.search_active {
+            window.use_keyed_state("search-focus", cx, |window, cx| {
+                self.focus_handle.focus(window, cx);
+            });
+        }
         div()
             .track_focus(&self.focus_handle)
-            .when(self.search_active, |el| {
-                el.on_mount(cx.listener(|this, _, cx| {
-                    this.focus_handle.focus(cx);
-                }))
-            })
             .child(self.search_input())
     }
 }
@@ -206,18 +203,17 @@ impl Searchable {
 
 ## Best Practices
 
-### ✅ Track Focus on Interactive Elements
+### Track Focus on Interactive Elements
 
 ```rust
-// ✅ Good: Track focus for keyboard interaction
 input()
     .track_focus(&self.focus_handle)
     .on_action(cx.listener(Self::on_enter))
 ```
 
-### ✅ Provide Visual Focus Indicators
+### Show Keyboard Focus
 
-Draw the framework's ring so custom controls match `Button` and `Input`:
+Use the Kit's focus ring so custom controls match `Button` and `Input`:
 
 ```rust
 use gpui_kit::component::ThemeStyled as _;
@@ -229,13 +225,13 @@ div()
     .when(is_focused, |el| el.focus_ring_style(window, cx))
 ```
 
-The ring is painted 3px outside the element, so an ancestor with
-`overflow_hidden()` clips it; leave it room or draw the ring inside the element.
+The ring extends 3 px beyond the element. An ancestor with `overflow_hidden()`
+can clip it, so leave enough room or draw the ring inside the element.
 
-### ❌ Don't: Forget to Track Focus
+### Don't Omit `track_focus`
 
 ```rust
-// ❌ Bad: No track_focus, keyboard navigation won't work
+// Without track_focus, the div has no focus handle for keyboard navigation.
 div()
     .on_action(cx.listener(Self::on_enter))
 ```

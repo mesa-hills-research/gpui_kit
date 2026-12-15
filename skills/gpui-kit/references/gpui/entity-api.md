@@ -1,56 +1,52 @@
 # Entity API Reference
 
-**Contents:** [Entity Types](#entity-types) · [Entity Creation](#entity-creation) · [Entity Operations](#entity-operations) · [Context Methods](#context-methods-for-entities) · [Async Operations](#async-operations) · [Entity Lifecycle](#entity-lifecycle) · [EntityId](#entityid) · [Error Handling](#error-handling) · [Type Conversions](#type-conversions)
+[Entity Types](#entity-types) · [Entity Creation](#entity-creation) · [Entity Operations](#entity-operations) · [Context Methods](#context-methods-for-entities) · [Async Operations](#async-operations) · [Entity Lifecycle](#entity-lifecycle) · [EntityId](#entityid) · [Error Handling](#error-handling) · [Type Conversions](#type-conversions)
 
 ## Entity Types
 
-### Entity<T>
+### `Entity<T>`
 
-A strong reference to state of type `T`.
+An `Entity<T>` is a strong reference to state of type `T`. In the table, `R` is the closure's return type.
 
-**Methods:**
-- `entity_id()` → `EntityId` - Returns unique identifier
-- `downgrade()` → `WeakEntity<T>` - Creates weak reference
-- `read(cx)` → `&T` - Immutable access to state
-- `read_with(cx, |state, cx| ...)` → `R` - Read with closure, returns closure result
-- `update(cx, |state, cx| ...)` → `R` - Mutable update with `Context<T>`, returns closure result
-- `update_in(cx, |state, window, cx| ...)` → `R` - Update with `Window` access (requires `AsyncWindowContext` or `VisualTestContext`)
+| Method | Returns | Purpose |
+| --- | --- | --- |
+| `entity_id()` | `EntityId` | Get the entity's unique ID. |
+| `downgrade()` | `WeakEntity<T>` | Create a weak reference. |
+| `read(cx)` | `&T` | Borrow the state for reading. |
+| `read_with(cx, f)` | `R` | Read the state with access to `App`. |
+| `update(cx, f)` | `R` | Modify the state with access to `Context<T>`. |
+| `update_in(cx, f)` | `C::Result<R>` | Modify the state with access to both `Window` and `Context<T>`. |
 
-**Important Notes:**
-- Trying to update an entity while it's already being updated will panic
-- Within closures, use the inner `cx` provided to avoid multiple borrow issues
-- With async contexts, return values are wrapped in `anyhow::Result`
+`read_with` and `update` return the closure's result directly, even in async contexts. For `update_in`, the visual context `C` determines the return type. `AsyncWindowContext` returns `anyhow::Result<R>` and `VisualTestContext` returns `R`.
 
-### WeakEntity<T>
+Updating the same entity while an update is in progress panics. Always use the inner `cx` passed to the closure to avoid borrowing the outer context twice.
 
-A weak reference to state of type `T`.
+### `WeakEntity<T>`
 
-**Methods:**
-- `upgrade()` → `Option<Entity<T>>` - Convert to strong reference if still alive
-- `read_with(cx, |state, cx| ...)` → `Result<R>` - Read if entity exists
-- `update(cx, |state, cx| ...)` → `Result<R>` - Update if entity exists
-- `update_in(cx, |state, window, cx| ...)` → `Result<R>` - Update with window if entity exists
+A `WeakEntity<T>` lets you refer to an entity without keeping it alive. Use weak references in closures and callbacks, for optional relationships between components, and to avoid reference cycles.
 
-**Use Cases:**
-- Avoid circular dependencies between entities
-- Store references in closures/callbacks without preventing cleanup
-- Optional relationships between components
+| Method | Returns | Purpose |
+| --- | --- | --- |
+| `upgrade()` | `Option<Entity<T>>` | Get a strong reference if the entity still exists. |
+| `read_with(cx, f)` | `Result<R>` | Read the state. |
+| `update(cx, f)` | `Result<R>` | Modify the state. |
+| `update_in(cx, f)` | `Result<R>` | Modify the state with access to the window. |
 
-**Important:** All operations return `Result` since the entity may no longer exist.
+If the entity has been released, `upgrade()` returns `None` and reads and updates return an error. `update_in` also returns an error if the entity has no current window.
 
-### AnyEntity
+### `AnyEntity`
 
-Dynamically-typed entity handle for storing entities of different types.
+A dynamically typed handle for storing entities of different types together.
 
-### AnyWeakEntity
+### `AnyWeakEntity`
 
-Dynamically-typed weak entity handle.
+A dynamically typed weak handle.
 
 ## Entity Creation
 
 ### cx.new()
 
-Create new entity with initial state.
+Call `cx.new()` on `&mut App` or another app context to create an `Entity<T>`. The closure receives `&mut Context<T>` and returns the initial state `T`:
 
 ```rust
 let entity = cx.new(|cx| MyState {
@@ -59,49 +55,37 @@ let entity = cx.new(|cx| MyState {
 });
 ```
 
-**Parameters:**
-- `cx: &mut App` or other context type
-- Closure receiving `&mut Context<T>` returning initial state `T`
-
-**Returns:** `Entity<T>`
-
 ## Entity Operations
 
 ### Reading State
 
 #### read()
 
-Direct read-only access to state.
+Use `read()` for simple field access when you don't need to call context methods:
 
 ```rust
 let count = my_entity.read(cx).count;
 ```
 
-**Use when:** Simple field access, no context operations needed.
-
 #### read_with()
 
-Read with context access in closure.
+Use `read_with()` for more complex reads, to call context methods, or to return multiple values. The closure receives both the state and the app context:
 
 ```rust
 let count = my_entity.read_with(cx, |state, cx| {
-    // Can access both state and context
     state.count
 });
 
-// Return multiple values
 let (count, theme) = my_entity.read_with(cx, |state, cx| {
     (state.count, cx.theme().clone())
 });
 ```
 
-**Use when:** Need context operations, multiple return values, complex logic.
-
 ### Updating State
 
 #### update()
 
-Mutable update with `Context<T>`.
+`update()` gives the closure mutable access to the state and its `Context<T>`:
 
 ```rust
 my_entity.update(cx, |state, cx| {
@@ -110,33 +94,24 @@ my_entity.update(cx, |state, cx| {
 });
 ```
 
-**Available Operations:**
-- `cx.notify()` - Trigger re-render
-- `cx.entity()` - Get current entity
-- `cx.emit(event)` - Emit event
-- `cx.spawn(task)` - Spawn async task
-- Other `Context<T>` methods
+Inside the closure you can use any `Context<T>` method. Call `cx.notify()` to request a redraw, `cx.entity()` to get the current entity, `cx.emit(event)` to emit an event, or `cx.spawn(task)` to start an async task.
 
 #### update_in()
 
-Update with both `Window` and `Context<T>` access.
+Use `update_in()` with a visual context like `AsyncWindowContext` or `VisualTestContext` when an update needs the window. The closure can check focus or read the window bounds:
 
 ```rust
 my_entity.update_in(cx, |state, window, cx| {
-    state.focused = window.is_window_focused();
+    state.focused = window.is_window_active();
     cx.notify();
 });
 ```
-
-**Requires:** `AsyncWindowContext` or `VisualTestContext`
-
-**Use when:** Need window-specific operations like focus state, window bounds, etc.
 
 ## Context Methods for Entities
 
 ### cx.entity()
 
-Get current entity being updated.
+Get a handle to the entity being updated:
 
 ```rust
 impl MyComponent {
@@ -149,24 +124,21 @@ impl MyComponent {
 
 ### cx.observe()
 
-Observe entity for changes.
+Observe changes to another entity. `cx.observe()` returns a `Subscription`. Call `.detach()` to keep the observer active for the lifetime of the entities:
 
 ```rust
 cx.observe(&entity, |this, observed_entity, cx| {
-    // Called when observed_entity.update() calls cx.notify()
+    // Runs when observed_entity calls cx.notify().
     println!("Entity changed");
 }).detach();
 ```
 
-**Returns:** `Subscription` - Call `.detach()` to make permanent
-
 ### cx.subscribe()
 
-Subscribe to events from entity.
+Subscribe to events from another entity. Call `.detach()` on the returned `Subscription` to keep listening for the lifetime of the entities:
 
 ```rust
 cx.subscribe(&entity, |this, emitter, event: &SomeEvent, cx| {
-    // Called when emitter emits SomeEvent
     match event {
         SomeEvent::DataChanged => {
             cx.notify();
@@ -175,15 +147,13 @@ cx.subscribe(&entity, |this, emitter, event: &SomeEvent, cx| {
 }).detach();
 ```
 
-**Returns:** `Subscription` - Call `.detach()` to make permanent
+### cx.observe_new()
 
-### cx.observe_new_entities()
-
-Register callback for new entities of a type.
+Register a callback for each new entity of a given type:
 
 ```rust
-cx.observe_new_entities::<MyState>(|entity, cx| {
-    println!("New entity created: {:?}", entity.entity_id());
+cx.observe_new::<MyState>(|_state, _window, cx| {
+    println!("New entity created: {:?}", cx.entity_id());
 }).detach();
 ```
 
@@ -191,7 +161,7 @@ cx.observe_new_entities::<MyState>(|entity, cx| {
 
 ### cx.spawn()
 
-Spawn foreground task (UI thread).
+Start a foreground task on the UI thread. Always use a weak entity reference in spawned tasks to avoid reference cycles:
 
 ```rust
 cx.spawn(async move |this, cx| {
@@ -200,7 +170,6 @@ cx.spawn(async move |this, cx| {
 
     let result = some_async_work().await;
 
-    // Update entity safely
     let _ = this.update(cx, |state, cx| {
         state.data = result;
         cx.notify();
@@ -208,18 +177,14 @@ cx.spawn(async move |this, cx| {
 }).detach();
 ```
 
-**Note:** Always use weak entity reference in spawned tasks to prevent retain cycles.
-
 ### cx.background_spawn()
 
-Spawn background task (background thread).
+Run the task on a background thread. You can't update an entity directly from that thread:
 
 ```rust
 cx.background_spawn(async move {
-    // Long-running computation
     let result = heavy_computation().await;
-    // Cannot directly update entities here
-    // Use channels or spawn foreground task to update
+    // To update an entity, use a channel or spawn a foreground task.
 }).detach();
 ```
 
@@ -227,64 +192,50 @@ cx.background_spawn(async move {
 
 ### Creation
 
-Entities are created via `cx.new()` and immediately registered in the app.
+`cx.new()` creates the entity and registers it with the app immediately.
 
 ### Reference Counting
 
-- `Entity<T>` is a strong reference (increases reference count)
-- `WeakEntity<T>` is a weak reference (does not increase reference count)
-- Cloning `Entity<T>` increases reference count
+Each `Entity<T>` counts as a strong reference. Cloning it increases the reference count. Creating a `WeakEntity<T>` leaves the strong count unchanged.
 
 ### Disposal
 
-Entities are automatically disposed when all strong references are dropped.
+Dropping the last strong reference queues the entity for release. GPUI runs any release observers before dropping the entity at the end of the app update:
 
 ```rust
 {
     let entity = cx.new(|cx| MyState::default());
-    // entity exists
-} // entity dropped here if no other strong references exist
+}
 ```
 
-**Memory Leak Prevention:**
-- Use `WeakEntity` in closures/callbacks
-- Use `WeakEntity` for parent-child relationships
-- Avoid circular strong references
+To prevent leaks, avoid cycles of strong references. Use `WeakEntity` in closures and callbacks and for references from children to parents.
 
 ## EntityId
 
-Every entity has a unique identifier.
+Each entity has a unique ID. Use it in logs, when debugging, or as a hash map key. You can also compare two entities by ID without borrowing their state:
 
 ```rust
 let id: EntityId = entity.entity_id();
 
-// EntityIds can be compared
 if entity1.entity_id() == entity2.entity_id() {
     // Same entity
 }
 ```
 
-**Use Cases:**
-- Debugging and logging
-- Entity comparison without borrowing
-- Hash maps keyed by entity
-
 ## Error Handling
 
 ### WeakEntity Operations
 
-All `WeakEntity` operations return `Result`:
+Reads and updates through a `WeakEntity` return `Result`. Handle the error or explicitly ignore it:
 
 ```rust
 let weak = entity.downgrade();
 
-// Handle potential failure
 match weak.read_with(cx, |state, cx| state.count) {
     Ok(count) => println!("Count: {}", count),
     Err(e) => eprintln!("Entity no longer exists: {}", e),
 }
 
-// Or use Result combinators
 let _ = weak.update(cx, |state, cx| {
     state.count += 1;
     cx.notify();
@@ -293,29 +244,28 @@ let _ = weak.update(cx, |state, cx| {
 
 ### Update Panics
 
-Nested updates on the same entity will panic:
+An update inside another update of the same entity panics:
 
 ```rust
-// ❌ Will panic
 entity.update(cx, |state1, cx| {
     entity.update(cx, |state2, cx| {
-        // Panic: entity already borrowed
+        // Panics because this entity is already borrowed.
     });
 });
 ```
 
-**Solution:** Perform updates sequentially or use different entities.
+Finish the first update before starting the next one, or update a different entity.
 
 ## Type Conversions
 
-### Entity → WeakEntity
+### Downgrade a Strong Reference
 
 ```rust
 let entity: Entity<T> = cx.new(|cx| T::default());
 let weak: WeakEntity<T> = entity.downgrade();
 ```
 
-### WeakEntity → Entity
+### Upgrade a Weak Reference
 
 ```rust
 let weak: WeakEntity<T> = entity.downgrade();
@@ -326,29 +276,26 @@ let strong: Option<Entity<T>> = weak.upgrade();
 
 ```rust
 let any: AnyEntity = entity.into();
-let typed: Option<Entity<T>> = any.downcast::<T>();
+let typed: Result<Entity<T>, AnyEntity> = any.downcast::<T>();
 ```
 
 ## Best Practice Guidelines
 
-### Always Use Inner cx
+### Always Use the Inner `cx`
 
 ```rust
-// ✅ Good: Use inner cx
 entity.update(cx, |state, inner_cx| {
-    inner_cx.notify(); // Use inner_cx, not outer cx
+    inner_cx.notify();
 });
 
-// ❌ Bad: Use outer cx
 entity.update(cx, |state, inner_cx| {
-    cx.notify(); // Wrong! Multiple borrow error
+    cx.notify(); // Compile error. The outer context is already borrowed.
 });
 ```
 
 ### Weak References in Closures
 
 ```rust
-// ✅ Good: Weak reference
 let weak = cx.entity().downgrade();
 callback(move || {
     let _ = weak.update(cx, |state, cx| {
@@ -356,11 +303,10 @@ callback(move || {
     });
 });
 
-// ❌ Bad: Strong reference (retain cycle)
+// If the entity keeps this callback, the strong reference creates a cycle.
 let strong = cx.entity();
 callback(move || {
     strong.update(cx, |state, cx| {
-        // May never be dropped
         cx.notify();
     });
 });
@@ -368,15 +314,15 @@ callback(move || {
 
 ### Sequential Updates
 
+Prefer sequential updates. If you nest them, the inner update can re-enter the first entity:
+
 ```rust
-// ✅ Good: Sequential updates
 entity1.update(cx, |state, cx| { /* ... */ });
 entity2.update(cx, |state, cx| { /* ... */ });
 
-// ❌ Bad: Nested updates
 entity1.update(cx, |_, cx| {
     entity2.update(cx, |_, cx| {
-        // May panic if entities are related
+        // Re-entering the first entity here would panic.
     });
 });
 ```

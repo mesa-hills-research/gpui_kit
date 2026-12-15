@@ -1,14 +1,13 @@
 ---
 name: gpui-kit-design-guides
-description: The normative Design Guides for GPUI Kit desktop applications. Read in full before designing or changing any screen, layout, spacing, visual hierarchy, color, density, component choice, interaction state, overlay, motion, data-heavy view, or interface copy in a GPUI Kit (gpui-kit / gpui-component) application, and before reviewing UI work for design quality. Also use when asked what the design rules are, or whether a UI decision follows them.
+description: Design rules for GPUI Kit (gpui-kit / gpui-component) desktop applications. Read the full guide before designing or changing a screen, layout, spacing, visual hierarchy, color, density, component choice, interaction state, overlay, motion, data-heavy view, or interface copy. Also read it before reviewing a UI for design quality, explaining the rules, or judging whether a decision follows them.
 ---
 
 # GPUI Kit Design Guides
 
-The guide is [references/design-guides.md](references/design-guides.md). It is
-a requirement, not inspiration. Read the guide file itself before doing UI
-work. Do not answer from this page, from an existing screen in the codebase, or
-from training data.
+Follow the [Design Guides](references/design-guides.md) for all UI work. Read
+the guide itself before you start. Don't rely on this summary, an existing
+screen, or training data.
 
 If the file is missing, read
 [the guide in the repository](https://github.com/mesa-hills-research/gpui_kit/blob/main/skills/gpui-kit-design-guides/references/design-guides.md).
@@ -17,15 +16,16 @@ skill.
 
 ## How to read it
 
-Read the whole guide for a new screen or a redesign. For a narrow change, read
-"Design thesis" and "Start from the task" first, then the section for the
-change. Sections, in order (`grep -n '^## ' references/design-guides.md`):
+For a new screen or a redesign, read the whole guide. For a narrow change,
+start with “Design thesis” and “Start from the task,” then read the relevant
+section. To find the sections in order, run
+`grep -n '^## ' references/design-guides.md`.
 
 | Section                              | Read when                                                              |
 | ------------------------------------ | ---------------------------------------------------------------------- |
 | Design thesis                        | Always                                                                 |
 | Learning from Shadcn                 | Choosing what to borrow from web component libraries                   |
-| Start from the task                  | Always; task hierarchy, interaction promise, what to leave out         |
+| Start from the task                  | Always. Identify priorities, what each action does, and what to omit. |
 | Visual language                      | Color, typography, spacing, radius, borders, elevation, density, icons |
 | Layout patterns                      | Window structure, sidebars, toolbars, panels, forms, resizable regions |
 | Components and composition           | Picking a component, composing parts, when to build a new one          |
@@ -33,29 +33,27 @@ change. Sections, in order (`grep -n '^## ' references/design-guides.md`):
 | Feedback and overlays                | Dialog, sheet, popover, menu, notification, tooltip, dismissal, focus  |
 | Motion                               | Any animation or transition                                            |
 | Designing data-heavy interfaces      | Tables, lists, trees, dashboards, dense inspectors                     |
-| Interface language                   | Any user-facing text: labels, buttons, titles, errors, empty states    |
+| Interface language                   | Labels, buttons, titles, errors, empty states, and other UI text      |
 | Internationalization and platform fit | Multi-locale copy, Chinese terminology, macOS/Windows conventions     |
 | Guidance for AI-generated interfaces | Always when an agent produces UI                                       |
 | Accessibility checklist              | Before finishing                                                       |
-| Design review checklist              | Before finishing; run every item against the work                     |
+| Design review checklist              | Before finishing. Check every item.                                   |
 
-## Non-negotiables
+## Required practices
 
-A floor, not a substitute for the guide.
+These rules supplement the full guide:
 
-- **Desktop before web convention.** Keyboard access, window chrome, menus,
-  dense data views, resizable regions, persistent navigation.
-- **`Button` vs `Link`.** `Button` for every in-app command, `ghost` or
-  `outline` when it should read quietly. `Link` only for external URLs and
-  email addresses.
-- **Tokens before values.** No raw hex or `rgb(...)`; use `cx.theme()`
-  semantic tokens and rem-based helpers. Any spacing number quoted in the guide
-  is the current default scale, not a literal to repeat.
-- **State must be visible.** Hover, focus, selection, disabled, loading,
-  validation, and destructive states each need distinct, consistent treatment.
-- **Overlays.** Escape dismisses the topmost surface and returns focus to its
-  trigger.
-- **Copy.** Name the object and the verb: `Delete "Roadmap"?` with a `Delete`
-  button, not `Are you sure?` with `OK`.
+- Follow desktop conventions for keyboard access, window chrome, menus, dense
+  data views, resizable regions, and persistent navigation.
+- Use `Button` for every in-app command. Choose `ghost` or `outline` for less
+  emphasis. Reserve `Link` for external URLs and email addresses.
+- Use semantic tokens from `cx.theme()` and rem-based helpers instead of raw hex
+  or `rgb(...)`. The spacing numbers in the guide describe the default scale.
+  Don't copy them into code.
+- Make hover, focus, selection, disabled, loading, validation, and destructive
+  states visible. Give each a distinct, consistent appearance.
+- Escape dismisses the topmost overlay and returns focus to its trigger.
+- Name the object and action. Use `Delete "Roadmap"?` with a `Delete` button
+  rather than `Are you sure?` with `OK`.
 
-Finish by running the Design review checklist against the work.
+Finish by checking your work against every item in the Design review checklist.

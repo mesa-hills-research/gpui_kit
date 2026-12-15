@@ -1,21 +1,20 @@
 # Context Management
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Common Operations](#common-operations) · [Context Hierarchy](#context-hierarchy) · [cx.listener](#cxlistener--binding-callbacks-to-self) · [subscribe_in](#subscribe_in--subscribe-with-window-access) · [observe_window_activation](#observe_window_activation) · [observe_global](#observe_global) · [defer / defer_in](#defer-and-defer_in) · [Naming Convention](#context-naming-convention)
+[Overview](#overview) · [Quick Start](#quick-start) · [Common Operations](#common-operations) · [Context Hierarchy](#context-hierarchy) · [cx.listener](#binding-callbacks-with-cxlistener) · [subscribe_in](#window-access-with-subscribe_in) · [observe_window_activation](#observe_window_activation) · [observe_global](#observe_global) · [defer / defer_in](#defer-and-defer_in) · [Naming Convention](#context-naming-convention)
 
 ## Overview
 
-GPUI uses different context types for different scenarios:
-
-**Context Types:**
-- **`App`**: Global app state, entity creation
-- **`Window`**: Window-specific operations, painting, layout
-- **`Context<T>`**: Entity-specific context for component `T`
-- **`AsyncApp`**: Async context for foreground tasks
-- **`AsyncWindowContext`**: Async context with window access
+| Context | Use it for |
+| --- | --- |
+| `App` | Global app state and entity creation |
+| `Window` | Window operations, painting, and layout |
+| `Context<T>` | Operations on the current entity of type `T` |
+| `AsyncApp` | Foreground async tasks |
+| `AsyncWindowContext` | Async tasks that need the window |
 
 ## Quick Start
 
-### Context<T> - Component Context
+### Component State with `Context<T>`
 
 ```rust
 impl MyComponent {
@@ -23,41 +22,37 @@ impl MyComponent {
         self.value = 42;
         cx.notify(); // Trigger re-render
 
-        // Spawn async task
-        cx.spawn(async move |cx| {
+        cx.spawn(async move |_this, cx| {
             // Async work
         }).detach();
 
-        // Get current entity
         let entity = cx.entity();
     }
 }
 ```
 
-### App - Global Context
+### Global State with `App`
 
 ```rust
 fn main() {
     gpui_kit::application().run(|cx: &mut App| {
         gpui_kit::init(cx);
 
-        // Create entities
         let entity = cx.new(|cx| MyState::default());
 
-        // Open windows (wraps the view in a `Root`)
+        // open_window wraps the view in a Root.
         gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| MyView))
             .expect("failed to open window");
     });
 }
 ```
 
-### Window - Window Context
+### `Window`
 
 ```rust
 impl Render for MyView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Window operations
-        let is_focused = window.is_window_focused();
+        let is_active = window.is_window_active();
         let bounds = window.bounds();
 
         div().child("Content")
@@ -65,7 +60,9 @@ impl Render for MyView {
 }
 ```
 
-### AsyncApp - Async Context
+### `AsyncApp`
+
+In this example, `cx` is an `App` and `entity` is a `WeakEntity`. `cx.spawn` passes an `AsyncApp` to the task:
 
 ```rust
 cx.spawn(async move |cx: &mut AsyncApp| {
@@ -83,16 +80,13 @@ cx.spawn(async move |cx: &mut AsyncApp| {
 ### Entity Operations
 
 ```rust
-// Create entity
 let entity = cx.new(|cx| MyState::default());
 
-// Update entity
 entity.update(cx, |state, cx| {
     state.value = 42;
     cx.notify();
 });
 
-// Read entity
 let value = entity.read(cx).value;
 ```
 
@@ -102,15 +96,12 @@ let value = entity.read(cx).value;
 // Trigger re-render
 cx.notify();
 
-// Emit event
 cx.emit(MyEvent::Updated);
 
-// Observe entity
 cx.observe(&entity, |this, observed, cx| {
     // React to changes
 }).detach();
 
-// Subscribe to events
 cx.subscribe(&entity, |this, source, event, cx| {
     // Handle event
 }).detach();
@@ -119,24 +110,20 @@ cx.subscribe(&entity, |this, source, event, cx| {
 ### Window Operations
 
 ```rust
-// Window state
-let focused = window.is_window_focused();
+let active = window.is_window_active();
 let bounds = window.bounds();
 let scale = window.scale_factor();
 
-// Close window
 window.remove_window();
 ```
 
 ### Async Operations
 
 ```rust
-// Spawn foreground task
 cx.spawn(async move |cx| {
     // Async work with entity access
 }).detach();
 
-// Spawn background task
 cx.background_spawn(async move {
     // Heavy computation
 }).detach();
@@ -152,9 +139,9 @@ App (Global)
                  └─ AsyncWindowContext (Async + Window)
 ```
 
-## cx.listener — Binding Callbacks to Self
+## Binding Callbacks with `cx.listener`
 
-`cx.listener` creates a callback that borrows `&mut self` (the current entity). Use it for `on_click`, `on_action`, and other element event handlers:
+Use `cx.listener` for `on_click`, `on_action`, and other element event handlers. It gives the handler mutable access to the current entity:
 
 ```rust
 impl Render for MyView {
@@ -178,11 +165,11 @@ impl MyView {
 }
 ```
 
-`cx.listener(Self::method)` is equivalent to creating a closure that calls `self.method(...)`.
+`cx.listener(Self::method)` has the same effect as a closure that calls `self.method(...)`.
 
-## subscribe_in — Subscribe with Window Access
+## Window Access with `subscribe_in`
 
-Use `subscribe_in` (instead of `subscribe`) when the callback needs `&mut Window`:
+Use `subscribe_in` instead of `subscribe` when the callback needs `&mut Window`:
 
 ```rust
 let _subscription = cx.subscribe_in(&input, window, |this, state, event, window, cx| {
@@ -194,16 +181,14 @@ let _subscription = cx.subscribe_in(&input, window, |this, state, event, window,
         _ => {}
     }
 });
-// Store _subscription in struct to keep it alive
+// Keep _subscription in the component until it unmounts.
 ```
 
-`subscribe` vs `subscribe_in`:
-- `subscribe(&entity, |this, source, event, cx|)` — no window access
-- `subscribe_in(&entity, window, |this, source, event, window, cx|)` — has window access
+`subscribe(&entity, |this, source, event, cx| ...)` passes no window. With `subscribe_in`, pass `window` after `&entity`. The callback receives the window just before `cx`.
 
 ## observe_window_activation
 
-React when the window gains or loses focus:
+Run a callback when the window becomes active or inactive:
 
 ```rust
 let _sub = cx.observe_window_activation(window, |this, window, cx| {
@@ -217,42 +202,37 @@ let _sub = cx.observe_window_activation(window, |this, window, cx| {
 
 ## observe_global
 
-React when a global value changes:
+Call `observe_global` on the entity's context to redraw the component when the theme changes:
 
 ```rust
-cx.observe_global::<Theme>(|cx| {
-    // Theme changed — react
+cx.observe_global::<Theme>(|_this, cx| {
     cx.notify();
-});
+}).detach();
 ```
 
 ## defer and defer_in
 
-Schedule work after the current update completes:
+Use `defer` to run code after the current update. Use `defer_in` if you also need the window and the current entity:
 
 ```rust
-// defer: runs after current App update, no window access
 cx.defer(|cx| {
-    // Runs after current entity update is done
+    // The update has finished. This callback receives no window.
 });
 
-// defer_in: runs after update, with window access
 cx.defer_in(window, |this, window, cx| {
-    // Can access window here
-    // CAUTION: never call entity.update(cx) on *this same entity* inside defer_in
-    // — it re-enters the lock and panics. Use the &mut self reference directly.
+    // Use `this` directly. Calling `update` on the same entity panics.
     this.some_method(window, cx);
 });
 ```
 
 ## Context Naming Convention
 
-Always name contexts `cx` regardless of type:
+Always name the context `cx`, regardless of its type:
 
 ```rust
-fn new(window: &mut Window, cx: &mut App) {}             // cx = App
+fn new(window: &mut Window, cx: &mut App) {}
 impl Render for View {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) {}  // cx = Context<Self>
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) {}
 }
-cx.spawn(async move |this, cx: &mut AsyncApp| {})         // cx = AsyncApp
+cx.spawn(async move |this, cx: &mut AsyncApp| {})
 ```

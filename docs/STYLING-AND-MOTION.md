@@ -2,9 +2,9 @@
 
 ## Scope
 
-This document defines how GPUI runtime interaction styles, base semantic-state
-styles, application styles, and motion compose. It describes the current public
-contract rather than a future milestone plan.
+An application supplies the style for each semantic state. Base resolves the
+styles before GPUI applies interaction styles. The application chooses which
+properties to animate.
 
 ## Ownership
 
@@ -23,10 +23,10 @@ application or gpui-component
   chooses animated properties and timing
 ```
 
-The phrase “base owns state” is intentionally avoided. Applications commonly
-own controlled values such as `checked`, `selected`, and `open`. Base defines
-how those values affect behavior and how their optional semantic styles are
-resolved.
+Applications often control values like `checked`, `selected`, and `open`.
+Base defines how a control responds to each value and resolves any optional
+styles the caller supplies for that state. Defining a state doesn't give base
+ownership of the value.
 
 ## GPUI Interaction Styles
 
@@ -40,25 +40,21 @@ element
     .focus_visible(|style| style.border_color(ring))
 ```
 
-GPUI resolves these states at runtime in its own fixed order. Base does not
-provide a second hover, active, or focus selector API.
-
-A GPUI pseudo-state has one owner. Repeated registration of modifiers such as
-`hover` may assert in debug builds, and base cannot read or merge GPUI's private
-interaction refinements from another crate.
+GPUI applies interaction styles in a fixed order. Register each modifier in
+one place. Registering `hover` twice, for example, can trigger an assertion in
+a debug build. GPUI's interaction refinements are private, so another crate
+can't read or merge them. Base provides no separate selector API.
 
 ## Semantic-State Styles
 
-Semantic states describe component values rather than pointer conditions:
+Semantic states describe component values rather than pointer conditions.
+They include checked, indeterminate, pressed, selected, and disabled. Focused
+can also be a semantic state if the component treats it as a value.
 
-- checked and indeterminate;
-- pressed;
-- selected;
-- focused when it is a component value contract;
-- disabled.
+Each control exposes only the states it can enter. For example, Button has no
+checked style and Slider has no open style.
 
-Controls expose only states that they can actually enter. For example, a Button
-does not expose a checked style and a Slider does not expose an open style.
+You can style a Checkbox like this:
 
 ```rust,ignore
 Checkbox::new("terms")
@@ -73,9 +69,9 @@ Checkbox::new("terms")
     })
 ```
 
-`StateStyle` implements GPUI's `Styled` interface and `FluentBuilder`, so state
-closures can use normal style methods and helpers such as `when`, `when_some`,
-and `when_none`. It is not a separate styling language.
+`StateStyle` implements GPUI's `Styled` and `FluentBuilder` traits. State
+closures use the usual style methods and helpers like `when`, `when_some`,
+and `when_none` rather than a separate styling language.
 
 ## Style Precedence
 
@@ -88,26 +84,22 @@ instance style
 → GPUI runtime interaction refinements
 ```
 
-Later layers override only the fields they set. Unrelated fields from earlier
-layers remain intact.
-
-For a Checkbox, a typical value-state order is:
+Each layer overrides only the fields it sets. A typical order for Checkbox
+styles is:
 
 ```text
 instance → checked → indeterminate → disabled
 ```
 
-Normalized checkbox state makes checked and indeterminate mutually exclusive,
-but the fixed ordering still keeps resolution deterministic.
-
-The order in which closures are written inside `.styles(...)` does not change
-precedence. The component defines the state order and routes it through the
-shared resolver.
+A normalized Checkbox can't be both checked and indeterminate. The shared
+resolver applies the active state, if any, before the disabled style. Each
+component defines the order it passes to the resolver. Changing the order of
+closures in `.styles(...)` doesn't affect precedence.
 
 ### Preserving an application style in an active state
 
-If a compatibility component requires a caller-provided style to win over one
-semantic state, replay that refinement inside the state closure:
+If a compatibility component needs an application style to override a semantic
+state, apply it again inside the state closure:
 
 ```rust,ignore
 Button::new("save")
@@ -117,15 +109,15 @@ Button::new("save")
     })
 ```
 
-Base cannot infer which fields in one `StyleRefinement` came from component
-defaults and which came from a final caller override.
+Base can't tell which fields in a `StyleRefinement` came from component
+defaults and which the caller overrode.
 
 ### Disabled interaction appearance
 
-Base controls suppress activation while disabled. GPUI does not expose native
-hover and active refinements for base to remove, and those refinements run after
-semantic styles. Guard interaction modifiers at the call site when disabled
-controls must not react visually:
+Disabled controls ignore activation, but GPUI still applies hover and active
+styles after semantic styles. Base can't remove those refinements. If a
+disabled control should look the same on hover or press, register the
+modifiers only when it's enabled:
 
 ```rust,ignore
 .when(!disabled, |element| {
@@ -137,8 +129,9 @@ controls must not react visually:
 
 ## Root and Part Styling
 
-Semantic root styles do not automatically traverse into children. Compound
-parts are explicit application-owned styling boundaries:
+The application styles the root and each part of a compound control
+separately. A root's semantic styles don't propagate to arbitrary descendants.
+Here are three roots and their parts:
 
 ```text
 Checkbox / CheckboxIndicator
@@ -146,53 +139,50 @@ Switch / SwitchTrack / SwitchThumb
 Slider / SliderTrack / SliderIndicator / SliderThumb
 ```
 
-Each part exposes the semantic state needed to style itself. Applications
-should construct and style the parts directly instead of expecting a root style
-to mutate arbitrary descendants.
-
-Keep state-independent geometry in the part's ordinary builder chain and put
-state-dependent color, border, fill, or opacity in its semantic style context.
+Construct each part directly and use the semantic states it exposes. Keep
+geometry that doesn't depend on state in the ordinary builder chain. Set
+colors, borders, fills, or opacity that vary by state in the relevant style
+closure.
 
 ## Corner Radius
 
-Every corner an application-owned component draws comes from the theme. An
-application that sets `Theme::radius` to zero gets square corners everywhere,
-including the elements that read as circles or pills — avatar, badge dot, radio
-mark, slider thumb, stepper indicator, pill tab, progress bar.
+Use the theme for every corner an application component draws. Set
+`Theme::radius` to zero to square off even circular and pill-shaped elements,
+including avatars, badge dots, radio marks, slider thumbs, stepper indicators,
+pill tabs, and progress bars. Large surfaces have a separate `radius_lg`
+setting. Set that to zero too for square corners throughout the UI.
 
 ```text
 Theme::radius            the general radius
-Theme::radius_lg         dialogs, notifications, large surfaces
-Theme::radius_full()     circle or pill; zero when `radius` is zero
-ThemeStyled::rounded_full_style(cx)   the same, applied to an element
+Theme::radius_lg         dialogs, notifications, and other large surfaces
+Theme::radius_full()     circle or pill (zero when `radius` is zero)
+ThemeStyled::rounded_full_style(cx)   applies `radius_full()` to an element
 ```
 
-Do not write a literal radius. `rounded_full()`, `rounded_md()`,
-`rounded(px(6.))` and friends survive `radius` being set to zero, which leaves
-a handful of permanently round elements in a UI that is square everywhere else.
-Derive from the theme instead, scaling with `radius.half()` or `radius * 2.`
-where a component needs a tighter or looser curve than the base.
+Don't use fixed radii like `rounded_full()`, `rounded_md()`, or `rounded(px(6.))`.
+They stay round when the theme radius is zero. For a tighter or looser curve,
+scale the theme value with `radius.half()` or `radius * 2.`.
 
-The Base layer keeps its own copy of the theme, because it paints the scrollbar
-and the resize handles without going through `gpui-component`. `Theme::change`
-and `Theme::update` refresh that copy; writing to the theme's public fields
-through `Theme::global_mut` does not, and the scrollbar thumb keeps the radius
-it was last given until `Theme::sync_base` runs. Prefer `update`.
+Base keeps a copy of the theme so it can paint scrollbars and resize handles
+without `gpui-component`. Use `Theme::update` to edit the theme. Both
+`Theme::update` and `Theme::change` refresh the copy. If you edit public
+fields through `Theme::global_mut`, the scrollbar thumb keeps its previous
+radius until you call `Theme::sync_base`.
 
-Two deliberate exceptions:
+Two exceptions apply:
 
-- A radius the caller passes in explicitly, such as `Tag::rounded_full()` or
-  `Avatar::rounded(px(20.))`. The application asked for that shape.
-- Plotted geometry — a scatter marker, a pie slice, a chart data dot. Those are
-  data, not chrome, and do not follow the interface's radius.
+- Honor explicit requests from the caller, including `Tag::rounded_full()`
+  and `Avatar::rounded(px(20.))`.
+- Scatter markers, pie slices, and chart data dots represent data. Their
+  geometry is independent of the interface radius.
 
 ## Motion Ownership
 
-Ordinary semantic controls do not install default fade, slide, spring, or size
-animations. Product motion is presentation and therefore belongs to the
-application or the styled component layer.
+The application or styled component chooses when to fade, slide, spring, or
+resize a control. Ordinary semantic controls don't add these animations by
+default.
 
-The base crate provides a generic target-value transition:
+Use a transition to animate a value toward a target:
 
 ```rust,ignore
 let opacity = gpui_base::transition(
@@ -204,21 +194,17 @@ let opacity = gpui_base::transition(
 );
 ```
 
-The transition owns lifecycle mechanics only:
+Base tracks the value by key, applies the delay, duration, and easing, and
+requests animation frames. Both transitions and springs honor GPUI's
+reduced-motion flag. At startup, `gpui_base::init` applies the operating
+system's preference through `App::set_reduce_motion` unless the application
+has changed the flag (see `reduce_motion`).
 
-- keyed retained state;
-- duration and delay;
-- easing;
-- animation-frame requests;
-- smooth reversal from the currently sampled value;
-- reduced-motion handling, against the operating system's preference that
-  `gpui_base::init` reads into `App::set_reduce_motion` (see `reduce_motion`).
+The transition manages only the value's lifecycle. The caller decides what
+the value represents and applies it to opacity, color, geometry, or any
+other property that supports interpolation.
 
-The caller chooses what the value means and applies it to opacity, color,
-geometry, or another interpolatable property.
-
-For a value that can be retargeted while it is still moving, base provides a
-spring instead:
+Use a spring when the target can change before the animation finishes:
 
 ```rust,ignore
 let left = gpui_base::spring(
@@ -232,20 +218,18 @@ let left = gpui_base::spring(
 );
 ```
 
-A spring is keyed, reduced-motion aware, and frame-rate independent in the same
-way a transition is. It differs in what it carries across a target change: a
-transition restarts its easing from the value sampled at that instant, which is
-continuous in position but not in velocity, while a spring preserves velocity
-and turns the value around. Prefer a spring where the target changes faster than
-the motion completes — a toast stack that reflows as toasts arrive, an indicator
-chasing rapid selection changes, a panel toggled again mid-slide — and a
-transition where the target is set once and runs to completion.
+Both animations use keys and run independently of the frame rate. When the
+target changes, a transition restarts its easing at the current position but
+loses the current velocity. A spring preserves velocity as well.
 
-A value that the pointer is already moving must not be sprung while the drag
-lasts, or it trails the cursor. `Spring::with_travel(false)` suspends travel and
-keeps the retained state pinned to the target, so the same call site can hand the
-value straight through during a drag and resume springing from where the drag
-released it:
+Prefer a transition for motion that runs to completion. A spring works well
+when a toast stack reflows as toasts arrive, an indicator follows rapid
+selection changes, or the user toggles a panel in the middle of a slide.
+
+Don't apply a spring to a value the pointer is moving during a drag. The
+value would lag behind the cursor.
+`Spring::with_travel(false)` keeps the stored position at the target so the
+spring resumes where the user releases the pointer:
 
 ```rust,ignore
 let position = spring(
@@ -257,53 +241,45 @@ let position = spring(
 );
 ```
 
-Suspending travel says so where the reader is, and says it without disturbing the
-response, damping or tolerance the spring is configured with. A zero response
-resolves the same way — as a zero duration does for a transition — but it is the
-degenerate case rather than the way to express this, and a policy swapped out for
-the length of a drag has to restate or discard everything else the original one
-carried.
+Suspending travel preserves the response, damping, and tolerance. Replacing
+the spring during a drag would require copying or discarding those settings.
+A zero response also moves straight to the target, like a transition with
+zero duration. That's a limiting case. Use `with_travel` to suspend motion
+explicitly.
 
-`Spring::new(response)` builds one that reaches its target in about that long
-without overshooting it, which is what almost every value wants: a spring
-driving an opacity, a measured height, or anything bounded by the geometry
-around it has nowhere to overshoot to. `with_damping` opts a value out where
-passing the target and coming back is the intended effect.
+`Spring::new(response)` approaches the target without overshooting. Keep this
+default for opacity, measured height, and other values with fixed bounds. To
+let a value pass the target and come back, set `with_damping` below `1.0`.
 
-A response is not a duration in the sense `Transition::new` means one. A spring
-has no end to schedule, so this is the scale the motion is felt at rather than
-the moment it stops: the last fraction of a percent keeps settling past it,
-until it is inside the tolerance below.
+The response sets the approximate time to reach the target. Unlike a
+transition's duration, it doesn't specify an end time. The spring can keep
+moving the last fraction of a percent until it settles within tolerance.
 
-The settling tolerance is expressed in the target's own units and defaults to a
-normalized `0..1` range; a spring over pixels should coarsen it so the animation
-ends when the remaining travel is sub-pixel rather than running frames that
-change nothing visible.
+Tolerance uses the target's units. The default suits a normalized `0..1`
+range. For pixels, increase the tolerance so the spring stops once less than
+a pixel of travel remains. That avoids extra frames with no visible change.
 
-Deep behavior modules may own configurable motion when it is required to keep
-their internal layout lifecycle coherent. `ToastStack`, for example, combines
-measurement, overlap, expansion, and collapse through `ToastMotion`. This does
-not give base ownership of toast colors, typography, borders, or content.
+Some controls need to run animations themselves because they handle layout
+or painting internally. Callers still choose the motion settings.
 
-`Scrollbar` follows the same rule through `ScrollbarMotion`. A scrollbar is a
-custom element that paints its own track and thumb, so no caller can apply an
-opacity or offset to it from outside. Base therefore plays the transition, as a
-paint effect so that the view around the scrollbar is not rendered again for
-each step, but owns none of its timing: `ScrollbarMotion::default()` has zero
-enter, exit, and expand durations, so an unstyled scrollbar appears and
-disappears without motion. The styled layer projects product timing and the
-entrance choreography through `ScrollbarTheme::motion`. A zero duration always
-means "adopt the target now", which is also how reduced motion and
-always-visible scrollbars reach the same code path.
-
-`TextView` follows it through `TextViewMotion`. Streamed text is painted glyph
-by glyph inside the view, so only the view can fade the words an update
-appended. Base tracks which rendered text is new and samples the fade, but
-`TextViewMotion::default()` has zero `stream_fade` and `stream_fade_stagger`
-durations; the styled `TextView::stream_fade(true)` projects its own timing
-(350 ms per chunk, measured from claude.ai) the way `ScrollbarTheme` carries
-the scrollbar's, because a reveal that must overlap a model's chunk cadence
-is not one of the four UI transition tiers.
+- `ToastStack` uses `ToastMotion` to coordinate measurement, overlap,
+  expansion, and collapse. The caller chooses colors, typography, borders,
+  and content.
+- `Scrollbar` paints its own track and thumb, so callers can't directly set
+  their opacity or offset. Base animates them during paint to avoid rendering
+  the surrounding view again at each step. `ScrollbarMotion::default()` sets
+  the enter, exit, and expand durations to zero, so an unstyled scrollbar
+  appears and disappears without motion. All timing and the entrance effect
+  come from the styled layer through `ScrollbarTheme::motion`. A zero
+  duration applies the target immediately. Reduced motion and always-visible
+  scrollbars use the same path.
+- `TextView` paints streamed text glyph by glyph. Base tracks newly appended
+  words and samples their fade. `TextViewMotion::default()` sets `stream_fade`
+  and `stream_fade_stagger` to zero. The styled `TextView::stream_fade(true)`
+  uses a 280 ms fade per word and starts successive words in a chunk 10 ms
+  apart. These timings come from frame-by-frame measurements of claude.ai.
+  Fades need to overlap as chunks arrive, so the view uses its own timing
+  rather than one of the four UI transition tiers.
 
 ## Transition Identity
 
@@ -320,76 +296,72 @@ State is keyed within the current GPUI element-state scope.
 
 ## Target Changes and Reversal
 
-When a target changes during an active transition, the next transition begins
-from the value sampled at that instant. It does not restart from the previous
-endpoint. This prevents discontinuities during rapid toggles.
+The first render adopts the target immediately. If the target changes during
+a transition, the next transition starts at the current sample rather than the
+previous endpoint. Rapid toggles don't cause jumps. With reduced motion or a
+zero duration, the transition returns the target immediately and updates the
+stored value to match.
 
-On the first render, the target is adopted immediately. When reduced motion is
-enabled or duration is zero, the target is returned immediately and retained
-transition state is synchronized with it.
-
-A spring resolves the same three moments differently. A target change keeps both
-the current position and the current velocity, so the value decelerates through
-the reversal instead of restarting. The first render adopts the target at rest.
-Reduced motion snaps to the target and clears the stored velocity.
+A spring starts at rest at the first target. When the target changes, it
+keeps both position and velocity, so it slows down before reversing. Reduced
+motion moves it straight to the target and clears the stored velocity.
 
 ## Supported Values
 
-`transition` accepts values implementing `Interpolate`, `Clone`, and
-`PartialEq`. Types implementing the legacy `animation::Lerp` trait receive an
-`Interpolate` implementation automatically.
+`transition` accepts values that implement `Interpolate`, `Clone`, and
+`PartialEq` and satisfy `'static`. Types that implement the legacy
+`animation::Lerp` trait get `Interpolate` automatically. You can implement
+`Interpolate` for your own types if interpolation is meaningful and
+deterministic.
 
-Applications may implement `Interpolate` for their own value types when the
-interpolation is meaningful and deterministic.
+Base can interpolate `Size<Pixels>`, `Bounds<Pixels>`, and `MotionTransform`.
+Use `MotionTransform` to coordinate translation, scale, rotation, and opacity.
+The caller decides how to paint the result.
 
-Base also implements composite interpolation for `Size<Pixels>`,
-`Bounds<Pixels>`, and `MotionTransform`. The transform bundle coordinates
-translation, scale, rotation, and opacity while leaving the actual paint
-strategy to its caller.
-
-`spring` accepts values implementing GPUI's `SpringTarget`, which projects a
-value onto the single scalar coordinate the spring integrates and back again.
-GPUI implements it for `f32`, `Pixels`, `Rems`, and `bool`, the last resolving
-to an `AnimationPhase` that interpolates between two endpoint values. A value
-that needs more than one coordinate — a position, a pair of bounds — uses one
-spring per channel rather than one spring over the composite.
+`spring` accepts GPUI `SpringTarget` values. The trait maps a value to the
+single scalar coordinate the spring integrates and converts the result back
+to the output type. GPUI implements it for `f32`, `Pixels`, `Rems`, and `bool`.
+A boolean target produces an `AnimationPhase` for interpolation between two
+endpoints. For positions, bounds, and other values with multiple coordinates,
+use one spring per coordinate.
 
 ## CSS-Aligned Timing and Keyframes
 
-`Easing` provides the CSS keyword curves, typed cubic Bézier curves, all CSS
-step positions, and piecewise-linear stops. `Timing` adds signed delay,
-finite/infinite iteration counts, and normal, reverse, alternate, and
-alternate-reverse playback directions. Both are pure samplers.
+`Easing` supports CSS keyword curves, typed cubic Bézier curves, all CSS step
+positions, and piecewise-linear stops. `Timing` adds a signed delay and a
+finite or infinite iteration count. Playback can run in the normal, reverse,
+alternate, or alternate-reverse direction. Both samplers are pure functions
+of their inputs.
 
-`Keyframes<T>` validates endpoint and ordering invariants once, stores its
-track behind shared ownership, and binary-searches the active segment when
-sampled. Each segment may carry its own easing. `animate_keyframes` combines a
-track with `Timing` and keyed GPUI lifecycle state. `Discrete<T>` explicitly
-models values that switch rather than interpolate, and `Stagger` calculates
-per-item delay without allocating a schedule.
+`Keyframes<T>` checks the endpoints and ordering once and stores the track in
+shared storage. Sampling uses binary search to find the active segment. Each
+segment can have its own easing.
+
+`animate_keyframes` combines a track with `Timing` and keyed GPUI state. Use
+`Discrete<T>` for values that switch rather than interpolate. `Stagger`
+computes a delay per item without allocating a schedule.
 
 All timing is derived from absolute elapsed time. Frame rate affects how many
 samples are painted, not the value reached at a particular time.
 
 ## Presence and Measured Reveal
 
-`Presence` retains the enter/present/exit/absent lifecycle independently from
-the caller's logical boolean. Its sample reports progress and whether content
-must remain mounted. Reentry during exit reverses from the current sample.
+`Presence` tracks the enter, present, exit, and absent phases separately from
+the caller's boolean. Each sample reports progress and whether to keep the
+content mounted. Reentry during exit reverses from the current sample.
 
-`MotionReveal` is a lower-level custom element for vertical measured reveals.
-It lays its child out at natural height, reports the progress-scaled height to
-its parent, and clips paint and hit testing to the visible region. The styled
-`Collapsible::motion_id` facade combines it with the theme's control spring.
-The opt-in ID preserves the legacy immediate mount/unmount contract for callers
-that do not request motion.
+`MotionReveal` is a low-level custom element for vertical reveals. It lays
+out the child at its natural height and reports that height multiplied by
+the reveal progress to the parent. It clips painting and hit testing to the
+visible region. Use `Collapsible::motion_id` in the styled layer to combine
+`MotionReveal` with the theme's control spring. Without an ID, the content
+still mounts and unmounts immediately.
 
 ## Sequencing
 
-`Sequence` chains value transitions so that each step starts when the previous
-one ends. It is the mechanism for "run B when A completes" — a toast that fades
-in, holds, then fades out; a control that overshoots and settles — without a
-timer or a second keyed state per step:
+`Sequence` starts each transition when the previous one ends. A control can
+overshoot and settle without a timer or separate keyed state for each step.
+This toast fades in, holds for three seconds, and then fades out:
 
 ```rust,ignore
 let opacity = gpui_base::Sequence::new(("toast", "opacity"), 0.0)
@@ -398,37 +370,34 @@ let opacity = gpui_base::Sequence::new(("toast", "opacity"), 0.0)
     .sample(window, cx);
 
 if opacity.is_finished() {
-    // dismiss
+    // Dismiss the toast.
 }
 ```
 
-A sequence carries the lifecycle the single transition has and nothing a
-transition does not decide:
+A sequence starts at `from` on the first frame you sample it and plays once
+per key. To replay it, include a generation counter in the ID and increment
+it in the application.
 
-- it begins at `from` on the frame it is first sampled and plays once per key;
-  to replay it, put an application-owned generation in the ID;
-- a step ends at an absolute instant, its start plus its delay and duration, and
-  the next step starts at that instant rather than on the frame that noticed
-  it, so frame rate changes how many samples are painted, not where a step is
-  at a given time. Zero-duration steps complete within the frame that reaches
-  them;
-- the sample reports the value, the index of the step being played, and a
-  `MotionStatus`. `Finished` is reported only once the last step completes; a
-  frame that crosses a boundary reports the next step's `Delayed` or `Running`;
-- frames are requested only while a step is delayed or running;
-- under reduced motion the last target is adopted at once, retained state is
-  synchronized with it, and no frame is requested.
+Each step ends at its start time plus its delay and duration. The next step
+starts at that instant, even if the next frame arrives later. Frame rate
+changes how many samples get painted, not the value at any given time. Steps
+with zero duration finish in the frame that reaches them.
 
-A step's target and transition are captured when the step starts. Handing the
-step being played a different target — or fewer steps than the one it is on —
-restarts the sequence from its first step, from the value sampled at that
-instant, which is how a retargeted transition continues from its current value.
-Steps the sequence has not reached are read when it reaches them; a change to
-an earlier step alone has no effect. A sequence does not reverse: play a
-second sequence back to the start under its own key when that is wanted.
+Each sample reports the value, current step index, and `MotionStatus`. A frame
+that crosses a step boundary reports the next step's `Delayed` or `Running`
+status. Only the last step can report `Finished`. The sequence requests frames
+only while delayed or running. With reduced motion it adopts and stores the
+last target immediately without requesting a frame.
 
-`Stagger` composes with it as a delay on the first step, because a stagger is
-nothing more than a per-index delay:
+The sequence captures each step's target and transition when that step begins.
+Changing the current target or shortening the sequence past the current step
+restarts playback at the first step from the value sampled at that instant.
+You can change future steps before the sequence reaches them. Changing an
+earlier step alone has no effect. To return to the starting value, play a
+second sequence under a different key. A sequence can't reverse itself.
+
+To stagger several sequences, use `Stagger` to set the first step's delay by
+item index:
 
 ```rust,ignore
 let stagger = Stagger::new(Duration::from_millis(40), StaggerOrigin::First);
@@ -440,37 +409,33 @@ let offset = Sequence::new(("row", index), px(12.))
 
 ## Product Motion Tokens
 
-`gpui-component::MotionTokens` centralizes styled policy. It contains four
-semantic duration tiers, enter/exit/move easing, control/movement springs, and
-short/medium travel distances. Styled controls read these tokens instead of
-defining local constants. Base remains presentation-neutral and can be used by
-another design system with different policy.
+`gpui_component::MotionTokens` defines four duration tiers, easing for entry,
+exit, and movement, springs for controls and movement, and short and medium
+travel distances. Styled controls use these tokens instead of local constants.
+Applications that use base directly can choose a different motion policy.
 
 ## Sampling Budget
 
-The steady timing/easing/keyframe sampling paths allocate nothing. The release
-benchmark samples batches of 1,000 values and enforces a `0.10 ms` median
-ceiling for scalar timing/easing on the reference machine. It is run with:
+Sampling timing, easing, and keyframes in steady state requires no allocations.
+The release benchmark samples batches of 1,000 values. It enforces a median
+limit of 0.10 ms per batch for scalar timing and easing on the reference
+machine. Run it with:
 
 ```bash
 cargo bench -p mhr-gpui-kit-base --bench motion
 ```
 
-At 120 Hz the full application has about 8.33 ms per frame. Motion sampling is
-kept well below one tenth of a millisecond so layout, paint, text, and
-application work retain nearly the whole budget. This does not make arbitrary
-layout animation free: prefer opacity and paint transforms when they express
-the same relationship.
+At 120 Hz the application has about 8.33 ms per frame. Keeping sampling well
+below 0.10 ms leaves nearly all that time for layout, paint, text, and
+application work. Animating layout can still be expensive. Prefer opacity and
+paint transforms when they give the same result.
 
 ## Legacy Element Animation
 
-`motion::Transition` is the preferred API for application-owned target values.
-It is distinct from `animation::Transition`, the legacy element-animation API
-that applies concrete fade, slide, or size effects.
-
-New component code should prefer value transitions because the presentation
-owner explicitly selects the animated property. Existing legacy animation code
-may continue to use its module-qualified API.
+Use `motion::Transition` for application-owned target values in new
+components. The presentation layer can choose the property to animate.
+Existing code can still use `animation::Transition` for fade, slide, and size
+effects. Qualify the type with its module to distinguish the two APIs.
 
 ## Design Invariants
 
@@ -481,9 +446,9 @@ may continue to use its module-qualified API.
    mechanism.
 5. Semantic state precedence is fixed by the component, not builder call order.
 6. Disabled is the last semantic layer.
-7. Part styling is explicit and typed; base does not traverse arbitrary child
-   trees to apply styles.
-8. Reduced-motion preferences are honored by generic transitions and springs,
-   and the operating system's preference is read into GPUI's flag at `init`;
-   an application that sets the flag itself is never overridden.
-9. Corner radius is derived from the theme, never written as a literal.
+7. Style typed parts explicitly. Base doesn't search arbitrary child trees to
+   apply styles.
+8. Generic transitions and springs honor reduced motion. At `init`, base
+   applies the operating system's preference to GPUI's flag unless the
+   application has changed it.
+9. Derive corner radii from the theme rather than hard-coding them.

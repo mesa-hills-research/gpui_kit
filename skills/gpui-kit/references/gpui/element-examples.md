@@ -1,16 +1,10 @@
 # Element Implementation Examples
 
-Complete examples of implementing custom elements for various scenarios.
-
-## Table of Contents
-
-1. [Simple Text Element](#simple-text-element)
-2. [Interactive Element with Selection](#interactive-element-with-selection)
-3. [Complex Element with Child Management](#complex-element-with-child-management)
+[Simple Text Element](#simple-text-element) · [Interactive Element with Selection](#interactive-element-with-selection) · [Complex Element with Child Management](#complex-element-with-child-management) · [Usage Examples](#usage-examples)
 
 ## Simple Text Element
 
-A basic text element with syntax highlighting support.
+`SimpleText` splits the text into runs and applies syntax highlighting to the specified ranges.
 
 ```rust
 pub struct SimpleText {
@@ -46,7 +40,6 @@ impl Element for SimpleText {
         window: &mut Window,
         cx: &mut App
     ) -> (LayoutId, Self::RequestLayoutState) {
-        // Create styled text with highlights
         let mut runs = Vec::new();
         let mut ix = 0;
 
@@ -56,7 +49,6 @@ impl Element for SimpleText {
                 runs.push(window.text_style().to_run(range.start - ix));
             }
 
-            // Add highlighted text
             runs.push(
                 window.text_style()
                     .highlight(*highlight)
@@ -70,7 +62,7 @@ impl Element for SimpleText {
             runs.push(window.text_style().to_run(self.text.len() - ix));
         }
 
-        let styled_text = StyledText::new(self.text.clone()).with_runs(runs);
+        let mut styled_text = StyledText::new(self.text.clone()).with_runs(runs);
         let (layout_id, _) = styled_text.request_layout(
             global_id,
             inspector_id,
@@ -90,7 +82,6 @@ impl Element for SimpleText {
         window: &mut Window,
         cx: &mut App
     ) -> Self::PrepaintState {
-        // Prepaint the styled text
         styled_text.prepaint(
             global_id,
             inspector_id,
@@ -100,7 +91,6 @@ impl Element for SimpleText {
             cx
         );
 
-        // Create hitbox for interaction
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         hitbox
     }
@@ -115,7 +105,6 @@ impl Element for SimpleText {
         window: &mut Window,
         cx: &mut App
     ) {
-        // Paint the styled text
         styled_text.paint(
             global_id,
             inspector_id,
@@ -126,7 +115,6 @@ impl Element for SimpleText {
             cx
         );
 
-        // Set cursor style for text
         window.set_cursor_style(CursorStyle::IBeam, hitbox);
     }
 }
@@ -134,7 +122,7 @@ impl Element for SimpleText {
 
 ## Interactive Element with Selection
 
-A text element that supports text selection via mouse interaction.
+`SelectableText` lets the user drag to select text. The owning view keeps the selection in an entity so the mouse handlers can update it between frames. `TextLayout` maps mouse positions to byte offsets.
 
 ```rust
 #[derive(Clone)]
@@ -147,7 +135,7 @@ pub struct SelectableText {
     id: ElementId,
     text: SharedString,
     selectable: bool,
-    selection: Option<Selection>,
+    selection: Entity<Option<Selection>>,
 }
 
 impl IntoElement for SelectableText {
@@ -159,7 +147,7 @@ impl IntoElement for SelectableText {
 }
 
 impl Element for SelectableText {
-    type RequestLayoutState = TextLayout;
+    type RequestLayoutState = StyledText;
     type PrepaintState = Option<Hitbox>;
 
     fn id(&self) -> Option<ElementId> {
@@ -177,30 +165,32 @@ impl Element for SelectableText {
         window: &mut Window,
         cx: &mut App
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let styled_text = StyledText::new(self.text.clone());
-        let (layout_id, _) = styled_text.request_layout(
-            global_id,
-            inspector_id,
-            window,
-            cx
-        );
-
-        // Extract text layout for selection painting
-        let text_layout = styled_text.layout().clone();
-
-        (layout_id, text_layout)
+        let mut styled_text = StyledText::new(self.text.clone());
+        if let Some(selection) = self.selection.read(cx) {
+            let start = selection.start.min(selection.end);
+            let end = selection.start.max(selection.end);
+            if start < end && self.text.is_char_boundary(start) && self.text.is_char_boundary(end) {
+                let highlight = HighlightStyle {
+                    background_color: Some(cx.theme().selection),
+                    ..HighlightStyle::default()
+                };
+                styled_text = styled_text.with_highlights([(start..end, highlight)]);
+            }
+        }
+        let (layout_id, _) = styled_text.request_layout(global_id, inspector_id, window, cx);
+        (layout_id, styled_text)
     }
 
     fn prepaint(
         &mut self,
-        _global_id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
+        global_id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _text_layout: &mut Self::RequestLayoutState,
+        styled_text: &mut Self::RequestLayoutState,
         window: &mut Window,
-        _cx: &mut App
+        cx: &mut App
     ) -> Self::PrepaintState {
-        // Only create hitbox if selectable
+        styled_text.prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
         if self.selectable {
             Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
         } else {
@@ -213,48 +203,28 @@ impl Element for SelectableText {
         global_id: Option<&GlobalElementId>,
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        text_layout: &mut Self::RequestLayoutState,
+        styled_text: &mut Self::RequestLayoutState,
         hitbox: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App
     ) {
-        // Paint text
-        let styled_text = StyledText::new(self.text.clone());
-        styled_text.paint(
-            global_id,
-            inspector_id,
-            bounds,
-            &mut (),
-            &mut (),
-            window,
-            cx
-        );
+        styled_text.paint(global_id, inspector_id, bounds, &mut (), &mut (), window, cx);
 
-        // Paint selection if any
-        if let Some(selection) = &self.selection {
-            Self::paint_selection(selection, text_layout, &bounds, window, cx);
-        }
-
-        // Handle mouse events for selection
         if let Some(hitbox) = hitbox {
             window.set_cursor_style(CursorStyle::IBeam, hitbox);
 
             // Mouse down to start selection
             window.on_mouse_event({
-                let bounds = bounds.clone();
+                let hitbox = hitbox.clone();
+                let selection = self.selection.downgrade();
+                let layout = styled_text.layout().clone();
                 move |event: &MouseDownEvent, phase, window, cx| {
-                    if bounds.contains(&event.position) && phase.bubble() {
-                        // Start selection at mouse position
-                        let char_index = Self::position_to_index(
-                            event.position,
-                            &bounds,
-                            text_layout
-                        );
-                        self.selection = Some(Selection {
-                            start: char_index,
-                            end: char_index,
+                    if hitbox.is_hovered(window) && phase.bubble() {
+                        let index = layout.index_for_position(event.position).unwrap_or_else(|i| i);
+                        let _ = selection.update(cx, |selection, cx| {
+                            *selection = Some(Selection { start: index, end: index });
+                            cx.notify();
                         });
-                        cx.notify();
                         cx.stop_propagation();
                     }
                 }
@@ -262,84 +232,43 @@ impl Element for SelectableText {
 
             // Mouse drag to extend selection
             window.on_mouse_event({
-                let bounds = bounds.clone();
-                move |event: &MouseMoveEvent, phase, window, cx| {
-                    if let Some(selection) = &mut self.selection {
-                        if phase.bubble() {
-                            let char_index = Self::position_to_index(
-                                event.position,
-                                &bounds,
-                                text_layout
-                            );
-                            selection.end = char_index;
-                            cx.notify();
-                        }
+                let selection = self.selection.downgrade();
+                let layout = styled_text.layout().clone();
+                move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase.bubble() && event.dragging() {
+                        let _ = selection.update(cx, |selection, cx| {
+                            if let Some(selection) = selection {
+                                selection.end = layout.index_for_position(event.position)
+                                    .unwrap_or_else(|i| i);
+                                cx.notify();
+                            }
+                        });
                     }
                 }
             });
         }
     }
 }
-
-impl SelectableText {
-    fn paint_selection(
-        selection: &Selection,
-        text_layout: &TextLayout,
-        bounds: &Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut App
-    ) {
-        // Calculate selection bounds from text layout
-        let selection_rects = text_layout.rects_for_range(
-            selection.start..selection.end
-        );
-
-        // Paint selection background
-        for rect in selection_rects {
-            window.paint_quad(paint_quad(
-                Bounds::new(
-                    point(bounds.left() + rect.origin.x, bounds.top() + rect.origin.y),
-                    rect.size
-                ),
-                Anchor::default(),
-                cx.theme().selection_background,
-            ));
-        }
-    }
-
-    fn position_to_index(
-        position: Point<Pixels>,
-        bounds: &Bounds<Pixels>,
-        text_layout: &TextLayout
-    ) -> usize {
-        // Convert screen position to character index
-        let relative_pos = point(
-            position.x - bounds.left(),
-            position.y - bounds.top()
-        );
-        text_layout.index_for_position(relative_pos)
-    }
-}
 ```
 
 ## Complex Element with Child Management
 
-A container element that manages multiple children with scrolling support.
+`ComplexElement` lays out its children in a column and paints only the visible ones. The owning view keeps the scroll offset in an entity.
 
 ```rust
 pub struct ComplexElement {
     id: ElementId,
-    children: Vec<Box<dyn Element<RequestLayoutState = (), PrepaintState = ()>>>,
+    children: Vec<AnyElement>,
     scrollable: bool,
-    scroll_offset: Point<Pixels>,
+    scroll_offset: Entity<Point<Pixels>>,
 }
 
-struct ComplexLayoutState {
+pub struct ComplexLayoutState {
     child_layouts: Vec<LayoutId>,
     total_height: Pixels,
 }
 
-struct ComplexPaintState {
+pub struct ComplexPaintState {
     child_bounds: Vec<Bounds<Pixels>>,
     hitbox: Hitbox,
 }
@@ -372,39 +301,20 @@ impl Element for ComplexElement {
         cx: &mut App
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut child_layouts = Vec::new();
-        let mut total_height = px(0.);
-
-        // Request layout for all children
         for child in &mut self.children {
-            let (child_layout_id, _) = child.request_layout(
-                global_id,
-                inspector_id,
-                window,
-                cx
-            );
-            child_layouts.push(child_layout_id);
-
-            // Get child size from layout
-            let child_size = window.layout_bounds(child_layout_id).size();
-            total_height += child_size.height;
+            child_layouts.push(child.request_layout(window, cx));
         }
 
-        // Create container layout
         let layout_id = window.request_layout(
             Style {
+                display: Display::Flex,
                 flex_direction: FlexDirection::Column,
-                gap: px(8.),
+                gap: size(px(8.).into(), px(8.).into()),
                 size: Size {
-                    width: relative(1.0),
-                    height: if self.scrollable {
-                        // Fixed height for scrollable
-                        px(400.)
-                    } else {
-                        // Auto height for non-scrollable
-                        total_height
-                    },
+                    width: relative(1.0).into(),
+                    height: if self.scrollable { px(400.).into() } else { auto() },
                 },
-                ..default()
+                ..Style::default()
             },
             child_layouts.clone(),
             cx
@@ -412,7 +322,7 @@ impl Element for ComplexElement {
 
         (layout_id, ComplexLayoutState {
             child_layouts,
-            total_height,
+            total_height: px(0.),
         })
     }
 
@@ -426,33 +336,25 @@ impl Element for ComplexElement {
         cx: &mut App
     ) -> Self::PrepaintState {
         let mut child_bounds = Vec::new();
-        let mut y_offset = self.scroll_offset.y;
-
-        // Calculate child bounds and prepaint children
-        for (child, layout_id) in self.children.iter_mut()
-            .zip(&layout_state.child_layouts)
-        {
-            let child_size = window.layout_bounds(*layout_id).size();
-            let child_bound = Bounds::new(
-                point(bounds.left(), bounds.top() + y_offset),
-                child_size
-            );
-
-            // Only prepaint visible children
-            if self.is_visible(&child_bound, &bounds) {
-                child.prepaint(
-                    global_id,
-                    inspector_id,
-                    child_bound,
-                    &mut (),
-                    window,
-                    cx
-                );
-            }
-
-            child_bounds.push(child_bound);
-            y_offset += child_size.height + px(8.); // gap
+        let offset = point(px(0.), -self.scroll_offset.read(cx).y);
+        let mut bottom = bounds.top();
+        for id in &layout_state.child_layouts {
+            let mut child = window.layout_bounds(*id);
+            bottom = bottom.max(child.bottom());
+            child.origin += offset;
+            child_bounds.push(child);
         }
+        layout_state.total_height = bottom - bounds.top();
+
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            window.with_element_offset(offset, |window| {
+                for (child, child_bounds) in self.children.iter_mut().zip(&child_bounds) {
+                    if Self::is_visible(child_bounds, &bounds) {
+                        child.prepaint(window, cx);
+                    }
+                }
+            });
+        });
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
@@ -472,54 +374,35 @@ impl Element for ComplexElement {
         window: &mut Window,
         cx: &mut App
     ) {
-        // Paint background
-        window.paint_quad(paint_quad(
-            bounds,
-            Anchor::all(px(4.)),
-            cx.theme().background,
-        ));
+        window.paint_quad(fill(bounds, cx.theme().background).corner_radii(px(4.)));
 
-        // Paint visible children only
-        for (i, child) in self.children.iter_mut().enumerate() {
-            let child_bounds = paint_state.child_bounds[i];
-
-            if self.is_visible(&child_bounds, &bounds) {
-                child.paint(
-                    global_id,
-                    inspector_id,
-                    child_bounds,
-                    &mut (),
-                    &mut (),
-                    window,
-                    cx
-                );
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for (child, child_bounds) in self.children.iter_mut().zip(&paint_state.child_bounds) {
+                if Self::is_visible(child_bounds, &bounds) {
+                    child.paint(window, cx);
+                }
             }
-        }
+        });
 
-        // Paint scrollbar if scrollable
         if self.scrollable {
             self.paint_scrollbar(bounds, layout_state, window, cx);
         }
 
-        // Handle scroll events
         if self.scrollable {
             window.on_mouse_event({
                 let hitbox = paint_state.hitbox.clone();
                 let total_height = layout_state.total_height;
                 let visible_height = bounds.size.height;
 
+                let offset = self.scroll_offset.downgrade();
                 move |event: &ScrollWheelEvent, phase, window, cx| {
-                    if hitbox.is_hovered(window) && phase.bubble() {
-                        // Update scroll offset
-                        self.scroll_offset.y -= event.delta.y;
-
-                        // Clamp scroll offset
+                    if hitbox.should_handle_scroll(window) && phase.bubble() {
+                        let delta = event.delta.pixel_delta(window.line_height());
                         let max_scroll = (total_height - visible_height).max(px(0.));
-                        self.scroll_offset.y = self.scroll_offset.y
-                            .max(px(0.))
-                            .min(max_scroll);
-
-                        cx.notify();
+                        let _ = offset.update(cx, |offset, cx| {
+                            offset.y = (offset.y - delta.y).max(px(0.)).min(max_scroll);
+                            cx.notify();
+                        });
                         cx.stop_propagation();
                     }
                 }
@@ -529,8 +412,7 @@ impl Element for ComplexElement {
 }
 
 impl ComplexElement {
-    fn is_visible(&self, child_bounds: &Bounds<Pixels>, container_bounds: &Bounds<Pixels>) -> bool {
-        // Check if child is within visible area
+    fn is_visible(child_bounds: &Bounds<Pixels>, container_bounds: &Bounds<Pixels>) -> bool {
         child_bounds.bottom() >= container_bounds.top() &&
         child_bounds.top() <= container_bounds.bottom()
     }
@@ -547,11 +429,10 @@ impl ComplexElement {
         let total_height = layout_state.total_height;
 
         if total_height <= visible_height {
-            return; // No need for scrollbar
+            return;
         }
 
-        // Calculate scrollbar position and size
-        let scroll_ratio = self.scroll_offset.y / (total_height - visible_height);
+        let scroll_ratio = self.scroll_offset.read(cx).y / (total_height - visible_height);
         let thumb_height = (visible_height / total_height) * visible_height;
         let thumb_y = scroll_ratio * (visible_height - thumb_height);
 
@@ -560,22 +441,14 @@ impl ComplexElement {
             point(bounds.right() - scrollbar_width, bounds.top()),
             size(scrollbar_width, visible_height)
         );
-        window.paint_quad(paint_quad(
-            track_bounds,
-            Anchor::default(),
-            cx.theme().scrollbar_track,
-        ));
+        window.paint_quad(fill(track_bounds, cx.theme().scrollbar));
 
         // Paint scrollbar thumb
         let thumb_bounds = Bounds::new(
             point(bounds.right() - scrollbar_width, bounds.top() + thumb_y),
             size(scrollbar_width, thumb_height)
         );
-        window.paint_quad(paint_quad(
-            thumb_bounds,
-            Anchor::all(px(4.)),
-            cx.theme().scrollbar_thumb,
-        ));
+        window.paint_quad(fill(thumb_bounds, cx.theme().scrollbar_thumb).corner_radii(px(4.)));
     }
 }
 ```
@@ -591,8 +464,8 @@ fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoE
             id: ElementId::Name("code-text".into()),
             text: "fn main() { println!(\"Hello\"); }".into(),
             highlights: vec![
-                (0..2, HighlightStyle::keyword()),
-                (3..7, HighlightStyle::function()),
+                (0..2, HighlightStyle::from(FontWeight::BOLD)),
+                (3..7, HighlightStyle::from(cx.theme().primary)),
             ],
         })
 }
@@ -616,9 +489,9 @@ fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoE
 
 ```rust
 fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let children: Vec<Box<dyn Element<_, _>>> = self.items
+    let children: Vec<AnyElement> = self.items
         .iter()
-        .map(|item| Box::new(div().child(item.name.clone())) as Box<_>)
+        .map(|item| div().child(item.name.clone()).into_any_element())
         .collect();
 
     div()
@@ -626,7 +499,7 @@ fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoE
             id: ElementId::Name("scrollable-list".into()),
             children,
             scrollable: true,
-            scroll_offset: self.scroll_offset,
+            scroll_offset: self.scroll_offset.clone(),
         })
 }
 ```

@@ -1,28 +1,21 @@
 # Async & Background Tasks
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Core Patterns](#core-patterns) · [Common Pitfalls](#common-pitfalls)
+[Overview](#overview) · [Quick Start](#quick-start) · [Core Patterns](#core-patterns) · [Common Pitfalls](#common-pitfalls)
 
 ## Overview
 
-GPUI provides integrated async runtime for foreground UI updates and background computation.
-
-**Key Concepts:**
-
-- **Foreground tasks**: UI thread, can update entities (`cx.spawn`)
-- **Background tasks**: Worker threads, CPU-intensive work (`cx.background_spawn`)
-- All entity updates happen on foreground thread
+GPUI's async runtime runs foreground tasks on the UI thread and background tasks on worker threads. Always update entities on the UI thread. Use `cx.spawn` for foreground tasks and `cx.background_spawn` for CPU-intensive work.
 
 ## Quick Start
 
 ### Foreground Tasks (UI Updates)
 
-When spawned from `Context<Self>`, the closure receives `(WeakEntity<Self>, &mut AsyncApp)`:
+On a `Context<Self>`, `cx.spawn` passes a `WeakEntity<Self>` and `&mut AsyncApp` to the closure:
 
 ```rust
 impl MyComponent {
     fn fetch_data(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx: &mut AsyncApp| {
-            // Runs on UI thread, can await and update entities
             let data = fetch_from_api().await;
 
             this.update(cx, |state, cx| {
@@ -34,7 +27,7 @@ impl MyComponent {
 }
 ```
 
-When spawned from `&mut App` (not inside an entity), the closure receives only `(cx: &mut AsyncApp)`:
+Outside an entity, call `cx.spawn` on `&mut App`. The closure receives only `&mut AsyncApp`:
 
 ```rust
 cx.spawn(async move |cx: &mut AsyncApp| {
@@ -42,17 +35,15 @@ cx.spawn(async move |cx: &mut AsyncApp| {
 }).detach();
 ```
 
-### Spawn with Window Context (spawn_in)
+### Window Access with `spawn_in`
 
-Use `spawn_in` when the task also needs window access (`update_in`):
+Use `spawn_in` when a task needs the window. It passes an `AsyncWindowContext` to the closure so you can call `update_in`:
 
 ```rust
 impl MyComponent {
     fn animate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
-            // cx here is AsyncWindowContext
             this.update_in(cx, |state, window, cx| {
-                // Can access window here
                 state.frame += 1;
                 cx.notify();
             }).ok();
@@ -61,18 +52,18 @@ impl MyComponent {
 }
 ```
 
-### Background Tasks (Heavy Work)
+### Background Tasks
 
 ```rust
 impl MyComponent {
     fn process_file(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            // Runs on background thread, CPU-intensive
+            // Run the computation on a worker thread.
             let result = cx
                 .background_spawn(async move { heavy_computation() })
                 .await;
 
-            // Back on the foreground to update UI
+            // Update the UI on the foreground thread.
             this.update(cx, |state, cx| {
                 state.result = result;
                 cx.notify();
@@ -93,7 +84,6 @@ struct MyView {
 impl MyView {
     fn new(cx: &mut Context<Self>) -> Self {
         let _task = cx.spawn(async move |this, cx: &mut AsyncApp| {
-            // Task automatically cancelled when dropped
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
 
@@ -111,7 +101,7 @@ impl MyView {
 
 ## Core Patterns
 
-### 1. Async Data Fetching (from Context<Self>)
+### Fetch Data from `Context<Self>`
 
 ```rust
 cx.spawn(async move |this, cx: &mut AsyncApp| {
@@ -124,7 +114,7 @@ cx.spawn(async move |this, cx: &mut AsyncApp| {
 }).detach();
 ```
 
-### 2. Background Computation + UI Update
+### Update the UI After a Background Task
 
 ```rust
 cx.spawn(async move |this, cx: &mut AsyncApp| {
@@ -137,7 +127,7 @@ cx.spawn(async move |this, cx: &mut AsyncApp| {
 .detach();
 ```
 
-### 3. Periodic Tasks
+### Periodic Tasks
 
 ```rust
 cx.spawn(async move |this, cx: &mut AsyncApp| {
@@ -152,64 +142,58 @@ cx.spawn(async move |this, cx: &mut AsyncApp| {
 }).detach();
 ```
 
-### 4. Task Cancellation
+### Task Cancellation
 
-Tasks are automatically cancelled when dropped. Store in struct to keep alive.
+Dropping a `Task` cancels it. Store the task in a struct to keep it running for the lifetime of the struct.
 
 ## Common Pitfalls
 
-### ❌ Don't: Use `defer_in` and then update the same entity through its handle
+### Don't Re-enter the Same Entity in `defer_in`
 
-`cx.defer_in(window, callback)` schedules `callback` to run **on the current entity** — GPUI re-acquires that entity's lock to execute it. Calling `entity.update(cx, …)` on the *same* entity from within the deferred callback re-enters the lock and panics:
+`cx.defer_in(window, callback)` defers work on the current entity. GPUI locks that entity again to run the callback. Calling `entity.update(cx, …)` on the same entity inside the callback causes a re-entrancy panic:
 
 ```
 cannot update … while it is already being updated
 ```
 
 ```rust
-// ❌ Panic: list entity is locked for the defer_in; calling list.update re-enters
 fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
     cx.defer_in(window, |list_state, window, cx| {
         parent.update(cx, |this, cx| {
-            this.inner_list.update(cx, |_, _| {}); // PANIC if inner_list == the deferred entity
+            this.inner_list.update(cx, |_, _| {}); // Panics if inner_list is the deferred entity.
         });
     });
 }
 ```
 
 ```rust
-// ✅ Correct: use the direct &mut reference — no lock needed
 fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
     cx.defer_in(window, |list_state, window, cx| {
-        // Access list data directly through the &mut reference
         list_state.delegate_mut().some_method();
 
-        // Update a *different* entity — fine, different lock
+        // The parent is a different entity.
         parent.update(cx, |this, cx| { /* … */ });
 
-        // Sync list state directly after parent update — no lock needed
         list_state.delegate_mut().update_snapshot(new_val);
     });
 }
 ```
 
-The rule: inside a `defer_in` callback, **never call `entity.update(cx, …)` or `entity.read(cx)` on the entity the `defer_in` was scheduled on**. Use the `&mut Entity` direct reference the callback provides instead.
+Inside `defer_in`, use the `&mut T` passed to the callback. Never call `entity.read(cx)` or `entity.update(cx, …)` on that same entity. You can still update a different entity.
 
-### ❌ Don't: Update entities from background tasks
+### Don't Update Entities from a Background Task
 
 ```rust
-// ❌ Wrong: Can't update entities from background thread
 cx.background_spawn(async move {
-    entity.update(cx, |state, cx| { // Compile error!
+    entity.update(cx, |state, cx| { // Compile error
         state.data = data;
     });
 });
 ```
 
-### ✅ Do: Await the background task inside a foreground task
+### Await Background Work on the UI Thread
 
 ```rust
-// ✅ Correct: the foreground task awaits the background result
 cx.spawn(async move |this, cx| {
     let data = cx.background_spawn(async move { load_data() }).await;
     this.update(cx, |state, cx| {
@@ -220,6 +204,7 @@ cx.spawn(async move |this, cx| {
 .detach();
 ```
 
-GPUI has no `Task::then`. Await the background task inside `cx.spawn`. The
-closure receives `(WeakEntity<Self>, &mut AsyncApp)`, not the background result.
+GPUI has no `Task::then`. Await the background task inside `cx.spawn`. On a
+`Context<Self>`, the closure receives `(WeakEntity<Self>, &mut AsyncApp)`,
+not the result of the background task.
 

@@ -1,40 +1,34 @@
 # Entity State Management
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Core Principles](#core-principles) · [Common Use Cases](#common-use-cases) · [Extended References](#reference-documentation)
+[Overview](#overview) · [Quick Start](#quick-start) · [Core Principles](#core-principles) · [Common Use Cases](#common-use-cases) · [Extended References](#reference-documentation)
 
 ## Overview
 
-An `Entity<T>` is a handle to state of type `T`, providing safe access and updates.
+An `Entity<T>` is a handle for safely reading and updating state of type `T`. Each handle counts as a strong reference. A `WeakEntity<T>` doesn't keep the entity alive, so reads and updates through a weak handle return `Result`.
 
-**Key Methods:**
-- `entity.read(cx)` → `&T` - Read-only access
-- `entity.read_with(cx, |state, cx| ...)` → `R` - Read with closure
-- `entity.update(cx, |state, cx| ...)` → `R` - Mutable update
-- `entity.downgrade()` → `WeakEntity<T>` - Create weak reference
-- `entity.entity_id()` → `EntityId` - Unique identifier
-
-**Entity Types:**
-- **`Entity<T>`**: Strong reference (increases ref count)
-- **`WeakEntity<T>`**: Weak reference (doesn't prevent cleanup, returns `Result`)
+| Method | Returns |
+| --- | --- |
+| `entity.read(cx)` | A shared reference `&T` |
+| `entity.read_with(cx, f)` | The result `R` of calling `f` with read-only access to the state |
+| `entity.update(cx, f)` | The result `R` of calling `f` with mutable access to the state |
+| `entity.downgrade()` | A weak reference `WeakEntity<T>` |
+| `entity.entity_id()` | The unique `EntityId` |
 
 ## Quick Start
 
 ### Creating and Using Entities
 
 ```rust
-// Create entity
 let counter = cx.new(|cx| Counter { count: 0 });
 
-// Read state
 let count = counter.read(cx).count;
 
-// Update state
 counter.update(cx, |state, cx| {
     state.count += 1;
     cx.notify(); // Trigger re-render
 });
 
-// Weak reference (for closures/callbacks)
+// Capture a weak reference in callbacks.
 let weak = counter.downgrade();
 let _ = weak.update(cx, |state, cx| {
     state.count += 1;
@@ -69,7 +63,7 @@ impl MyComponent {
 
 ### Async Operations
 
-When calling `cx.spawn` from `Context<Self>`, the closure receives `(WeakEntity<Self>, &mut AsyncApp)`:
+On a `Context<Self>`, `cx.spawn` passes a `WeakEntity<Self>` and `&mut AsyncApp` to the closure:
 
 ```rust
 impl MyComponent {
@@ -77,7 +71,6 @@ impl MyComponent {
         cx.spawn(async move |this, cx: &mut AsyncApp| {
             let data = fetch_from_api().await;
 
-            // Update entity safely via the weak reference
             let _ = this.update(cx, |state, cx| {
                 state.data = Some(data);
                 cx.notify();
@@ -92,111 +85,99 @@ impl MyComponent {
 ### Always Use Weak References in Closures
 
 ```rust
-// ✅ Good: Weak reference prevents retain cycles
+// A weak reference prevents a reference cycle.
 let weak = cx.entity().downgrade();
 callback(move || {
     let _ = weak.update(cx, |state, cx| cx.notify());
 });
 
-// ❌ Bad: Strong reference may cause memory leak
+// A strong reference can keep the entity alive indefinitely.
 let strong = cx.entity();
 callback(move || {
     strong.update(cx, |state, cx| cx.notify());
 });
 ```
 
-### Use Inner Context
+### Use the Inner Context
 
 ```rust
-// ✅ Good: Use inner cx from closure
 entity.update(cx, |state, inner_cx| {
-    inner_cx.notify(); // Correct
+    inner_cx.notify();
 });
 
-// ❌ Bad: Use outer cx (multiple borrow error)
 entity.update(cx, |state, inner_cx| {
-    cx.notify(); // Wrong!
+    cx.notify(); // Compile error. The outer context is already borrowed.
 });
 ```
 
 ### Avoid Nested Entity Updates
 
-Nested `entity.update(cx, …)` calls are dangerous. The default posture is: **do not nest them**. The sub-cases below clarify when a panic is guaranteed vs. merely possible.
-
-**Same entity → always panics.**  
-GPUI locks an entity for the entire duration of its update or render pass. Re-entering that same lock panics immediately:
+By default, finish one `entity.update(cx, …)` call before starting another. GPUI locks an entity for the entire update or render pass. Trying to update it again during that pass always panics:
 
 ```
 cannot update … while it is already being updated
 ```
 
 ```rust
-// ❌ Panic: updating entity_a from inside entity_a's own update
 entity_a.update(cx, |state, cx| {
-    entity_a.update(cx, |_, _| {}); // PANIC — same lock
+    entity_a.update(cx, |_, _| {}); // Panics because entity_a is already locked.
 });
 ```
 
-**Different entity → generally safe, but indirect cycles still panic.**  
-Each entity has its own lock, so updating `entity_b` from within `entity_a`'s update normally succeeds. However, if `entity_b`'s callback reaches back into `entity_a` — directly or through a chain — GPUI will attempt to re-acquire `entity_a`'s lock and panic.
+GPUI locks each entity separately, so updating `entity_b` during an update of `entity_a` usually works. If the callback for `entity_b` accesses `entity_a` through its handle, GPUI panics. This applies even if the callback goes through other entities first.
 
 ```rust
-// ✅ Usually fine: different entities, no cycle
 entity_a.update(cx, |_, cx| {
-    entity_b.update(cx, |_, _| {}); // OK — different lock
+    entity_b.update(cx, |_, _| {});
 });
 
-// ❌ Panic: indirect cycle back to entity_a
 entity_a.update(cx, |_, cx| {
     entity_b.update(cx, |_, cx| {
-        entity_a.update(cx, |_, _| {}); // PANIC — entity_a is still locked
+        entity_a.update(cx, |_, _| {}); // Panics because entity_a is still locked.
     });
 });
 ```
 
-When in doubt, flatten the call sequence rather than nesting: finish the outer update, then update the second entity from outside.
+If you're unsure whether the calls form a cycle, update the second entity after the first update returns.
 
-**`defer_in` does not bypass the lock.** `cx.defer_in(window, callback)` schedules `callback` to run on the current entity — meaning GPUI re-acquires the entity's lock to execute it. The re-entrancy rules apply equally inside the deferred callback:
+### Avoid Re-entrancy in `defer_in`
+
+`cx.defer_in(window, callback)` schedules work on the current entity. GPUI locks the entity again to run the callback, so the same rule applies. Use the mutable reference passed to the callback instead of reading or updating the entity through its handle:
 
 ```rust
-// ❌ Panic: defer_in re-locks entity_a; calling entity_a.update inside re-enters
 impl SomeDelegate for MyAdapter {
     fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
         cx.defer_in(window, |list_state, window, cx| {
-            // list_state is locked for this callback!
             parent.update(cx, |this, cx| {
-                this.list.update(cx, |_, _| {}); // PANIC — list is already locked above
+                this.list.update(cx, |_, _| {}); // Panics if this.list is the deferred entity.
             });
         });
     }
 }
 
-// ✅ Fix: use the direct &mut reference the callback provides
 impl SomeDelegate for MyAdapter {
     fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
         cx.defer_in(window, |list_state, window, cx| {
-            // Access list data directly — no entity lock needed
             list_state.delegate_mut().some_hook();
 
-            // Update the *parent* entity — different lock, safe
             parent.update(cx, |this, cx| { /* … */ });
 
-            // Sync list state directly after parent update
             list_state.delegate_mut().update_snapshot(new_val);
         });
     }
 }
 ```
 
-**Snapshot pattern for render callbacks.** `render_item` (and any other rendering hook) runs inside the entity's render pass. It must never call `entity.read(cx)` or `entity.update(cx, …)` on any external entity. Instead, keep a plain `snapshot` field updated eagerly from *outside* render after every mutation:
+### Use Snapshots in Render Callbacks
+
+`render_item` and other rendering hooks run during the entity's render pass. Never call `entity.read(cx)` or `entity.update(cx, …)` on an external entity from these hooks. Read from a plain `snapshot` field instead. Update that field outside the render pass immediately after each mutation:
 
 ```rust
-// ❌ Panic in render_item — ListState is already locked
+// This read panics if GPUI is already rendering or updating the parent.
 fn render_item(&mut self, ix: IndexPath, window: &mut Window, cx: &mut Context<ListState<Self>>) -> … {
-    let checked = parent_entity.read(cx).selection.contains(&ix); // PANIC
+    let checked = parent_entity.read(cx).selection.contains(&ix);
 }
 
-// ✅ Read from a plain snapshot field — no entity access
 fn render_item(&mut self, ix: IndexPath, window: &mut Window, cx: &mut Context<ListState<Self>>) -> … {
     let checked = self.selection_snapshot.iter().any(|(sel_ix, _)| sel_ix == &ix);
 }
@@ -204,15 +185,15 @@ fn render_item(&mut self, ix: IndexPath, window: &mut Window, cx: &mut Context<L
 
 ## Common Use Cases
 
-1. **Component State**: Internal state that needs reactivity
-2. **Shared State**: State shared between multiple components
-3. **Parent-Child**: Coordinating between related components (use weak refs)
-4. **Async State**: Managing state that changes from async operations
-5. **Observations**: Reacting to changes in other entities
+- Keep reactive state in a component.
+- Share state across components.
+- Coordinate parents and children through weak references.
+- Update state when async work finishes.
+- Observe changes in other entities.
 
 ## Reference Documentation
 
-- **API**: See [entity-api.md](entity-api.md) — entity types, methods, lifecycle, error handling
-- **Patterns**: See [entity-patterns.md](entity-patterns.md) — model-view, cross-entity communication, observer
-- **Best Practices**: See [entity-best-practices.md](entity-best-practices.md) — pitfalls, memory, performance, async
-- **Advanced**: See [entity-advanced.md](entity-advanced.md) — collections, registry, debounce, state machines
+- [Entity types, methods, lifecycle, and errors](entity-api.md)
+- [Models, views, communication between entities, and observers](entity-patterns.md)
+- [Common pitfalls, memory use, performance, and async tasks](entity-best-practices.md)
+- [Collections, registries, debouncing, and state machines](entity-advanced.md)

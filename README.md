@@ -5,375 +5,23 @@
   </picture>
 </h1>
 
-[GPUI Kit](https://github.com/longbridge/gpui-kit) (formerly gpui-component) is a Rust desktop UI
-framework built on GPUI, and this repository is Mesa Hills Research's fork of it. The fork started
-from GPUI Kit [v0.7.1](https://github.com/longbridge/gpui-kit/tree/v0.7.1) and is maintained on
-its own, without later upstream releases. It's published on crates.io as
-[`mhr-gpui-kit`](https://crates.io/crates/mhr-gpui-kit) and its sibling crates, and takes GPUI
-from the `mhr-gpui` crates of [the lab's gpui fork](https://github.com/mesa-hills-research/gpui).
+[GPUI Kit](https://github.com/longbridge/gpui-kit) (formerly gpui-component) is a Rust framework
+for building desktop apps with GPUI. Mesa Hills Research maintains this fork independently of
+upstream. It started at [v0.7.1](https://github.com/longbridge/gpui-kit/tree/v0.7.1) and doesn't
+incorporate later upstream releases.
+
+The fork is available on crates.io as [`mhr-gpui-kit`](https://crates.io/crates/mhr-gpui-kit)
+and its sibling crates. It uses the `mhr-gpui` crates from
+[Mesa Hills Research's fork of GPUI](https://github.com/mesa-hills-research/gpui).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mesa-hills-research/gpui_kit/main/docs/images/kit-dark.png">
   <img src="https://raw.githubusercontent.com/mesa-hills-research/gpui_kit/main/docs/images/kit-light.png" alt="A notes window built with GPUI Kit, with Rust code highlighted on the left and a spelling menu open in a text editor on the right." width="830">
 </picture>
 
-The changes below include a text editor mode with spell checking and CUA, Emacs and Vim keys, a
-font picker, Mesquite syntax highlighting, more themes, golden screenshot tests, a generator for
-new apps and many fixes.
-
-The API documentation is on [docs.rs](https://docs.rs/mhr-gpui-kit), and the entries below link
-to its pages.
-
-## Changes from GPUI Kit 0.7.1
-
-- **Published as `mhr-gpui-kit`**. The published crates are `mhr-gpui-kit`, `mhr-gpui-kit-base`,
-  `mhr-gpui-kit-component`, `mhr-gpui-kit-component-macros`, `mhr-gpui-kit-assets` and
-  `mhr-gpui-kit-writing`, because `gpui-kit`, `gpui-base` and `gpui-component` on crates.io belong
-  to other projects. The libraries keep their names, so `use gpui_kit::*;`, `gpui_base` and
-  `gpui_component` work as before. The rest of this page still calls the crates by those names.
-- **Nested corners follow their container** (`gpui-component`, `gpui-base`). `concentric_radius`,
-  `nested_radius`, `enclosing_radius` and `ThemeStyled::rounded_inside` give a nested shape the
-  radius that stays concentric with the shape around it. `concentric_radius` is exact, for fills
-  that must meet their frame. `nested_radius` and `rounded_inside` are never below 3 px (or half
-  the frame's radius, if less), so rows and tiles don't turn square. Menu, Command, Select,
-  Combobox and editor popover rows, the Attachment media tile and the Notification close button
-  use it. The fills of Markdown table
-  headers, DataTable headers, bordered DescriptionList labels and bordered Accordion items round
-  at the corners of their frame, so a square fill no longer pokes past a rounded border. See
-  [`concentric_radius`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/fn.concentric_radius.html).
-- **Bordered segmented tabs** (`gpui-component`). Segmented tabs sit on the window background
-  inside a 1 px border that shows in every theme. The selected option has a thin outline, with the
-  window's own fill on light themes and a `secondary` fill on dark ones. Other options use muted
-  text that brightens on hover. Disabled options are dimmer and stay out of keyboard navigation.
-- **Tables end at their content** (`gpui-base`). A final Markdown table has no outside bottom
-  gap, like a final paragraph. Tables before another block use `TextViewStyle`'s paragraph gap
-  in both wrapping and horizontal-scroll layouts.
-- **Managed tooltips on custom elements** (`gpui-component`). Import
-  `tooltip::ManagedTooltipExt` and call `.managed_tooltip(...)` on a `div` with an id to use
-  Kit's tooltip timing, positioning and open-menu suppression.
-- **`on_prepaint` anywhere in the chain** (`gpui-base`). `ElementExt::on_prepaint` reports the
-  element's box inside its border wherever the call comes in the builder chain. The canvas it adds
-  had no insets, so in a block element it sat below the children added before it, and in a flex
-  element it started inside the padding. A managed tooltip added after an icon never showed.
-- **One focus border on text fields** (`gpui-component`). Inputs, textareas, number inputs,
-  OTP cells, input groups and time fields tint their one-pixel border with the theme's `ring`
-  color when focused. They draw no outside band, so focus stays visible inside scroll areas.
-  Buttons and other controls keep their focus-visible rings.
-- **Code blocks on the editor surface** (`gpui-base`, `gpui-component`). Markdown code blocks sit
-  on the theme's `editor.background`, where they sat on the muted color, so syntax colors keep the
-  contrast the editor gives them in every bundled theme. A 1 px outline in the theme's `border`
-  color keeps the edge where that surface matches the page, and `TextViewStyle::with_code_border`
-  sets it for other styles. `Theme::editor_background()` is public, so an application that draws
-  code of its own can fill the same surface. See
-  [`Theme::editor_background`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.Theme.html#method.editor_background).
-- **Streaming tables grow a row at a time** (`gpui-base`). While text is appended, a table's last
-  row that starts with a pipe shows once it is whole. Each word of a row drawn as it came could
-  widen its column and re-wrap every row, so a table kept at the bottom of a view jumped up and
-  down. Call `TextViewState::finish` when the text is done, so a row it stopped in shows. A
-  `TextView::markdown(id, text)` view shows rows as they come. See
-  [`TextViewState`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextViewState.html).
-- **A copy button that confirms** (`gpui-component`). `Clipboard` cross-fades its copy icon to a
-  check mark in the theme's success color, holds it for a second and fades back, where the icon
-  swapped for two seconds with no motion. Reduced motion swaps them at once. `Clipboard::tab_stop`
-  and its styles, which go to the button, let an application use it for copy buttons that show on
-  hover. See [`Clipboard`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/clipboard/struct.Clipboard.html).
-- **A selection ends on every release** (`gpui-base`). The window's text selection sees the button
-  come up even when a drop target stops the release, as the end of a pane resized by dragging
-  does. Text no longer highlights as the pointer moves over it afterwards.
-- **Keys still reach a focused row scrolled out of view** (`gpui-base`). While the window has a
-  selection, a text view holding focus keeps its keys when a list no longer draws it, so Cmd-C
-  or Ctrl-C copies the whole selection, and Select All and the context menu keys still work. See
-  [`TextView`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextView.html).
-- **Separate views in one document** (`gpui-base`, `gpui-component`). `TextView::document_position`
-  and `SelectableText::document_position` place views the application shows apart, such as the
-  messages of a conversation, in one document, so a selection across them keeps both ends and
-  copies whole while one scrolls out of view. See
-  [`TextView::document_position`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextView.html#method.document_position).
-- **A context menu for selectable text** (`gpui-base`, `gpui-component`). A right-click on a
-  selectable `TextView` or `SelectableText`, or Shift-F10 and the Menu key in a focused text view,
-  opens a menu with Copy and Select All in the application's context menu style. Copy copies the
-  whole window selection as Ctrl-C does, and the right-click leaves the selection as it is.
-  `TextSelectionMenu::set_builder` adds an application's own items. See
-  [`TextSelectionMenu`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/text/struct.TextSelectionMenu.html).
-- **A right-click keeps the selection it lands on** (`gpui-base`). A right-click on a selection,
-  just past its end or below the text after Select All, opens the menu with the selection kept,
-  and so do Shift-F10 and the Menu key, so Copy, Cut and Paste act on it.
-- **A field looks focused under its drawn menu** (`gpui-base`, `gpui-component`). The menu GPUI
-  draws takes the keyboard focus, and the field goes on showing its selection, caret and focus
-  border while it's open, as under an operating system's menu. The field emits no
-  `InputEvent::Blur` as its menu opens, only when the focus moves from the menu somewhere else.
-- **One context menu style for every text field** (`gpui-component`).
-  `ContextMenuStyle::set_app_default` chooses between the operating system's menu and the menu
-  GPUI draws in the theme's colors for every input, textarea and editor without a style of its
-  own, the ones inside other components too, such as the Settings search field. See
-  [`ContextMenuStyle`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/enum.ContextMenuStyle.html).
-- **Long paragraphs with inline code stream faster** (`gpui-base`). A paragraph with inline code,
-  images or inline objects lays out and paints only the lines in view, unless a selection needs
-  every line, and text streamed onto its end lays out again only the lines it can change.
-  Streaming into a 20 KB one went from about 15 to 4 ms a frame, and into an 80 KB one from 65 to
-  8 ms (p50).
-- **Streamed Markdown parses an append in the same time at any length** (`gpui-base`). The
-  parser and the view share the blocks of the parsed document, so an append copies pointers and
-  parses only the last block again. In an unoptimized build an append to 162 KB of Markdown takes
-  0.6 ms where it took 2.1 ms.
-- **A selection across rows survives scrolling** (`gpui-base`). A selection across the rows of
-  one document, shown as views in a list, keeps its rows as they scroll out of view. Its ends
-  hold, the rows are copied, and they show as selected when they come back. A plain text run
-  that holds an end copies only the part that is selected, and a row's position can be any
-  `u64`. Shift-click extends the selection from an end scrolled out of view.
-  `TextSelectionRegistration::with_document_position` gives other participants the same. See
-  [`TextSelectionRegistration`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.TextSelectionRegistration.html).
-- **Less memory after scrolling a long transcript** (`gpui-base`). Text views let go of the
-  shaped text of rows a list scrolled past, which they kept for as long as the views lived. One
-  pass through 160 answers (318 KB of Markdown) now leaves 2 MB on the heap, where it left 25 MB.
-- **Less memory for parsed Markdown** (`gpui-base`). A text view parsed a short text twice, kept
-  both documents, and held about 28 KB before it had any text. 160 answers (318 KB of Markdown)
-  now take 5.7 MB parsed, where they took 26.8 MB, and parse in half the time. `cargo bench -p
-  gpui-base --bench text_view_memory` prints the numbers.
-- **The menu bar's keys with nothing focused** (`gpui-component`). F10, a tap of Alt and Alt with
-  a menu's letter reach the `AppMenuBar` on Windows and Linux in a window where nothing has focus
-  yet, and holding Alt underlines the menus' letters there too. See
-  [`AppMenuBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/menu/struct.AppMenuBar.html).
-- **Paging a message scroller** (`gpui-component`). `MessageScrollerState` scrolls by a distance
-  with `scroll_by`, reports the viewport's height with `viewport_height`, and keeps and restores
-  the reader's place with `logical_scroll_top` and `scroll_to_offset`. See
-  [`MessageScrollerState`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/message_scroller/struct.MessageScrollerState.html).
-- **Cmd-Left and Cmd-Right in the Emacs and Vim keys on macOS** (`gpui-base`). They go to the
-  start and end of the line, as in CUA and every Mac text field, extending Emacs's active region
-  and moving as `0` and `$` in Vim. See
-  [`Keymap`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/enum.Keymap.html).
-- **Paragraphs a blank line apart in copied text** (`gpui-base`). Plain-text copy of a text view,
-  and `rendered_text()`, put a blank line between blocks, where there was one line break, so
-  pasted paragraphs stay apart. See
-  [`RangeHighlight`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.RangeHighlight.html).
-- **Text colors on range highlights** (`gpui-base`, `gpui-component`).
-  `RangeHighlight::with_text_color` paints the glyphs of a highlighted range in a color of their
-  own, so the current result of a search stays readable on a strong background. The text keeps
-  its layout, so the color moves from match to match without laying the text out again.
-  `contrast_ratio` gives the WCAG contrast of two colors, for choosing one that reads on the
-  highlight. See [`RangeHighlight`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.RangeHighlight.html).
-- **The layout of selectable text** (`gpui-base`). `SelectableText::layout` returns the
-  `TextLayout` the text is drawn with, so an element around it can find where an offset is drawn
-  without shaping the text again. See
-  [`SelectableText`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.SelectableText.html).
-- **A frame rate per shimmer** (`gpui-component`). `ShimmerStyle::max_fps` and
-  `ShimmerText::max_fps` set how many frames a second a shimmer draws, 30 by default. See
-  [`ShimmerStyle`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/shimmer/struct.ShimmerStyle.html).
-- **Keyboard navigation in tab bars and sidebar menus** (`gpui-base`, `gpui-component`). A
-  `TabBar` and a `SidebarMenu` are each one Tab stop, on the selected tab or the active item, and
-  the arrow keys, Home and End move focus between their enabled items. Enter or Space activates
-  the focused one, and in a sidebar Right and Left open and close submenus. A sidebar taller than
-  its window scrolls to the item that takes focus. `RovingFocus` gives other controls the same
-  behavior. See [`TabBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/tab/struct.TabBar.html) and
-  [`SidebarMenu`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/sidebar/struct.SidebarMenu.html).
-- **Cached Settings groups** (`gpui-component`). `SettingGroup::key` reuses unchanged groups
-  while editable controls keep their own redraws. Groups without a key keep the existing
-  behavior. See [`SettingGroup`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/setting/struct.SettingGroup.html).
-- **Settings in narrow windows** (`gpui-component`). Below 480 px, `Settings` shows its search
-  field and a page picker above the page instead of the sidebar. See
-  [`Settings`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/setting/struct.Settings.html).
-- **Long Settings fields stay in their rows** (`gpui-component`). A field too wide to sit beside
-  its title moves below it, and a dropdown label wider than the row is truncated.
-- **Steady text when typing at the end of a Textarea** (`gpui-base`). Multi-line inputs clamp the
-  vertical scroll offset before laying out text, so the frame of each keystroke paints the text
-  where the next frame does.
-- **Suggestions in a Textarea** (`gpui-base`, `gpui-component`). A `TextareaState` takes a
-  `SuggestionProvider` and offers its suggestions in a menu under the word, as ghost text after the
-  caret, or both, while staying a plain text area. Answers for text that has since changed are
-  dropped, and the provider hears every edit with a revision. See
-  [`SuggestionProvider`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/trait.SuggestionProvider.html).
-- **A text editor** (`gpui-base`, `gpui-component`). `TextareaState::text_editor` and
-  `TextEditor` make a textarea a prose editor with line numbers, search and the application's
-  spell checker. Misspelled words get wavy underlines that move with edits, and a right-click on
-  one, or Shift-F10 and the Menu key at the caret, offers the checker's suggestions, Add to
-  Dictionary and Ignore. Line numbers, marks (underlines that follow the text) and a context menu
-  that knows the clicked word work on any textarea. See
-  [`TextEditor`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/struct.TextEditor.html).
-- **Spell checking and learned word suggestions** (`gpui-kit-writing`, feature `writing` on
-  `gpui-kit`). A `Writing` handle loads an English dictionary (SCOWL), the user's own words and
-  a vocabulary learned from what they type, and gives every textarea a spell checker that skips
-  code, paths and URLs, and a suggestion provider that completes the word and predicts the next,
-  paced Off, Quiet or Eager. See [`gpui_kit_writing`](https://docs.rs/mhr-gpui-kit-writing/latest/gpui_kit_writing/).
-- **Send keys for composers** (`gpui-base`). `TextareaState::submit_keys` makes any of Enter,
-  Shift+Enter and Cmd/Ctrl+Enter submit a multi-line input without inserting anything, while the
-  other Enter chords break lines. `SubmitKey` is a public, serializable setting. The deprecated
-  `submit_on_enter(true)` stays, as Enter and Cmd/Ctrl+Enter. See
-  [`SubmitKey`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/enum.SubmitKey.html).
-- **Keybinding schemes** (`gpui-base`, `gpui-component`). A textarea follows CUA, Emacs or Vim keys
-  and switches between them at run time. CUA binds each platform's own text-field shortcuts in
-  every input, Emacs adds the mark, the kill ring and prefix arguments, and Vim its modes,
-  operators, text objects, registers and command line. See
-  [`Keymap`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/enum.Keymap.html), and
-  [docs/keymaps.md](docs/keymaps.md) for working on the schemes.
-- **Search-match colors** (`gpui-component`). `search_match` and `search_match_active` theme
-  tokens distinguish matches from the current result, with yellow defaults at 25% and 55%
-  opacity. See [`ThemeColor`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.ThemeColor.html).
-- **Inline reference tooltips** (`gpui-component`). `InputToken::tooltip` shows extra context
-  on hover, with the same delay and dismissal as other component tooltips. See
-  [`InputToken`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/struct.InputToken.html).
-- **Selectable highlights** (`gpui-base`). `SelectableText::highlights` styles byte ranges
-  while keeping the text selectable and copyable. See
-  [`SelectableText`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.SelectableText.html).
-- **Quiet inactive inputs** (`gpui-base`). Caret blinking stops when the window becomes
-  inactive and resumes when its focused input becomes active again.
-- **A smooth caret** (`gpui-base`). `smooth_caret(true)` on any input (a single-line input, a
-  textarea or the code editor) glides the caret to where it moves. A typed character is
-  uncovered by the caret as it passes, and the rest of the line follows it. Off by default, and
-  `set_app_smooth_caret` turns it on for every field that doesn't choose for itself, the ones
-  inside other components too, such as the Settings search field. See
-  [`set_app_smooth_caret`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/fn.set_app_smooth_caret.html).
-- **The system's reduced-motion setting, followed** (`gpui-base`). `gpui_base::init` reads it on
-  macOS, Windows and Linux, and Base follows changes: macOS's accessibility notification, Linux's
-  desktop portal, and on Windows a new reading whenever a window with a Base `Root` becomes
-  active. An application that sets the flag itself keeps it. See
-  [`gpui_base::motion`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/motion/index.html).
-- **Nested scrolling** (`gpui-component`). A List or an `overflow_*_scrollbar` area inside a
-  scrolling page keeps the wheel while it can scroll, where GPUI scrolled the page along with
-  it. At its end the page takes over with the next gesture. See
-  [`Scrollable`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/scroll/struct.Scrollable.html).
-- **Compact line numbers** (`gpui-base`). The line-number gutter of the code editor and of a
-  textarea is as wide as the last line's number needs, from two digits, with the numbers
-  right-aligned, and leaves room for folding markers only while folding is on.
-- **Status colours without tree-sitter** (`gpui-component`). Without the `tree-sitter` feature,
-  diagnostic and status colours fall back to the theme's red, yellow, blue, green and cyan, as
-  they do with it, where upstream made them transparent.
-- **Highlighting through Mesquite** (`gpui-component`). The `tree-sitter` features take
-  tree-sitter and its grammars from [Mesquite](https://github.com/mesa-hills-research/mesquite),
-  a pure Rust port, so they build without a C compiler and cross-compile to Windows without
-  MinGW headers. Kotlin and Svelte use the tree-sitter-kotlin-ng and tree-sitter-svelte-ng
-  grammars. See [`Editor`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/struct.Editor.html).
-- **Code highlighting that keeps up with a stream** (`gpui-base`, `gpui-component`). Fenced code
-  blocks are highlighted on a background thread, and a frame spends about 20 µs on a block's
-  highlights, where a chunk of a 200 KB block of flat code such as Python, JSON or Markdown took 12
-  to 32 ms on the UI thread. Each block keeps its parse and highlights, a block that streams in
-  is parsed and highlighted again from where it changed, and it's highlighted once more from
-  scratch when its fence closes. A block shown in part is highlighted as far as its shown lines.
-  Highlights are shared with the block rather than copied every frame, and a theme change
-  recolors them without parsing. See
-  [`TextView`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextView.html).
-- **More code languages** (`gpui-component`). Dart, Elm, Erlang, F#, GLSL, Haskell, HCL, Julia,
-  Objective-C, OCaml, Perl, PowerShell, R and XML highlight with Mesquite's grammars and their
-  projects' queries, and fences find their grammar by the names they usually carry (`shell`,
-  `zsh`, `console`, `jsx`, `patch`, `ps1`, `tf`, `golang` and more).
-- **Languages prepared off the UI thread** (`gpui-component`). A grammar is decoded only when
-  something highlights its language, where enabling `tree-sitter-languages` decoded all 35 at the
-  first highlight, which took about a second and 75 MB. A code block whose language is not ready
-  shows plain code while the language compiles on a background thread, and
-  `LanguageRegistry::warm_up` prepares languages ahead of time. See
-  [`LanguageRegistry`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/highlighter/struct.LanguageRegistry.html).
-- **Long answers as list rows** (`gpui-base`). `TextViewState::block_range` shows some top-level
-  blocks of a document that another `TextViewState` parses, and `TextViewState::blocks` lists them
-  with stable ids, so a chat transcript can show a long answer as rows of a list and lay out only
-  the rows on screen, 0.9 ms a frame instead of 12.5 ms while a 20,000-token answer streams.
-  Selection runs across the rows. `TextViewState::markdown_extensions` gives the document its
-  Markdown extensions and plugins, which its rows render with, and a `TextView` given none leaves
-  its state's as they are. `TextView::code_block_max_lines` shows the first lines of each code
-  block. See
-  [`TextViewState::block_range`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextViewState.html#method.block_range).
-- **Loading indicators at 30 frames a second** (`gpui-component`). Skeleton, the loading Progress
-  and ProgressCircle, ShimmerText and the shimmer of loading Markers draw at most
-  `LOADING_ANIMATION_MAX_FPS` (30) frames a second, so an indicator left up through a long request
-  does not keep the window drawing at the display's full rate. Several indicators draw in the same
-  frames, so a window showing three draws 30 frames a second, not 90.
-- **A spinner that turns evenly** (`gpui-component`). `Spinner` turns at a constant speed in each
-  frame the display shows, where it used to ease in and out once in each turn, which made it stall
-  and then jump. `Spinner::max_fps` caps it and `Spinner::duration` sets the time of a turn. It
-  turns as it paints, so the view around it is not drawn again for each step.
-- **Steady memory while a block streams** (`gpui-base`). The shaped text a block keeps for the
-  next frame is released when the block is replaced, where every chunk of a long streamed block
-  used to leave a copy of its layout behind.
-- **Ghost text that makes room** (`gpui-base`). An inline completion in the middle of a line moves
-  the rest of the line right, and the line wraps with it, where upstream painted over the text.
-- **Meters with a limit and segments** (`gpui-component`). `ProgressCircle` and `Progress` mark a
-  value with a tick, stack labelled `ProgressSegment`s along the ring or bar, take a track colour
-  (and the ring a stroke width), and read out a value text such as "142k of 1M tokens" instead of
-  a bare percentage. `UsageBar` shows a bar with its label, its amount and a legend of its
-  segments in text. See [`UsageBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/progress/struct.UsageBar.html).
-- **Work Sans and JetBrains Mono** (`gpui-kit-assets`). The `fonts` feature embeds both as
-  variable fonts, upright and italic, so medium, semibold and bold text use the real weights.
-  `gpui_kit::assets::fonts::all()` goes straight to `add_fonts`.
-- **Bundled themes, a user folder, and fonts that stay** (`gpui-component`). `ThemeRegistry`
-  keeps themes an app embeds (`add_bundled_themes_from_str`) across reloads of the watched
-  folder, whose themes replace bundled ones of the same name ignoring case. The folder is read
-  on a background thread (`ThemeRegistry::load_dir` reads a folder once, without a watcher, for
-  tests). `Theme::set_font_overrides` sets the app's UI and mono fonts and sizes once, and every
-  theme applied after keeps them, in one update. See
-  [`FontOverrides`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.FontOverrides.html).
-- **Code with or without ligatures** (`gpui-base`, `gpui-component`).
-  `FontOverrides::with_mono_font_features` sets the monospace font's OpenType features, such as
-  `calt` and `liga` turned off, and every theme applied after keeps them. Code blocks and inline
-  code in text views, the diff view, the code editor and key caps use them, and text in the UI
-  font keeps its own. See
-  [`FontOverrides::with_mono_font_features`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.FontOverrides.html#method.with_mono_font_features).
-- **Sidebars and sheets that can snap** (`gpui-component`). `Sidebar::transition_duration` and
-  `Sheet::transition_duration` set how long collapsing or sliding in takes, `Duration::ZERO`
-  snaps, and both default to the theme's normal motion duration instead of fixed 200 ms and
-  150 ms. See [`Sidebar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/sidebar/struct.Sidebar.html).
-- **An image cache with a budget** (`gpui-base`). `LruImageCache` unloads the least recently
-  drawn images once their decoded size passes a budget, never one still on screen, and decodes
-  in-memory images (`LruImageCache::source`) on a background thread, scaled to fit a thumbnail
-  if asked. It refuses an image larger than the whole budget from its header, before decoding.
-  GPUI otherwise keeps every `ImageSource::Image` for the life of the app. See
-  [`LruImageCache`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/image_cache/struct.LruImageCache.html).
-- **An image viewer** (`gpui-component`). `window.open_image_viewer(items, ix, cx)` shows a set of
-  images over the window, fitted or at actual size (Z or a double-click), with a "2 / 5"
-  counter and captions. ←/→, Page Up/Page Down and Home/End browse, the arrows pan an image
-  at actual size, and Escape closes it and gives focus back to the thumbnail. Dialogs stack
-  with it in the order they open. It only fades in, and not at all under reduced motion. See
-  [`ImageViewer`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/image_viewer/struct.ImageViewer.html).
-- **Background font catalogs** (`gpui-component`). `FontCatalog::load` enumerates installed
-  families on the background executor. Pickers keep their search and selection as fonts arrive,
-  and `FontPickerState::set_catalog` updates an open picker in place. See
-  [`FontPickerState::set_catalog`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/font_picker/struct.FontPickerState.html#method.set_catalog).
-- **Font pickers with only the rows a setting keeps** (`gpui-component`).
-  `FontPicker::show_weight`, `show_line_height` and `show_features` leave those rows out, for a
-  setting that stores only a family and a size. `show_monospace_filter(false)` hides the
-  monospace checkbox without changing the filter. See
-  [`FontPicker`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/font_picker/struct.FontPicker.html).
-- **A diff view** (`gpui-component`). `DiffView` shows `Diff::between(path, old, new)` or
-  `Diff::parse(unified)` with old and new line numbers, added and removed lines on the
-  success and danger colors and marked `+`/`-`, hunk headers, syntax colors by extension
-  (found off the UI thread, colored at paint), unchanged lines that fold and unfold, line
-  break and final-newline changes, renames, modes and binary files, and a Copy button per
-  file, in a virtualized list that can size to its rows and scrolls by keyboard. See
-  [`DiffView`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/diff_view/struct.DiffView.html).
-- **Window chrome per platform** (`gpui-component`). Windows gets Windows 11 caption buttons (46
-  px, Segoe Fluent Icons glyphs, the close red, disabled for windows that can't be resized or
-  minimized, dimmed while inactive), Linux buttons follow the desktop's button layout, sides and
-  order, and the macOS inset drops in full screen. F10 or an Alt tap focuses the `AppMenuBar`,
-  arrows move, Alt with a menu's underlined letter opens it. See
-  [`AppMenuBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/menu/struct.AppMenuBar.html).
-  `TitleBar::center` centers a title on the window, moving it aside for the content beside it
-  and narrowing it when the bar runs out of room, and `suffix` puts content just before the
-  window buttons. See
-  [`TitleBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/struct.TitleBar.html).
-- **GPUI from the gpui fork.** The kit pins the published `mhr-gpui` crates, each to an exact
-  version, where upstream pins the `gpui-pre` snapshots. To work on both repositories together,
-  see [crates/kit/TESTING.md](crates/kit/TESTING.md#working-on-the-gpui-fork-alongside).
-- **Golden screenshots** (`crates/kit/tests/screenshots.rs`). Buttons, inputs, a textarea and its
-  suggestion menu, a text editor, its spelling menu and line-number gutters, a list and a popup
-  menu render headlessly on Linux, in light and dark themes and at scale factors 2 and 2.625,
-  and are compared with the PNGs in `crates/kit/tests/screenshots`. They run with the kit's
-  tests and use the gpui fork's
-  `mhr-gpui-screenshot`. [crates/kit/TESTING.md](crates/kit/TESTING.md#golden-screenshots-on-linux)
-  covers running them and updating the goldens.
-- **Tooltips that leave with their trigger** (`gpui-base`, `gpui-component`). A component's tooltip
-  is drawn only on frames that draw the element it describes, so it disappears with a button
-  whose click closes its page or a row that re-renders away, and one waiting for its show delay
-  never appears. `TooltipTrigger` and `TooltipRequest::for_trigger` give a custom trigger the
-  same. See [`TooltipTrigger`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.TooltipTrigger.html).
-- **Tooltips along a row of buttons** (`gpui-base`, `gpui-component`, `gpui-shell`). While a
-  tooltip is up, the next button's replaces it once the pointer rests there for a tenth of a
-  second, so sweeping across a row of buttons leaves the open tooltip in place instead of flashing
-  each button's. The box then moves and resizes to the new tooltip and uncovers its text, which
-  stays where it is. See
-  [`TooltipTransition`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/enum.TooltipTransition.html).
-- **No tooltip over an open menu** (`gpui-base`, `gpui-component`). While a dropdown menu,
-  popover or context menu is open, its trigger and the elements inside it show no tooltip, so none
-  covers the menu when the pointer comes back to the trigger. `prepaint_popup_trigger` gives a
-  custom popup host the same. See
-  [`prepaint_popup_trigger`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/fn.prepaint_popup_trigger.html).
-- **A generator for new apps** (`gpui_new`), described in [Starting a new app](#starting-a-new-app).
+The fork adds a prose editor with spell checking and CUA, Emacs, and Vim key bindings.
+It also includes a font picker, Mesquite syntax highlighting, more themes, golden screenshot
+tests, and a generator for new apps. See the [API documentation](https://docs.rs/mhr-gpui-kit).
 
 ## Using it
 
@@ -382,16 +30,16 @@ to its pages.
 mhr-gpui-kit = "0.8"
 ```
 
-The kit depends on the published `mhr-gpui` crates, which Cargo fetches from crates.io, so the app
-needs no `[patch]` and gets the fork's fixes, such as variable fonts at the requested weight on
-Linux. The app's code still writes `use gpui_kit::*;`. The fork's
-[docs/using.md](https://github.com/mesa-hills-research/gpui/blob/main/docs/using.md) covers
-using the crates without the kit, and apps from `gpui_new` start from this setup.
+Cargo fetches the published `mhr-gpui` crates from crates.io. Your app gets the fork's fixes
+without a `[patch]` section. For example, variable fonts on Linux use the requested weight.
+Keep `use gpui_kit::*;` in your code. Apps generated by `gpui_new` start with this setup.
+To use the GPUI crates without the kit, see the fork's
+[docs/using.md](https://github.com/mesa-hills-research/gpui/blob/main/docs/using.md).
 
 ## Starting a new app
 
-`gpui_new` creates an app with the title bar, menus, window frame, icon and logging set up for
-macOS, Windows and Linux:
+`gpui_new` creates an app with the title bar, menus, window frame, icon, and logging set up for
+macOS, Windows, and Linux:
 
 ```sh
 cargo install --git https://github.com/mesa-hills-research/gpui_kit gpui_new
@@ -401,8 +49,384 @@ cd my-app && cargo run
 
 [docs/app-template.md](docs/app-template.md) describes the generated app.
 
+## Changes from GPUI Kit 0.7.1
+
+The names `gpui-kit`, `gpui-base`, and `gpui-component` already belong to other projects on
+crates.io. The six packages in this fork are `mhr-gpui-kit`, `mhr-gpui-kit-base`,
+`mhr-gpui-kit-component`, `mhr-gpui-kit-component-macros`, `mhr-gpui-kit-assets`, and
+`mhr-gpui-kit-writing`. The library names haven't changed, so `use gpui_kit::*;`, `gpui_base`,
+and `gpui_component` work as before. This page uses the original crate names below.
+
+### Styling and layout
+
+- **Nested corners** (`gpui-component`, `gpui-base`). Use `concentric_radius`, `nested_radius`,
+  `enclosing_radius`, and `ThemeStyled::rounded_inside` to keep the corners of nested shapes
+  concentric. For fills that must meet the frame, `concentric_radius` gives the exact radius.
+  The minimum for `nested_radius` and `rounded_inside` is 3 px or half the frame's radius,
+  whichever is smaller. This keeps rows and tiles from turning square. Menu, Command, Select,
+  Combobox, and editor popover rows use this radius. The Attachment media tile and the
+  Notification close button use it too. Fills now follow the rounded border of Markdown table headers,
+  DataTable headers, bordered DescriptionList labels, and bordered Accordion items. See
+  [`concentric_radius`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/fn.concentric_radius.html).
+- **Bordered segmented tabs** (`gpui-component`). Segmented tabs use the window background and
+  a 1 px border visible in every theme. The selected option has a thin outline. Its fill matches
+  the window in light themes and uses `secondary` in dark themes. Other options have muted text
+  that brightens on hover. Disabled options are dimmer and keyboard navigation skips them.
+- **Markdown table spacing** (`gpui-base`). Like a paragraph, a table at the end of the document
+  leaves no gap below it. A table followed by another block uses the paragraph gap from
+  `TextViewStyle` whether the table wraps or scrolls horizontally.
+- **Managed tooltips on custom elements** (`gpui-component`). Import `tooltip::ManagedTooltipExt`
+  and call `.managed_tooltip(...)` on a `div` with an ID. The tooltip follows the kit's timing
+  and positioning rules and stays hidden while a menu is open.
+- **Prepaint bounds** (`gpui-base`). `ElementExt::on_prepaint` reports the box inside the
+  element's border regardless of its position in the builder chain. You can add a managed
+  tooltip after an icon in either a block or a flex container.
+- **Text field focus** (`gpui-component`). Inputs, textareas, number inputs, OTP cells, input
+  groups, and time fields use the theme's `ring` color for their 1 px border when focused.
+  The focus border stays visible in scroll areas because there's no outer band to clip.
+  Buttons and other controls keep their focus-visible rings.
+- **Markdown code blocks** (`gpui-base`, `gpui-component`). Code blocks use `editor.background`
+  instead of the muted color, so syntax colors have the same contrast as in the editor in
+  every bundled theme. A 1 px outline in the theme's `border` color marks the edge even when
+  the background matches the page. Use `TextViewStyle::with_code_border` to set the outline
+  color in other styles. Apps can use the public
+  [`Theme::editor_background`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.Theme.html#method.editor_background)
+  to draw their own code on the same background.
+- **Streaming tables** (`gpui-base`). When you append text, a final table row starting with a
+  pipe appears only once the row is complete. Call `TextViewState::finish` when the stream
+  ends to show any partial row.
+  `TextView::markdown(id, text)` shows rows as they arrive. See
+  [`TextViewState`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextViewState.html).
+- **Copy confirmation** (`gpui-component`). `Clipboard` cross-fades from the copy icon to a
+  check mark in the theme's success color, holds it for one second, and fades back. With
+  reduced motion the icons switch immediately.
+  `Clipboard` forwards `tab_stop` and styles to the button so you can show a copy button on
+  hover. See [`Clipboard`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/clipboard/struct.Clipboard.html).
+
+### Selection and context menus
+
+- **Ending a selection** (`gpui-base`). Releasing the mouse button ends text selection in the
+  window even if a drop target stops the event. For example, moving the pointer over text
+  after dragging to resize a pane no longer highlights it.
+- **Keyboard shortcuts off screen** (`gpui-base`). While the window has a selection, a focused
+  text view still receives keystrokes after it scrolls out of view and the list stops drawing
+  it. Cmd-C or Ctrl-C copies the entire selection. Select All and the context menu keys still
+  work. See
+  [`TextView`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextView.html).
+- **Separate views in one document** (`gpui-base`, `gpui-component`). Use
+  `TextView::document_position` and `SelectableText::document_position` to treat separate views
+  as one document. For example, a selection across messages in a conversation keeps both
+  endpoints and copies in full even when one message scrolls out of view. See
+  [`TextView::document_position`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextView.html#method.document_position).
+- **Selectable text** (`gpui-base`, `gpui-component`). Right-click a selectable `TextView` or
+  `SelectableText` to open a menu with Copy and Select All in the app's context menu style.
+  In a focused text view you can also press Shift-F10 or the Menu key. Right-clicking leaves
+  the selection intact. Like Ctrl-C, Copy includes the entire window selection. Use
+  `TextSelectionMenu::set_builder` to add your own items. See
+  [`TextSelectionMenu`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/text/struct.TextSelectionMenu.html).
+- **Preserving a selection** (`gpui-base`). The menu keeps the selection when you right-click
+  on it or just past its end. After Select All you can also right-click below the text.
+  Shift-F10 and the Menu key preserve the selection too, so Copy, Cut, and Paste act on it.
+- **Focus while a menu is open** (`gpui-base`, `gpui-component`). A menu drawn by GPUI takes
+  keyboard focus. The field still shows its selection, caret, and focus border just as it does
+  with a native menu. It emits `InputEvent::Blur` only when focus moves elsewhere from the
+  menu.
+- **Default context menus** (`gpui-component`). Use `ContextMenuStyle::set_app_default` to
+  choose between native menus and menus drawn by GPUI in the theme's colors. The setting
+  applies to every input, textarea, and editor without an explicit style. It also covers
+  fields inside other components like the Settings search field. See
+  [`ContextMenuStyle`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/enum.ContextMenuStyle.html).
+
+### Text layout and memory use
+
+- **Streaming long paragraphs** (`gpui-base`). For paragraphs with inline code, images, or inline
+  objects, the text view lays out and paints only visible lines unless a selection requires
+  every line. Appending text updates the layout only for lines that can change. Median frame
+  time fell from about 15 to 4 ms for a 20 KB paragraph and from 65 to 8 ms for an 80 KB
+  paragraph.
+- **Streaming Markdown** (`gpui-base`). Parsing an append takes the same time regardless of
+  document length. The parser and view share the parsed blocks, so an append copies pointers
+  and reparses only the last block. In an unoptimized build the time to append to 162 KB of
+  Markdown fell from 2.1 to 0.6 ms.
+- **Selecting across rows** (`gpui-base`). In a document displayed as a list of views, scrolling
+  keeps both endpoints of the selection. Offscreen rows are included when you copy and appear
+  selected when you scroll back. For a plain text run at either endpoint, only the selected
+  part is copied. A row position can be any `u64`. Shift-click extends the selection even if
+  the other end is off screen. Use `TextSelectionRegistration::with_document_position` for
+  the same behavior in other elements. See
+  [`TextSelectionRegistration`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.TextSelectionRegistration.html).
+- **Long transcripts** (`gpui-base`). Text views release shaped text as rows scroll out of the
+  list instead of keeping it for the lifetime of the view. After scrolling through 160 answers
+  (318 KB of Markdown) once, heap use fell from 25 MB to 2 MB.
+- **Parsed Markdown** (`gpui-base`). Parsing 160 answers (318 KB of Markdown) takes half the
+  time it did upstream and uses 5.7 MB instead of 26.8 MB. Run
+  `cargo bench -p mhr-gpui-kit-base --bench text_view_memory` to see the numbers.
+
+### Keyboard navigation and text display
+
+- **Menu bar shortcuts** (`gpui-component`). On Windows and Linux, `AppMenuBar` responds to F10,
+  a tap of Alt, or Alt plus a menu letter even when nothing in the window has focus yet.
+  Holding Alt underlines the menu letters in that case too. See
+  [`AppMenuBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/menu/struct.AppMenuBar.html).
+- **Paging through messages** (`gpui-component`). `MessageScrollerState::scroll_by` scrolls by
+  a given distance and `viewport_height` returns the viewport height. Use `logical_scroll_top`
+  and `scroll_to_offset` to save and restore the reader's position. See
+  [`MessageScrollerState`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/message_scroller/struct.MessageScrollerState.html).
+- **Cmd-Left and Cmd-Right on macOS** (`gpui-base`). In Emacs and Vim mode these shortcuts move
+  to the start and end of the line just as in CUA and every Mac text field. In Emacs they
+  extend the active region. In Vim they work like `0` and `$`. See
+  [`Keymap`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/enum.Keymap.html).
+- **Paragraph breaks** (`gpui-base`). Copying plain text from a text view now preserves the gap
+  between paragraphs. Both plain-text copy and `rendered_text()` insert a blank line between
+  blocks instead of a single line break. See
+  [`TextViewState::rendered_text`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextViewState.html#method.rendered_text).
+- **Text colors on range highlights** (`gpui-base`, `gpui-component`).
+  `RangeHighlight::with_text_color` sets the text color within a highlighted range. For example,
+  you can make the current search result readable on a strong background. The text keeps its layout,
+  so you can move the color between matches without laying out the text again. Use
+  `contrast_ratio` to check the WCAG contrast ratio between two colors and choose a text
+  color that's legible on the highlight. See [`RangeHighlight`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.RangeHighlight.html).
+- **Selectable text layout** (`gpui-base`). `SelectableText::layout` returns the `TextLayout` used
+  to draw the text. A parent element can look up the position of a text offset without shaping
+  the text again. See
+  [`SelectableText`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.SelectableText.html).
+- **Shimmer frame rate** (`gpui-component`). `ShimmerStyle::max_fps` and `ShimmerText::max_fps`
+  cap the frame rate of each shimmer. The default is 30 frames per second. See
+  [`ShimmerStyle`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/shimmer/struct.ShimmerStyle.html).
+- **Tab bars and sidebar menus** (`gpui-base`, `gpui-component`). Each `TabBar` or `SidebarMenu`
+  has one Tab stop on the selected tab or active item. Use the arrow keys, Home, and End to
+  move focus between enabled items and Enter or Space to activate the focused item. In a
+  sidebar, Right opens a submenu and Left closes it. A sidebar taller than the window scrolls
+  to the focused item. Use `RovingFocus` for the same behavior in other controls. See
+  [`TabBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/tab/struct.TabBar.html) and
+  [`SidebarMenu`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/sidebar/struct.SidebarMenu.html).
+
+### Settings and text fields
+
+- **Cached Settings groups** (`gpui-component`). `SettingGroup::key` lets Settings reuse unchanged
+  groups while editable controls redraw independently. Groups without a key work as before.
+  See [`SettingGroup`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/setting/struct.SettingGroup.html).
+- **Settings in narrow windows** (`gpui-component`). Below 480 px, `Settings` shows its search
+  field and a page picker above the page instead of the sidebar. See
+  [`Settings`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/setting/struct.Settings.html).
+- **Long Settings fields** (`gpui-component`). A field too wide to fit beside its title moves
+  below it. Dropdown labels are truncated to the row width.
+- **Typing at the end of a textarea** (`gpui-base`). Multiline inputs clamp the vertical scroll
+  offset before laying out text. The text stays in the same position from the frame that
+  displays the keystroke to the next frame.
+- **Textarea suggestions** (`gpui-base`, `gpui-component`). With a `SuggestionProvider`,
+  `TextareaState` can show suggestions in a menu under the word, as ghost text after the caret,
+  or both. It remains a plain textarea. The provider receives every edit with a revision number.
+  The textarea drops suggestions if the text has changed or the caret has moved. See
+  [`SuggestionProvider`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/trait.SuggestionProvider.html).
+- **Text editor** (`gpui-base`, `gpui-component`). `TextareaState::text_editor` and `TextEditor`
+  turn a textarea into a prose editor with line numbers, search, and the app's spell checker.
+  Wavy underlines follow misspelled words as you edit. Right-click a misspelling or press
+  Shift-F10 or the Menu key at the caret to see suggestions, Add to Dictionary, and Ignore.
+  Any textarea can use line numbers, marks (underlines that follow the text), and a context
+  menu that identifies the clicked word. See
+  [`TextEditor`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/struct.TextEditor.html).
+- **Spell checking and learned suggestions** (`gpui-kit-writing`, feature `writing` on
+  `gpui-kit`). A `Writing` handle loads an English dictionary (SCOWL), the user's own words, and
+  a vocabulary learned from their typing. Each textarea gets a spell checker that skips code,
+  paths, and URLs. Its suggestion provider completes the current word and predicts the next
+  one. Choose Off, Quiet, or Eager to control how often suggestions appear. See
+  [`gpui_kit_writing`](https://docs.rs/mhr-gpui-kit-writing/latest/gpui_kit_writing/).
+- **Submit keys** (`gpui-base`). Use `TextareaState::submit_keys` to choose which of Enter,
+  Shift+Enter, and Cmd/Ctrl+Enter submit a multiline input without inserting text. The other
+  Enter combinations insert line breaks. `SubmitKey` is public and serializable. The deprecated
+  `submit_on_enter(true)` still enables Enter and Cmd/Ctrl+Enter. See
+  [`SubmitKey`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/enum.SubmitKey.html).
+- **Key bindings** (`gpui-base`, `gpui-component`). Textareas can switch between CUA, Emacs, and
+  Vim at run time. CUA uses the platform's text field shortcuts in every input. Emacs adds the
+  mark, kill ring, and prefix arguments. Vim adds modes, operators, text objects, registers, and
+  a command line. See
+  [`Keymap`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/enum.Keymap.html) and
+  [docs/keymaps.md](docs/keymaps.md) for contributors working on these schemes.
+- **Search results** (`gpui-component`). The theme tokens `search_match` and `search_match_active`
+  distinguish other matches from the current one. They default to yellow at 25% and 55% opacity
+  respectively. See [`ThemeColor`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.ThemeColor.html).
+- **Inline reference tooltips** (`gpui-component`). `InputToken::tooltip` shows extra context
+  on hover, with the same delay and dismissal as other component tooltips. See
+  [`InputToken`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/struct.InputToken.html).
+- **Selectable highlights** (`gpui-base`). `SelectableText::highlights` styles byte ranges
+  while keeping the text selectable and copyable. See
+  [`SelectableText`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.SelectableText.html).
+- **Inactive inputs** (`gpui-base`). The caret stops blinking when the window becomes inactive
+  and resumes when the focused input becomes active again.
+- **Smooth caret motion** (`gpui-base`). Use `smooth_caret(true)` to animate caret movement in a
+  single-line input, textarea, or code editor. The caret reveals a typed character as it passes
+  and the rest of the line follows. This is off by default. `set_app_smooth_caret` enables it
+  for every field without an explicit setting, including fields inside other components like
+  the Settings search field. See
+  [`set_app_smooth_caret`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/fn.set_app_smooth_caret.html).
+- **Reduced motion** (`gpui-base`). `gpui_base::init` reads the system preference on macOS,
+  Windows, and Linux. Base tracks changes through accessibility notifications on macOS and the
+  desktop portal on Linux. On Windows it checks again whenever a window with a Base `Root`
+  becomes active. An explicit app setting takes precedence. See
+  [`gpui_base::motion`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/motion/index.html).
+- **Nested scrolling** (`gpui-component`). A List or an `overflow_*_scrollbar` area inside a
+  scrolling page handles wheel events until it reaches the end. The next gesture scrolls the
+  page. See
+  [`Scrollable`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/scroll/struct.Scrollable.html).
+- **Compact line numbers** (`gpui-base`). In the code editor and textareas, the gutter fits
+  the last line number with a minimum width of two digits. Numbers align to the right. The
+  gutter reserves space for folding markers only when folding is enabled.
+
+### Syntax highlighting and long documents
+
+- **Status colors** (`gpui-component`). Diagnostic and status colors fall back to the theme's
+  red, yellow, blue, green, and cyan with or without the `tree-sitter` feature.
+- **Mesquite** (`gpui-component`). The `tree-sitter` features use the pure Rust port of
+  tree-sitter and its grammars from [Mesquite](https://github.com/mesa-hills-research/mesquite).
+  You can build without a C compiler and cross-compile to Windows without MinGW headers. Kotlin
+  and Svelte use the tree-sitter-kotlin-ng and tree-sitter-svelte-ng grammars. See
+  [`Editor`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/input/struct.Editor.html).
+- **Streaming code** (`gpui-base`, `gpui-component`). Highlighting a chunk of a 200 KB block of
+  flat code such as Python, JSON, or Markdown used to take 12 to 32 ms on the UI thread. A
+  background thread now highlights fenced code blocks. Each frame spends about 20 µs on a block's
+  highlights. Each block keeps its parse tree and highlights. During streaming, parsing and
+  highlighting resume at the change. When the fence closes, the whole block is highlighted
+  again from scratch. A partially displayed block is highlighted only up to the last line shown.
+  The view shares highlights with the block instead of copying them every frame. A theme change
+  updates the colors without reparsing. See
+  [`TextView`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextView.html).
+- **More languages** (`gpui-component`). Highlighting for Dart, Elm, Erlang, F#, GLSL, Haskell,
+  HCL, Julia, Objective-C, OCaml, Perl, PowerShell, R, and XML uses Mesquite's grammars and
+  queries from the grammar projects. Code fences recognize common language names like `shell`,
+  `zsh`, `console`, `jsx`, `patch`, `ps1`, `tf`, and `golang`.
+- **Loading grammars** (`gpui-component`). With `tree-sitter-languages` enabled, the first
+  highlight used to decode all 35 grammars at a cost of about a second and 75 MB. Each grammar
+  is now decoded only when needed. Code blocks display plain text while the language compiles
+  on a background thread. Use `LanguageRegistry::warm_up` to prepare languages in advance. See
+  [`LanguageRegistry`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/highlighter/struct.LanguageRegistry.html).
+- **Long answers in lists** (`gpui-base`). `TextViewState::block_range` displays a range of
+  top-level blocks from a document parsed by another `TextViewState`. `TextViewState::blocks`
+  lists the blocks with stable IDs. A chat app can display a long answer as list rows and lay
+  out only the visible rows. While streaming a 20,000-token answer, this cut frame time from
+  12.5 to 0.9 ms. Selection still works across rows. Use `TextViewState::markdown_extensions`
+  to set Markdown extensions and plugins for the document and its rows. A `TextView` with none
+  specified keeps the settings from its state. Use `TextView::code_block_max_lines` to show
+  only the first lines of each code block. See
+  [`TextViewState::block_range`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/text/struct.TextViewState.html#method.block_range).
+
+### Animation and progress indicators
+
+- **Loading indicators** (`gpui-component`). `LOADING_ANIMATION_MAX_FPS` limits loading
+  animations to 30 frames per second. It applies to Skeleton, ShimmerText, the shimmer on
+  loading Markers, and the loading states of Progress and ProgressCircle. Indicators share
+  frames, so three indicators draw at 30 frames per second, not 90.
+- **Spinner speed** (`gpui-component`). `Spinner` turns at a constant speed. `Spinner::max_fps`
+  caps the frame rate and `Spinner::duration` sets the time for one turn. The spinner rotates
+  during painting without redrawing the surrounding view at each step.
+- **Memory use while streaming** (`gpui-base`). Replacing a block releases the shaped text it
+  cached for the next frame.
+- **Inline completions** (`gpui-base`). A completion in the middle of a line moves the following
+  text to the right and wraps with the line.
+- **Limits and segments** (`gpui-component`). `ProgressCircle` and `Progress` can mark a value
+  with a tick and stack labeled `ProgressSegment`s along the ring or bar. Both accept a track
+  color and the ring also accepts a stroke width. Assistive technology can read out a value
+  like "142k of 1M tokens" instead of a percentage. `UsageBar` displays a bar with a label, an
+  amount, and a text legend for the segments. See [`UsageBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/progress/struct.UsageBar.html).
+
+### Fonts and themes
+
+- **Work Sans and JetBrains Mono** (`gpui-kit-assets`). The `fonts` feature embeds upright and
+  italic variable fonts for both families, so medium, semibold, and bold text use the actual
+  weights. Pass `gpui_kit::assets::fonts::all()` directly to `add_fonts`.
+- **Bundled and user themes** (`gpui-component`). `ThemeRegistry` keeps themes registered with
+  `add_bundled_themes_from_str` when it reloads a watched folder. Themes in the folder override
+  bundled themes with the same name regardless of case. The registry reads the folder on a
+  background thread. For tests, `ThemeRegistry::load_dir` reads it once without a watcher.
+  `Theme::set_font_overrides` sets the app's UI and monospace fonts and sizes in one update.
+  The settings persist across theme changes. See
+  [`FontOverrides`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.FontOverrides.html).
+- **Code ligatures** (`gpui-base`, `gpui-component`). Use
+  `FontOverrides::with_mono_font_features` to set OpenType features for the monospace font.
+  For example, you can disable `calt` and `liga`. The settings persist across theme changes and
+  apply to code blocks and inline code in text views, the diff view, the code editor, and keycaps.
+  The UI font keeps its own settings. See
+  [`FontOverrides::with_mono_font_features`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/theme/struct.FontOverrides.html#method.with_mono_font_features).
+
+### Components and windows
+
+- **Sidebars and sheets** (`gpui-component`). `Sidebar::transition_duration` sets how long the
+  sidebar takes to collapse. `Sheet::transition_duration` sets how long a sheet takes to slide
+  in. Both default to the theme's normal motion duration. Use `Duration::ZERO` for an instant
+  transition. See
+  [`Sidebar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/sidebar/struct.Sidebar.html).
+- **Image cache** (`gpui-base`). GPUI normally keeps every `ImageSource::Image` for the lifetime
+  of the app. When decoded images exceed the memory budget, `LruImageCache` unloads the least
+  recently drawn images first. Images still on screen stay in memory. `LruImageCache::source`
+  decodes in-memory images on a background thread and can scale them to fit a thumbnail. The
+  cache checks the header before decoding and rejects an image larger than the entire budget. See
+  [`LruImageCache`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/image_cache/struct.LruImageCache.html).
+- **Image viewer** (`gpui-component`). `window.open_image_viewer(items, ix, cx)` displays images
+  over the window with captions and a counter like "2 / 5". Press Z or double-click to switch
+  between fitting the image to the window and viewing it at actual size. Browse with Left and
+  Right, Page Up and Page Down, or Home and End. At actual size the arrow keys pan the image.
+  Escape closes the viewer and returns focus to the thumbnail. The viewer stacks with dialogs
+  in the order they open. It fades in but not out. Reduced motion disables the fade. See
+  [`ImageViewer`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/image_viewer/struct.ImageViewer.html).
+- **Background font catalogs** (`gpui-component`). `FontCatalog::load` enumerates installed
+  families on the background executor. Pickers keep their search and selection as fonts arrive,
+  and `FontPickerState::set_catalog` updates an open picker in place. See
+  [`FontPickerState::set_catalog`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/font_picker/struct.FontPickerState.html#method.set_catalog).
+- **Font picker options** (`gpui-component`). If a setting stores only the font family and size,
+  pass `false` to `FontPicker::show_weight`, `show_line_height`, and `show_features` to hide those
+  rows. `show_monospace_filter(false)` hides the monospace checkbox without changing the
+  filter. See
+  [`FontPicker`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/font_picker/struct.FontPicker.html).
+- **Diff viewer** (`gpui-component`). `DiffView` displays `Diff::between(path, old, new)` or
+  `Diff::parse(unified)` in a virtualized list that can size itself to its rows and supports
+  keyboard scrolling. It shows old and new line numbers, hunk headers, and a Copy button for
+  each file. Added lines use `+` and the success color. Removed lines use `-` and the danger
+  color. The viewer selects syntax highlighting by extension off the UI thread and applies the
+  colors at paint time. You can fold and unfold unchanged lines. The view also shows changes
+  to line breaks and final newlines, renames, file modes, and binary files. See
+  [`DiffView`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/diff_view/struct.DiffView.html).
+- **Window controls** (`gpui-component`). Windows uses 46 px Windows 11 caption buttons with
+  Segoe Fluent Icons. The close button turns red on hover or press. Buttons dim in inactive
+  windows. Windows that can't resize or minimize disable the corresponding controls. On Linux
+  the buttons follow the desktop layout, including the side and order. On macOS the inset
+  disappears in full screen. F10 or a tap of Alt focuses `AppMenuBar`. Use the arrow keys to
+  navigate or Alt plus a menu's underlined letter to open it. See
+  [`AppMenuBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/menu/struct.AppMenuBar.html).
+  `TitleBar::center` centers the title on the window. It moves the title to avoid adjacent
+  content and narrows it when space runs out. Use `suffix` to place content just before the
+  window buttons. See
+  [`TitleBar`](https://docs.rs/mhr-gpui-kit-component/latest/gpui_component/struct.TitleBar.html).
+
+### Dependencies and testing
+
+- **GPUI**. The kit pins each published `mhr-gpui` crate to an exact version. To work on both
+  repositories together, see
+  [crates/kit/TESTING.md](crates/kit/TESTING.md#working-on-the-gpui-fork-alongside).
+- **Golden screenshots**. On Linux, the kit uses `mhr-gpui-screenshot` from the GPUI fork to
+  compare headless renders with reference PNGs in light and dark themes at scale factors 2
+  and 2.625. See [the screenshot guide](crates/kit/TESTING.md#golden-screenshots-on-linux)
+  for coverage and instructions on running the tests and updating the images.
+
+### Tooltips
+
+- **Tooltip lifetime** (`gpui-base`, `gpui-component`). A tooltip appears only in frames that
+  draw its trigger. If the trigger disappears, the tooltip closes or cancels its pending
+  opening. Use `TooltipTrigger` and `TooltipRequest::for_trigger` for the same behavior with
+  custom triggers. See
+  [`TooltipTrigger`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/struct.TooltipTrigger.html).
+- **Adjacent buttons** (`gpui-base`, `gpui-component`, `gpui-shell`). Moving the pointer across
+  a row of buttons keeps the current tooltip open until the pointer rests on another button
+  for a tenth of a second. The box then moves and resizes to reveal the new tooltip's text.
+  The text stays in place. See
+  [`TooltipTransition`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/enum.TooltipTransition.html).
+- **Open menus** (`gpui-base`, `gpui-component`). While a dropdown menu, popover, or context menu
+  is open, tooltips stay hidden on its trigger and on elements inside it. Returning the pointer
+  to the trigger won't cover the menu. Use `prepaint_popup_trigger` for the same behavior on a
+  custom popup host. See
+  [`prepaint_popup_trigger`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/fn.prepaint_popup_trigger.html).
+
 ## Credit
 
-This is a fork of [GPUI Kit](https://github.com/longbridge/gpui-kit) by Longbridge, built on
-[GPUI](https://github.com/zed-industries/zed), the UI framework from Zed Industries. The licence
-files and notices of both come with the fork. The fork is under [Apache-2.0](LICENSE-APACHE).
+Longbridge built [GPUI Kit](https://github.com/longbridge/gpui-kit) on the
+[GPUI](https://github.com/zed-industries/zed) framework from Zed Industries. This fork includes
+licence files and notices for both projects and is licensed under [Apache-2.0](LICENSE-APACHE).

@@ -1,10 +1,10 @@
 # Element API Reference
 
-**Contents:** [Element Trait Structure](#element-trait-structure) · [Associated Types](#associated-types) · [Methods](#methods) · [IntoElement Integration](#intoelement-integration) · [Layout System Integration](#layout-system-integration) · [Hitbox System](#hitbox-system) · [Event Handling](#event-handling) · [Cursor Styles](#cursor-styles)
+[Element Trait Structure](#element-trait-structure) · [Associated Types](#associated-types) · [Methods](#methods) · [IntoElement Integration](#intoelement-integration) · [Layout System Integration](#layout-system-integration) · [Hitbox System](#hitbox-system) · [Event Handling](#event-handling) · [Cursor Styles](#cursor-styles)
 
 ## Element Trait Structure
 
-The `Element` trait requires implementing three associated types and five methods:
+Implement `IntoElement` and define two associated types and five methods for `Element`:
 
 ```rust
 pub trait Element: 'static + IntoElement {
@@ -46,25 +46,16 @@ pub trait Element: 'static + IntoElement {
 
 ### RequestLayoutState
 
-Data passed from `request_layout` to `prepaint` and `paint` phases.
+`request_layout` returns this state for `prepaint` and `paint`. Use it to store styled text, child layout IDs, and other layout results. You can also cache expensive computations and pass child state between phases:
 
-**Usage:**
-- Store layout calculations (styled text, child layout IDs)
-- Cache expensive computations
-- Pass child state between phases
-
-**Examples:**
 ```rust
-// Simple: no state needed
+// Use () when later phases need no layout state.
 type RequestLayoutState = ();
 
-// Single value
 type RequestLayoutState = StyledText;
 
-// Multiple values
 type RequestLayoutState = (StyledText, Vec<ChildLayout>);
 
-// Complex struct
 pub struct MyLayoutState {
     pub styled_text: StyledText,
     pub child_layouts: Vec<(LayoutId, ChildState)>,
@@ -75,25 +66,15 @@ type RequestLayoutState = MyLayoutState;
 
 ### PrepaintState
 
-Data passed from `prepaint` to `paint` phase.
+`prepaint` returns this state for `paint`. Use it to store hitboxes, cache visual bounds, and pass along other results from `prepaint`:
 
-**Usage:**
-- Store hitboxes for interaction
-- Cache visual bounds
-- Store prepaint results
-
-**Examples:**
 ```rust
-// Simple: just a hitbox
 type PrepaintState = Hitbox;
 
-// Optional hitbox
 type PrepaintState = Option<Hitbox>;
 
-// Multiple values
 type PrepaintState = (Hitbox, Vec<Bounds<Pixels>>);
 
-// Complex struct
 pub struct MyPaintState {
     pub hitbox: Hitbox,
     pub child_bounds: Vec<Bounds<Pixels>>,
@@ -106,7 +87,7 @@ type PrepaintState = MyPaintState;
 
 ### id()
 
-Returns optional unique identifier for debugging and inspection.
+Returns the element's unique ID for tracking, debugging, and inspection, or `None` if it has no ID.
 
 ```rust
 fn id(&self) -> Option<ElementId> {
@@ -121,7 +102,7 @@ fn id(&self) -> Option<ElementId> {
 
 ### source_location()
 
-Returns source location for debugging. Usually returns `None` unless debugging is needed.
+Returns the source location for debugging. Usually you can return `None`.
 
 ```rust
 fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
@@ -131,23 +112,12 @@ fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
 
 ### request_layout()
 
-Calculates sizes and positions for the element tree.
+Requests sizes and positions for the element tree. All three phases receive optional global and inspector IDs and mutable references to the window and app context.
 
-**Parameters:**
-- `global_id`: Global element identifier (optional)
-- `inspector_id`: Inspector element identifier (optional)
-- `window`: Mutable window reference
-- `cx`: Mutable app context
+1. Call `child.request_layout()` for each child.
+2. Pass the child layout IDs to `window.request_layout()` to create the parent's layout.
+3. Return `(LayoutId, Self::RequestLayoutState)` for the next two phases.
 
-**Returns:**
-- `(LayoutId, Self::RequestLayoutState)`: Layout ID and state for next phases
-
-**Responsibilities:**
-1. Calculate child layouts by calling `child.request_layout()`
-2. Create own layout using `window.request_layout()`
-3. Return layout ID and state to pass to next phases
-
-**Example:**
 ```rust
 fn request_layout(
     &mut self,
@@ -156,7 +126,6 @@ fn request_layout(
     window: &mut Window,
     cx: &mut App,
 ) -> (LayoutId, Self::RequestLayoutState) {
-    // 1. Calculate child layouts
     let child_layout_id = self.child.request_layout(
         global_id,
         inspector_id,
@@ -164,43 +133,28 @@ fn request_layout(
         cx
     ).0;
 
-    // 2. Create own layout
     let layout_id = window.request_layout(
         Style {
-            size: size(px(200.), px(100.)),
-            ..default()
+            size: size(px(200.).into(), px(100.).into()),
+            ..Style::default()
         },
         vec![child_layout_id],
         cx
     );
 
-    // 3. Return layout ID and state
     (layout_id, MyLayoutState { child_layout_id })
 }
 ```
 
 ### prepaint()
 
-Prepares for painting by creating hitboxes and computing final bounds.
+Prepares the element for painting. In addition to the common parameters, `prepaint` receives the final `bounds` from the layout engine and a mutable reference to the layout state.
 
-**Parameters:**
-- `global_id`: Global element identifier (optional)
-- `inspector_id`: Inspector element identifier (optional)
-- `bounds`: Final bounds calculated by layout engine
-- `request_layout`: Mutable reference to layout state
-- `window`: Mutable window reference
-- `cx`: Mutable app context
+1. Compute the final child bounds from the layout bounds.
+2. Call `child.prepaint()` for each child.
+3. Create hitboxes with `window.insert_hitbox()`.
+4. Return `Self::PrepaintState` for `paint`.
 
-**Returns:**
-- `Self::PrepaintState`: State for paint phase
-
-**Responsibilities:**
-1. Compute final child bounds based on layout bounds
-2. Call `child.prepaint()` for all children
-3. Create hitboxes using `window.insert_hitbox()`
-4. Return state for paint phase
-
-**Example:**
 ```rust
 fn prepaint(
     &mut self,
@@ -211,10 +165,8 @@ fn prepaint(
     window: &mut Window,
     cx: &mut App,
 ) -> Self::PrepaintState {
-    // 1. Compute child bounds
     let child_bounds = bounds; // or calculated subset
 
-    // 2. Prepaint children
     self.child.prepaint(
         global_id,
         inspector_id,
@@ -224,33 +176,20 @@ fn prepaint(
         cx
     );
 
-    // 3. Create hitboxes
     let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
-    // 4. Return paint state
     MyPaintState { hitbox }
 }
 ```
 
 ### paint()
 
-Renders the element and handles interactions.
+Draws the element and registers event handlers. Along with the common parameters, `paint` receives the final `bounds` and mutable references to both the layout and prepaint state.
 
-**Parameters:**
-- `global_id`: Global element identifier (optional)
-- `inspector_id`: Inspector element identifier (optional)
-- `bounds`: Final bounds for rendering
-- `request_layout`: Mutable reference to layout state
-- `prepaint`: Mutable reference to prepaint state
-- `window`: Mutable window reference
-- `cx`: Mutable app context
+1. Paint the children first, from bottom to top.
+2. Paint the element's own content, including backgrounds and borders.
+3. Register mouse handlers and set cursor styles.
 
-**Responsibilities:**
-1. Paint children first (bottom to top)
-2. Paint own content (backgrounds, borders, etc.)
-3. Set up interactions (mouse events, cursor styles)
-
-**Example:**
 ```rust
 fn paint(
     &mut self,
@@ -262,7 +201,6 @@ fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
-    // 1. Paint children first
     self.child.paint(
         global_id,
         inspector_id,
@@ -273,14 +211,8 @@ fn paint(
         cx
     );
 
-    // 2. Paint own content
-    window.paint_quad(paint_quad(
-        bounds,
-        Anchor::all(px(4.)),
-        cx.theme().background,
-    ));
+    window.paint_quad(fill(bounds, cx.theme().background).corner_radii(px(4.)));
 
-    // 3. Set up interactions
     window.on_mouse_event({
         let hitbox = prepaint.hitbox.clone();
         move |event: &MouseDownEvent, phase, window, cx| {
@@ -297,7 +229,7 @@ fn paint(
 
 ## IntoElement Integration
 
-Elements must also implement `IntoElement` to be used as children:
+Implement `IntoElement` to pass the element directly to `.child()`:
 
 ```rust
 impl IntoElement for MyElement {
@@ -309,50 +241,44 @@ impl IntoElement for MyElement {
 }
 ```
 
-This allows your custom element to be used directly in the element tree:
-
 ```rust
 div()
-    .child(MyElement::new()) // Works because of IntoElement
+    .child(MyElement::new())
 ```
 
 ## Common Parameters
 
 ### Global and Inspector IDs
 
-Both are optional identifiers used for debugging and inspection:
-- `global_id`: Unique identifier across entire app
-- `inspector_id`: Identifier for dev tools/inspector
-
-Usually passed through to children without modification.
+Both IDs are optional. `global_id` identifies an element by its path through the window's element tree. Developer tools use `inspector_id` to identify it in the inspector. The examples pass both IDs to the child's `Element` methods. For an `AnyElement` child, call `request_layout`, `prepaint`, and `paint` with just `window` and `cx`. GPUI manages the IDs.
 
 ### Window and Context
 
-- `window: &mut Window`: Window-specific operations (painting, hitboxes, events)
-- `cx: &mut App`: App-wide operations (spawning tasks, accessing globals)
+Use `window: &mut Window` to paint, create hitboxes, and register event handlers. Use `cx: &mut App` to spawn tasks and access globals.
 
 ## Layout System Integration
 
 ### window.request_layout()
 
-Creates a layout node with specified style and children:
+Creates a layout node with the given style and children:
 
 ```rust
 let layout_id = window.request_layout(
     Style {
-        size: size(px(200.), px(100.)),
-        flex: Flex::Column,
-        gap: px(8.),
-        ..default()
+        size: size(px(200.).into(), px(100.).into()),
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        gap: size(px(8.).into(), px(8.).into()),
+        ..Style::default()
     },
     vec![child1_layout_id, child2_layout_id],
     cx
 );
 ```
 
-### Bounds<Pixels>
+### `Bounds<Pixels>`
 
-Represents rectangular region:
+A rectangle defined by its origin and size:
 
 ```rust
 pub struct Bounds<T> {
@@ -360,18 +286,16 @@ pub struct Bounds<T> {
     pub size: Size<T>,
 }
 
-// Create bounds
 let bounds = Bounds::new(
     point(px(10.), px(20.)),
     size(px(100.), px(50.))
 );
 
-// Access properties
 bounds.left()    // origin.x
 bounds.top()     // origin.y
 bounds.right()   // origin.x + size.width
 bounds.bottom()  // origin.y + size.height
-bounds.center()  // center point
+bounds.center()
 ```
 
 ## Hitbox System
@@ -379,26 +303,23 @@ bounds.center()  // center point
 ### Creating Hitboxes
 
 ```rust
-// Normal hitbox (blocks events)
-let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+// Block mouse interaction with hitboxes behind this one.
+let hitbox = window.insert_hitbox(bounds, HitboxBehavior::BlockMouse);
 
-// Transparent hitbox (passes events through)
-let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Transparent);
+// Leave other hitboxes unaffected.
+let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 ```
 
 ### Using Hitboxes
 
 ```rust
-// Check if hovered
 if hitbox.is_hovered(window) {
     // ...
 }
 
-// Set cursor style
 window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
 
-// Use in event handlers
-window.on_mouse_event(move |event, phase, window, cx| {
+window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
     if hitbox.is_hovered(window) && phase.bubble() {
         // Handle event
     }
@@ -410,25 +331,21 @@ window.on_mouse_event(move |event, phase, window, cx| {
 ### Mouse Events
 
 ```rust
-// Mouse down
 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
     if phase.bubble() && bounds.contains(&event.position) {
         // Handle mouse down
-        cx.stop_propagation(); // Prevent bubbling
+        cx.stop_propagation(); // Stop the event from bubbling to the parent.
     }
 });
 
-// Mouse up
 window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
     // Handle mouse up
 });
 
-// Mouse move
 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
     // Handle mouse move
 });
 
-// Scroll
 window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
     // Handle scroll
 });
@@ -436,9 +353,7 @@ window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
 
 ### Event Phase
 
-Events go through two phases:
-- **Capture**: Top-down (parent → child)
-- **Bubble**: Bottom-up (child → parent)
+During capture, events travel from parent to child. During bubbling, they travel from child to parent.
 
 ```rust
 move |event, phase, window, cx| {
@@ -448,13 +363,11 @@ move |event, phase, window, cx| {
         // Handle in bubble phase
     }
 
-    cx.stop_propagation(); // Stop event from continuing
+    cx.stop_propagation();
 }
 ```
 
 ## Cursor Styles
-
-Available cursor styles:
 
 ```rust
 CursorStyle::Arrow
@@ -470,7 +383,7 @@ CursorStyle::Crosshair
 CursorStyle::OperationNotAllowed
 ```
 
-Usage:
+Set the cursor for a hitbox during `paint`:
 
 ```rust
 window.set_cursor_style(CursorStyle::PointingHand, &hitbox);

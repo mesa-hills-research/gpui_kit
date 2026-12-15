@@ -1,16 +1,18 @@
-# gpui-kit Usage Guide
+# Using GPUI Kit
 
-**Contents:** [Setup](#setup) · [Component Types](#component-types) · [Common Components](#common-components) (Button, Input, Select, Checkbox, Icon, Dialog, Notification, Tabs, Tooltip, Form, List) · [Theming](#theming) · [Layout Helpers](#layout-helpers) · [Overlay Layers](#overlay-layers-dialogs-sheets-notifications) · [Shared Traits](#shared-traits)
+[Setup](#setup) · [Component types](#component-types) · [Common components](#common-components) · [Theming](#theming) · [Layout helpers](#layout-helpers) · [Overlay layers](#overlay-layers-dialogs-sheets-notifications) · [Shared traits](#shared-traits)
 
 ## Setup
 
-Use the [tested application recipe](recipes.md) for complete examples and their verification command. Store subscription handles on the owning view; binding one to a constructor-local variable alone does not keep it alive after construction.
+See the [tested application recipe](recipes.md) for a complete example and the command to check it. Store subscription handles on the owning view. A handle stored only in a constructor's local variable is dropped when the constructor returns.
 
 ### 1. Cargo.toml
 
 ```toml
 [dependencies]
-mhr-gpui-kit = "0.8" # re-exports GPUI, platform, base, component and the default icons; Shell is a separate host dependency
+# Includes GPUI, platform support, Base, Component, and the default icons.
+# Shell is a separate host dependency.
+mhr-gpui-kit = "0.8"
 ```
 
 ### 2. Initialization
@@ -20,17 +22,16 @@ fn main() {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
-            gpui_kit::init(cx); // MUST be first
+            gpui_kit::init(cx); // Call this first.
 
-            // Wraps the view in a `Root`, which enables dialogs, sheets,
-            // notifications, tooltips and menus in this window.
+            // Root enables dialogs, sheets, notifications, tooltips, and menus.
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| MyApp))
                 .expect("Failed to open window");
         });
 }
 ```
 
-Use `gpui_kit::open_window` for application windows; it mounts `Root` as the window's root view.
+Use `gpui_kit::open_window` for application windows. It mounts `Root` as the window's root view.
 
 ---
 
@@ -38,10 +39,10 @@ Use `gpui_kit::open_window` for application windows; it mounts `Root` as the win
 
 ### Stateless (most components)
 
-Used directly in `render`, no stored state:
+Build these components directly in `render` without storing state:
 
 ```rust
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
 
 impl Render for MyView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -53,7 +54,7 @@ impl Render for MyView {
 
 ### Stateful (Input, Select, Combobox, etc.)
 
-Require an `Entity<State>` stored in your view:
+Store an `Entity<State>` in the view:
 
 ```rust
 use gpui_kit::component::input::{Input, InputState};
@@ -84,7 +85,7 @@ impl Render for MyView {
 ### Button
 
 ```rust
-use gpui_kit::component::button::{Button, ButtonGroup};
+use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants};
 
 // Variants
 Button::new("btn").label("Default")
@@ -120,7 +121,7 @@ ButtonGroup::new("group")
 ```rust
 use gpui_kit::component::input::{Input, InputState};
 
-// State setup (in new/init)
+// Create the state once in the constructor or initializer.
 let input = cx.new(|cx| InputState::new(window, cx)
     .placeholder("Enter text...")
     .default_value("Hello")
@@ -131,12 +132,11 @@ Input::new(&input)
 Input::new(&input).cleanable(true)           // clear button
 Input::new(&input).disabled(true)
 Input::new(&input).prefix(Icon::new(IconName::Search).small())
-Input::new(&input).suffix(Button::new("b").ghost().icon(IconName::X).xsmall())
+Input::new(&input).suffix(Button::new("b").ghost().icon(IconName::Close).xsmall())
 Input::new(&input).content_type(InputContentType::Password)
 Input::new(&input).mask_toggle()             // password reveal toggle
-Input::new(&input).appearance(false)         // remove default border/bg
+Input::new(&input).appearance(false)         // hide the default border and background
 
-// Reading value
 let value = input.read(cx).value();
 
 // Keep this subscription in the owning view (for example, `_subscriptions`).
@@ -163,8 +163,7 @@ let state = cx.new(|cx| {
 Select::new(&state)
 Select::new(&state).placeholder("Pick one")
 
-// Reading selection
-let selected = state.read(cx).selected_item();
+let selected = state.read(cx).selected_value();
 ```
 
 ### Checkbox / Switch / Radio
@@ -201,8 +200,7 @@ Icon::new(IconName::Plus).large().text_color(cx.theme().primary)
 ```rust
 use gpui_kit::component::dialog::{Dialog, DialogAction, DialogClose, DialogFooter};
 
-// Open from window context. `footer` takes an element, not a closure.
-// DialogClose dismisses the dialog, so no manual close call is needed.
+// Pass an element to footer, not a closure. DialogClose dismisses the dialog.
 window.open_dialog(cx, |dialog, _, _| {
     dialog
         .title("Export Report")
@@ -222,10 +220,10 @@ window.open_dialog(cx, |dialog, _, _| {
 
 ### AlertDialog
 
-Use `AlertDialog` — not `Dialog` — to confirm a consequential action. It is not
-overlay-closable and has no close button, so the choice must be made. Name the
-object in the title and the result on the confirming button; see the Design
-Guides for the copy rules.
+Use `AlertDialog` instead of `Dialog` to confirm a consequential action.
+It has no close button, and clicking the overlay won't dismiss it. Name the
+object in the title and the result on the confirmation button. Follow the
+Design Guides for wording.
 
 ```rust
 use gpui_kit::component::button::ButtonVariant;
@@ -241,9 +239,9 @@ window.open_alert_dialog(cx, |alert, _, _| {
 });
 ```
 
-`button_props(DialogButtonProps)` takes the same properties as one value; it
-overrides only the fields that value sets, so `confirm` and earlier callbacks
-survive it.
+Pass a single `DialogButtonProps` value to `button_props` to set the same
+properties. Only the fields you supply override earlier settings. This
+preserves `confirm` and earlier callbacks unless you override them.
 
 ### Notification
 
@@ -253,7 +251,7 @@ window.push_notification("Saved successfully!", cx);
 
 // With type variant
 window.push_notification(
-    Notification::new("Upload complete").info().message("File uploaded"),
+    Notification::info("File uploaded").title("Upload complete"),
     cx,
 );
 ```
@@ -264,22 +262,22 @@ window.push_notification(
 use gpui_kit::component::tab::{Tab, TabBar};
 
 TabBar::new("tabs")
-    .child(Tab::new("tab1").child("Overview"))
-    .child(Tab::new("tab2").child("Settings"))
-    .child(Tab::new("tab3").child("Logs"))
+    .child(Tab::new().child("Overview"))
+    .child(Tab::new().child("Settings"))
+    .child(Tab::new().child("Logs"))
 ```
 
 ### Tooltip
 
 ```rust
-// On any element with .id(), add .tooltip():
+// Add .tooltip() to an element with an ID.
 div()
     .id("my-btn")
     .tooltip(|window, cx| Tooltip::new("Delete item").build(window, cx))
     .child("Delete")
 
-// Or on a Button directly:
-Button::new("btn").icon(IconName::Trash).tooltip("Delete")
+// A Button accepts the tooltip text directly.
+Button::new("btn").icon(IconName::Delete).tooltip("Delete")
 ```
 
 ### Form
@@ -303,12 +301,12 @@ h_form()
 ```rust
 use gpui_kit::component::list::{List, ListState, ListDelegate, ListItem, ListEvent};
 
-// Implement ListDelegate for your data type, then:
+// Implement ListDelegate for your data type before creating the state.
 let list_state = cx.new(|cx| ListState::new(MyDelegate::new(), window, cx));
 
 // Render
 List::new(&list_state)
-// Keep this subscription in the owning view, alongside list_state.
+// Keep this subscription alongside list_state in the owning view.
 self._subscriptions.push(cx.subscribe(&list_state, |this, _, event, cx| {
     if let ListEvent::Select(index_path) = event {
         // handle selection
@@ -328,13 +326,13 @@ cx.theme().primary
 cx.theme().background
 cx.theme().foreground
 cx.theme().border
-cx.theme().surface
+cx.theme().popover
 cx.theme().muted
-cx.theme().destructive
+cx.theme().danger
 
 // Use in styles
 div()
-    .bg(cx.theme().surface)
+    .bg(cx.theme().popover)
     .text_color(cx.theme().foreground)
     .border_color(cx.theme().border)
 ```
@@ -344,15 +342,15 @@ div()
 ```rust
 use gpui_kit::component::{Theme, ThemeMode};
 
-// Switch light/dark: loads that mode's registered theme
+// Load the theme registered for dark mode.
 Theme::change(ThemeMode::Dark, None, cx);
-// or, as one edit among others
+// Or switch modes as part of a larger edit.
 Theme::update(cx, |theme| theme.mode = ThemeMode::Dark);
 
 // Load a named theme
 Theme::update(cx, |theme| theme.apply_config(&theme_config));
 
-// Edit fields; `update` keeps colors, tokens and the Base projection in step
+// update keeps colors, tokens, and the Base theme in sync.
 Theme::update(cx, |theme| theme.radius = px(8.));
 ```
 
@@ -360,7 +358,7 @@ Theme::update(cx, |theme| theme.radius = px(8.));
 
 ## Layout Helpers
 
-`gpui_kit::component` extends GPUI with convenient layout methods:
+`gpui_kit::component` adds layout helpers to GPUI:
 
 ```rust
 h_flex()    // div().flex().flex_row().items_center()
@@ -369,7 +367,7 @@ v_flex()    // div().flex().flex_col()
 // Common patterns
 h_flex().gap_2().items_center()
     .child(Icon::new(IconName::User))
-    .child(label("Username"))
+    .child(gpui_kit::component::label::Label::new("Username"))
 
 v_flex().gap_4().p_4()
     .child(Input::new(&self.name))
@@ -381,22 +379,22 @@ v_flex().gap_4().p_4()
 
 ## Overlay Layers (Dialogs, Sheets, Notifications)
 
-The window's `Root` renders dialogs, sheets and notifications above the view, so a window opened with `gpui_kit::open_window` needs nothing else — `window.open_dialog(..)` just works. Applications define their own quit and close-window actions, key bindings, and confirmation flows. `open_window` returns `(AnyWindowHandle, Entity<V>)`. The complete tested consumer recipe is [`examples/ai_recipes/src/bootstrap.rs`](../../../examples/ai_recipes/src/bootstrap.rs).
+`gpui_kit::open_window` returns `Result<(AnyWindowHandle, Entity<V>)>`. The window's `Root` always renders dialogs, sheets, and notifications above the view. You can call `window.open_dialog(..)` without mounting a layer yourself. When upgrading to 0.7.0, delete calls to the removed `Root::render_*_layer` methods.
 
-Root always mounts all three layers. The former `Root::render_*_layer` methods have been removed; delete their calls from application views when migrating to 0.7.0.
+The application defines quit and close-window actions, key bindings, and confirmation flows. For a complete tested example, see [`examples/ai_recipes/src/bootstrap.rs`](../../../examples/ai_recipes/src/bootstrap.rs).
 
 ---
 
 ## Shared Traits
 
-Builders return the component so methods can be chained. Constructors follow component families: controls take a stable ID, retained controls take state, and compound parts may take no arguments. See [component conventions](conventions.md).
+Builder methods return the component so you can chain calls. Constructors vary by [component family](conventions.md). Controls take a stable ID, retained controls take state, and compound parts may take no arguments.
 
 - `Sizable`: `.xsmall()` / `.small()` / `.medium()` (default) / `.large()`
 - `Disableable`: `.disabled(bool)`
 - `Selectable`: `.selected(bool)`
 - `Styled`: any GPUI style methods (`.w()`, `.bg()`, `.p_2()`, etc.)
 
-For any component not covered here, read its module in the
+For other components, read the module in the
 [`mhr-gpui-kit-component` docs](https://docs.rs/mhr-gpui-kit-component) or its
-source, and its gallery page in `crates/story/src/stories/` of the
+source. Also read the gallery page under `crates/story/src/stories/` in the
 [repository](https://github.com/mesa-hills-research/gpui_kit).

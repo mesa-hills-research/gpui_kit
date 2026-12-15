@@ -1,34 +1,30 @@
 # Element Best Practices
 
-**Contents:** [State Management](#state-management) · [Performance Considerations](#performance-considerations) · [Interaction Handling](#interaction-handling) · [Layout Strategies](#layout-strategies) · [Error Handling](#error-handling) · [Testing Element Implementations](#testing-element-implementations) · [Common Pitfalls](#common-pitfalls) · [Performance Checklist](#performance-checklist)
+[State Management](#state-management) · [Performance Considerations](#performance-considerations) · [Interaction Handling](#interaction-handling) · [Layout Strategies](#layout-strategies) · [Error Handling](#error-handling) · [Testing Element Implementations](#testing-element-implementations) · [Common Pitfalls](#common-pitfalls) · [Performance Checklist](#performance-checklist)
 
 ## State Management
 
-### Using Associated Types Effectively
+### Pass State Through Associated Types
 
-**Good:** Use associated types to pass meaningful data between phases
+Use the associated types to pass data to later phases:
 
 ```rust
-// Good: Structured state with type safety
 type RequestLayoutState = (StyledText, Vec<ChildLayout>);
 type PrepaintState = (Hitbox, Vec<ChildBounds>);
 ```
 
-**Bad:** Using empty state when you need data
+Don't use `()` when a later phase needs the data:
 
 ```rust
-// Bad: No state when you need to pass data
 type RequestLayoutState = ();
 type PrepaintState = ();
-// Now you can't pass layout info to paint phase!
 ```
 
 ### Managing Complex State
 
-For elements with complex state, create dedicated structs:
+Use a dedicated struct for complex state. Named fields document the layout, provide type-safe access, and make it easy to add more fields:
 
 ```rust
-// Good: Dedicated struct for complex state
 pub struct TextElementState {
     pub styled_text: StyledText,
     pub text_layout: TextLayout,
@@ -38,14 +34,9 @@ pub struct TextElementState {
 type RequestLayoutState = TextElementState;
 ```
 
-**Benefits:**
-- Clear documentation of state structure
-- Easy to extend
-- Type-safe access
-
 ### State Lifecycle
 
-**Golden Rule:** State flows in one direction through the phases
+State flows in one direction through the rendering phases:
 
 ```
 request_layout → RequestLayoutState →
@@ -53,25 +44,21 @@ prepaint → PrepaintState →
 paint
 ```
 
-**Don't:**
-- Store state in the element struct that should be in associated types
-- Try to mutate element state in paint phase (use `cx.notify()` to schedule re-render)
-- Pass mutable references across phase boundaries
+- Keep phase-specific state in the associated types rather than in the element struct.
+- Don't mutate element state during `paint`. Update the owning entity in an event handler and call `cx.notify()` on its context to request a redraw.
+- Don't carry mutable references from one phase into the next.
 
 ## Performance Considerations
 
-### Minimize Allocations in Paint Phase
+### Minimize Allocations in `paint`
 
-**Critical:** Paint phase is called every frame during animations. Minimize allocations.
-
-**Good:** Pre-allocate in `request_layout` or `prepaint`
+GPUI calls `paint` on every frame of an animation. Allocate the data it needs in `request_layout` or `prepaint`:
 
 ```rust
 impl Element for MyElement {
     fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
         -> (LayoutId, Vec<StyledText>)
     {
-        // Allocate once during layout
         let styled_texts = self.children
             .iter()
             .map(|child| StyledText::new(child.text.clone()))
@@ -81,7 +68,6 @@ impl Element for MyElement {
     }
 
     fn paint(&mut self, .., styled_texts: &mut Vec<StyledText>, ..) {
-        // Just use pre-allocated styled_texts
         for text in styled_texts {
             text.paint(..);
         }
@@ -89,11 +75,10 @@ impl Element for MyElement {
 }
 ```
 
-**Bad:** Allocate in `paint` phase
+Avoid allocating the same data on every call to `paint`:
 
 ```rust
 fn paint(&mut self, ..) {
-    // Bad: Allocation in paint phase!
     let styled_texts: Vec<_> = self.children
         .iter()
         .map(|child| StyledText::new(child.text.clone()))
@@ -103,15 +88,13 @@ fn paint(&mut self, ..) {
 
 ### Cache Expensive Computations
 
-Use memoization for expensive operations:
+Cache expensive results and recompute them only when the inputs change. Here the text and available width form the cache key:
 
 ```rust
 pub struct CachedElement {
-    // Cache key
     last_text: Option<SharedString>,
     last_width: Option<Pixels>,
 
-    // Cached result
     cached_layout: Option<TextLayout>,
 }
 
@@ -119,20 +102,17 @@ impl Element for CachedElement {
     fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
         -> (LayoutId, TextLayout)
     {
-        let current_width = window.bounds().width();
+        let current_width = window.bounds().size.width;
 
-        // Check if cache is valid
         if self.last_text.as_ref() != Some(&self.text)
             || self.last_width != Some(current_width)
             || self.cached_layout.is_none()
         {
-            // Recompute expensive layout
             self.cached_layout = Some(self.compute_text_layout(current_width));
             self.last_text = Some(self.text.clone());
             self.last_width = Some(current_width);
         }
 
-        // Use cached layout
         let layout = self.cached_layout.as_ref().unwrap();
         (layout_id, layout.clone())
     }
@@ -141,14 +121,13 @@ impl Element for CachedElement {
 
 ### Lazy Child Rendering
 
-Only render visible children in scrollable containers:
+In a scrollable container, render only the visible children:
 
 ```rust
 fn paint(&mut self, .., bounds: Bounds<Pixels>, paint_state: &mut Self::PrepaintState, ..) {
     for (i, child) in self.children.iter_mut().enumerate() {
         let child_bounds = paint_state.child_bounds[i];
 
-        // Only paint visible children
         if self.is_visible(&child_bounds, &bounds) {
             child.paint(..);
         }
@@ -163,102 +142,88 @@ fn is_visible(&self, child_bounds: &Bounds<Pixels>, container_bounds: &Bounds<Pi
 
 ## Interaction Handling
 
-### Proper Event Bubbling
+### Event Bubbling
 
-Always check phase and bounds before handling events:
+Before handling an event, check the phase with `phase.bubble()` or `phase.capture()`. Check the hitbox's hover state or compare the event position with the bounds. If you handle the event, call `cx.stop_propagation()`.
+
+A mouse handler must be `'static`. Clone the callback and hitbox rather than borrowing `self`:
 
 ```rust
 fn paint(&mut self, .., window: &mut Window, cx: &mut App) {
     window.on_mouse_event({
         let hitbox = self.hitbox.clone();
+        let on_click = self.on_click.clone();
         move |event: &MouseDownEvent, phase, window, cx| {
-            // Check phase first
             if !phase.bubble() {
                 return;
             }
 
-            // Check if event is within bounds
             if !hitbox.is_hovered(window) {
                 return;
             }
 
-            // Handle event
-            self.handle_click(event);
+            on_click(event);
 
-            // Stop propagation if handled
             cx.stop_propagation();
         }
     });
 }
 ```
 
-**Don't forget:**
-- Check `phase.bubble()` or `phase.capture()` as appropriate
-- Check hitbox hover state or bounds
-- Call `cx.stop_propagation()` if you handle the event
-
 ### Hitbox Management
 
-Create hitboxes in `prepaint` phase, not `paint`:
-
-**Good:**
+Create hitboxes in `prepaint` and use them in `paint`:
 
 ```rust
 fn prepaint(&mut self, .., bounds: Bounds<Pixels>, window: &mut Window, ..) -> Hitbox {
-    // Create hitbox in prepaint
     window.insert_hitbox(bounds, HitboxBehavior::Normal)
 }
 
 fn paint(&mut self, .., hitbox: &mut Hitbox, window: &mut Window, ..) {
-    // Use hitbox in paint
     window.set_cursor_style(CursorStyle::PointingHand, hitbox);
 }
 ```
 
-**Hitbox Behaviors:**
+Choose whether the hitbox should block mouse interaction with elements behind it:
 
 ```rust
-// Normal: Blocks events from passing through
-HitboxBehavior::Normal
+// Block mouse interaction with hitboxes behind this one.
+HitboxBehavior::BlockMouse
 
-// Transparent: Allows events to pass through to elements below
-HitboxBehavior::Transparent
+// Leave other hitboxes unaffected.
+HitboxBehavior::Normal
 ```
 
 ### Cursor Style Guidelines
 
-Set appropriate cursor styles for interactivity cues:
+Use the cursor to show what the user can do. On desktop, use `Arrow` for buttons. On the web, reserve `PointingHand` for links:
 
 ```rust
 // Text selection
 window.set_cursor_style(CursorStyle::IBeam, &hitbox);
 
-// Clickable elements (desktop convention: use default, not pointing hand)
+// Desktop buttons
 window.set_cursor_style(CursorStyle::Arrow, &hitbox);
 
-// Links (web convention: use pointing hand)
+// Web links
 window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
 
 // Resizable edges
 window.set_cursor_style(CursorStyle::ResizeLeftRight, &hitbox);
 ```
 
-**Desktop vs Web Convention:**
-- Desktop apps: Use `Arrow` for buttons
-- Web apps: Use `PointingHand` for links only
-
 ## Layout Strategies
 
-### Fixed Size Elements
+### Fixed-Size Elements
 
-For elements with known, unchanging size:
+Specify both dimensions if the size is fixed:
 
 ```rust
 fn request_layout(&mut self, .., window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
     let layout_id = window.request_layout(
         Style {
-            size: size(px(200.), px(100.)),
-            ..default()
+            size: size(px(200.).into(), px(100.).into()),
+            ..Style::default()
         },
         vec![], // No children
         cx
@@ -269,7 +234,7 @@ fn request_layout(&mut self, .., window: &mut Window, cx: &mut App) -> (LayoutId
 
 ### Content-Based Sizing
 
-For elements sized by their content:
+Measure the content and add padding to get the element's size:
 
 ```rust
 fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
@@ -282,10 +247,10 @@ fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
     let layout_id = window.request_layout(
         Style {
             size: size(
-                text_bounds.width() + padding * 2.,
-                text_bounds.height() + padding * 2.,
+                (text_bounds.width + padding * 2.).into(),
+                (text_bounds.height + padding * 2.).into(),
             ),
-            ..default()
+            ..Style::default()
         },
         vec![],
         cx
@@ -297,7 +262,7 @@ fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
 
 ### Flexible Layouts
 
-For elements that adapt to available space:
+Use relative dimensions or `auto()` to adapt to the available space:
 
 ```rust
 fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
@@ -306,19 +271,20 @@ fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
     let mut child_layout_ids = Vec::new();
 
     for child in &mut self.children {
-        let (layout_id, _) = child.request_layout(window, cx);
+        let layout_id = child.request_layout(window, cx);
         child_layout_ids.push(layout_id);
     }
 
     let layout_id = window.request_layout(
         Style {
+            display: Display::Flex,
             flex_direction: FlexDirection::Row,
-            gap: px(8.),
+            gap: size(px(8.).into(), px(8.).into()),
             size: Size {
-                width: relative(1.0),  // Fill parent width
-                height: auto(),        // Auto height
+                width: relative(1.0).into(),  // Fill parent width
+                height: auto(),
             },
-            ..default()
+            ..Style::default()
         },
         child_layout_ids.clone(),
         cx
@@ -330,25 +296,22 @@ fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
 
 ## Error Handling
 
-### Graceful Degradation
+### Provide a Fallback
 
-Handle errors gracefully, don't panic:
+Handle errors without panicking. If the application's `try_layout_text` helper fails, log the error and display a simpler message:
 
 ```rust
 fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
     -> (LayoutId, Option<TextLayout>)
 {
-    // Try to create styled text
-    match StyledText::new(self.text.clone()).request_layout(None, None, window, cx) {
+    match self.try_layout_text(window, cx) {
         Ok((layout_id, text_layout)) => {
             (layout_id, Some(text_layout))
         }
         Err(e) => {
-            // Log error
             eprintln!("Failed to layout text: {}", e);
 
-            // Fallback to simple text
-            let fallback_text = StyledText::new("(Error loading text)".into());
+            let mut fallback_text = StyledText::new("(Error loading text)");
             let (layout_id, _) = fallback_text.request_layout(None, None, window, cx);
             (layout_id, None)
         }
@@ -358,11 +321,10 @@ fn request_layout(&mut self, .., window: &mut Window, cx: &mut App)
 
 ### Defensive Bounds Checking
 
-Always validate bounds and indices:
+Always validate bounds and indices. Here the application clamps the selection to the length of the text before calling its `selection_rects` helper:
 
 ```rust
 fn paint_selection(&self, selection: &Selection, text_layout: &TextLayout, ..) {
-    // Validate selection bounds
     let start = selection.start.min(self.text.len());
     let end = selection.end.min(self.text.len());
 
@@ -370,7 +332,7 @@ fn paint_selection(&self, selection: &Selection, text_layout: &TextLayout, ..) {
         return; // Invalid selection
     }
 
-    let rects = text_layout.rects_for_range(start..end);
+    let rects = self.selection_rects(text_layout, start..end);
     // Paint selection...
 }
 ```
@@ -379,7 +341,7 @@ fn paint_selection(&self, selection: &Selection, text_layout: &TextLayout, ..) {
 
 ### Layout Tests
 
-Test that layout calculations are correct:
+Draw the element in a test window and check the calculated size. Here the element returns a hitbox in its prepaint state:
 
 ```rust
 #[cfg(test)]
@@ -389,73 +351,46 @@ mod tests {
 
     #[gpui_kit::test]
     fn test_element_layout(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            let mut window = cx.open_window(Default::default(), |_, _| ()).unwrap();
-
-            window.update(cx, |window, cx| {
-                let mut element = MyElement::new();
-                let (layout_id, layout_state) = element.request_layout(
-                    None,
-                    None,
-                    window,
-                    cx
-                );
-
-                // Assert layout properties
-                let bounds = window.layout_bounds(layout_id);
-                assert_eq!(bounds.size.width, px(200.));
-                assert_eq!(bounds.size.height, px(100.));
-            });
-        });
+        let cx = cx.add_empty_window();
+        let (_, paint_state) = cx.draw(
+            point(px(0.), px(0.)),
+            size(px(400.), px(300.)),
+            |_, _| MyElement::new(),
+        );
+        let bounds = paint_state.hitbox.bounds;
+        assert_eq!(bounds.size.width, px(200.));
+        assert_eq!(bounds.size.height, px(100.));
     }
 }
 ```
 
 ### Interaction Tests
 
-Test that interactions work correctly:
+Simulate a click and check the result. In this example, the test view renders the element and records the click:
 
 ```rust
 #[gpui_kit::test]
 fn test_element_click(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        let mut window = cx.open_window(Default::default(), |_, cx| {
-            cx.new(|_| MyElement::new())
-        }).unwrap();
-
-        window.update(cx, |window, cx| {
-            let view = window.root_view().unwrap();
-
-            // Simulate click
-            let position = point(px(10.), px(10.));
-            window.dispatch_event(MouseDownEvent {
-                position,
-                button: MouseButton::Left,
-                modifiers: Modifiers::default(),
-            });
-
-            // Assert element responded
-            view.read(cx).assert_clicked();
-        });
-    });
+    let (view, cx) = cx.add_window_view(|_, cx| MyTestView::new(cx));
+    cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
+    view.read_with(cx, |view, _| view.assert_clicked());
 }
 ```
 
 ## Common Pitfalls
 
-### ❌ Storing Layout State in Element Struct
+### Don't Store Layout State in the Element
 
-**Bad:**
+Avoid caching the layout in the element struct:
 
 ```rust
 pub struct MyElement {
     id: ElementId,
-    // Bad: This should be in RequestLayoutState
     cached_layout: Option<TextLayout>,
 }
 ```
 
-**Good:**
+Return it as `RequestLayoutState` instead:
 
 ```rust
 pub struct MyElement {
@@ -463,84 +398,87 @@ pub struct MyElement {
     text: SharedString,
 }
 
-type RequestLayoutState = TextLayout; // Good: State in associated type
+type RequestLayoutState = TextLayout;
 ```
 
-### ❌ Mutating Element in Paint Phase
+### Don't Mutate the Element in `paint`
 
-**Bad:**
+Painting a frame shouldn't change the counter:
 
 ```rust
 fn paint(&mut self, ..) {
-    self.counter += 1; // Bad: Mutating element in paint
+    self.counter += 1;
 }
 ```
 
-**Good:**
+Update the counter in the event handler through a weak entity reference:
 
 ```rust
 fn paint(&mut self, .., window: &mut Window, cx: &mut App) {
-    window.on_mouse_event(move |event, phase, window, cx| {
-        if phase.bubble() {
-            self.counter += 1;
-            cx.notify(); // Schedule re-render
+    let owner = self.owner.clone();
+    let hitbox = self.hitbox.clone();
+    window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+        if phase.bubble() && hitbox.is_hovered(window) {
+            let _ = owner.update(cx, |state, cx| {
+                state.counter += 1;
+                cx.notify(); // Schedule re-render
+            });
         }
     });
 }
 ```
 
-### ❌ Creating Hitboxes in Paint Phase
+### Don't Create Hitboxes in `paint`
 
-**Bad:**
+By the time `paint` runs, it's too late to insert a hitbox:
 
 ```rust
 fn paint(&mut self, .., bounds: Bounds<Pixels>, window: &mut Window, ..) {
-    // Bad: Creating hitbox in paint
     let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 }
 ```
 
-**Good:**
+Create the hitbox in `prepaint` instead:
 
 ```rust
 fn prepaint(&mut self, .., bounds: Bounds<Pixels>, window: &mut Window, ..) -> Hitbox {
-    // Good: Creating hitbox in prepaint
     window.insert_hitbox(bounds, HitboxBehavior::Normal)
 }
 ```
 
-### ❌ Ignoring Event Phase
+### Don't Ignore the Event Phase
 
-**Bad:**
+This handler runs during both capture and bubbling:
 
 ```rust
 window.on_mouse_event(move |event, phase, window, cx| {
-    // Bad: Not checking phase
     self.handle_click(event);
 });
 ```
 
-**Good:**
+Check the phase before handling the click:
 
 ```rust
-window.on_mouse_event(move |event, phase, window, cx| {
-    // Good: Checking phase
-    if !phase.bubble() {
+let on_click = self.on_click.clone();
+let hitbox = self.hitbox.clone();
+window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+    if !phase.bubble() || !hitbox.is_hovered(window) {
         return;
     }
-    self.handle_click(event);
+    on_click(event);
+    cx.stop_propagation();
 });
 ```
 
 ## Performance Checklist
 
-Before shipping an element implementation, verify:
+Before shipping an element, check each of these rules:
 
-- [ ] No allocations in `paint` phase (except event handlers)
-- [ ] Expensive computations are cached/memoized
-- [ ] Only visible children are rendered in scrollable containers
-- [ ] Hitboxes created in `prepaint`, not `paint`
-- [ ] Event handlers check phase and bounds
-- [ ] Layout state is passed through associated types, not stored in element
-- [ ] Element implements proper error handling with fallbacks
-- [ ] Tests cover layout calculations and interactions
+- [ ] Allocate nothing in `paint` except event handlers.
+- [ ] Cache expensive computations.
+- [ ] Render only visible children in scrollable containers.
+- [ ] Create hitboxes in `prepaint`, not `paint`.
+- [ ] Check the event phase and bounds in event handlers.
+- [ ] Pass layout state through associated types rather than storing it in the element.
+- [ ] Handle errors and provide fallbacks.
+- [ ] Test layout calculations and interactions.

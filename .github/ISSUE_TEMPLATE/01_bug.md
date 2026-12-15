@@ -7,12 +7,12 @@ assignees:
 
 ## Description
 
-Use English with clear and concise description of the bug, if you just have a question or need help, please submit to [Discussions](https://github.com/longbridge/gpui-kit/discussions/categories/q-a).
+Describe the bug briefly in English. For questions or help, use [Issues](https://github.com/mesa-hills-research/gpui_kit/issues).
 
 ## Environment
 
-- GPUI: [e.g., v0.2.2]
-- GPUI Component: [e.g., v0.4.0]
+- GPUI: [e.g., mhr-gpui v0.2.1]
+- GPUI Component: [e.g., mhr-gpui-kit-component v0.8.5]
 - Platform: [e.g., macOS 26, Windows 11, Ubuntu 20.04]
 
 ## Steps to Reproduce
@@ -24,12 +24,12 @@ Use English with clear and concise description of the bug, if you just have a qu
 
 ## Screenshots
 
-If applicable, add screenshots to help explain your problem.
+Include screenshots if they help explain the problem.
 
 ## Expected
 
-A clear and concise description of what you expected to happen.
+What did you expect to happen?
 
 ## Actual
 
-A clear and concise description of what actually happened.
+What happened instead?

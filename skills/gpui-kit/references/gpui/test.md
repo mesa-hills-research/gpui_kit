@@ -1,32 +1,37 @@
 # Testing
 
-**Contents:** [Choose the test level](#choose-the-test-level) · [UI integration workflow](#ui-integration-workflow) · [Complete example](#complete-example) · [Queries and interactions](#queries-and-interactions) · [Frames and async work](#frames-and-async-work) · [Assertion boundaries](#assertion-boundaries) · [Additional resources](#additional-resources)
+[Choose the test level](#choose-the-test-level) · [UI integration workflow](#ui-integration-workflow) · [Complete example](#complete-example) · [Queries and interactions](#queries-and-interactions) · [Frames and async work](#frames-and-async-work) · [Assertion boundaries](#assertion-boundaries) · [Additional resources](#additional-resources)
 
 ## UI integration testing
 
-A UI integration test renders real components in a headless window, dispatches
-clicks, keyboard input and scrolling, then checks state, focus, layout and owner
-callbacks. For example: add a Checkbox UI integration test that proves clicking
-toggles the owner's value and disabled controls reject the interaction.
-Use this term when describing component interaction coverage.
-`#[gpui_kit::test]` runs the test; `gpui_kit::test` operates and inspects its UI.
+Use the term “UI integration test” for tests of component interactions. A UI
+integration test renders real components in a headless window. It sends clicks,
+keystrokes, and scroll events, then checks state, focus, layout, and the owner's
+callbacks. For example, test that clicking a `Checkbox` toggles the owner's
+value and that a disabled checkbox ignores the click.
+
+Use `#[gpui_kit::test]` to run the test and `gpui_kit::test` to interact with
+and inspect the UI.
 
 ## Choose the test level
 
-Use ordinary Rust `#[test]` for pure logic. Use `#[gpui_kit::test]` and
-`TestAppContext` for entities, subscriptions, actions and async tasks; it can
-create headless windows too. `VisualTestContext` is available for existing GPUI
-window helpers. For an application UI flow, use `gpui_kit::test::TestWindowExt`
-on the real `Window` and assert the behavior produced by native events.
+- Use Rust's built-in `#[test]` for pure logic.
+- Use `#[gpui_kit::test]` and `TestAppContext` for entities, subscriptions,
+  actions, and async tasks. `TestAppContext` can also open headless windows.
+  Use `VisualTestContext` with existing GPUI window helpers.
+- To test an application through its UI, use `gpui_kit::test::TestWindowExt`
+  on the real `Window` and assert the results of native events.
 
-Import the Kit types you use explicitly and write `#[gpui_kit::test]`. Avoid `use gpui_kit::*;` in test modules: it imports GPUI’s `test` macro and can shadow Rust’s built-in `#[test]`. Add
-`test-support` to the application's `gpui-kit` development dependency, using
-exactly the same source and version as its normal dependency. The helpers
-require a Kit revision that includes them; check the installed API before
-assuming an older published release supports them. No extra testing crate or
-GPUI patch is required.
+In test modules, import the Kit types explicitly and write `#[gpui_kit::test]`.
+Avoid `use gpui_kit::*;` because it imports GPUI's `test` macro and can shadow
+Rust's built-in `#[test]`.
 
-For a standalone test package beside a Kit checkout:
+Enable `test-support` on the application's `mhr-gpui-kit` dev-dependency. Use
+exactly the same source and version as the regular dependency. If you use an
+older release, check that the installed API includes the helpers. You don't
+need a separate testing crate or a GPUI patch.
+
+For a standalone test package beside a Kit checkout, use this manifest:
 
 ```toml
 [package]
@@ -47,31 +52,29 @@ is `cargo test -p mhr-gpui-kit --features test-support --test ui --locked`.
 ## UI integration workflow
 
 1. Import the production view and constructor from the application library.
-   Keep state entities and subscriptions owned by that view. Define a view
-   inside a test only for a self-contained example or a deliberate fixture.
-2. Initialize with `cx.update(gpui_kit::init)`, open a headless window of an
-   explicit size, and wrap a Component application in `Root`. `Root` renders
-   the dialog, sheet and notification layers above the view automatically.
-   Do not mount overlay layers in the application view.
-3. Render a frame and locate existing control IDs. Custom native elements opt
-   in with `.id("status").test_support()` through `TestSupportExt`. Place it
-   before `.track_focus(&handle)`; custom wrappers must forward that method
-   to their inner element. Registration adds no layout container.
-4. Dispatch clicks, input and named keys through `TestWindowExt`. Exercise the
-   actual handler path; invoking callbacks or directly setting control state
-   would bypass the behavior being tested.
-5. Assert the initial state, the visible outcome after each meaningful action,
-   and the application result. Include a relevant negative case, such as a
-   disabled control rejecting the interaction or invalid input preventing save.
-6. Run the affected test target and report its result. An uncompiled example or
-   a test which never checks the action's outcome is not completion evidence.
+   The view should own its state entities and subscriptions. Define a view
+   inside a test only for a self-contained example or a test fixture.
+2. Call `cx.update(gpui_kit::init)` and open a headless window of an explicit
+   size. Wrap a Component application in `Root`. It draws dialogs, sheets, and
+   notifications above the view, so don't mount overlays in the view itself.
+3. Render a frame and find the controls by their existing IDs. To register a
+   custom native element, use `TestSupportExt` and call
+   `.id("status").test_support()` before `.track_focus(&handle)`. Custom
+   wrappers must forward `.test_support()` to the inner element. Registration
+   adds no layout container.
+4. Send clicks, text, and named keys through `TestWindowExt`. Calling callbacks
+   or setting control state directly would bypass the handlers under test.
+5. Assert the initial state, the visible result of each meaningful action,
+   and the application result. Include a relevant negative case. For example,
+   check that a disabled control ignores clicks or invalid input prevents a save.
+6. Run the affected test target and report the result. Don't report the work
+   as complete until the test compiles, runs, and checks the action's outcome.
 
 ## Complete example
 
-Copy this into `tests/ui.rs`. It is the exact Kit integration-test example
-from `crates/kit/tests/ui.rs`; the inline view makes this reference usable
-without a repository checkout. In an application, replace that view definition
-with an import of your production view.
+Copy this standalone version of `crates/kit/tests/ui.rs` into `tests/ui.rs`.
+It defines the view inline so you can run it without checking out the Kit
+repository. In an application, import your production view instead.
 
 ```rust
 use gpui_kit::test::{TestSupportExt, TestWindowExt};
@@ -169,40 +172,42 @@ fn saves_a_profile_through_the_ui(cx: &mut TestAppContext) {
 
 ## Queries and interactions
 
-Import `TestWindowExt` and, for custom registration, `TestSupportExt` from
-`gpui_kit::test`. Use normal Rust `assert!` and `assert_eq!` with snapshots.
+Import `TestWindowExt` from `gpui_kit::test`. To register custom elements, also
+import `TestSupportExt` from the same module. Check snapshots with Rust's
+`assert!` and `assert_eq!`.
 
 | API | Behavior |
 | --- | --- |
-| `window.find(id)` | Requires a unique observed target; errors list registered paths. |
-| `window.try_find(id)` | Returns `None` when absent; ambiguous IDs still panic. |
+| `window.find(id)` | Requires a unique observed target. Errors list the registered paths. |
+| `window.try_find(id)` | Returns `None` if the target is absent. Panics if the ID is ambiguous. |
 | `window.within(id)` | Resolves a native GPUI identity scope, including an unobserved ancestor. |
 | `click`, `right_click`, `double_click`, `hover` | Dispatch real pointer events at the target center. |
-| `click_at(id, offset, cx)` | Uses an offset from the target bounds' top-left corner. |
+| `click_at(id, offset, cx)` | Measures the offset from the top left of the target bounds. |
 | `scroll(id, delta, cx)` | Dispatches a GPUI `ScrollDelta` wheel event. |
 | `drag_to(from_id, to_id, cx)` | Drags between target centers within the current scope. |
-| `window.drag(from, to, cx)` | Drags between window-local points; use `bounds()` for precise or cross-scope geometry. |
-| `press(key, cx)` | Sends named GPUI keys such as `backspace`, `escape` or `secondary-a`. |
-| `input(text, cx)` | Types Unicode characters at current focus; click the input first. |
+| `window.drag(from, to, cx)` | Drags between points in window coordinates. Use `bounds()` for precise positions or drags across scopes. |
+| `press(key, cx)` | Sends named GPUI keys such as `backspace`, `escape`, or `secondary-a`. |
+| `input(text, cx)` | Types Unicode characters into the focused control. Click the input first. |
 
-GPUI IDs need only be unique within their native scope. Use
-`window.within("dialog").find("name")` for repeated local IDs. Scoped windows
-also provide pointer operations, `press` and `input`; keyboard helpers require
-observed focus inside that scope and recheck it between characters. They do
-not focus the target or replace its value. For a submenu with another
-`"popup-menu"` ID, retain the resolved outer scope before opening the submenu,
-then query its descendants.
+GPUI IDs need only be unique within their native scope. If several controls
+use the same local ID, qualify it with `window.within("dialog").find("name")`.
+If a submenu also uses the ID `"popup-menu"`, save the outer scope before
+opening the submenu. Then query descendants of that scope.
+
+Scoped windows also support pointer operations, `press`, and `input`. The keyboard
+helpers require observed focus inside the scope and recheck it between
+characters. They don't focus the target or replace its value.
 
 ## Frames and async work
 
-Snapshots are owned facts from the last completed frame, not live elements.
-Fetch a new snapshot after an interaction. Interaction helpers refresh frames;
-after an external entity update, focus change or resize, call
-`window.render_frame(cx)` before querying.
+A snapshot owns a copy of the data from the last completed frame. It isn't a
+live element. Interaction helpers refresh the frame, so fetch a new snapshot
+after each interaction. After an external entity update, focus change, or
+resize, call `window.render_frame(cx)` before querying.
 
-For deferred actions, subscriptions or popup updates, leave `update_window`
-so GPUI can process its effects. Use `cx.run_until_parked()` for queued work,
-or import `TestAppContextExt` and await a bounded condition:
+Return from `update_window` so GPUI can process deferred actions, subscriptions,
+and popup updates. Use `cx.run_until_parked()` to run queued work, or import
+`TestAppContextExt` to wait for a condition with a timeout:
 
 ```rust
 cx.wait_for(handle.into(), std::time::Duration::from_secs(1), |window, _| {
@@ -210,42 +215,42 @@ cx.wait_for(handle.into(), std::time::Duration::from_secs(1), |window, _| {
 }).await;
 ```
 
-`wait_for` runs outside a borrowed window update and uses GPUI test time.
-Process a queued action before changing any input that the action is meant to
-validate. Otherwise it can read the later input instead of the value at the
-intended test step.
+Call `wait_for` outside the window update. It uses GPUI test time. Let queued
+actions run before changing the input they validate. Otherwise an action can
+read the new value instead of the one you meant to test.
 
-For timers, check the UI before its deadline as well as after expiration.
-GPUI's non-synced `Animation` uses wall-clock time; advancing the test clock
-does not complete it. Use reduced motion when supported, or a bounded wait
-appropriate to that production animation before asserting final geometry.
+Check the UI both before and after a timer expires. Advancing the test clock
+won't finish an unsynced `Animation` because it uses wall-clock time. Use
+reduced motion if available. Otherwise wait for the production animation to
+finish before checking the final geometry. Set a timeout that fits the animation.
 
 ## Assertion boundaries
 
-- `checked()`, `selected()`, `expanded()`, `value()` and `label()` come from
-  native accessibility properties. `None` means unavailable; masked input
-  deliberately omits its value. Do not supply a second set of test-only state.
+- `checked()`, `selected()`, `expanded()`, `value()`, and `label()` come from
+  native accessibility properties. `None` means the property is unavailable.
+  Masked inputs omit their values by design. Don't duplicate state for tests.
 - `disabled()` currently reports `Some(true)` or `None`. To prove a control is
   enabled, perform the interaction and assert the result. Absence of a flag
   is not proof that the control accepts input.
-- `focused()` measures the observed native focus scope. Missing bindings are
-  diagnosed when the native element advertises `Action::Focus`; controls
-  without that action can still return `None`. Register the real binding.
-- `bounds()` supports containment, relative position, overlap, scrolling and
-  drag assertions. `visible()` checks geometry, clipping and observed style;
-  it does not prove a target is unobstructed. Real hit testing decides whether
-  a click reaches the control.
+- `focused()` checks the observed native focus scope. It panics if an element
+  advertises `Action::Focus` but the test didn't observe a focus binding.
+  Register the real binding. Controls without that action can still return
+  `None`.
+- Use `bounds()` to check containment, relative position, overlap, scrolling,
+  and dragging. `visible()` checks geometry, clipping, and observed style.
+  A visible control can still be obstructed. Only hit testing determines
+  whether a click reaches it.
 - Native properties can be wrong too. Pair them with real interactions,
-  geometry and the application result. A label is not rendered text, and a
+  geometry, and the application result. A label is not rendered text, and a
   correct accessibility value does not establish correct pixels.
-- These tests run in-process. Pixel comparisons need GPUI's separate renderer;
-  packaged-app behavior and full OS IME composition need other coverage. Kit's
-  explicit macOS rendering target is
+- These tests run in-process. Test the packaged app and full OS IME composition
+  separately. Pixel comparisons require GPUI's separate renderer. On macOS,
+  run the Kit's rendering tests with
   `cargo test -p mhr-gpui-kit --features test-support --test rendering --locked`.
 
 ## Additional resources
 
-- [The kit's UI integration tests](https://github.com/mesa-hills-research/gpui_kit/tree/main/crates/kit/tests), which
-  use this setup on real components.
-- [GPUI test examples](test-examples.md) — entity and context patterns.
-- [GPUI test reference](test-reference.md) — re-entrancy and property tests.
+- [UI integration tests for real Kit components](https://github.com/mesa-hills-research/gpui_kit/tree/main/crates/kit/tests)
+  use the same setup.
+- [Examples of entity and context tests](test-examples.md)
+- [Reference for re-entrancy and property tests](test-reference.md)

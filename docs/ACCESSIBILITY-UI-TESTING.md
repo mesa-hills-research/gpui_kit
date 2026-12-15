@@ -1,11 +1,9 @@
 # Accessibility-driven UI testing
 
-When a UI change needs manual interactive verification, use the macOS
-accessibility tree by default for behavior that depends on focus, keyboard
-input, selection, menus, or other real window-system state. Review the relevant
-automated UI coverage first; do not repeat manual checks for behavior those
-tests already cover. Use this guide for uncovered behavior that needs a real
-window-system check.
+Check the automated UI tests first. Only check behavior manually if it needs
+a real window system and the tests don't cover it. Use the macOS accessibility
+tree by default for focus, keyboard input, selection, menus, and other behavior
+that depends on window state.
 
 ## Start the application
 
@@ -15,8 +13,8 @@ Run the Story gallery as a signed macOS application bundle:
 ./script/run-story-macos
 ```
 
-Do not use a bare `cargo run` process for accessibility testing. macOS cannot
-reliably address an unbundled executable as an application. The script builds
+Don't use `cargo run` directly for accessibility testing. macOS can't reliably
+identify an unbundled executable as an application. The script builds
 `/tmp/GPUIComponentStory.app`, assigns the stable bundle identifier
 `com.longbridge.gpui-component-story`, signs it locally, and starts its binary.
 
@@ -27,7 +25,7 @@ reliably address an unbundled executable as an application. The script builds
 2. Locate controls by role, accessible label, placeholder, and current value.
 3. Prefer actions on accessibility element indexes over screen coordinates.
 4. After every state-changing action, fetch the tree again. Element indexes
-   are snapshots and must not be reused without verifying the current tree.
+   can change. Check the current tree before reusing an index.
 5. Assert behavior from semantic properties such as role, enabled/settable
    state, value, label, focus, selection, and exposed secondary actions.
 6. Use screenshots only when the accessibility tree cannot express a visual
@@ -40,16 +38,16 @@ tree.
 ## Keyboard interaction tests
 
 Use real key events after focusing the target through the accessibility tree.
-For an editable component, cover the interaction boundaries relevant to the
-change:
+For editable components, check the following interactions as they apply to
+the change:
 
-- typing and editing values;
-- focus and keyboard navigation;
-- selection movement and replacement;
-- undo and redo;
-- Backspace versus Forward Delete;
-- paste, cut, Enter, Escape, and other command boundaries;
-- disabled, read-only, and secret-value accessibility behavior.
+- Typing and editing values
+- Focus and keyboard navigation
+- Moving and replacing selections
+- Undo and redo
+- Backspace versus Forward Delete
+- Paste, cut, Enter, Escape, and other command boundaries
+- Accessibility behavior for disabled, read-only, and secret values
 
 Read the tree after each checkpoint and assert the control's exposed value.
 For undo history, a representative sequence is:
@@ -61,20 +59,19 @@ Undo                                -> empty
 Redo                                -> value "ab"
 ```
 
-Also verify that a no-op edit, such as Backspace at offset zero, does not
-destroy an existing redo branch.
+Check that a no-op edit leaves the redo branch intact. For example, press
+Backspace at offset zero.
 
 ## Manual verification evidence
 
 When manual accessibility verification is needed, report:
 
-- the app and story tested;
-- the accessibility roles/labels used to find the controls;
-- the input sequence and values observed at each checkpoint;
-- any behavior that required screenshot or coordinate fallback;
-- automated test, formatting, and lint results separately.
+- The app and story you tested
+- The accessibility roles and labels you used to find controls
+- The input sequence and values you observed at each checkpoint
+- Any checks that required screenshots or screen coordinates
 
-Accessibility-driven testing complements Rust tests. It does not replace unit
-or integration coverage for the same state transitions. In a review, identify
-the specific behavior the automated tests do not cover before requesting a
-manual check; report automated and manual evidence separately.
+Report automated test, formatting, and lint results separately from manual
+checks. Keep Rust unit and integration tests for the same state transitions.
+Before requesting a manual check in review, identify the specific behavior the
+automated tests miss.

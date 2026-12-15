@@ -1,8 +1,10 @@
 # Test Examples
 
-**Contents:** [Testing Best Practices](#testing-best-practices) · [Test Organization](#test-organization) · [Setup and Teardown](#setup-and-teardown) · [Assertions](#assertions) · [Performance Testing](#performance-testing) · [Running Tests](#running-tests) · [Basic Test Execution](#basic-test-execution) · [Test Configuration](#test-configuration) · [Advanced Test Execution](#advanced-test-execution) · [CI/CD Integration](#cicd-integration)
+[Testing Best Practices](#testing-best-practices) · [Test Organization](#test-organization) · [Setup and Teardown](#setup-and-teardown) · [Assertions](#assertions) · [Performance Testing](#performance-testing) · [Running Tests](#running-tests) · [Basic Test Execution](#basic-test-execution) · [Test Configuration](#test-configuration) · [Advanced Test Execution](#advanced-test-execution) · [CI/CD Integration](#cicd-integration)
 
 ## Testing Best Practices
+
+GPUI lets you control the timing of UI updates and async work while testing real application behavior.
 
 ### Test Organization
 
@@ -41,7 +43,7 @@ mod tests {
 
 ### Setup and Teardown
 
-Use helper functions for common setup:
+Put shared setup in a helper function:
 
 ```rust
 fn create_test_counter(cx: &mut TestAppContext) -> Entity<Counter> {
@@ -58,7 +60,7 @@ fn test_counter_operations(cx: &mut TestAppContext) {
 
 ### Assertions
 
-Use descriptive assertions:
+Write assertion messages that explain which condition failed:
 
 ```rust
 #[gpui_kit::test]
@@ -89,7 +91,7 @@ fn test_counter_bounds(cx: &mut TestAppContext) {
 
 ### Performance Testing
 
-Test performance characteristics:
+Set a time limit for a batch of operations:
 
 ```rust
 #[gpui_kit::test]
@@ -98,7 +100,6 @@ fn test_operation_performance(cx: &mut TestAppContext) {
 
     let start = std::time::Instant::now();
 
-    // Perform many operations
     for i in 0..1000 {
         component.update(cx, |comp, cx| {
             comp.perform_operation(i, cx);
@@ -130,11 +131,11 @@ cargo test -- --nocapture
 
 ### Test Configuration
 
-Enable test-support feature for GPUI tests:
+For GPUI tests, enable the Kit's `test-support` feature. If your dependency is named `mhr-gpui-kit`, you can forward the feature from your own package:
 
 ```toml
 [features]
-test-support = ["gpui/test-support"]
+test-support = ["mhr-gpui-kit/test-support"]
 ```
 
 ```bash
@@ -145,7 +146,7 @@ cargo test --features test-support
 
 ```bash
 # Run tests with iterations for property testing
-cargo test -- --test-threads=1
+ITERATIONS=10 cargo test -- --test-threads=1
 
 # Run tests matching a pattern
 cargo test test_async
@@ -156,7 +157,7 @@ RUST_BACKTRACE=1 cargo test
 
 ### CI/CD Integration
 
-For continuous integration:
+Run the tests on each push and pull request:
 
 ```yaml
 # .github/workflows/test.yml
@@ -172,5 +173,3 @@ jobs:
       - name: Run tests
         run: cargo test --features test-support
 ```
-
-GPUI's testing framework provides deterministic, fast, and comprehensive testing capabilities that mirror real application behavior while providing the control needed for thorough testing of complex UI and async scenarios.

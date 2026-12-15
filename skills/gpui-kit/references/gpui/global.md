@@ -1,12 +1,10 @@
 # Global State
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Common Use Cases](#common-use-cases) · [Best Practices](#best-practices) · [When to Use](#when-to-use)
+[Overview](#overview) · [Quick Start](#quick-start) · [Common Use Cases](#common-use-cases) · [Best Practices](#best-practices) · [When to Use](#when-to-use)
 
 ## Overview
 
-Global state in GPUI provides app-wide shared data accessible from any context.
-
-**Key Trait**: `Global` - Implement on types to make them globally accessible
+Implement `Global` on a type to share a value of that type across the app. You can access it from any app context.
 
 ## Quick Start
 
@@ -29,7 +27,6 @@ impl Global for AppSettings {}
 ```rust
 fn main() {
     gpui_kit::application().run(|cx: &mut App| {
-        // Set global
         cx.set_global(AppSettings {
             theme: Theme::Dark,
             language: "en".to_string(),
@@ -49,8 +46,8 @@ impl MyComponent {
     fn change_theme(&mut self, new_theme: Theme, cx: &mut Context<Self>) {
         cx.update_global::<AppSettings, _>(|settings, cx| {
             settings.theme = new_theme;
-            // Global updates don't trigger automatic notifications
-            // Manually notify components that care
+            // update_global notifies global observers.
+            // Notify other components that need to redraw.
         });
 
         cx.notify(); // Re-render this component
@@ -60,7 +57,7 @@ impl MyComponent {
 
 ## Common Use Cases
 
-### 1. App Configuration
+### App Configuration
 
 ```rust
 #[derive(Clone)]
@@ -83,7 +80,7 @@ cx.set_global(AppConfig {
 let config = cx.global::<AppConfig>();
 ```
 
-### 2. Feature Flags
+### Feature Flags
 
 ```rust
 #[derive(Clone)]
@@ -107,7 +104,7 @@ impl MyComponent {
 }
 ```
 
-### 3. Shared Services
+### Shared Services
 
 ```rust
 #[derive(Clone)]
@@ -123,7 +120,7 @@ impl MyComponent {
         let registry = cx.global::<ServiceRegistry>();
         let client = registry.http_client.clone();
 
-        cx.spawn(async move |cx| {
+        cx.spawn(async move |_this, cx| {
             let data = client.get("api/data").await?;
             // Process data...
             Ok::<_, anyhow::Error>(())
@@ -134,7 +131,7 @@ impl MyComponent {
 
 ## Best Practices
 
-### ✅ Use Arc for Shared Resources
+### Share Resources with `Arc`
 
 ```rust
 #[derive(Clone)]
@@ -146,9 +143,9 @@ struct GlobalState {
 impl Global for GlobalState {}
 ```
 
-### ✅ Immutable by Default
+### Keep Globals Immutable by Default
 
-Globals are read-only by default. Use interior mutability when needed:
+`cx.global()` returns a shared reference. Use interior mutability if you need to update a value through that reference:
 
 ```rust
 #[derive(Clone)]
@@ -169,28 +166,21 @@ impl Counter {
 }
 ```
 
-### ❌ Don't: Overuse Globals
+### Avoid Too Many Globals
 
 ```rust
-// ❌ Bad: Too many globals
+// Avoid a global for each component.
 cx.set_global(UserState { ... });
 cx.set_global(CartState { ... });
 cx.set_global(CheckoutState { ... });
 
-// ✅ Good: Use entities for component state
+// Store component state in an entity instead.
 let user_entity = cx.new(|_| UserState { ... });
 ```
 
 ## When to Use
 
-**Use Globals for:**
-- App-wide configuration
-- Feature flags
-- Shared services (HTTP client, logger)
-- Read-only reference data
+Use globals for app-wide configuration, feature flags, and read-only reference data. A shared HTTP client or logger can also be a global.
 
-**Use Entities for:**
-- Component-specific state
-- State that changes frequently
-- State that needs notifications
+Use entities for component state, state that changes frequently, and state that needs change notifications.
 

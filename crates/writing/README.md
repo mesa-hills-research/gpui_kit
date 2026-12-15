@@ -1,19 +1,19 @@
 # mhr-gpui-kit-writing
 
-Spell checking and learned word suggestions for GPUI Kit's `TextareaState`.
+This crate adds spell checking and learned word suggestions to GPUI Kit's
+`TextareaState`. Most apps enable the `writing` feature on `mhr-gpui-kit` and
+import `gpui_kit::writing`.
 
-- `DictionaryChecker` is a `SpellChecker` against a `Dictionary`: the bundled
-  English word list (SCOWL size 70, feature `english`, on by default), any
-  other word list, and the words the user added. It skips code, identifiers,
-  paths and URLs, and ranks corrections for typing mistakes.
-- `WordSuggestions` is a `SuggestionProvider` that completes the word being
-  typed and predicts the next one, from a vocabulary learned from what the
-  user types on their computer, paced by `SuggestionMode` (Off, Quiet, Eager).
-- `Writing` holds what an application's textareas share, and
-  `WritingOptions` says where its files live.
+- `DictionaryChecker` implements `SpellChecker` using a `Dictionary`. The
+  dictionary can combine the bundled English list (SCOWL size 70, feature
+  `english`, enabled by default), other word lists, and words the user adds.
+  The checker skips code, identifiers, paths, and URLs and ranks corrections
+  for typing mistakes.
+- `WordSuggestions` implements `SuggestionProvider`. It completes the current
+  word and predicts the next using a vocabulary learned locally as the user
+  types. `SuggestionMode` controls the pace (Off, Quiet, Eager).
+- `Writing` stores state shared by the app's textareas. `WritingOptions` sets
+  the file locations.
 
-Applications usually enable it through `mhr-gpui-kit`'s `writing` feature and
-reach it as `gpui_kit::writing`.
-
-The bundled word list comes from SCOWL by Kevin Atkinson, under its own
-permissive license: see [NOTICE](NOTICE).
+The bundled word list comes from SCOWL by Kevin Atkinson. See [NOTICE](NOTICE)
+for its permissive license.

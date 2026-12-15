@@ -1,12 +1,16 @@
 # Advanced Element Patterns
 
-**Contents:** [Custom Layout Algorithms](#custom-layout-algorithms) · [Element Composition with Traits](#element-composition-with-traits) · [Async Element Updates](#async-element-updates) · [Element Memoization](#element-memoization) · [Virtual List Pattern](#virtual-list-pattern)
+[Custom Layout Algorithms](#custom-layout-algorithms) · [Element Composition with Traits](#element-composition-with-traits) · [Async Element Updates](#async-element-updates) · [Element Memoization](#element-memoization) · [Virtual List Pattern](#virtual-list-pattern)
+
+The examples show parts of an `Element` implementation. They omit `IntoElement` and some required methods.
 
 ## Custom Layout Algorithms
 
-Implementing custom layout algorithms not supported by GPUI's built-in layouts.
+Write a custom layout if GPUI's built-in layouts can't arrange the children the way you need.
 
 ### Masonry Layout (Pinterest-Style)
+
+Measure each child at the column width and put it in the shortest column. Keep the child's index so `prepaint` can position the same element.
 
 ```rust
 pub struct MasonryLayout {
@@ -17,7 +21,7 @@ pub struct MasonryLayout {
 }
 
 struct MasonryLayoutState {
-    column_layouts: Vec<Vec<LayoutId>>,
+    column_layouts: Vec<Vec<(usize, Size<Pixels>)>>,
     column_heights: Vec<Pixels>,
 }
 
@@ -44,20 +48,16 @@ impl Element for MasonryLayout {
         window: &mut Window,
         cx: &mut App
     ) -> (LayoutId, MasonryLayoutState) {
-        // Initialize columns
-        let mut columns: Vec<Vec<LayoutId>> = vec![Vec::new(); self.columns];
+        let column_width = px(200.); // Fixed column width
+        let mut columns = vec![Vec::new(); self.columns];
         let mut column_heights = vec![px(0.); self.columns];
 
-        // Distribute children across columns
-        for child in &mut self.children {
-            let (child_layout_id, _) = child.request_layout(
-                global_id,
-                inspector_id,
+        for (child_idx, child) in self.children.iter_mut().enumerate() {
+            let child_size = child.layout_as_root(
+                size(column_width.into(), AvailableSpace::MaxContent),
                 window,
-                cx
+                cx,
             );
-
-            let child_size = window.layout_bounds(child_layout_id).size;
 
             // Find shortest column
             let min_column_idx = column_heights
@@ -67,13 +67,10 @@ impl Element for MasonryLayout {
                 .unwrap()
                 .0;
 
-            // Add child to shortest column
-            columns[min_column_idx].push(child_layout_id);
+            columns[min_column_idx].push((child_idx, child_size));
             column_heights[min_column_idx] += child_size.height + self.gap;
         }
 
-        // Calculate total layout size
-        let column_width = px(200.); // Fixed column width
         let total_width = column_width * self.columns as f32
             + self.gap * (self.columns - 1) as f32;
         let total_height = column_heights.iter()
@@ -83,10 +80,10 @@ impl Element for MasonryLayout {
 
         let layout_id = window.request_layout(
             Style {
-                size: size(total_width, total_height),
-                ..default()
+                size: size(total_width.into(), total_height.into()),
+                ..Style::default()
             },
-            columns.iter().flatten().copied().collect(),
+            vec![],
             cx
         );
 
@@ -108,26 +105,18 @@ impl Element for MasonryLayout {
         let column_width = px(200.);
         let mut child_bounds = Vec::new();
 
-        // Position children in columns
         for (col_idx, column) in layout_state.column_layouts.iter().enumerate() {
             let x_offset = bounds.left()
                 + (column_width + self.gap) * col_idx as f32;
             let mut y_offset = bounds.top();
 
-            for (child_idx, layout_id) in column.iter().enumerate() {
-                let child_size = window.layout_bounds(*layout_id).size;
+            for &(child_idx, child_size) in column {
                 let child_bound = Bounds::new(
                     point(x_offset, y_offset),
                     size(column_width, child_size.height)
                 );
 
-                self.children[child_idx].prepaint(
-                    global_id,
-                    inspector_id,
-                    child_bound,
-                    window,
-                    cx
-                );
+                self.children[child_idx].prepaint_at(child_bound.origin, window, cx);
 
                 child_bounds.push(child_bound);
                 y_offset += child_size.height + self.gap;
@@ -147,14 +136,16 @@ impl Element for MasonryLayout {
         window: &mut Window,
         cx: &mut App
     ) {
-        for (child, bounds) in self.children.iter_mut().zip(&paint_state.child_bounds) {
-            child.paint(global_id, inspector_id, *bounds, window, cx);
+        for child in &mut self.children {
+            child.paint(window, cx);
         }
     }
 }
 ```
 
 ### Circular Layout
+
+Space the children evenly around a circle. Offset each child in `prepaint` so its center lies on the circumference.
 
 ```rust
 pub struct CircularLayout {
@@ -176,14 +167,14 @@ impl Element for CircularLayout {
     ) -> (LayoutId, Vec<LayoutId>) {
         let child_layouts: Vec<_> = self.children
             .iter_mut()
-            .map(|child| child.request_layout(global_id, inspector_id, window, cx).0)
+            .map(|child| child.request_layout(window, cx))
             .collect();
 
         let diameter = self.radius * 2.;
         let layout_id = window.request_layout(
             Style {
-                size: size(diameter, diameter),
-                ..default()
+                size: size(diameter.into(), diameter.into()),
+                ..Style::default()
             },
             child_layouts.clone(),
             cx
@@ -211,15 +202,17 @@ impl Element for CircularLayout {
             .enumerate()
         {
             let angle = angle_step * i as f32;
-            let child_size = window.layout_bounds(*layout_id).size;
+            let layout = window.layout_bounds(*layout_id);
+            let child_size = layout.size;
 
-            // Position child on circle
             let x = center.x + self.radius * angle.cos() - child_size.width / 2.;
             let y = center.y + self.radius * angle.sin() - child_size.height / 2.;
 
             let child_bound = Bounds::new(point(x, y), child_size);
 
-            child.prepaint(global_id, inspector_id, child_bound, window, cx);
+            window.with_element_offset(child_bound.origin - layout.origin, |window| {
+                child.prepaint(window, cx);
+            });
             child_bounds.push(child_bound);
         }
 
@@ -236,8 +229,8 @@ impl Element for CircularLayout {
         window: &mut Window,
         cx: &mut App
     ) {
-        for (child, bounds) in self.children.iter_mut().zip(child_bounds) {
-            child.paint(global_id, inspector_id, *bounds, window, cx);
+        for child in &mut self.children {
+            child.paint(window, cx);
         }
     }
 }
@@ -245,7 +238,7 @@ impl Element for CircularLayout {
 
 ## Element Composition with Traits
 
-Create reusable behaviors via traits for element composition.
+Define a trait for each behavior you want to share across elements. An element can implement both `Hoverable` and `Clickable`.
 
 ### Hoverable Trait
 
@@ -260,7 +253,6 @@ pub trait Hoverable: Element {
         F: Fn(&mut Window, &mut App) + 'static;
 }
 
-// Implementation for custom element
 pub struct HoverableElement {
     id: ElementId,
     content: AnyElement,
@@ -303,7 +295,6 @@ impl Element for HoverableElement {
     ) {
         let is_hovered = hitbox.is_hovered(window);
 
-        // Trigger hover events
         if is_hovered && !self.was_hovered {
             for handler in &self.hover_handlers {
                 handler(window, cx);
@@ -316,8 +307,7 @@ impl Element for HoverableElement {
 
         self.was_hovered = is_hovered;
 
-        // Paint content
-        self.content.paint(bounds, window, cx);
+        self.content.paint(window, cx);
     }
 
     // ... other methods
@@ -366,7 +356,7 @@ impl Clickable for ClickableElement {
 
 ## Async Element Updates
 
-Elements that update based on async operations.
+On a click, start a task and set the loading flag. When the data arrives, update the state and notify observers.
 
 ```rust
 pub struct AsyncElement {
@@ -395,30 +385,23 @@ impl Element for AsyncElement {
         window: &mut Window,
         cx: &mut App
     ) {
-        // Display loading or data
         if self.loading {
-            // Paint loading indicator
             self.paint_loading(bounds, window, cx);
         } else if let Some(data) = &self.data {
-            // Paint data
             self.paint_data(data, bounds, window, cx);
         }
 
-        // Trigger async update on click
         window.on_mouse_event({
             let state = self.state.clone();
             let hitbox = hitbox.clone();
 
             move |event: &MouseUpEvent, phase, window, cx| {
                 if hitbox.is_hovered(window) && phase.bubble() {
-                    // Spawn async task
                     cx.spawn({
                         let state = state.clone();
-                        async move {
-                            // Perform async operation
+                        async move |cx| {
                             let result = fetch_data_async().await;
 
-                            // Update state on completion
                             state.update(cx, |state, cx| {
                                 state.loading = false;
                                 state.data = Some(result);
@@ -427,7 +410,6 @@ impl Element for AsyncElement {
                         }
                     }).detach();
 
-                    // Set loading state immediately
                     state.update(cx, |state, cx| {
                         state.loading = true;
                         cx.notify();
@@ -451,34 +433,30 @@ async fn fetch_data_async() -> String {
 
 ## Element Memoization
 
-Optimize performance by memoizing expensive element computations.
+Use `with_element_state` to reuse an expensive result across consecutive frames while the input stays the same. GPUI can paint an `AnyElement` only once, so cache the text and build a new child each frame.
 
 ```rust
 pub struct MemoizedElement<T: PartialEq + Clone + 'static> {
     id: ElementId,
     value: T,
-    render_fn: Box<dyn Fn(&T) -> AnyElement>,
-    cached_element: Option<AnyElement>,
-    last_value: Option<T>,
+    compute: Box<dyn Fn(&T) -> SharedString>,
 }
 
 impl<T: PartialEq + Clone + 'static> MemoizedElement<T> {
-    pub fn new<F>(id: ElementId, value: T, render_fn: F) -> Self
+    pub fn new<F>(id: ElementId, value: T, compute: F) -> Self
     where
-        F: Fn(&T) -> AnyElement + 'static,
+        F: Fn(&T) -> SharedString + 'static,
     {
         Self {
             id,
             value,
-            render_fn: Box::new(render_fn),
-            cached_element: None,
-            last_value: None,
+            compute: Box::new(compute),
         }
     }
 }
 
 impl<T: PartialEq + Clone + 'static> Element for MemoizedElement<T> {
-    type RequestLayoutState = LayoutId;
+    type RequestLayoutState = AnyElement;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -495,21 +473,20 @@ impl<T: PartialEq + Clone + 'static> Element for MemoizedElement<T> {
         inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App
-    ) -> (LayoutId, LayoutId) {
-        // Check if value changed
-        if self.last_value.as_ref() != Some(&self.value) || self.cached_element.is_none() {
-            // Recompute element
-            self.cached_element = Some((self.render_fn)(&self.value));
-            self.last_value = Some(self.value.clone());
-        }
-
-        // Request layout for cached element
-        let (layout_id, _) = self.cached_element
-            .as_mut()
-            .unwrap()
-            .request_layout(global_id, inspector_id, window, cx);
-
-        (layout_id, layout_id)
+    ) -> (LayoutId, AnyElement) {
+        let text = window.with_element_state(
+            global_id.unwrap(),
+            |previous: Option<(T, SharedString)>, _| {
+                let text = match previous {
+                    Some((value, text)) if value == self.value => text,
+                    _ => (self.compute)(&self.value),
+                };
+                (text.clone(), (self.value.clone(), text))
+            },
+        );
+        let mut child = div().child(text).into_any_element();
+        let layout_id = child.request_layout(window, cx);
+        (layout_id, child)
     }
 
     fn prepaint(
@@ -517,14 +494,11 @@ impl<T: PartialEq + Clone + 'static> Element for MemoizedElement<T> {
         global_id: Option<&GlobalElementId>,
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _layout_id: &mut LayoutId,
+        child: &mut AnyElement,
         window: &mut Window,
         cx: &mut App
     ) -> () {
-        self.cached_element
-            .as_mut()
-            .unwrap()
-            .prepaint(global_id, inspector_id, bounds, window, cx);
+        child.prepaint(window, cx);
     }
 
     fn paint(
@@ -532,34 +506,27 @@ impl<T: PartialEq + Clone + 'static> Element for MemoizedElement<T> {
         global_id: Option<&GlobalElementId>,
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _layout_id: &mut LayoutId,
+        child: &mut AnyElement,
         _: &mut (),
         window: &mut Window,
         cx: &mut App
     ) {
-        self.cached_element
-            .as_mut()
-            .unwrap()
-            .paint(global_id, inspector_id, bounds, window, cx);
+        child.paint(window, cx);
     }
 }
 
-// Usage
 fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     MemoizedElement::new(
         ElementId::Name("memoized".into()),
         self.expensive_value.clone(),
-        |value| {
-            // Expensive rendering function only called when value changes
-            div().child(format!("Computed: {}", value))
-        }
+        |value| format!("Computed: {}", value).into(),
     )
 }
 ```
 
 ## Virtual List Pattern
 
-Efficiently render large lists by only rendering visible items.
+For a long list of fixed-height rows, use the scroll offset and viewport height to find the visible rows. Render just those rows. The view keeps the scroll offset in an entity so the wheel handler can update it.
 
 ```rust
 pub struct VirtualList {
@@ -567,13 +534,13 @@ pub struct VirtualList {
     item_count: usize,
     item_height: Pixels,
     viewport_height: Pixels,
-    scroll_offset: Pixels,
+    scroll_offset: Entity<Pixels>,
     render_item: Box<dyn Fn(usize) -> AnyElement>,
 }
 
 struct VirtualListState {
     visible_range: Range<usize>,
-    visible_item_layouts: Vec<LayoutId>,
+    visible_items: Vec<AnyElement>,
 }
 
 impl Element for VirtualList {
@@ -587,34 +554,29 @@ impl Element for VirtualList {
         window: &mut Window,
         cx: &mut App
     ) -> (LayoutId, VirtualListState) {
-        // Calculate visible range
-        let start_idx = (self.scroll_offset / self.item_height).floor() as usize;
-        let end_idx = ((self.scroll_offset + self.viewport_height) / self.item_height)
+        let offset = *self.scroll_offset.read(cx);
+        let start_idx = (offset / self.item_height).floor() as usize;
+        let end_idx = ((offset + self.viewport_height) / self.item_height)
             .ceil() as usize;
         let visible_range = start_idx..end_idx.min(self.item_count);
 
-        // Request layout only for visible items
-        let visible_item_layouts: Vec<_> = visible_range.clone()
-            .map(|i| {
-                let mut item = (self.render_item)(i);
-                item.request_layout(global_id, inspector_id, window, cx).0
-            })
+        let visible_items = visible_range.clone()
+            .map(|i| (self.render_item)(i))
             .collect();
 
-        let total_height = self.item_height * self.item_count as f32;
         let layout_id = window.request_layout(
             Style {
-                size: size(relative(1.0), self.viewport_height),
-                overflow: Overflow::Hidden,
-                ..default()
+                size: size(relative(1.0).into(), self.viewport_height.into()),
+                overflow: point(Overflow::Hidden, Overflow::Hidden),
+                ..Style::default()
             },
-            visible_item_layouts.clone(),
+            vec![],
             cx
         );
 
         (layout_id, VirtualListState {
             visible_range,
-            visible_item_layouts,
+            visible_items,
         })
     }
 
@@ -625,22 +587,17 @@ impl Element for VirtualList {
         bounds: Bounds<Pixels>,
         state: &mut VirtualListState,
         window: &mut Window,
-        _cx: &mut App
+        cx: &mut App
     ) -> Hitbox {
-        // Prepaint visible items at correct positions
-        for (i, layout_id) in state.visible_item_layouts.iter().enumerate() {
-            let item_idx = state.visible_range.start + i;
-            let y = item_idx as f32 * self.item_height - self.scroll_offset;
-            let item_bounds = Bounds::new(
-                point(bounds.left(), bounds.top() + y),
-                size(bounds.width(), self.item_height)
-            );
-
-            // Prepaint if visible
-            if item_bounds.intersects(&bounds) {
-                // Prepaint item...
+        let offset = *self.scroll_offset.read(cx);
+        let item_size = size(bounds.size.width, self.item_height);
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for (i, item) in state.visible_range.clone().zip(&mut state.visible_items) {
+                let y = self.item_height * i as f32 - offset;
+                let origin = point(bounds.left(), bounds.top() + y);
+                item.prepaint_as_root(origin, item_size.into(), window, cx);
             }
-        }
+        });
 
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
@@ -655,33 +612,25 @@ impl Element for VirtualList {
         window: &mut Window,
         cx: &mut App
     ) {
-        // Paint visible items
-        for (i, _layout_id) in state.visible_item_layouts.iter().enumerate() {
-            let item_idx = state.visible_range.start + i;
-            let y = item_idx as f32 * self.item_height - self.scroll_offset;
-            let item_bounds = Bounds::new(
-                point(bounds.left(), bounds.top() + y),
-                size(bounds.width(), self.item_height)
-            );
-
-            if item_bounds.intersects(&bounds) {
-                let mut item = (self.render_item)(item_idx);
-                item.paint(item_bounds, window, cx);
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for item in &mut state.visible_items {
+                item.paint(window, cx);
             }
-        }
+        });
 
-        // Handle scroll
         window.on_mouse_event({
             let hitbox = hitbox.clone();
+            let offset = self.scroll_offset.downgrade();
             let total_height = self.item_height * self.item_count as f32;
+            let max_scroll = (total_height - self.viewport_height).max(px(0.));
 
             move |event: &ScrollWheelEvent, phase, window, cx| {
-                if hitbox.is_hovered(window) && phase.bubble() {
-                    self.scroll_offset -= event.delta.y;
-                    self.scroll_offset = self.scroll_offset
-                        .max(px(0.))
-                        .min(total_height - self.viewport_height);
-                    cx.notify();
+                if hitbox.should_handle_scroll(window) && phase.bubble() {
+                    let delta = event.delta.pixel_delta(window.line_height());
+                    let _ = offset.update(cx, |offset, cx| {
+                        *offset = (*offset - delta.y).max(px(0.)).min(max_scroll);
+                        cx.notify();
+                    });
                     cx.stop_propagation();
                 }
             }
@@ -689,17 +638,15 @@ impl Element for VirtualList {
     }
 }
 
-// Usage: Efficiently render 10,000 items
+// Render only the visible rows out of 10,000.
 let virtual_list = VirtualList {
     id: ElementId::Name("large-list".into()),
     item_count: 10_000,
     item_height: px(40.),
     viewport_height: px(400.),
-    scroll_offset: px(0.),
+    scroll_offset: self.scroll_offset.clone(),
     render_item: Box::new(|index| {
-        div().child(format!("Item {}", index))
+        div().child(format!("Item {}", index)).into_any_element()
     }),
 };
 ```
-
-These advanced patterns enable sophisticated element implementations while maintaining performance and code quality.

@@ -1,8 +1,7 @@
 # gpui-fps
 
-A realtime performance HUD for GPUI applications: frames per
-second, frame time, dropped frame rate, and this process' GPU, CPU and memory
-usage.
+This real-time HUD for GPUI apps shows frames per second, frame time, dropped
+frame rate, and the process's GPU, CPU, and memory use.
 
 ```
 ┌──────────────────────────┐
@@ -15,44 +14,41 @@ usage.
 └──────────────────────────┘
 ```
 
-Frame data comes from GPUI's own frame trace (`gpui::FrameTimingCollector`), so
-the numbers are what the framework actually spent in `Window::draw` rather than
-an estimate measured from the outside. Both the trace and the `FRAME` reading
-are colored against the frame budget — green within budget, amber up to twice
-the budget, red beyond.
+GPUI's frame trace (`gpui::FrameTimingCollector`) measures time spent in
+`Window::draw` directly. The trace and `FRAME` are green within the frame
+budget, amber up to twice the budget, and red above that.
 
-The headline is `MAX FPS`: the rate a full redraw of this window could sustain,
-which is `1 / FRAME` capped by the display's refresh rate. It is derived rather
-than counted, because the only way to *count* it is to keep the window drawing
-back to back — a full layout and paint per frame, charged to the application.
-Right-click switches it to `FPS`, frames actually presented per second; click
-collapses the HUD to a tag.
+`MAX FPS` estimates the rate the window could sustain with a full redraw every
+frame. It's `1 / FRAME` capped at the display's refresh rate. Measuring that
+rate directly would require continuous redraws, costing the app a full layout
+and paint per frame. Right-click to switch to `FPS` for the actual number of
+frames presented per second.
 
-It does not depend on `gpui-component`, so it works in any GPUI application.
+The HUD works in any GPUI app without a dependency on `gpui-component`.
 
 ## Usage
 
 ### 1. Add the dependency
 
-gpui-fps is not published to crates.io. It comes from this repository, at the
-commit of the `mhr-gpui-kit` 0.8.1 release:
+`gpui-fps` isn't published on crates.io. Use the commit for the `mhr-gpui-kit`
+0.8.5 release in this repository:
 
 ```toml
 [dependencies]
-gpui-fps = { git = "https://github.com/mesa-hills-research/gpui_kit", rev = "9579e87e27fc7f73d6fd1948604b69989869f1e3" } # v0.8.1
+gpui-fps = { git = "https://github.com/mesa-hills-research/gpui_kit", rev = "a1e2c87d6f7b2999a36e91fd7424be69460299ff" } # v0.8.5
 ```
 
-It must resolve to the same `gpui` as your application. Both depending on the
-same `mhr-gpui` version is enough — Cargo unifies them — but a `[patch]`, a
-different `mhr-gpui` version, or a checkout of the Zed repository will produce
-two incompatible `gpui` crates, and the error will be about mismatched `Window`
-types rather than about versions. This commit and `mhr-gpui-kit` 0.8.1 both use
-`mhr-gpui` 0.2.0.
+Your app and `gpui-fps` must resolve to the same `gpui` crate. Cargo unifies
+them if both depend on the same `mhr-gpui` version. This commit and
+`mhr-gpui-kit` 0.8.5 both use `mhr-gpui` 0.2.1. A `[patch]`, a different
+`mhr-gpui` version, or a Zed checkout can introduce a second, incompatible
+`gpui` crate. The compiler then reports mismatched `Window` types rather than
+a version conflict.
 
 ### 2. Render it
 
-`fps_monitor` returns an element. Render it wherever the HUD should appear; the
-parent must be `relative()`, because the HUD positions itself absolutely.
+Render the element returned by `fps_monitor` wherever you want the HUD to
+appear. Give it a `relative()` parent because the HUD uses absolute positioning.
 
 ```rust
 use gpui::*;
@@ -73,16 +69,16 @@ impl Render for Example {
 }
 ```
 
-Call it at most once per window — a second call renders the same monitor twice.
-The monitor behind it is created on first use and reused afterwards, one per
-window, so calling this from `render` every frame is fine.
+You can call `fps_monitor` from `render` on every frame. It creates a monitor on
+first use and reuses it for that window. Call it only once per window per frame
+or the same monitor will appear twice.
 
-To show it unconditionally, drop the `when` and just `.child(fps_monitor(window, cx))`.
+To always show it, replace `when` with `.child(fps_monitor(window, cx))`.
 
 ### 3. Toggle it
 
-There is no `toggle` function. The flag lives with you, which keeps it
-observable and easy to persist next to your own settings:
+The app owns the flag so you can observe it and save it with your settings.
+There's no `toggle` function:
 
 ```rust
 actions!(example, [ToggleFps]);
@@ -98,24 +94,20 @@ div()
     }))
 ```
 
-If the flag lives in a global instead — so a menu elsewhere in the window can
-flip it — remember to `window.refresh()` after changing it, since mutating a
-global does not by itself mark the view dirty. That is what the GPUI Component
-story does: `AppState.show_fps_monitor`, toggled from **FPS Monitor** in the
-settings menu, and persisted to `target/state.json` through an
-`observe_global::<AppState>`.
+To toggle the flag from a menu elsewhere in the window, store it in a global.
+Call `window.refresh()` after changing the global. The change alone doesn't mark
+the view dirty.
 
-Click the HUD to collapse it to a small tag showing just the frame rate, and
-click again to expand.
+Click the HUD to show just the frame rate in a small tag. Click again to expand.
 
-While the flag is off the HUD costs nothing: a second unrendered and its clock
-stops and it releases GPUI's frame trace, until it is shown again.
+Turning the flag off stops rendering the HUD. After one second it stops its clock
+and releases GPUI's frame trace. It costs nothing until you show it again.
 
 ## Customization
 
-The call takes no options. For a different corner or frame budget, compose the
-two pieces it uses and render the monitor yourself — it is an ordinary view, so
-it can live in a status bar just as well as in an overlay:
+`fps_monitor` takes no options. To change the corner or frame budget, compose
+`FpsMonitor` and `FpsOverlay` yourself. The monitor is an ordinary view, so you
+can also embed it in a status bar:
 
 ```rust
 use gpui_fps::{FpsMonitor, FpsOverlay};
@@ -123,9 +115,9 @@ use gpui_fps::{FpsMonitor, FpsOverlay};
 let monitor = cx.new(|cx| {
     FpsMonitor::new(window, cx)
         .capacity(240)                                  // frames kept in the trace (default 120)
-        .frame_budget(Duration::from_micros(6_944))     // pins 144Hz; unset, it follows the display
-        .show_resources(true)                           // GPU, CPU and memory (default true)
-        .resource_interval(Duration::from_millis(500))  // default 500ms
+        .frame_budget(Duration::from_micros(6_944))     // 144 Hz instead of the display's rate
+        .show_resources(true)                           // GPU, CPU, and memory (default true)
+        .resource_interval(Duration::from_millis(500))  // default 500 ms
 });
 
 // Embedded:
@@ -134,106 +126,105 @@ div().child(monitor.clone())
 div().relative().child(FpsOverlay::new(&monitor).anchor(Anchor::BottomLeft))
 ```
 
-The palette is not configurable. Its contrast is load bearing — see the note
-below — and an application that could override it could just as easily make the
-HUD unreadable.
+You can't override the palette. Other colors could make the HUD unreadable on
+some backgrounds. See the [backdrop contrast details](#notes).
 
-### Why there is no `continuous` option
+The HUD doesn't have a `continuous` option. Forcing a draw on every frame
+would make GPUI render every view outside an `Entity::cached` boundary again.
+The HUD would then count its own overhead as part of the app's cost.
 
-Earlier versions could keep the window drawing back to back so the counter read
-like a game's. That is gone: marking any view dirty schedules a *window* draw,
-and GPUI re-renders every view outside an `Entity::cached` boundary, so a HUD
-driving the frame loop was paying a full layout and paint per frame — around
-60% of a core on an idle window — and reporting that cost as the application's.
-`MAX FPS` answers the same question from `FRAME` without drawing anything; the
-HUD itself only asks for one frame every 500ms, to move its digits, and leaves
-that frame out of the readings.
+Instead, the HUD requests one frame every 500 ms to update its numbers and
+excludes that frame from the readings.
 
 ## Notes
 
-- The trace follows every frame, but the numbers are republished twice a second.
-  Recomputed per frame they flicker through digits too fast to read. `FRAME` is
-  the mean over that interval rather than the latest frame, which at this cadence
-  would be an arbitrary sample.
-- The backdrop is nearly opaque (alpha 0.92) on purpose. GPUI cannot read the
-  pixels under an element, so the HUD has no way to adapt to what it covers; the
-  only way to stay readable over any window background is to keep that
-  background out of the composite. At 0.92 every foreground clears 4.5:1 even
-  over pure white.
-- GPUI records frame timings into a process-wide buffer, so the monitor filters
-  by window id. Each window needs its own monitor to get its own numbers, which
-  is what `fps_monitor` does for you.
-- Frame tracing is a global switch that clears its buffer when disabled, so
-  monitors reference count it and never turn it off while another monitor — or
-  the host application's own profiling — still needs it.
-- The headline is not graded; `FRAME`, `P95` and `DROP` are, against
-  `frame_budget()`. A rate falls for reasons that are not the application being
-  slow — the window was idle or occluded, the display asked for fewer frames —
-  and colouring it would turn each of those into an alarm that the rows
-  underneath contradict. What costs too much is a question about frames, and
-  the frame rows answer it in colour already.
-- `FRAME` is the mean draw time and `P95` the time 95% of the retained frames
-  came in under. A run of quick frames pulls a mean down over a spike, so the
-  mean alone reads comfortable through jank the user can see; the two together
-  say both what a frame usually costs and what its slow tail costs. `P95` is
-  robust to a single outlier by construction — the chart and its axis are what
-  show that one.
-- `INV` is the mean number of invalidations coalesced into one frame. One means
-  every redraw the window was asked for became a frame; well above one means it
-  was asked far more often than it could answer, and the excess is work being
-  thrown away. It does not show up in the frame times at all, since each frame
-  that _is_ drawn may be perfectly quick. It is the one reading the HUD does not
-  grade: the baseline depends on how the application drives its own redraws — an
-  animation asking for a frame per tick and a data stream invalidating on every
-  message both legitimately read above one — which is not something the HUD can
-  judge against.
-- CPU, memory and GPU are sampled on a background thread, and each reading is
-  the mean over a trailing three second window — they are coarse samples of
-  quantities that move between one sample and the next, and published raw they
-  churn too fast to read. Resource sampling is unavailable on the web.
-- `CPU` is on the single-core scale that `top`, Activity Monitor and Task
-  Manager's per-process column all use: **100 is one saturated logical core**, so
-  a process spread over a core and a half reads 140. It is deliberately not
-  divided by the core count — normalizing so that 100 is the whole machine makes
-  the same work read 12% on a four core laptop and 2% on a twenty-four core
-  desktop, and pushes every interesting value into the bottom of the range,
-  where a UI thread pinning a core looks idle.
-- `MEM` is the memory this process is _responsible for_, not its resident set.
-  RSS counts the read-only pages of every shared library the process maps, which
-  on a windowed application is a graphics stack running to hundreds of megabytes
-  of code it neither allocated nor can release — and which every other window on
-  the machine is mapping at the same time, so the number moves when a different
-  program starts. Each platform reads the counter its own activity monitor
-  shows, and falls back to RSS where there is none:
-  - **macOS** — `ri_phys_footprint` from `proc_pid_rusage`, the counter behind
-    Activity Monitor's Memory column and the one jetsam judges a process on.
-  - **Windows** — `PrivateUsage` from `GetProcessMemoryInfo`, this process'
-    private commit, which Task Manager shows as its commit size.
-  - **Linux** — `RssAnon` from `/proc/self/status`: resident anonymous memory,
-    the heap and stacks and private mappings, and none of the files it maps.
-    `Private_Dirty` from `smaps_rollup` is the closer analogue of the other two,
-    but it is computed by walking every mapping under the address space lock —
-    ~425µs a read against ~5µs — and a HUD should not perturb what it measures
-    to account for a few megabytes of relocations.
-- `GPU` is this process' own share, like the CPU beside it and unlike a
-  device-wide reading, which would move for work the application cannot act on.
-  Each platform is read where it attributes GPU time per process, and none of
-  them needs a vendor SDK or elevated privileges:
-  - **macOS** — `accumulatedGPUTime` on the accelerator clients this process
-    owns in the IO registry, which is what Activity Monitor's GPU column shows.
-  - **Windows** — the `GPU Engine` PDH counters, filtered to this process' own
-    instances, which is what Task Manager's GPU column shows.
-  - **Linux** — `drm-engine-*` in `/proc/self/fdinfo`, which is what `nvtop` and
-    `intel_gpu_top` read.
+The trace follows every frame. The numbers update twice a second so the digits
+don't flicker too quickly to read. `FRAME` averages draw times over that interval
+rather than showing an arbitrary sample of the latest frame.
 
-  Where several engines can run at once — Windows and Linux — the reading is the
-  busiest engine type rather than their sum, so it stays inside 100% while the
-  GPU still has headroom.
+GPUI can't read the pixels beneath an element, so the HUD can't adapt to the
+background. A nearly opaque backdrop (alpha 0.92) limits the background's effect
+on the displayed colors. Every foreground exceeds 4.5:1 contrast even over pure
+white.
 
-- **The GPU row is left out entirely where no per-process counter is reachable**,
-  rather than reading a flat zero: the web, an Intel Mac, whose accelerator
-  clients do not publish `AppUsage`, and a Linux driver such as nvidia's
-  proprietary one, which keeps its accounting in NVML instead of `fdinfo`.
+GPUI stores frame timings in a process-wide buffer. Each window needs a separate
+monitor to filter the timings by window ID. `fps_monitor` handles that for you.
+Disabling frame tracing clears the global buffer. Monitors use reference counting
+so tracing stays on while another monitor or the app's own profiler needs it.
+
+### Frame timing
+
+The HUD color-codes `FRAME`, `P95`, and `DROP` against `frame_budget()`. The frame
+rate itself has no grade. It can fall when the window is idle or obscured or the
+display requests fewer frames. Coloring the rate would suggest the app was slow
+even if every frame finished within budget.
+
+`FRAME` is the mean draw time. `P95` is the 95th percentile of draw times for
+retained frames. Fast frames can bring down the mean even when slow frames cause
+visible stutters. The two numbers show both typical and slow frames. A single
+outlier has little effect on `P95` but still appears in the chart and its axis.
+
+`INV` is the mean number of invalidations combined into one frame. At 1, each
+redraw request produced a frame. A value well above 1 means the window received
+many more requests than it could draw. Frame times don't show the discarded
+work because the frames actually drawn may be fast.
+
+The HUD doesn't grade `INV`. Its baseline depends on how the app requests
+redraws. An animation requesting a frame per tick and a data stream invalidating
+the view on every message can both legitimately average more than 1.
+
+### Process resources
+
+A background thread samples CPU, memory, and GPU use. These coarse samples can
+vary too quickly to read, so each number is a trailing three-second mean.
+Resource sampling isn't available on the web.
+
+`CPU` uses a single-core scale like `top`, Activity Monitor, and Task Manager's
+per-process column. A fully occupied logical core counts as 100%. A process
+using one and a half cores reports 150%. A reading of 140% means 1.4 cores.
+Dividing by the core count would make
+the same work appear as 12% on a four-core laptop and 2% on a 24-core desktop.
+That scale can make a UI thread saturating one core look idle.
+
+`MEM` reports memory attributable to the process. The resident set size (RSS)
+also counts read-only pages of mapped shared libraries. In a windowed app that
+can include hundreds of megabytes of graphics code that the process didn't
+allocate and can't release. Other windows map the same code, so starting another
+program can change the reading.
+
+The HUD uses platform counters and falls back to RSS when no suitable counter
+is available:
+
+- On macOS, `proc_pid_rusage` returns `ri_phys_footprint`. Activity Monitor's
+  Memory column and jetsam use the same counter.
+- On Windows, `GetProcessMemoryInfo` returns private committed memory in
+  `PrivateUsage`. Task Manager shows this as commit size.
+- On Linux, `RssAnon` in `/proc/self/status` measures resident anonymous memory.
+  It includes the heap, stacks, and private anonymous mappings but excludes
+  mapped files. `Private_Dirty` in `smaps_rollup` is closer to the other
+  platforms' measures. Reading it takes about 425 µs instead of 5 µs because it
+  walks every mapping under the address space lock. The HUD avoids that overhead
+  at the cost of missing a few megabytes of relocations.
+
+`GPU` reports only this process's share. A device-wide reading would include
+work outside the app's control. The HUD reads per-process counters without a
+vendor SDK or elevated privileges:
+
+- On macOS, Activity Monitor's GPU column uses `accumulatedGPUTime` for the
+  process's accelerator clients in the IO registry.
+- On Windows, the HUD filters `GPU Engine` PDH counters to this process's
+  instances as Task Manager does for its GPU column.
+- On Linux, the HUD reads `drm-engine-*` in `/proc/self/fdinfo` as `nvtop` and
+  `intel_gpu_top` do.
+
+On Windows and Linux several engines can run at once. The HUD reports the
+busiest engine type instead of adding them up. This keeps the value within 100%
+while the GPU still has spare capacity.
+
+If the HUD can't access a per-process counter, it omits the GPU row rather than
+showing zero. The web has no counter. On Intel Macs the accelerator clients
+don't publish `AppUsage`. Some Linux drivers also lack a counter in `fdinfo`.
+For example, NVIDIA's proprietary driver uses NVML instead.
 
 ## Example
 
@@ -241,6 +232,6 @@ that frame out of the readings.
 cargo run -p fps_monitor
 ```
 
-A port of three.js' `webgl_lines_colors` demo — Hilbert curves smoothed with a
-centripetal Catmull-Rom spline — whose curve count can be dialed up and down, so
-the trace can be watched reacting to real rendering load.
+The example ports the three.js `webgl_lines_colors` demo. It draws Hilbert curves
+smoothed with a centripetal Catmull-Rom spline. Adjust the number of curves to
+see how the trace responds to rendering load.

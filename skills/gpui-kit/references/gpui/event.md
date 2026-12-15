@@ -1,16 +1,10 @@
 # Events & Subscriptions
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Common Patterns](#common-patterns) · [subscribe_in](#subscribe_in--subscription-with-window-access) · [observe_window_activation](#observe_window_activation) · [observe_global](#observe_global) · [Subscription Lifetime](#subscription-lifetime) · [Best Practices](#best-practices)
+[Overview](#overview) · [Quick Start](#quick-start) · [Common Patterns](#common-patterns) · [subscribe_in](#window-access-with-subscribe_in) · [observe_window_activation](#observe_window_activation) · [observe_global](#observe_global) · [Subscription Lifetime](#subscription-lifetime) · [Best Practices](#best-practices)
 
 ## Overview
 
-GPUI provides event system for component coordination:
-
-**Event Mechanisms:**
-- **Custom Events**: Define and emit type-safe events
-- **Observations**: React to entity state changes
-- **Subscriptions**: Listen to events from other entities
-- **Global Events**: App-wide event handling
+Components can emit typed events and subscribe to events from other entities. Use an observer to react to changes in an entity's state. Use global events to coordinate components across the app.
 
 ## Quick Start
 
@@ -23,11 +17,12 @@ enum MyEvent {
     ActionTriggered,
 }
 
+impl EventEmitter<MyEvent> for MyComponent {}
+
 impl MyComponent {
     fn update_data(&mut self, data: String, cx: &mut Context<Self>) {
         self.data = data.clone();
 
-        // Emit event
         cx.emit(MyEvent::DataUpdated(data));
         cx.notify();
     }
@@ -40,7 +35,6 @@ impl MyComponent {
 impl Listener {
     fn new(source: Entity<MyComponent>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
-            // Subscribe to events
             cx.subscribe(&source, |this, emitter, event: &MyEvent, cx| {
                 match event {
                     MyEvent::DataUpdated(data) => {
@@ -64,9 +58,8 @@ impl Listener {
 impl Observer {
     fn new(target: Entity<Target>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
-            // Observe entity for any changes
             cx.observe(&target, |this, observed, cx| {
-                // Called when observed.update() calls cx.notify()
+                // Runs when the observed entity calls cx.notify().
                 println!("Target changed");
                 cx.notify();
             }).detach();
@@ -79,10 +72,9 @@ impl Observer {
 
 ## Common Patterns
 
-### 1. Parent-Child Communication
+### Parent-Child Communication
 
 ```rust
-// Parent emits events
 impl Parent {
     fn notify_children(&mut self, cx: &mut Context<Self>) {
         cx.emit(ParentEvent::Updated);
@@ -90,7 +82,6 @@ impl Parent {
     }
 }
 
-// Children subscribe
 impl Child {
     fn new(parent: Entity<Parent>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
@@ -104,11 +95,11 @@ impl Child {
 }
 ```
 
-### 2. Global Event Broadcasting
+### Broadcast Global Events
 
 ```rust
 struct EventBus {
-    listeners: Vec<WeakEntity<dyn Listener>>,
+    listeners: Vec<WeakEntity<Box<dyn Listener>>>,
 }
 
 impl EventBus {
@@ -122,22 +113,20 @@ impl EventBus {
 }
 ```
 
-### 3. Observer Pattern
+### Observe State Changes
 
 ```rust
 cx.observe(&entity, |this, observed, cx| {
-    // React to any state change
     let state = observed.read(cx);
     this.sync_with_state(state, cx);
 }).detach();
 ```
 
-## subscribe_in — Subscription with Window Access
+## Window Access with `subscribe_in`
 
-Use when the subscription callback needs `&mut Window`:
+Use `subscribe_in` when the subscription callback needs `&mut Window`:
 
 ```rust
-// Store subscriptions to keep them alive
 struct MyComponent {
     _subscriptions: Vec<Subscription>,
 }
@@ -161,9 +150,7 @@ impl MyComponent {
 }
 ```
 
-`subscribe` vs `subscribe_in`:
-- `cx.subscribe(&entity, |this, source, event, cx|)` — no window
-- `cx.subscribe_in(&entity, window, |this, source, event, window, cx|)` — window access
+`cx.subscribe(&entity, |this, source, event, cx| ...)` passes no window. With `cx.subscribe_in`, pass `window` after `&entity`. The callback receives the window just before `cx`.
 
 ## observe_window_activation
 
@@ -180,42 +167,39 @@ let _sub = cx.observe_window_activation(window, |this, window, cx| {
 ## observe_global
 
 ```rust
-cx.observe_global::<Theme>(|cx| {
-    cx.notify(); // Re-render when theme changes
-});
+cx.observe_global::<Theme>(|_this, cx| {
+    cx.notify();
+}).detach();
 ```
 
 ## Subscription Lifetime
 
-Subscriptions are cancelled when dropped. Two ways to keep alive:
+Dropping a `Subscription` cancels it. To keep it active, detach it or store it in the component:
 
 ```rust
-// 1. .detach() — lives until entity is dropped
+// Detach to keep listening until either entity is dropped.
 cx.subscribe(&entity, |this, _, event, cx| {
     // ...
 }).detach();
 
-// 2. Store in struct — cancelled when struct drops
+// Store the subscription to cancel it when the component unmounts.
 struct MyView {
     _subscriptions: Vec<Subscription>,
 }
 // _subscriptions.push(cx.subscribe(...));
 ```
 
-Use `.detach()` for permanent subscriptions; store in struct for subscriptions that should stop when the component unmounts.
-
 ## Best Practices
 
-### ✅ Detach Subscriptions
+### Detach Permanent Subscriptions
 
 ```rust
-// ✅ Detach to keep alive
 cx.subscribe(&entity, |this, source, event, cx| {
     // Handle event
 }).detach();
 ```
 
-### ✅ Clean Event Types
+### Use an Enum for Event Types
 
 ```rust
 #[derive(Clone)]
@@ -226,13 +210,11 @@ enum AppEvent {
 }
 ```
 
-### ❌ Avoid Event Loops
+### Avoid Event Loops
 
 ```rust
-// ❌ Don't create mutual subscriptions
+// Mutual subscriptions can cause an infinite loop.
 entity1.subscribe(entity2) → emits event
 entity2.subscribe(entity1) → emits event → infinite loop!
 ```
-
-## Reference Documentation
 

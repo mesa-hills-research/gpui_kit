@@ -7,8 +7,12 @@ npm --prefix shell/crates/component-shell/tests/types ci
 npm --prefix shell/crates/component-shell/tests/types test
 ```
 
-The harness generates fresh declarations with the styled host, compiles the strict positive TypeScript fixture and executes its emitted JavaScript, checks a separate strict negative fixture, checks the shipped registered-component JavaScript gallery, and runs valid and invalid scripts through the actual CLI. Temporary declarations and applications are removed after each run. Set `GPUI_COMPONENT_SHELL_BIN` to use an already built host; otherwise the harness uses `cargo run --locked`.
+The harness generates declarations with the styled host, compiles the strict positive TypeScript fixture, and runs the JavaScript it emits. There's no separate copy of the fixture to maintain. The harness also checks a separate strict negative fixture and the JavaScript gallery of registered components. It runs both valid and invalid scripts through the CLI and removes temporary declarations and applications after each run.
 
-Fluent methods retain the receiver's component contract. For example, `new Spinner().p(4).size('small')` remains valid, while `.on_click(...)` remains unavailable after styling or conditional chaining. `Spinner.role(...)` and `Spinner.transition(...)` are also rejected, including after styling; these behaviors remain supported on native `div()` builders. There is no separate hand-maintained runtime copy of the positive fixture. Native factories return `NativeElement`; `Element` is the union of renderable native and registered builders. Use `NativeElement` when a helper specifically needs native signatures such as numeric size, and `Element` for general render results and children.
+Set `GPUI_COMPONENT_SHELL_BIN` to use a host you've already built. Otherwise the harness uses `cargo run --locked`.
 
-Consumer checking uses `skipLibCheck`, matching the generated editor configuration. It does not validate all ambient runtime library declarations. `@ts-expect-error` fixtures fail if a forbidden call becomes accepted; they are not casts that suppress unrelated fixture failures.
+Fluent methods preserve the component's type. For example, `new Spinner().p(4).size('small')` is valid. You still can't call `.on_click(...)` on a spinner after styling it or chaining methods conditionally. TypeScript rejects `Spinner.role(...)` and `Spinner.transition(...)` even after styling. Both methods work on native `div()` builders.
+
+Native factories return `NativeElement`. Use it for helpers that need native method signatures such as a numeric size. For children and general render results, use `Element`, the union of renderable native and registered builders.
+
+Like the generated editor configuration, the harness uses `skipLibCheck` for consumer code. It doesn't check all ambient runtime library declarations. A fixture with `@ts-expect-error` fails if TypeScript starts accepting a forbidden call. The directive doesn't suppress unrelated errors the way a cast might.

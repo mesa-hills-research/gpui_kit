@@ -1,12 +1,12 @@
 # Entity Patterns
 
-**Contents:** [Application Scenarios](#application-scenarios) · [Common Patterns](#common-patterns) · [Pattern Selection Guide](#pattern-selection-guide)
+[Application Scenarios](#application-scenarios) · [Common Patterns](#common-patterns) · [Pattern Selection Guide](#pattern-selection-guide)
 
 ## Application Scenarios
 
 ### Model-View Separation
 
-Separate business logic (model) from UI (view) using entities.
+Use separate entities for the model and the view. Keep business logic in the model and UI code in the view.
 
 ```rust
 struct CounterModel {
@@ -22,7 +22,6 @@ impl CounterModel {
     fn increment(&mut self, cx: &mut Context<Self>) {
         self.count += 1;
 
-        // Notify listeners
         for listener in &self.listeners {
             listener(self.count);
         }
@@ -64,7 +63,7 @@ impl Render for CounterView {
             .child(
                 Button::new("increment")
                     .label("Increment")
-                    .on_click(cx.listener(|this, _, cx| {
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.increment_count(cx);
                     }))
             )
@@ -74,7 +73,7 @@ impl Render for CounterView {
 
 ### Component State Management
 
-Managing complex component state with entities.
+Keep related state in one entity. Here the entity owns the list, the active filter, and the next item ID.
 
 ```rust
 struct TodoList {
@@ -143,7 +142,7 @@ impl TodoList {
 
 ### Cross-Entity Communication
 
-Coordinating state between parent and child entities.
+A parent can send updates to all its children. Give each child a weak reference so it can notify the parent without keeping it alive.
 
 ```rust
 struct ParentComponent {
@@ -182,7 +181,6 @@ impl ParentComponent {
     fn broadcast_message(&mut self, message: String, cx: &mut Context<Self>) {
         self.global_message = message.clone();
 
-        // Update all children
         for child in &self.child_entities {
             child.update(cx, |child_state, cx| {
                 child_state.message = message.clone();
@@ -200,7 +198,7 @@ impl ChildComponent {
             parent_state.global_message = format!("Child {}: {}", self.id, message);
             cx.notify();
         }) {
-            // Parent successfully notified
+            // The parent was still alive.
         }
     }
 }
@@ -208,7 +206,7 @@ impl ChildComponent {
 
 ### Async Operations with Entities
 
-Managing async state updates.
+Set the loading state before starting a request. When it finishes, update the entity with the data or the error.
 
 ```rust
 struct DataLoader {
@@ -227,20 +225,15 @@ impl DataLoader {
     }
 
     fn load_data(&mut self, cx: &mut Context<Self>) {
-        // Set loading state
         self.loading = true;
         self.error = None;
         cx.notify();
 
-        // Get weak reference for async task
-        let entity = cx.entity().downgrade();
-
-        cx.spawn(async move |cx| {
+        cx.spawn(async move |entity, cx| {
             // Simulate async operation
             tokio::time::sleep(Duration::from_secs(2)).await;
             let result = fetch_data().await;
 
-            // Update entity with result
             let _ = entity.update(cx, |state, cx| {
                 state.loading = false;
                 match result {
@@ -254,14 +247,14 @@ impl DataLoader {
 }
 
 async fn fetch_data() -> Result<String, anyhow::Error> {
-    // Actual fetch implementation
+    // Replace this stub with the request.
     Ok("Fetched data".to_string())
 }
 ```
 
 ### Background Task Coordination
 
-Using background tasks with entity updates.
+Generate thumbnails in a background task, then update the entity on the UI thread.
 
 ```rust
 struct ImageProcessor {
@@ -285,17 +278,14 @@ impl ImageProcessor {
                     let mut processed = Vec::new();
 
                     for path in paths {
-                        // Process image on background thread
                         let thumbnail = generate_thumbnail(&path).await;
                         processed.push((path, thumbnail));
                     }
 
-                    // Send results back to foreground
                     processed
                 })
                 .await;
 
-            // Update entity on foreground thread
             let _ = this.update(cx, |state, cx| {
                 for (path, thumbnail) in processed {
                     state.images.push(ProcessedImage {
@@ -314,9 +304,9 @@ impl ImageProcessor {
 
 ## Common Patterns
 
-### 1. Stateful Components
+### Stateful Components
 
-Use entities for components that maintain internal state.
+Use an entity to keep a component's internal state. This component keeps a history of previous values for undo.
 
 ```rust
 struct StatefulComponent {
@@ -340,9 +330,9 @@ impl StatefulComponent {
 }
 ```
 
-### 2. Shared State
+### Shared State
 
-Share state between multiple components using entities.
+Give each component a handle to the same entity so they can read and update shared state.
 
 ```rust
 struct SharedState {
@@ -358,7 +348,6 @@ struct ComponentB {
     shared: Entity<SharedState>,
 }
 
-// Both components can read/update the same shared state
 impl ComponentA {
     fn update_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.shared.update(cx, |state, cx| {
@@ -369,13 +358,13 @@ impl ComponentA {
 }
 ```
 
-### 3. Event Coordination
+### Event Coordination
 
-Use entities to coordinate events between components.
+Use an entity to send events to other components. Keep weak references to listeners and remove them when the listeners are released.
 
 ```rust
 struct EventCoordinator {
-    listeners: Vec<WeakEntity<dyn EventListener>>,
+    listeners: Vec<WeakEntity<Box<dyn EventListener>>>,
 }
 
 trait EventListener {
@@ -384,7 +373,6 @@ trait EventListener {
 
 impl EventCoordinator {
     fn emit_event(&mut self, event: AppEvent, cx: &mut Context<Self>) {
-        // Notify all listeners
         self.listeners.retain(|weak_listener| {
             weak_listener.update(cx, |listener, cx| {
                 listener.on_event(&event, cx);
@@ -395,9 +383,9 @@ impl EventCoordinator {
 }
 ```
 
-### 4. Async State Management
+### Async State Management
 
-Manage state that changes based on async operations.
+Use an enum to track whether an async operation is still running, returned a value, or failed.
 
 ```rust
 struct AsyncState<T> {
@@ -424,9 +412,9 @@ impl<T> AsyncState<T> {
 }
 ```
 
-### 5. Parent-Child Relationships
+### Parent-Child Relationships
 
-Manage hierarchical relationships with weak references.
+Let parents own their children. Use weak references from children back to their parents.
 
 ```rust
 struct Parent {
@@ -441,18 +429,17 @@ struct Child {
 impl Child {
     fn notify_parent_of_change(&mut self, cx: &mut Context<Self>) {
         if let Ok(_) = self.parent.update(cx, |parent, cx| {
-            // Parent can react to child change
             cx.notify();
         }) {
-            // Successfully notified
+            // The parent was still alive.
         }
     }
 }
 ```
 
-### 6. Observer Pattern
+### Observer Pattern
 
-React to entity state changes using observers.
+Use `cx.observe` to react when another entity's state changes.
 
 ```rust
 struct Observable {
@@ -466,9 +453,7 @@ struct Observer {
 impl Observer {
     fn new(observed: Entity<Observable>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
-            // Observe the entity
             cx.observe(&observed, |this, observed_entity, cx| {
-                // React to changes
                 let value = observed_entity.read(cx).value;
                 println!("Value changed to: {}", value);
             }).detach();
@@ -479,9 +464,9 @@ impl Observer {
 }
 ```
 
-### 7. Event Subscription
+### Event Subscription
 
-Handle events emitted by other entities.
+Use `cx.subscribe` to handle events from another entity.
 
 ```rust
 #[derive(Clone)]
@@ -493,6 +478,8 @@ enum DataEvent {
 struct DataSource {
     data: Vec<String>,
 }
+
+impl EventEmitter<DataEvent> for DataSource {}
 
 impl DataSource {
     fn update_data(&mut self, cx: &mut Context<Self>) {
@@ -509,11 +496,9 @@ struct DataConsumer {
 impl DataConsumer {
     fn new(source: Entity<DataSource>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
-            // Subscribe to events
             cx.subscribe(&source, |this, source, event: &DataEvent, cx| {
                 match event {
                     DataEvent::Updated => {
-                        // Handle update
                         cx.notify();
                     }
                     DataEvent::Deleted => {
@@ -528,9 +513,9 @@ impl DataConsumer {
 }
 ```
 
-### 8. Resource Management
+### Resource Management
 
-Manage external resources with proper cleanup.
+Release external resources when the entity is dropped. Provide a `close` method to release them earlier.
 
 ```rust
 struct FileHandle {
@@ -553,7 +538,6 @@ impl FileHandle {
 
 impl Drop for FileHandle {
     fn drop(&mut self) {
-        // Cleanup when entity is dropped
         if let Some(file) = self.file.take() {
             drop(file);
         }
@@ -574,4 +558,4 @@ impl Drop for FileHandle {
 | Handle custom events | Event Subscription | Medium-High |
 | Manage external resources | Resource Management | High |
 
-Choose the simplest pattern that meets your requirements. Combine patterns as needed for complex scenarios.
+Start with the simplest pattern that meets your needs. Combine patterns if one isn't enough.

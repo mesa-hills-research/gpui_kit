@@ -1,6 +1,6 @@
 # Test Reference
 
-**Contents:** [Testing Patterns](#testing-patterns) · [Testing Crash-Free State Management (Re-entrancy)](#testing-crash-free-state-management-re-entrancy) · [Property Testing](#property-testing) · [Distributed Systems Testing](#distributed-systems-testing) · [Mocking and Isolation](#mocking-and-isolation)
+[Testing Patterns](#testing-patterns) · [Testing for Re-entrancy](#testing-for-re-entrancy) · [Property Testing](#property-testing) · [Distributed Systems Testing](#distributed-systems-testing) · [Mocking and Isolation](#mocking-and-isolation)
 
 ## Testing Patterns
 
@@ -13,11 +13,9 @@ Test entity creation, updates, and reads:
 fn test_counter_entity(cx: &mut TestAppContext) {
     let counter = cx.new(|cx| Counter::new(cx));
 
-    // Test initial state
     let initial_count = counter.read_with(cx, |counter, _| counter.count);
     assert_eq!(initial_count, 0);
 
-    // Test updates
     counter.update(cx, |counter, cx| {
         counter.count = 42;
         cx.notify();
@@ -30,7 +28,7 @@ fn test_counter_entity(cx: &mut TestAppContext) {
 
 ### Event Testing
 
-Test event emission and handling:
+Emit an event and check that the subscriber receives its value:
 
 ```rust
 #[derive(Clone)]
@@ -45,21 +43,18 @@ fn test_event_emission(cx: &mut TestAppContext) {
     let component = cx.new(|cx| {
         let mut comp = MyComponent::default();
 
-        // Subscribe to self
         cx.subscribe_self(|this, event: &ValueChanged, cx| {
             this.received_value = event.new_value;
             cx.notify();
-        });
+        }).detach();
 
         comp
     });
 
-    // Emit event
     component.update(cx, |_, cx| {
         cx.emit(ValueChanged { new_value: 123 });
     });
 
-    // Verify event was handled
     let received = component.read_with(cx, |comp, _| comp.received_value);
     assert_eq!(received, 123);
 }
@@ -67,7 +62,7 @@ fn test_event_emission(cx: &mut TestAppContext) {
 
 ### Action Testing
 
-Test action dispatching and handling:
+Dispatch an action through the focus handle and check the updated state:
 
 ```rust
 actions!(my_app, [Increment, Decrement]);
@@ -83,7 +78,6 @@ fn test_action_dispatch(cx: &mut TestAppContext) {
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     let counter = window.root(&mut cx).unwrap();
 
-    // Dispatch action via focus handle
     let focus_handle = counter.read_with(&cx, |counter, _| counter.focus_handle.clone());
     cx.update(|window, cx| {
         focus_handle.dispatch_action(&Increment, window, cx);
@@ -96,25 +90,23 @@ fn test_action_dispatch(cx: &mut TestAppContext) {
 
 ### Async Testing
 
-Test async operations and background tasks:
+Test both awaited and detached tasks. Run queued work before checking the result of a detached task:
 
 ```rust
 impl MyComponent {
     fn load_data(&self, cx: &mut Context<Self>) -> Task<i32> {
         cx.spawn(async move |this, cx| {
-            // Simulate async work
-            this.update(cx, |comp, _| comp.loading = true).await;
-            // Return result
+            this.update(cx, |comp, _| comp.loading = true).unwrap();
             42
         })
     }
 
     fn background_update(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            // Background work
+            let delta = cx.background_spawn(async { 10 }).await;
             this.update(cx, |comp, _| {
-                comp.value += 10;
-            }).await;
+                comp.value += delta;
+            }).unwrap();
         }).detach();
     }
 }
@@ -130,11 +122,10 @@ async fn test_async_operations(cx: &mut TestAppContext) {
     // Test detached task
     component.update(cx, |comp, cx| comp.background_update(cx));
 
-    // Detached tasks don't run until you yield
+    // The detached task runs only after the test yields.
     let value_before = component.read_with(cx, |comp, _| comp.value);
     assert_eq!(value_before, 0);
 
-    // Run pending tasks
     cx.run_until_parked();
 
     let value_after = component.read_with(cx, |comp, _| comp.value);
@@ -144,7 +135,7 @@ async fn test_async_operations(cx: &mut TestAppContext) {
 
 ### Timer Testing
 
-Test timer-based operations:
+Let the task start its timer, then advance the test clock and run the task again:
 
 ```rust
 impl MyComponent {
@@ -157,7 +148,7 @@ impl MyComponent {
             this.update(cx, |comp, cx| {
                 comp.action_performed = true;
                 cx.notify();
-            }).await;
+            }).unwrap();
         }).detach();
     }
 }
@@ -168,11 +159,11 @@ async fn test_timers(cx: &mut TestAppContext) {
 
     component.update(cx, |comp, cx| comp.delayed_action(cx));
 
-    // Action shouldn't have completed yet
     let performed = component.read_with(cx, |comp, _| comp.action_performed);
     assert!(!performed);
 
-    // Run until parked (timers complete)
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(100));
     cx.run_until_parked();
 
     let performed = component.read_with(cx, |comp, _| comp.action_performed);
@@ -187,7 +178,6 @@ For tests involving external systems, use `allow_parking()`:
 ```rust
 #[gpui_kit::test]
 async fn test_external_io(cx: &mut TestAppContext) {
-    // Allow parking for external I/O
     cx.executor().allow_parking();
 
     // Simulate external operation
@@ -202,18 +192,15 @@ async fn test_external_io(cx: &mut TestAppContext) {
 }
 ```
 
-## Testing Crash-Free State Management (Re-entrancy)
+## Testing for Re-entrancy
 
-The most dangerous class of GPUI bugs is **entity re-entrancy**: code that tries to update or read an entity while it is already locked in a render/update pass. These bugs are invisible at compile time — they only panic at runtime, typically when the user clicks something in a list or dropdown.
+Reading or updating an entity through its handle while GPUI is rendering or updating that entity causes a re-entrancy panic. The compiler can't catch it. A list or dropdown can render without a problem and still panic on a click or key press.
 
-**Key properties of re-entrancy panics:**
-- Triggered by user interaction (click, key press), not during static rendering.
-- `#[should_panic]` only confirms the bug exists — tests must pass *without* panicking.
-- `Select` commits through `defer_in` after the key or click dispatch returns. Wait for the result with `cx.wait_for` instead of asserting straight after the interaction.
+Exercise the component through the UI. The test must pass without panicking. `#[should_panic]` would only confirm the bug.
 
-Drive the component the way a user does. `SelectState` keeps its list state `pub(crate)`, so a test outside `gpui-component` opens the menu, presses keys, and observes through `selected_value()`, the element snapshot, and the delegate's own hooks.
+`SelectState` keeps its list state `pub(crate)`. In tests outside `mhr-gpui-kit-component`, open the menu and press keys. Check `selected_value()`, the element snapshot, and the delegate's hooks. `Select` commits through `defer_in` after the key or click handler returns, so use `cx.wait_for` before checking the result.
 
-### Pattern: Confirm through the real UI
+### Confirm Through the UI
 
 ```rust
 use gpui_kit::test::{TestAppContextExt, TestWindowExt};
@@ -261,7 +248,7 @@ async fn confirming_from_the_keyboard_commits_the_value(cx: &mut TestAppContext)
     });
     let language = language.unwrap();
 
-    // Open the menu, move to "Go" and confirm — the same path a user takes.
+    // Open the menu, move to "Go", and confirm.
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         window.within("language").click("input", cx);
@@ -270,8 +257,6 @@ async fn confirming_from_the_keyboard_commits_the_value(cx: &mut TestAppContext)
     })
     .unwrap();
 
-    // Select commits through `defer_in` after the key dispatch returns, so
-    // wait for the closed menu instead of asserting straight away.
     cx.wait_for(handle.into(), Duration::from_millis(500), |window, _| {
         window.find("language").expanded() == Some(false)
             && window.find("language").value() == Some("Go")
@@ -282,14 +267,16 @@ async fn confirming_from_the_keyboard_commits_the_value(cx: &mut TestAppContext)
 }
 ```
 
-### Pattern: Record `on_will_change` and `on_confirm`
+### Record `on_will_change` and `on_confirm`
 
-A recording delegate shows which changes the selection strategy proposed and what was committed. `on_will_change` receives the proposed changes and the selection to edit; the delegate applies them itself (the trait's default applies all of them). It has no `cx`, because it runs while the list entity is borrowed, so put side effects that need `cx` in `on_confirm`.
+Use a recording delegate to compare the changes the selection strategy proposes with the final selection. `on_will_change` receives the proposed changes and a mutable reference to the selection. The default implementation applies every change. A custom delegate decides which changes to apply.
+
+`on_will_change` runs while the list entity is borrowed. Neither it nor `on_confirm` receives `cx`. Use `on_confirm` to record the final selection. For side effects that need `cx`, subscribe to `SelectEvent::Confirm`.
 
 ```rust
 type Log = Rc<RefCell<Vec<String>>>;
 
-/// Records each hook call; `accept: false` vetoes every change.
+/// Records each hook call. Set `accept` to `false` to veto every change.
 struct Recording {
     items: Vec<&'static str>,
     accept: bool,
@@ -406,9 +393,9 @@ async fn hooks_fire_in_order_with_the_final_selection(cx: &mut TestAppContext) {
 }
 ```
 
-### Pattern: A vetoing delegate keeps the selection
+### Veto a Selection Change
 
-The same delegate with `accept: false` applies none of the proposed changes:
+Set `accept: false` on the same delegate to reject every proposed change:
 
 ```rust
 #[gpui_kit::test]
@@ -419,8 +406,8 @@ async fn a_vetoing_delegate_keeps_the_selection(cx: &mut TestAppContext) {
         window.find("language").expanded() == Some(false)
     })
     .await;
-    // The same changes are proposed, but the delegate applied none of them:
-    // `on_confirm` still runs, with the selection the user started from.
+    // The delegate rejects the same changes.
+    // `on_confirm` still runs with the original selection.
     assert_eq!(*log.borrow(), ["deselect 0", "select 1", r#"confirm ["Rust"]"#]);
     cx.update(|cx| assert_eq!(language.read(cx).selected_value(), Some(&"Rust")));
     cx.update_window(handle, |_, window, _| {
@@ -430,14 +417,14 @@ async fn a_vetoing_delegate_keeps_the_selection(cx: &mut TestAppContext) {
 }
 ```
 
-### Checklist: What to test for each component that uses `defer_in`
+### Checks for Every Component That Uses `defer_in`
 
-- [ ] `confirm` path: no panic, the value is committed, and `selected_value()` agrees with the trigger's `value()`
-- [ ] `cancel` path (Escape, click outside): no panic, selection unchanged, menu closed (`expanded() == Some(false)`)
-- [ ] `on_will_change` veto: selection unchanged; `on_confirm` still runs, with the unchanged selection
-- [ ] `on_will_change` editing the selection: the final selection reflects the delegate's edit
-- [ ] Repeated confirms: each one leaves `selected_value()` matching the displayed value
-- [ ] `render_item` never panics even when called immediately after a mutation
+- [ ] Confirm a choice. The value commits without a panic and `selected_value()` matches the trigger's `value()`.
+- [ ] Cancel with Escape and by clicking outside. Both close the menu (`expanded() == Some(false)`) without changing the selection or panicking.
+- [ ] Veto the change in `on_will_change`. `on_confirm` still runs and receives the original selection.
+- [ ] Edit the selection in `on_will_change`. The final selection reflects the delegate's edit.
+- [ ] Confirm repeatedly. After each confirmation, `selected_value()` matches the displayed value.
+- [ ] Call `render_item` immediately after a mutation. It must not panic.
 
 ## Property Testing
 
@@ -466,7 +453,7 @@ fn test_counter_random_operations(cx: &mut TestAppContext, mut rng: StdRng) {
 
 ## Distributed Systems Testing
 
-Test multiple app contexts communicating:
+Send a message from one app context and check that another receives it:
 
 ```rust
 #[derive(Clone)]
@@ -478,19 +465,15 @@ struct NetworkMessage {
 
 #[gpui_kit::test]
 fn test_distributed_apps(cx_a: &mut TestAppContext, cx_b: &mut TestAppContext) {
-    // Create components in different app contexts
     let comp_a = cx_a.new(|_| MyComponent::new("A".to_string()));
     let comp_b = cx_b.new(|_| MyComponent::new("B".to_string()));
 
-    // Simulate message passing
     comp_a.update(cx_a, |comp, cx| {
         comp.send_message("B", 42, cx);
     });
 
-    // Run async operations
     cx_a.run_until_parked();
 
-    // Verify message received in other context
     comp_b.update(cx_b, |comp, _| {
         comp.receive_messages();
     });
@@ -503,7 +486,7 @@ fn test_distributed_apps(cx_a: &mut TestAppContext, cx_b: &mut TestAppContext) {
 
 ### Interleaving Testing
 
-Test concurrent operations with random execution order:
+Randomize the order of concurrent operations and check both contexts for consistency:
 
 ```rust
 #[gpui_kit::test(iterations = 10)]
@@ -515,7 +498,6 @@ fn test_concurrent_operations(
     let comp_a = cx_a.new(|_| MyComponent::new());
     let comp_b = cx_b.new(|_| MyComponent::new());
 
-    // Perform random operations across contexts
     for i in 0..20 {
         if rng.random_bool(0.5) {
             comp_a.update(cx_a, |comp, cx| {
@@ -528,14 +510,11 @@ fn test_concurrent_operations(
         }
     }
 
-    // Run all pending operations
     cx_a.run_until_parked();
 
-    // Verify final state
     let state_a = comp_a.read_with(cx_a, |comp, _| comp.state);
     let state_b = comp_b.read_with(cx_b, |comp, _| comp.state);
 
-    // Assert invariants hold despite execution order
     assert!(state_a.is_consistent());
     assert!(state_b.is_consistent());
 }
@@ -545,7 +524,7 @@ fn test_concurrent_operations(
 
 ### Network Mocking
 
-Create mock networks for testing distributed features:
+Use a mock network to test distributed features in isolation:
 
 ```rust
 struct MockNetwork {
@@ -575,12 +554,10 @@ fn test_networked_components(cx: &mut TestAppContext) {
     let sender = cx.new(|_| MessageSender::new(network.clone()));
     let receiver = cx.new(|_| MessageReceiver::new(network));
 
-    // Send message
     sender.update(cx, |sender, _| {
         sender.send("Hello");
     });
 
-    // Receive message
     receiver.update(cx, |receiver, _| {
         receiver.receive_all();
     });

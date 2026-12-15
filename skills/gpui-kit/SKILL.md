@@ -1,34 +1,35 @@
 ---
 name: gpui-kit
-description: 'How to build desktop applications with GPUI Kit, the Rust framework published as the gpui-kit crate (GPUI plus gpui_kit::component, gpui_kit::base, gpui_kit::assets). Use when setting up a gpui-kit app, choosing or using a component (Button, Input, Select, Dialog, Sheet, Tabs, Sidebar, List, DataTable, Tree, Chart, etc.), handling component state, theming, or window overlays, and for GPUI mechanics: actions and keybindings, async tasks, contexts, custom elements, entities, events, focus, global state, layout and styling, ElementId, and tests including UI integration testing. Holds the normative Coding Guides: read them before any architecture, state-ownership, public API, naming, or testing decision. Pairs with the gpui-kit-design-guides skill for the Design Guides.'
+description: 'Build Rust desktop applications with GPUI Kit, published as mhr-gpui-kit. Use this skill for setup, component choice and use, state, themes, and window overlays. Components include Button, Input, Select, Dialog, Sheet, Tabs, Sidebar, List, DataTable, Tree, and Chart. Also use it for GPUI actions, key bindings, async tasks, contexts, custom elements, entities, events, focus, global state, layout, styling, ElementId, and tests including UI integration tests. Read the Coding Guides before decisions about architecture, state ownership, public APIs, naming, or testing. Use gpui-kit-design-guides for the Design Guides.'
 ---
 
 # GPUI Kit
 
-Applications depend on one crate, `gpui-kit`. GPUI is `use gpui_kit::*;`, and
-each layer is reachable by name: `gpui_kit::component` (styled components),
-`gpui_kit::base` (unstyled behavior), `gpui_kit::assets` (default icons),
+Add `mhr-gpui-kit` as your only UI dependency. In Rust, import GPUI with
+`use gpui_kit::*;`. The same crate provides styled components through
+`gpui_kit::component`, unstyled behavior through `gpui_kit::base`, default
+icons through `gpui_kit::assets`, and platform support through
 `gpui_kit::platform`.
 
-Start with [component-family conventions](references/conventions.md) to choose the constructor, state owner, event, and layout contract for the task. Learn the family once, then verify the specific component supports the capability.
+Start with [component-family conventions](references/conventions.md) to
+choose a constructor, state owner, event, and layout. Then check that the
+component supports what you need.
 
-For a complete compiled view with retained state, subscriptions, and overlay
-layers, read [the tested application recipe](references/recipes.md).
+The [tested application recipe](references/recipes.md) shows a complete view
+with retained state, subscriptions, and overlay layers.
 
 ## Read the Guides First
 
-Two guides hold the rules this skill assumes. They are requirements, not
-inspiration. Read the guide file itself; do not answer from this page, from a
-similar file in the codebase, or from training data.
+Read the relevant guides themselves and follow their rules. Don't rely on this
+summary, a similar file in the codebase, or training data.
 
 | Guide                                                  | Read before                                                                                                                   |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | Design Guides, skill `gpui-kit-design-guides`          | Choosing components, layout, spacing, hierarchy, color, density, interaction states, overlays, motion, interface copy          |
 | [Coding Guides](references/coding-guides.md)           | Crate layering, `RenderOnce` vs `Entity<T>`, state ownership, `ElementId`, events, focus, async, public API, naming, testing |
 
-Read the Design Guides first when the change has a visible surface: code
-structure preserves product intent, it does not replace it. If the design
-skill is not installed, read
+For visible changes, read the Design Guides first. Structure the code to
+preserve the design. If the design skill isn't installed, read
 [its guide in the repository](https://github.com/mesa-hills-research/gpui_kit/blob/main/skills/gpui-kit-design-guides/references/design-guides.md).
 The coding guide's links to the Design Guides go to that skill, and its links
 to GPUI concepts go to this skill's references and to GPUI's API on docs.rs.
@@ -42,7 +43,7 @@ section for the change (`grep -n '^## ' references/coding-guides.md`).
 | Section                              | Read when                                                              |
 | ------------------------------------ | ---------------------------------------------------------------------- |
 | Make the common path inexpensive     | Choosing framework types and ownership before adding a cache           |
-| Architecture at a glance             | Always; crate layering, ownership boundary                             |
+| Architecture at a glance             | Always. Check crate layers and ownership.                              |
 | Bootstrap and root ownership         | `main`, `init`, `Root`, window creation, app-level state               |
 | Understand GPUI's phases and contexts | Anything touching `App`, `Window`, `Context<T>`, render vs update      |
 | Choose the right unit                | Deciding `RenderOnce` vs `Entity<T>` vs custom `Element`               |
@@ -55,38 +56,31 @@ section for the change (`grep -n '^## ' references/coding-guides.md`).
 | Async work and side effects          | `cx.spawn`, `background_spawn`, `Task`, I/O, timers                    |
 | Layout, measurement, and scrolling   | Flex layout, sizing, `overflow`, scroll handles, measuring             |
 | Lists, tables, and large data        | `VirtualList`, `List`, `DataTable`, delegates, large collections       |
-| Public API design                    | Anything `pub`: builders, private fields, setter and reader naming     |
+| Public API design                    | Public builders, private fields, and setter and reader names           |
 | Platform and capability boundaries   | macOS/Windows/Linux/wasm differences, feature gates                    |
 | File and naming conventions          | New files, modules, type and method names, `Kind` suffix, `Context`    |
 | Testing strategy                     | What to test, `#[gpui_kit::test]`, `TestAppContext`                    |
 | Performance rules                    | Render cost, allocation, re-render triggers                            |
-| Common failure modes                 | Before finishing; invented APIs, state in render, index ids            |
+| Common failure modes                 | Before finishing. Check for invented APIs, state in render, and index IDs. |
 | Rules for coding agents              | Always when an agent writes code                                       |
-| Implementation checklist             | Before finishing; run every item against the work                     |
+| Implementation checklist             | Before finishing. Check every item.                                    |
 
-### Non-negotiables
+### Required practices
 
-A floor, not a substitute for the guides.
+These rules supplement the guides:
 
-- **Never invent an API.** Search the current source for the real signature.
-  Do not translate a React, CSS, or older-GPUI example by analogy; a
-  plausible-looking method that does not exist is the most common failure.
-- **One dependency.** Applications depend on `gpui-kit` alone. GPUI is
-  `use gpui_kit::*;`; the layers are `gpui_kit::component`, `gpui_kit::base`,
-  `gpui_kit::assets`, `gpui_kit::platform`.
-- **Framework owns behavior, application owns presentation.** Do not put
-  colors, sizing, or layout in `gpui-base`; do not put interaction behavior in
-  application styling code.
-- **Stable identity.** Repeated elements need domain-derived `ElementId`s, not
-  list indexes.
-- **No `pub` fields across the seam.** Public data types use builders and
-  reader methods.
-- **Spell `Context` out.** `cx` is GPUI's; name anything else after what it
-  holds.
+- Check each API signature in the current source. Never invent a method or
+  infer one from React, CSS, or an older version of GPUI.
+- Put behavior in the framework and presentation in the application. Keep
+  colors, sizing, and layout out of `gpui-base`. Keep interaction behavior out
+  of application styling code.
+- Give repeated elements stable `ElementId` values based on domain data rather
+  than list indexes.
+- Use builders and reader methods instead of `pub` fields on public data types.
+- Spell `Context` in full. Reserve `cx` for GPUI and name other contexts after
+  what they hold.
 
 ## Documentation
-
-The API reference is the rustdoc on docs.rs, one page per crate.
 
 | Crate | Reached as | Docs |
 | ----- | ---------- | ---- |
@@ -97,17 +91,18 @@ The API reference is the rustdoc on docs.rs, one page per crate.
 | `mhr-gpui-kit-writing` | `gpui_kit::writing` | <https://docs.rs/mhr-gpui-kit-writing> |
 | `mhr-gpui` | `gpui_kit::*` | <https://docs.rs/mhr-gpui> |
 
-The source the app builds against is in Cargo's registry, at
-`~/.cargo/registry/src/*/mhr-gpui-kit-component-<version>/src` and its
-siblings, so its signatures match the app's version. The
-[repository](https://github.com/mesa-hills-research/gpui_kit) has the same
-source under `crates/`, a gallery page for each component in
-`crates/story/src/stories/` (`cargo run` opens the gallery), and small
-runnable apps in `examples/`.
+Check signatures against the version the application builds with. Cargo keeps
+its source in directories such as
+`~/.cargo/registry/src/*/mhr-gpui-kit-component-<version>/src`.
+
+The [repository](https://github.com/mesa-hills-research/gpui_kit) has the
+source under `crates/`, a gallery page for each component under
+`crates/story/src/stories/`, and small applications under `examples/`. Run
+`cargo run` to open the gallery.
 
 ## Quick Reference
 
-Setup and examples: [references/usage.md](references/usage.md).
+See the [usage guide](references/usage.md) for setup and examples.
 
 ```rust
 use gpui_kit::*;
@@ -115,7 +110,7 @@ use gpui_kit::*;
 gpui_kit::application()
     .with_assets(gpui_kit::assets::Assets)
     .run(|cx| {
-        gpui_kit::init(cx);                       // first, before anything else
+        gpui_kit::init(cx); // Call this first.
         gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| AppView::new(window, cx))
         })
@@ -123,20 +118,23 @@ gpui_kit::application()
     });
 ```
 
-- **Stateless** (`RenderOnce`): build in `render`:
-  `Button::new("save").primary().label("Save").on_click(|_, _, _| {})`
-- **Stateful**: hold `Entity<State>` in the view, pass a reference in `render`:
-  `let input = cx.new(|cx| InputState::new(window, cx));` then `Input::new(&self.input)`
-- **Sizes**: `.xsmall()` `.small()` `.medium()` (default) `.large()`
-- **Theme**: `cx.theme().primary` · `.background` · `.foreground` · `.border` · `.muted`
-- **Overlays**: `window.open_dialog(...)`, `open_sheet(...)`, `push_notification(...)`
-  via `gpui_kit::component::WindowExt`
+- Construct stateless `RenderOnce` components in `render`, as in
+  `Button::new("save").primary().label("Save").on_click(|_, _, _| {})`.
+- For a stateful component, keep an `Entity<State>` in the view. For example,
+  initialize `let input = cx.new(|cx| InputState::new(window, cx));` and use
+  `Input::new(&self.input)` in `render`.
+- Choose `.xsmall()`, `.small()`, `.medium()` (default), or `.large()`.
+- Read colors from `cx.theme()`. Examples include `primary`, `background`,
+  `foreground`, `border`, and `muted`.
+- Import `gpui_kit::component::WindowExt` to use `window.open_dialog(...)`,
+  `open_sheet(...)`, and `push_notification(...)`.
 
 ## Component Catalog
 
-Import paths are relative to `gpui_kit::component::`, so `input::{Input, InputState}`
-means `use gpui_kit::component::input::{Input, InputState};`. For the full API,
-read the component's module on docs.rs or its source.
+Unless a path starts with `gpui_kit::`, add `gpui_kit::component::` before it.
+For example, `input::{Input, InputState}` means
+`use gpui_kit::component::input::{Input, InputState};`. For the full API, read
+the component's module on docs.rs or its source.
 
 ### Input & Form
 
@@ -198,7 +196,7 @@ read the component's module on docs.rs or its source.
 | `Menu`           | `menu::{PopupMenu, DropdownMenu}`                 | Context menus                            |
 | `DropdownButton` | `button::DropdownButton`                          | Button with dropdown menu                |
 | `Command`        | `command::{Command, CommandState, CommandGroup}`  | Stateful. Command palette                |
-| Focus trap       | `FocusTrapElement`                                | `.focus_trap(id, &handle)` on a container; `Dialog` and `Sheet` have it built in |
+| Focus trap       | `FocusTrapElement`                                | Use `.focus_trap(id, &handle)` on a container. `Dialog` and `Sheet` have it built in. |
 
 ### Navigation & Layout
 
@@ -222,7 +220,7 @@ read the component's module on docs.rs or its source.
 | ----------------- | ----------------------------------------------- | ----------------------------- |
 | `DataTable`       | `table::{DataTable, TableState, TableDelegate}` | Stateful. Full-featured table |
 | `Table`           | `table::{Table, ...}`                           | Simpler table                 |
-| `VirtualList`     | `{v_virtual_list, h_virtual_list}`              | High-perf large lists         |
+| `VirtualList`     | `{v_virtual_list, h_virtual_list}`              | Efficient large lists         |
 | `List`            | `list::{List, ListState, ListDelegate}`         | Stateful. Searchable list     |
 | `Tree`            | `tree::{Tree, TreeState, TreeItem, TreeEntry}`  | Stateful. Hierarchy           |
 | `DescriptionList` | `description_list::DescriptionList`             | Key-value pairs               |
@@ -241,26 +239,26 @@ read the component's module on docs.rs or its source.
 
 | Component | Import                                                          | Notes                          |
 | --------- | --------------------------------------------------------------- | ------------------------------ |
-| `Chart`   | `chart::{AreaChart, BarChart, LineChart, PieChart, RadarChart}` | Bar, line, area, pie charts    |
+| `Chart`   | `chart::{AreaChart, BarChart, LineChart, PieChart, RadarChart}` | Area, bar, line, pie, and radar charts |
 | `Plot`    | `plot::Plot`                                                    | `#[derive(IntoPlot)]` for data |
 
 ## Testing
 
-**UI integration testing** means rendering real components in headless windows,
-simulating input, and checking state, focus, layout and owner callbacks. Use
-`#[gpui_kit::test]` to run tests and `gpui_kit::test` to operate and inspect the UI.
-When asked to add component interaction coverage, describe it as UI integration testing.
+Call component interaction coverage **UI integration testing**. These tests
+render real components in headless windows, simulate input, and check state,
+focus, layout, and owner callbacks. Use `#[gpui_kit::test]` to run tests and
+`gpui_kit::test` to operate and inspect the UI. Test the production view and
+check the result with ordinary Rust assertions.
 
-For unit tests, GPUI context tests or UI integration tests, read
-[Testing](references/gpui/test.md). It includes dependency setup, a complete
-runnable UI flow, scoped native interactions, frame/async handling and the
-limits of accessibility and geometry assertions. Use the production view and
-verify the action's outcome through normal Rust assertions.
+For unit tests, GPUI context tests, or UI integration tests, read
+[Testing](references/gpui/test.md). It covers dependencies, a complete runnable
+UI example, scoped native interactions, frames, asynchronous work, and the
+limits of accessibility and geometry assertions.
 
 ## GPUI References
 
-Load the file for the mechanism the task touches. Each file starts with a
-contents line.
+Read the reference for each GPUI feature the task uses. Start with the contents
+at the top of the file.
 
 | Topic                       | File                                                   | Load when                                                       |
 | --------------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |
@@ -276,16 +274,18 @@ contents line.
 | ElementId                   | [element-id.md](references/gpui/element-id.md)         | `ElementId`, `.id()`, uniqueness rules, stateful elements       |
 | Testing                     | [test.md](references/gpui/test.md)                     | `#[gpui_kit::test]`, `TestAppContext`, `VisualTestContext`      |
 
-Deep dives, for when the topic file is not enough:
+For more detail, use these references:
 
-- **Element trait**: [element-api.md](references/gpui/element-api.md) (complete API, hitbox, events) ·
-  [element-patterns.md](references/gpui/element-patterns.md) (text, interactive, container, composite) ·
-  [element-examples.md](references/gpui/element-examples.md) (full examples) ·
-  [element-best-practices.md](references/gpui/element-best-practices.md) (performance, state, pitfalls) ·
-  [element-advanced.md](references/gpui/element-advanced.md) (custom layouts, async updates, virtual lists)
-- **Entities**: [entity-api.md](references/gpui/entity-api.md) (complete API, lifecycle) ·
-  [entity-patterns.md](references/gpui/entity-patterns.md) (model-view, cross-entity, observer) ·
-  [entity-best-practices.md](references/gpui/entity-best-practices.md) (memory, performance) ·
-  [entity-advanced.md](references/gpui/entity-advanced.md) (collections, registry, debounce, state machines)
-- **Testing**: [test-examples.md](references/gpui/test-examples.md) (organization, setup, assertions, running tests) ·
-  [test-reference.md](references/gpui/test-reference.md) (re-entrancy, property tests, mocking)
+| Topic | Reference |
+| --- | --- |
+| Elements | [API, hitboxes, and events](references/gpui/element-api.md) |
+| | [Text, interactive, container, and composite patterns](references/gpui/element-patterns.md) |
+| | [Complete examples](references/gpui/element-examples.md) |
+| | [Performance, state, and pitfalls](references/gpui/element-best-practices.md) |
+| | [Custom layouts, async updates, and virtual lists](references/gpui/element-advanced.md) |
+| Entities | [API and lifecycle](references/gpui/entity-api.md) |
+| | [Model-view, cross-entity, and observer patterns](references/gpui/entity-patterns.md) |
+| | [Memory and performance](references/gpui/entity-best-practices.md) |
+| | [Collections, registries, debouncing, and state machines](references/gpui/entity-advanced.md) |
+| Testing | [Organization, setup, assertions, and running tests](references/gpui/test-examples.md) |
+| | [Reentrancy, property tests, and mocking](references/gpui/test-reference.md) |

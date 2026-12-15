@@ -1,8 +1,8 @@
 # Advanced Entity Patterns
 
-**Contents:** [Entity Collections Management](#entity-collections-management) · [Conditional Update Patterns](#conditional-update-patterns) · [Entity State Machine Pattern](#entity-state-machine-pattern) · [Entity Proxy Pattern](#entity-proxy-pattern) · [Cascading Updates Pattern](#cascading-updates-pattern) · [Entity Snapshot Pattern](#entity-snapshot-pattern) · [Entity Transaction Pattern](#entity-transaction-pattern) · [Entity Pool Pattern](#entity-pool-pattern)
+[Entity Collections](#entity-collections) · [Conditional Updates](#conditional-updates) · [State Machines](#state-machines) · [Entity Proxies](#entity-proxies) · [Cascading Updates](#cascading-updates) · [Snapshots](#snapshots) · [Transactions](#transactions) · [Entity Pools](#entity-pools)
 
-## Entity Collections Management
+## Entity Collections
 
 ### Dynamic Collection with Cleanup
 
@@ -12,7 +12,7 @@ struct EntityCollection<T> {
     weak_refs: Vec<WeakEntity<T>>,
 }
 
-impl<T> EntityCollection<T> {
+impl<T: 'static> EntityCollection<T> {
     fn new() -> Self {
         Self {
             strong_refs: Vec::new(),
@@ -63,7 +63,7 @@ impl<T> EntityCollection<T> {
 }
 ```
 
-### Entity Registry Pattern
+### Entity Registry
 
 ```rust
 use std::collections::HashMap;
@@ -72,7 +72,7 @@ struct EntityRegistry<T> {
     entities: HashMap<EntityId, WeakEntity<T>>,
 }
 
-impl<T> EntityRegistry<T> {
+impl<T: 'static> EntityRegistry<T> {
     fn new() -> Self {
         Self {
             entities: HashMap::new(),
@@ -108,18 +108,22 @@ impl<T> EntityRegistry<T> {
 }
 ```
 
-## Conditional Update Patterns
+## Conditional Updates
 
 ### Debounced Updates
 
 ```rust
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 struct DebouncedEntity<T> {
     entity: Entity<T>,
     last_update: Instant,
     debounce_duration: Duration,
-    pending_update: Option<Box<dyn FnOnce(&mut T, &mut Context<T>)>>,
+    pending_update: Rc<Cell<Option<Box<dyn FnOnce(&mut T, &mut Context<T>)>>>>,
 }
 
 impl<T: 'static> DebouncedEntity<T> {
@@ -128,7 +132,7 @@ impl<T: 'static> DebouncedEntity<T> {
             entity,
             last_update: Instant::now(),
             debounce_duration: Duration::from_millis(debounce_ms),
-            pending_update: None,
+            pending_update: Rc::new(Cell::new(None)),
         }
     }
 
@@ -140,22 +144,20 @@ impl<T: 'static> DebouncedEntity<T> {
         let elapsed = now.duration_since(self.last_update);
 
         if elapsed >= self.debounce_duration {
-            // Execute immediately
             self.entity.update(cx, update_fn);
             self.last_update = now;
-            self.pending_update = None;
+            self.pending_update.set(None);
         } else {
-            // Store for later
-            self.pending_update = Some(Box::new(update_fn));
+            self.pending_update.set(Some(Box::new(update_fn)));
 
-            // Schedule execution
             let entity = self.entity.clone();
+            let pending_update = self.pending_update.clone();
             let delay = self.debounce_duration - elapsed;
 
             cx.spawn(async move |cx| {
                 tokio::time::sleep(delay).await;
 
-                if let Some(update) = self.pending_update.take() {
+                if let Some(update) = pending_update.take() {
                     entity.update(cx, |state, inner_cx| {
                         update(state, inner_cx);
                     });
@@ -202,7 +204,7 @@ impl<T: 'static> ThrottledEntity<T> {
 }
 ```
 
-## Entity State Machine Pattern
+## State Machines
 
 ```rust
 enum AppState {
@@ -228,9 +230,7 @@ impl StateMachine {
             self.state = AppState::Loading;
             cx.notify();
 
-            let weak_entity = cx.entity().downgrade();
-
-            cx.spawn(async move |cx| {
+            cx.spawn(async move |weak_entity, cx| {
                 let result = perform_load().await;
 
                 let _ = weak_entity.update(cx, |state, cx| {
@@ -269,14 +269,14 @@ async fn perform_load() -> Result<String, anyhow::Error> {
 }
 ```
 
-## Entity Proxy Pattern
+## Entity Proxies
 
 ```rust
 struct EntityProxy<T> {
     entity: WeakEntity<T>,
 }
 
-impl<T> EntityProxy<T> {
+impl<T: 'static> EntityProxy<T> {
     fn new(entity: &Entity<T>) -> Self {
         Self {
             entity: entity.downgrade(),
@@ -303,7 +303,7 @@ impl<T> EntityProxy<T> {
 }
 ```
 
-## Cascading Updates Pattern
+## Cascading Updates
 
 ```rust
 struct CascadingUpdater {
@@ -325,14 +325,13 @@ impl CascadingUpdater {
     where
         F: Fn(&mut UpdateTarget, &mut Context<UpdateTarget>) + Clone,
     {
-        // Update all entities in sequence
         self.entities.retain(|weak| {
             if let Ok(_) = weak.update(cx, |state, inner_cx| {
                 update_fn.clone()(state, inner_cx);
             }) {
-                true // Keep valid entity
+                true
             } else {
-                false // Remove invalid entity
+                false
             }
         });
     }
@@ -343,7 +342,7 @@ struct UpdateTarget {
 }
 ```
 
-## Entity Snapshot Pattern
+## Snapshots
 
 ```rust
 use serde::{Serialize, Deserialize};
@@ -403,7 +402,9 @@ fn current_timestamp() -> u64 {
 }
 ```
 
-## Entity Transaction Pattern
+## Transactions
+
+Call `commit` to keep the changes or `rollback` to restore the original state. In this example, dropping an unfinished transaction prints a warning but doesn't restore the state.
 
 ```rust
 struct Transaction<T> {
@@ -411,7 +412,7 @@ struct Transaction<T> {
     original_state: Option<T>,
 }
 
-impl<T: Clone> Transaction<T> {
+impl<T: Clone + 'static> Transaction<T> {
     fn begin(entity: Entity<T>, cx: &mut App) -> Self {
         let original_state = entity.read(cx).clone();
 
@@ -429,7 +430,7 @@ impl<T: Clone> Transaction<T> {
     }
 
     fn commit(mut self, cx: &mut App) {
-        self.original_state = None; // Don't rollback
+        self.original_state = None;
         self.entity.update(cx, |_, cx| {
             cx.notify();
         });
@@ -447,14 +448,12 @@ impl<T: Clone> Transaction<T> {
 
 impl<T> Drop for Transaction<T> {
     fn drop(&mut self) {
-        // Auto-rollback if not committed
         if self.original_state.is_some() {
             eprintln!("Warning: Transaction dropped without commit");
         }
     }
 }
 
-// Usage
 fn perform_transaction(entity: Entity<MyState>, cx: &mut App) -> Result<(), String> {
     let mut tx = Transaction::begin(entity, cx);
 
@@ -472,7 +471,7 @@ fn perform_transaction(entity: Entity<MyState>, cx: &mut App) -> Result<(), Stri
 }
 ```
 
-## Entity Pool Pattern
+## Entity Pools
 
 ```rust
 struct EntityPool<T> {
@@ -505,9 +504,8 @@ impl<T: 'static> EntityPool<T> {
     }
 
     fn release(&mut self, entity: Entity<T>, cx: &mut App) {
-        // Reset entity state if needed
         entity.update(cx, |state, cx| {
-            // Reset logic here
+            // Reset the state here if needed.
             cx.notify();
         });
 
@@ -524,5 +522,3 @@ impl<T: 'static> EntityPool<T> {
     }
 }
 ```
-
-These advanced patterns provide powerful abstractions for managing complex entity scenarios while maintaining code quality and performance.

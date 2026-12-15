@@ -1,64 +1,56 @@
 # Entity Best Practices
 
-**Contents:** [Avoiding Common Pitfalls](#avoiding-common-pitfalls) · [Performance Optimization](#performance-optimization) · [Entity Lifecycle Management](#entity-lifecycle-management) · [Entity Observation Best Practices](#entity-observation-best-practices) · [Async Best Practices](#async-best-practices) · [Testing Best Practices](#testing-best-practices) · [Performance Checklist](#performance-checklist)
+[Avoiding Common Pitfalls](#avoiding-common-pitfalls) · [Performance Optimization](#performance-optimization) · [Entity Lifecycle Management](#entity-lifecycle-management) · [Entity Observation Best Practices](#entity-observation-best-practices) · [Async Best Practices](#async-best-practices) · [Testing Best Practices](#testing-best-practices) · [Performance Checklist](#performance-checklist)
 
 ## Avoiding Common Pitfalls
 
-### Avoid Re-entrant Entity Access (Same Entity)
+### Avoid Re-entrant Entity Access
 
-**Problem:** GPUI locks an entity for the entire duration of its render or update pass. Any attempt to `read` or `update` that *same* entity while the lock is held panics:
+GPUI locks an entity for the entire render or update pass. Calling `read` or `update` on the same entity through its handle during that pass panics:
 
 ```
 cannot update … while it is already being updated
 ```
 
 ```rust
-// ❌ Panic: entity_a updated from within entity_a's own update
 entity_a.update(cx, |_, cx| {
-    entity_a.update(cx, |_, _| {}); // PANIC
+    entity_a.update(cx, |_, _| {}); // Panics because entity_a is already locked.
 });
 
-// ✅ Fine: updating a *different* entity from within an update
 entity_a.update(cx, |_, cx| {
-    entity_b.update(cx, |_, _| {}); // OK — different lock
+    entity_b.update(cx, |_, _| {});
 });
 ```
 
-**Note:** Updating two *different* entities in a nested fashion is safe. The restriction is strictly about re-entering the *same* entity's lock.
+You can update a different entity inside an update as long as the second update doesn't re-enter the first entity.
 
-### `defer_in` Re-locks the Entity — Same Rules Apply
+### Avoid Re-entrancy in `defer_in`
 
-`cx.defer_in(window, callback)` schedules `callback` to run *on the entity the context refers to*. GPUI re-acquires that entity's lock to execute the deferred callback, so the re-entrancy rules apply equally inside it:
+`cx.defer_in(window, callback)` schedules work on the current entity. GPUI locks the entity again to run the callback, so the same restriction applies:
 
 ```rust
-// ❌ Panic: defer_in runs with ListState locked; calling list.update re-enters
 fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
     cx.defer_in(window, |list_state, window, cx| {
-        // list_state IS locked for this entire callback!
         parent.update(cx, |this, cx| {
-            this.list.update(cx, |_, _| {}); // PANIC — re-enters ListState lock
+            this.list.update(cx, |_, _| {}); // Panics if this.list is the deferred entity.
         });
     });
 }
 ```
 
-**Fix:** Use the direct `&mut` reference the callback provides instead of going through the entity handle:
+Use the mutable reference passed to the callback instead of the entity handle:
 
 ```rust
-// ✅ Correct: direct mutable access — no lock needed
 fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
     cx.defer_in(window, |list_state, window, cx| {
-        // Step 1: call hooks directly through list_state (no entity lock)
         list_state.delegate_mut().on_will_change(&mut op, &snapshot);
 
-        // Step 2: update the parent entity — different lock, safe
         let new_sel = parent.update(cx, |this, cx| {
             this.state.apply_change(op);
             cx.notify();
-            this.state.selection.clone() // return data needed for step 3
+            this.state.selection.clone()
         });
 
-        // Step 3: sync list state directly — no entity lock
         if let Ok(sel) = new_sel {
             list_state.delegate_mut().update_snapshot(sel.clone());
             list_state.delegate_mut().on_confirm(&sel);
@@ -69,38 +61,34 @@ fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<S
 
 ### Render Callbacks Must Not Access External Entities
 
-`render_item` and any other rendering hook runs inside the entity's render pass. Calling `entity.read(cx)` or `entity.update(cx, …)` on an external entity (which may itself be in a render/update pass) panics with the same re-entrancy error.
+`render_item` and other rendering hooks run during the entity's render pass. Never call `entity.read(cx)` or `entity.update(cx, …)` on an external entity from these hooks. If GPUI is already rendering or updating that entity, the call panics.
 
-**Fix:** Keep a plain `snapshot` field updated eagerly from outside render after every mutation:
+Read from a plain `snapshot` field instead. Update it outside the render pass immediately after each mutation:
 
 ```rust
-// ❌ Panic — called during ListState render; external entity access re-enters
+// Reading the parent here panics if GPUI is rendering or updating it.
 fn render_item(&mut self, ix: IndexPath, …) -> … {
-    let checked = parent.read(cx).selection.contains(&ix); // PANIC
+    let checked = parent.read(cx).selection.contains(&ix);
 }
 
-// ✅ Read from snapshot field — no entity access at all
 fn render_item(&mut self, ix: IndexPath, …) -> … {
     let checked = self.selection_snapshot.iter().any(|(sel_ix, _)| sel_ix == &ix);
 }
-// After every mutation from outside render:
+// Refresh the snapshot after every mutation outside render.
 list.update(cx, |l, _| l.delegate_mut().update_snapshot(new_snapshot));
 ```
 
 ### Use Weak References in Closures
 
-**Problem:** Strong references in closures can create retain cycles and memory leaks.
+If an entity owns a closure that holds a strong reference back to it, the resulting reference cycle can leak memory.
 
 ```rust
-// ❌ Bad: Strong reference creates retain cycle
 impl MyComponent {
     fn setup_callback(&mut self, cx: &mut Context<Self>) {
-        let entity = cx.entity(); // Strong reference
+        let entity = cx.entity();
 
         some_callback(move || {
             entity.update(cx, |state, cx| {
-                // This closure holds a strong reference
-                // If the closure itself is retained by the entity, memory leak!
                 cx.notify();
             });
         });
@@ -108,16 +96,14 @@ impl MyComponent {
 }
 ```
 
-**Solution:** Use weak references in closures.
+Capture a weak reference instead:
 
 ```rust
-// ✅ Good: Weak reference prevents retain cycle
 impl MyComponent {
     fn setup_callback(&mut self, cx: &mut Context<Self>) {
-        let weak_entity = cx.entity().downgrade(); // Weak reference
+        let weak_entity = cx.entity().downgrade();
 
         some_callback(move || {
-            // Safe: weak reference doesn't prevent cleanup
             let _ = weak_entity.update(cx, |state, cx| {
                 cx.notify();
             });
@@ -126,55 +112,49 @@ impl MyComponent {
 }
 ```
 
-### Use Inner Context in Closures
+### Use the Inner Context in Closures
 
-**Problem:** Using outer context causes multiple borrow errors.
+An `update` call already borrows the outer context. Using it again in the closure causes a borrow error:
 
 ```rust
-// ❌ Bad: Using outer cx causes borrow issues
 entity.update(cx, |state, inner_cx| {
-    cx.notify(); // Wrong! Using outer cx
-    cx.spawn(...); // Multiple borrow error
+    cx.notify(); // Compile error. The outer context is already borrowed.
+    cx.spawn(...);
 });
 ```
 
-**Solution:** Always use the inner context provided to the closure.
+Always use the `cx` passed to the closure:
 
 ```rust
-// ✅ Good: Use inner cx
 entity.update(cx, |state, inner_cx| {
-    inner_cx.notify(); // Correct
-    inner_cx.spawn(...); // Works fine
+    inner_cx.notify();
+    inner_cx.spawn(...);
 });
 ```
 
-### Entity as Props - Use Weak References
+### Use Weak References for Parent Props
 
-**Problem:** Strong entity references in props can create ownership issues.
+Strong entity references in props can cause ownership problems. For example, a child can keep its parent alive:
 
 ```rust
-// ❌ Questionable: Strong reference in child
 struct ChildComponent {
-    parent: Entity<ParentComponent>, // Strong reference
+    parent: Entity<ParentComponent>,
 }
 ```
 
-**Better:** Use weak references for parent relationships.
+Give the child a weak reference to its parent instead:
 
 ```rust
-// ✅ Good: Weak reference prevents issues
 struct ChildComponent {
-    parent: WeakEntity<ParentComponent>, // Weak reference
+    parent: WeakEntity<ParentComponent>,
 }
 
 impl ChildComponent {
     fn notify_parent(&mut self, cx: &mut Context<Self>) {
-        // Check if parent still exists
         if let Ok(_) = self.parent.update(cx, |parent_state, cx| {
-            // Update parent
             cx.notify();
         }) {
-            // Parent successfully updated
+            // The parent was still alive.
         }
     }
 }
@@ -182,12 +162,11 @@ impl ChildComponent {
 
 ## Performance Optimization
 
-### Minimize cx.notify() Calls
+### Minimize Calls to `cx.notify()`
 
-Each `cx.notify()` triggers a re-render. Batch updates when possible.
+`cx.notify()` requests a redraw. When possible, batch updates and notify once at the end.
 
 ```rust
-// ❌ Bad: Multiple notifications
 impl MyComponent {
     fn update_multiple_fields(&mut self, cx: &mut Context<Self>) {
         self.field1 = new_value1;
@@ -203,60 +182,57 @@ impl MyComponent {
 ```
 
 ```rust
-// ✅ Good: Single notification after all updates
 impl MyComponent {
     fn update_multiple_fields(&mut self, cx: &mut Context<Self>) {
         self.field1 = new_value1;
         self.field2 = new_value2;
         self.field3 = new_value3;
-        cx.notify(); // Single notification
+        cx.notify();
     }
 }
 ```
 
 ### Conditional Updates
 
-Only notify when state actually changes.
+Notify only when the state changes.
 
 ```rust
 impl MyComponent {
     fn set_value(&mut self, new_value: i32, cx: &mut Context<Self>) {
         if self.value != new_value {
             self.value = new_value;
-            cx.notify(); // Only notify if changed
+            cx.notify();
         }
     }
 }
 ```
 
-### Use read_with for Complex Operations
+### Use `read_with` for Complex Operations
 
 Prefer `read_with` over separate `read` calls.
 
 ```rust
-// ❌ Less efficient: Multiple borrows
+// One call to read gives you a shared reference to the whole state.
 let state_ref = entity.read(cx);
 let value1 = state_ref.field1;
 let value2 = state_ref.field2;
-// state_ref borrowed for entire scope
 
-// ✅ More efficient: Single borrow with closure
+// Use read_with to limit the borrow to the closure.
 let (value1, value2) = entity.read_with(cx, |state, cx| {
     (state.field1, state.field2)
 });
 ```
 
-### Avoid Excessive Entity Creation
+### Reuse Entities
 
-Creating entities has overhead. Reuse when appropriate.
+Creating entities takes time. When possible, create each entity once and reuse it across renders.
 
 ```rust
-// ❌ Bad: Creating entity per item in render
 impl Render for MyList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().children(
             self.items.iter().map(|item| {
-                // Don't create entities in render!
+                // This allocates an entity per item on every render.
                 let entity = cx.new(|_| item.clone());
                 ItemView { entity }
             })
@@ -266,7 +242,6 @@ impl Render for MyList {
 ```
 
 ```rust
-// ✅ Good: Create entities once, reuse
 struct MyList {
     item_entities: Vec<Entity<Item>>,
 }
@@ -284,7 +259,7 @@ impl MyList {
 
 ### Clean Up Weak References
 
-Periodically clean up invalid weak references from collections.
+Periodically remove weak references to released entities from collections.
 
 ```rust
 struct Container {
@@ -293,13 +268,12 @@ struct Container {
 
 impl Container {
     fn cleanup_invalid_children(&mut self, cx: &mut Context<Self>) {
-        // Remove weak references that are no longer valid
         let before_count = self.weak_children.len();
         self.weak_children.retain(|weak| weak.upgrade().is_some());
         let after_count = self.weak_children.len();
 
         if before_count != after_count {
-            cx.notify(); // Notify if list changed
+            cx.notify();
         }
     }
 }
@@ -307,23 +281,21 @@ impl Container {
 
 ### Entity Cloning and Sharing
 
-Understand that cloning `Entity<T>` increases reference count.
+Cloning an `Entity<T>` increases its strong reference count.
 
 ```rust
-// Each clone increases the reference count
 let entity1: Entity<MyState> = cx.new(|_| MyState::default());
 let entity2 = entity1.clone(); // Reference count: 2
 let entity3 = entity1.clone(); // Reference count: 3
 
-// Entity is dropped only when all references are dropped
 drop(entity1); // Reference count: 2
 drop(entity2); // Reference count: 1
-drop(entity3); // Reference count: 0, entity is deallocated
+drop(entity3); // The count reaches zero. GPUI queues the entity for release.
 ```
 
-### Proper Resource Cleanup
+### Release Resources
 
-Implement cleanup in `Drop` or explicit cleanup methods.
+Release resources in `Drop` or provide an explicit cleanup method.
 
 ```rust
 struct ManagedResource {
@@ -333,7 +305,6 @@ struct ManagedResource {
 impl ManagedResource {
     fn close(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.handle.take() {
-            // Explicit cleanup
             handle.close();
             cx.notify();
         }
@@ -342,7 +313,6 @@ impl ManagedResource {
 
 impl Drop for ManagedResource {
     fn drop(&mut self) {
-        // Automatic cleanup when entity is dropped
         if let Some(handle) = self.handle.take() {
             handle.close();
         }
@@ -352,19 +322,17 @@ impl Drop for ManagedResource {
 
 ## Entity Observation Best Practices
 
-### Detach Subscriptions Appropriately
+### Detach Permanent Subscriptions
 
-Call `.detach()` on subscriptions you want to keep alive.
+Call `.detach()` to keep a subscription active for as long as both entities exist.
 
 ```rust
 impl MyComponent {
     fn new(other_entity: Entity<OtherComponent>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
-            // Observer will live as long as both entities exist
             cx.observe(&other_entity, |this, observed, cx| {
-                // Handle changes
                 cx.notify();
-            }).detach(); // Important: detach to make permanent
+            }).detach();
 
             Self { /* fields */ }
         })
@@ -374,10 +342,9 @@ impl MyComponent {
 
 ### Avoid Observation Cycles
 
-Don't create mutual observation between entities.
+Don't make two entities observe each other. Each notification can trigger another one.
 
 ```rust
-// ❌ Bad: Mutual observation can cause infinite loops
 entity1.update(cx, |_, cx| {
     cx.observe(&entity2, |_, _, cx| {
         cx.notify(); // May trigger entity2's observer
@@ -386,7 +353,7 @@ entity1.update(cx, |_, cx| {
 
 entity2.update(cx, |_, cx| {
     cx.observe(&entity1, |_, _, cx| {
-        cx.notify(); // May trigger entity1's observer → infinite loop
+        cx.notify(); // The observers can keep triggering one another.
     }).detach();
 });
 ```
@@ -396,12 +363,9 @@ entity2.update(cx, |_, cx| {
 ### Always Use Weak References in Async Tasks
 
 ```rust
-// ✅ Good: Weak reference in spawned task
 impl MyComponent {
     fn fetch_data(&mut self, cx: &mut Context<Self>) {
-        let weak_entity = cx.entity().downgrade();
-
-        cx.spawn(async move |cx| {
+        cx.spawn(async move |weak_entity, cx| {
             let data = fetch_from_api().await;
 
             // Entity may have been dropped during fetch
@@ -414,14 +378,12 @@ impl MyComponent {
 }
 ```
 
-### Handle Async Errors Gracefully
+### Handle Async Errors
 
 ```rust
 impl MyComponent {
     fn fetch_data(&mut self, cx: &mut Context<Self>) {
-        let weak_entity = cx.entity().downgrade();
-
-        cx.spawn(async move |cx| {
+        cx.spawn(async move |weak_entity, cx| {
             match fetch_from_api().await {
                 Ok(data) => {
                     let _ = weak_entity.update(cx, |state, cx| {
@@ -444,22 +406,19 @@ impl MyComponent {
 
 ### Cancellation Patterns
 
-Implement cancellation for long-running tasks.
+Make long-running tasks cancellable. In this example, starting a new request cancels the previous one.
 
 ```rust
 struct DataFetcher {
-    current_task: Option<Task<()>>,
+    current_task: Option<Task<anyhow::Result<()>>>,
     data: Option<String>,
 }
 
 impl DataFetcher {
     fn fetch_data(&mut self, url: String, cx: &mut Context<Self>) {
-        // Cancel previous task
         self.current_task = None; // Dropping task cancels it
 
-        let weak_entity = cx.entity().downgrade();
-
-        let task = cx.spawn(async move |cx| {
+        let task = cx.spawn(async move |weak_entity, cx| {
             let data = fetch_from_url(&url).await?;
 
             let _ = weak_entity.update(cx, |state, cx| {
@@ -477,7 +436,7 @@ impl DataFetcher {
 
 ## Testing Best Practices
 
-### Use TestAppContext for Entity Tests
+### Use `TestAppContext` for Entity Tests
 
 ```rust
 #[cfg(test)]
@@ -494,7 +453,7 @@ mod tests {
             assert_eq!(state.count, 1);
         });
 
-        let count = entity.read(cx).count;
+        let count = entity.read_with(cx, |state, _| state.count);
         assert_eq!(count, 1);
     }
 }
@@ -508,30 +467,28 @@ fn test_entity_observation(cx: &mut TestAppContext) {
     let observed = cx.new(|_| MyState { value: 0 });
     let observer = cx.new(|cx| Observer::new(observed.clone(), cx));
 
-    // Update observed entity
     observed.update(cx, |state, cx| {
         state.value = 42;
         cx.notify();
     });
 
-    // Verify observer was notified
-    observer.read(cx).assert_observed();
+    observer.read_with(cx, |state, _| state.assert_observed());
 }
 ```
 
 ## Performance Checklist
 
-Before shipping entity-based code, verify:
+Before shipping code that uses entities, check each of these rules:
 
-- [ ] No strong references in closures/callbacks (use `WeakEntity`)
-- [ ] No nested entity updates (use sequential updates)
-- [ ] Using inner `cx` in update closures
-- [ ] Batching updates before calling `cx.notify()`
-- [ ] Cleaning up invalid weak references periodically
-- [ ] Using `read_with` for complex read operations
-- [ ] Properly detaching subscriptions and observers
-- [ ] Using weak references in async tasks
-- [ ] No observation cycles between entities
-- [ ] Proper error handling in async operations
-- [ ] Resource cleanup in `Drop` or explicit methods
-- [ ] Tests cover entity lifecycle and interactions
+- [ ] Capture `WeakEntity` rather than a strong reference in closures and callbacks.
+- [ ] Run updates in sequence instead of nesting them.
+- [ ] Use the inner `cx` in update closures.
+- [ ] Batch changes before calling `cx.notify()`.
+- [ ] Remove invalid weak references periodically.
+- [ ] Use `read_with` for complex reads.
+- [ ] Detach subscriptions and observers that should stay active.
+- [ ] Use weak references in async tasks.
+- [ ] Avoid observation cycles between entities.
+- [ ] Handle errors in async operations.
+- [ ] Release resources in `Drop` or an explicit cleanup method.
+- [ ] Test the entity lifecycle and interactions between entities.

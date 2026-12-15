@@ -1,8 +1,8 @@
 # Speech
 
-A notepad you can talk into, built on GPUI Component's speech input. It is also
-the test bench for the platform recognizers: the sidebar shows what this machine
-supports, and the session log records every `SpeechEvent`.
+Dictate notes and test platform recognizers with GPUI Component's speech input.
+The sidebar shows what the machine supports. The session log records every
+`SpeechEvent`.
 
 ```sh
 cargo run -p speech             # open the app
@@ -23,24 +23,24 @@ System recognizer, by language:
 
 ## Trying it
 
-- **Demo** types a scripted passage as you speak: tokens appear only while you
-  talk, and a pause ends the sentence. It recognizes no words and needs no
-  service, network, or speech permission, so it works on every platform, Linux
-  included.
-  Use it to check the capture, waveform, and event flow.
+- **Demo** types a scripted passage while you speak. Tokens appear only while
+  you talk. A pause ends the sentence. Demo doesn't recognize words, so it
+  needs no service, network, or speech permission. It works on every platform,
+  including Linux. Use it to check capture, the waveform, and event flow.
 - **System** uses the operating system's recognizer in the language you pick.
-- Click the microphone or press <kbd>⇧⌘D</kbd> (<kbd>Ctrl+Shift+D</kbd> on
-  Windows and Linux) to start, and again to stop. The text goes into the note
-  at the cursor. **Discard** stops without inserting anything.
+
+Click the microphone or press <kbd>⇧⌘D</kbd> (<kbd>Ctrl+Shift+D</kbd> on Windows
+and Linux) to start. Repeat to stop. Text appears in the note at the cursor.
+**Discard** stops without inserting anything.
 
 ## Platform notes
 
 ### macOS
 
-`build.rs` links `Info.plist` into the executable, so `cargo run` can ask for
+`build.rs` links `Info.plist` into the executable so `cargo run` can request
 microphone and speech recognition access without an app bundle. The first
-session asks for both. Recognition stays on the Mac, so a language the Mac can't
-recognize offline shows **Unavailable**.
+session requests both. Recognition stays on the Mac. Languages the Mac can't
+recognize offline appear as **Unavailable**.
 
 When you run from a terminal, macOS attributes the microphone to the terminal
 app. To ask again after denying access:

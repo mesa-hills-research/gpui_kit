@@ -1,17 +1,10 @@
 # Layout & Styling
 
-**Contents:** [Overview](#overview) · [Quick Start](#quick-start) · [Common Patterns](#common-patterns) · [Styling Methods](#styling-methods) · [h_flex / v_flex](#h_flex--v_flex-helpers) · [Tailwind Shorthands](#tailwind-style-shorthand) · [Overflow & Scroll](#overflow-and-scroll) · [Absolute Positioning](#absolute-positioning) · [Stacking Order](#stacking-order) · [Theme Integration](#theme-integration) · [Conditional Styling](#conditional-styling) · [Text Styling](#text-styling)
+[Overview](#overview) · [Quick Start](#quick-start) · [Common Patterns](#common-patterns) · [Styling Methods](#styling-methods) · [h_flex / v_flex](#h_flex--v_flex-helpers) · [Tailwind Shorthands](#tailwind-style-shorthand) · [Overflow & Scroll](#overflow-and-scroll) · [Absolute Positioning](#absolute-positioning) · [Stacking Order](#stacking-order) · [Theme Integration](#theme-integration) · [Conditional Styling](#conditional-styling) · [Text Styling](#text-styling)
 
 ## Overview
 
-GPUI provides CSS-like styling with Rust type safety.
-
-**Key Concepts:**
-
-- Flexbox layout system
-- Styled trait for chaining styles
-- Size units: `px()`, `rems()`, `relative()`
-- Colors, borders, shadows
+GPUI's `Styled` trait lets you chain CSS-like methods for flexbox layout, colors, borders, and shadows. Use `px()`, `rems()`, and `relative()` to specify sizes. Rust checks the types at compile time.
 
 ## Quick Start
 
@@ -75,7 +68,7 @@ div()
 ```rust
 div()
     .w(px(300.))
-    .bg(cx.theme().surface)
+    .bg(cx.theme().background)
     .rounded(px(8.))
     .shadow_md()
     .p(px(16.))
@@ -91,9 +84,9 @@ div()
 ```rust
 div()
     .p(px(16.))           // Padding all sides
-    .px(px(20.))          // Padding horizontal
-    .py(px(12.))          // Padding vertical
-    .pt(px(8.))           // Padding top
+    .px(px(20.))          // Horizontal padding
+    .py(px(12.))          // Vertical padding
+    .pt(px(8.))           // Top padding
     .gap(px(8.))          // Gap between children
 ```
 
@@ -113,8 +106,8 @@ div()
 
 ```rust
 .bg(rgb(0x2196F3))        // Background
-.text_color(rgb(0xFFFFFF)) // Text color
-.border_color(rgb(0x000000)) // Border color
+.text_color(rgb(0xFFFFFF))
+.border_color(rgb(0x000000))
 ```
 
 ### Borders
@@ -147,7 +140,7 @@ div()
 
 ## h_flex / v_flex Helpers
 
-`gpui_kit::component` provides shorthand helpers (import from `gpui_kit::component`):
+Prefer `h_flex()` and `v_flex()` to `div().flex()` for standard layouts in `gpui_kit::component`. `h_flex()` centers children vertically in a row. `v_flex()` arranges them in a column:
 
 ```rust
 use gpui_kit::component::{h_flex, v_flex};
@@ -167,11 +160,9 @@ v_flex()
     .child(submit_btn)
 ```
 
-These are the standard layout primitives in `gpui_kit::component`. Prefer them over raw `div().flex()`.
-
 ## Tailwind-style Shorthand
 
-GPUI provides Tailwind-style spacing/sizing shorthands:
+Use Tailwind-style shorthands for spacing and sizes. The pixel values below assume a 16 px rem:
 
 ```rust
 // Spacing (0=0, 1=4px, 2=8px, 3=12px, 4=16px, ...)
@@ -193,11 +184,12 @@ GPUI provides Tailwind-style spacing/sizing shorthands:
 ## Overflow and Scroll
 
 ```rust
-div()
-    .overflow_hidden()          // clip content
-    .overflow_x_hidden()        // clip horizontal
-    .overflow_y_scrollbar()     // show scrollbar on y axis
-    .overflow_scroll()          // scroll both axes
+use gpui_kit::component::scroll::ScrollableElement as _;
+
+div().overflow_hidden()                 // clip content
+div().overflow_x_hidden()               // Clip horizontally
+div().overflow_y_scrollbar()            // Show a vertical scrollbar
+div().id("content").overflow_scroll()   // scroll both axes
 ```
 
 ## Absolute Positioning
@@ -230,28 +222,22 @@ div()
             .top_0()
             .right_0()
             .child("badge")
-    ) // later children are typically painted above earlier siblings
+    )
 ```
 
-GPUI's general `Styled` API does **not** provide a `z_index(...)` method.
+Control stacking through the parent-child hierarchy, absolute positioning, and the order of siblings. Later siblings usually paint above earlier ones.
 
-For normal elements, stacking is usually controlled by:
-
-- Parent/child composition
-- Absolute positioning
-- Render order of siblings (later siblings paint above earlier ones)
-
-If you see a `z_index(...)` method in this repository, make sure it belongs to the specific component you are using: a component's own ordering API is not a general GPUI `Div` styling method.
+Neither `Styled` nor `Div` provides `z_index(...)`. If you find that method in this repository, check that it belongs to the component you're using.
 
 ## Theme Integration
 
 ```rust
 div()
-    .bg(cx.theme().surface)
+    .bg(cx.theme().background)
     .text_color(cx.theme().foreground)
     .border_color(cx.theme().border)
     .when(is_hovered, |el| {
-        el.bg(cx.theme().hover)
+        el.bg(cx.theme().list_hover)
     })
 ```
 
@@ -274,7 +260,7 @@ div()
     .text_base()        // font-size: base
     .text_lg()          // font-size: large
     .font_bold()        // font-weight: bold
-    .line_height_snug() // tighter line height
+    .line_height(relative(1.375)) // tighter line height
     .truncate()         // overflow: ellipsis, single line
     .whitespace_nowrap()
 ```

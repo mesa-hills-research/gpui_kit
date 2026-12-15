@@ -1,69 +1,64 @@
 # JavaScript Story gallery
 
-This is the JavaScript Story gallery scaffold: an auditable, reviewable route
-catalog for the component-shell work.
-
-The gallery imports the registered public `gpui-component` surface through the
-completed public component-shell host. Infrastructure routes remain explicit
-status panels rather than fabricated constructors.
+The gallery lists the routes available through the public component-shell host.
+It imports the registered `gpui-component` APIs. Infrastructure routes without
+constructors show status panels instead of using placeholder constructors.
 
 ## Coverage audit
 
-The independent coverage check derives all tracked component-shell surfaces
-from `shell/crates/component-shell/component-inventory.json` and checks them against
+The independent coverage check reads the component-shell APIs listed in
+`shell/crates/component-shell/component-inventory.json`. It compares them with
 the explicit imports, routes, and `coveredBy` metadata in `stories/coverage.js`:
 
 ```bash
 node examples/js_story/fixtures/verify-coverage.mjs
 ```
 
-The gallery imports only public `gpui-kit`, `gpui-base`, and `gpui-component`
-script modules. `catalog.js` explicitly imports each family module and every
-route records its Rust Story source. The inventory currently supplies 69 mirrored Story
-entries and 70 tracked catalog surfaces. The check fails if either side changes
-without matching catalog coverage and status.
+The gallery imports only the public `gpui-kit`, `gpui-base`, and `gpui-component`
+script modules. `catalog.js` imports each family module explicitly. Every route
+records its Rust Story source. The inventory has 81 mirrored Story entries and
+78 tracked catalog APIs. The check fails if the catalog's coverage or status
+no longer matches the inventory.
 
 ## Registration status
 
-Registered inventory surfaces render a real public constructor and invoke a
-descriptor-backed method when that descriptor exposes one. `StatusBar` exposes
-component-specific `left_content(element)` and `right_content(element)` regions instead of
-adding those names to every script element. The verifier checks the
-status projection against the inventory, so a missing binding cannot be hidden
-by an unreviewed third status.
+For each registered API, the gallery renders a real public constructor. If its
+descriptor exposes a method, the gallery calls it. The `left_content(element)`
+and `right_content(element)` regions belong to `StatusBar` rather than to every
+script element. The verifier checks registration status against the inventory so
+an extra status can't hide a missing binding.
 
-Registered routes use the same presentation hierarchy as the Rust Story app:
-each example is a titled section with an optional description and one focused
-demonstration surface. Interactive controls remain controlled by the gallery,
-and compound examples compose the public parts used in real applications.
-`Dock` and `VirtualList` are infrastructure routes with live examples. Dock
-exercises the public `gpui-base` `DockArea` subsystem with a side dock, panels,
-and a center tab group. VirtualList renders 10,000 stable rows through
-`v_virtual_list` and a paired scrollbar, while only materializing its visible
-range.
+Registered routes follow the Rust Story app's layout. Each example has a titled
+section with an optional description and one demonstration. The gallery manages
+interactive controls. Compound examples combine the same public parts as apps.
 
-Editable `Input` examples use the public `gpui-base` `InputState` created in
-the owning view's `init()` phase. This preserves the same state lifecycle and
-placeholder behavior as the Rust Story instead of recreating input state from
-render.
+Two infrastructure routes have live examples:
 
-`NativeMenuTrigger` provides the registered native-menu surface used by the
-JavaScript story under the inventory's `platform-integration` category.
+- `Dock` uses the public `gpui-base` `DockArea` with a side dock, panels, and a
+  center tab group.
+- `VirtualList` uses `v_virtual_list` and a paired scrollbar for 10,000 stable
+  rows. It creates only the visible rows.
 
-`ThemeColorsStory` is the one Rust Story deliberately not mirrored, since every
-route already renders through the active theme. `verify-coverage.mjs` holds the
-list of exclusions with a reason for each.
-The verifier refuses an exclusion that is not `infrastructure` in the inventory,
-so the list cannot quietly hide a component that has something to show.
+Editable `Input` examples create the public `gpui-base` `InputState` in the owning
+view's `init()` method. This preserves the Rust story's state lifetime and
+placeholder behavior instead of creating new state on every render.
+
+The JavaScript story uses `NativeMenuTrigger` for native menus under the
+inventory's `platform-integration` category.
+
+The only Rust story omitted is `ThemeColorsStory` because every route already
+uses the active theme. `verify-coverage.mjs` lists each exclusion and the reason
+for it. The verifier permits exclusions only for inventory items marked
+`infrastructure` so the list can't hide a component that has something to show.
 
 ## Editor checking
 
-`gpui-kit.d.ts` is generated from the public component-shell host's declaration
-API and is not hand-authored by this example:
+Generate `gpui-kit.d.ts` from the public component-shell declaration API instead
+of editing it by hand:
 
 ```bash
 cargo run --manifest-path shell/Cargo.toml -p gpui-component-shell --bin gpui-component-shell -- types examples/js_story
 ```
 
 `jsconfig.json` enables strict JSDoc checking for the gallery and all family
-modules against that generated surface.
+modules against the generated declarations.

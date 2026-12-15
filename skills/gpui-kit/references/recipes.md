@@ -1,8 +1,10 @@
 # Tested application recipe
 
-This complete view comes from `examples/ai_recipes/src/settings.rs`. That consumer crate depends only on `gpui-kit`; the same source is compiled and tested by `cargo test -p gpui-kit-recipes`, and `script/check-ai-recipes` keeps this copy identical to it. Pair it with that example's `src/bootstrap.rs`, which installs assets, initializes the library, and wraps the window in `Root`.
+This view comes from `examples/ai_recipes/src/settings.rs`. Its crate depends only on `mhr-gpui-kit`. Pair it with `src/bootstrap.rs` in the same example to install assets, initialize the library, and wrap the view in `Root`.
 
-The view owns both input state and subscriptions. Rendering creates only elements. The window's `Root` renders the dialog, sheet and notification layers above the view.
+The view owns the input state and subscriptions. Rendering creates only elements. `Root` renders dialogs, sheets, and notifications above the view.
+
+`cargo test -p gpui-kit-recipes` compiles and tests the example. `script/check-ai-recipes` checks that the code below matches the source.
 
 <!-- recipe:settings:start -->
 ```rust
@@ -128,4 +130,6 @@ impl Render for Settings {
 ```
 <!-- recipe:settings:end -->
 
-For changes in this repository, run `script/check-ai docs`, `script/check-ai rust`, or `script/check-ai shell` for the relevant verification profile (or `script/check-ai all` for all three), and `cargo test -p gpui-kit-recipes` when a recipe source changes. For a downstream app, compile and test your own consumer, then verify keyboard/focus and visuals in a real window. Automated recipe tests do not establish a model success rate.
+In this repository, run `script/check-ai docs`, `script/check-ai rust`, or `script/check-ai shell` for the area you changed. Use `script/check-ai all` for all three. If you change recipe source, also run `cargo test -p gpui-kit-recipes`. These tests don't measure model success rates.
+
+For a downstream application, compile and test the application itself. Then check the keyboard controls, focus, and appearance in a real window.
