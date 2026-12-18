@@ -13,6 +13,28 @@ python3 -I script/themes generate                  # rebuild themes from script/
 python3 -I script/themes preview -o preview.html   # an HTML page showing every theme
 ```
 
+## Raised controls
+
+Set `relief.shadow` in `colors` to give actions a shadow and fields an inset edge. A press
+replaces the action's shadow with an inset edge. Use a hex color such as `#000000`. The kit
+adjusts the opacity for light and dark themes. The `shadow` setting alone keeps the standard
+control styles.
+
+Use the button background tokens to shade the faces. For example:
+
+```json
+{
+  "relief.shadow": "#000000",
+  "button.background": "linear-gradient(180deg, #FAFAFA, #EAEAEA)",
+  "button.hover.background": "linear-gradient(180deg, #FFFFFF, #F1F1F1)",
+  "button.active.background": "#D9D9D9"
+}
+```
+
+Applications can give custom controls the same depth with `Theme::relief()`. It returns
+`Some(Relief)` for a theme with `relief.shadow`. Use `raised` on an action, `pressed` while
+the user holds it down, and `well` on a field.
+
 ## Checking a theme
 
 `check` validates each file against [`.theme-schema.json`](../.theme-schema.json), then works

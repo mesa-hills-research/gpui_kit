@@ -43,7 +43,7 @@ COLOR_KEYS = [
     "list.background", "list.active.background", "list.active.border", "list.even.background",
     "list.head.background", "list.hover.background", "muted.background", "muted.foreground",
     "popover.background", "popover.foreground", "primary.background", "primary.active.background",
-    "primary.foreground", "primary.hover.background", "progress.bar.background", "ring",
+    "primary.foreground", "primary.hover.background", "progress.bar.background", "relief.shadow", "ring",
     "scrollbar.background", "scrollbar.thumb.background", "scrollbar.thumb.hover.background",
     "secondary.background", "secondary.active.background", "secondary.foreground",
     "secondary.hover.background", "search.match.background", "search.match.active.background",

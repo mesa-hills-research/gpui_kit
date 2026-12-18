@@ -466,6 +466,11 @@
           "description": "Another name for `progress.bar.background`. A theme that sets both uses `progress.bar.background`.",
           "type": ["string", "null"]
         },
+        "relief.shadow": {
+          "description": "Shadow color for raised actions and inset fields. Omit it for flat controls.",
+          "type": ["string", "null"],
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+        },
         "ring": {
           "description": "Used for focus ring.",
           "type": ["string", "null"]

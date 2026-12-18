@@ -553,6 +553,9 @@ pub struct ThemeConfigColors {
     /// Progress bar background color.
     #[serde(rename = "progress.bar.background")]
     pub progress_bar: Option<SharedString>,
+    /// Shadow color for raised actions and inset fields. Omit it for flat controls.
+    #[serde(rename = "relief.shadow", skip_serializing_if = "Option::is_none")]
+    pub relief_shadow: Option<Hsla>,
     /// Used for focus ring.
     #[serde(rename = "ring")]
     pub ring: Option<SharedString>,
