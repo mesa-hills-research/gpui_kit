@@ -604,17 +604,20 @@ impl RenderOnce for TabBar {
             // The segmented track's outline, drawn last so a segment scrolled to
             // the edge can't cover it, and positioned outside the layout so the
             // bar keeps its height.
-            .when(self.variant == TabVariant::Segmented, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(self.variant.tab_bar_radius(self.size, cx))
-                        .border_1()
-                        .border_color(TabVariant::segmented_track_outline(cx.theme()))
-                        .when_some(cx.theme().relief(), |track, relief| relief.well(track)),
-                )
-            })
+            .when(
+                self.variant == TabVariant::Segmented && !cx.theme().is_connected(),
+                |this| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(self.variant.tab_bar_radius(self.size, cx))
+                            .border_1()
+                            .border_color(TabVariant::segmented_track_outline(cx.theme()))
+                            .when_some(cx.theme().relief(), |track, relief| relief.well(track)),
+                    )
+                },
+            )
     }
 }
 

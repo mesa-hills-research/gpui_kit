@@ -588,6 +588,17 @@ impl Sizable for Button {
     fn prepare_for_toolbar(self) -> Self {
         self.ghost().compact()
     }
+
+    fn prepare_for_joined_toolbar(self, first: bool, last: bool) -> Self {
+        self.with_variant(ButtonVariant::Default)
+            .compact()
+            .border_corners(Corners {
+                top_left: first,
+                bottom_left: first,
+                top_right: last,
+                bottom_right: last,
+            })
+    }
 }
 
 impl ButtonVariants for Button {

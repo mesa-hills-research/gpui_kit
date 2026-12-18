@@ -6,19 +6,21 @@ use smallvec::SmallVec;
 
 use gpui_base::{Toolbar as BaseToolbar, ToolbarGroup as BaseToolbarGroup};
 
-use crate::{Sizable, Size, StyleSized as _, StyledExt as _};
+use crate::{ActiveTheme as _, Sizable, Size, StyleSized as _, StyledExt as _};
 
 enum ToolbarItem {
-    Sized(Box<dyn FnOnce(Size) -> AnyElement>),
+    Sized(Box<dyn FnOnce(Size, Option<(bool, bool)>) -> AnyElement>),
     Content(AnyElement),
 }
 
 impl ToolbarItem {
     fn sized(item: impl Sizable + IntoElement + 'static) -> Self {
-        Self::Sized(Box::new(move |size| {
-            item.prepare_for_toolbar()
-                .with_size(size)
-                .into_any_element()
+        Self::Sized(Box::new(move |size, joined| {
+            let item = match joined {
+                Some((first, last)) => item.prepare_for_joined_toolbar(first, last),
+                None => item.prepare_for_toolbar(),
+            };
+            item.with_size(size).into_any_element()
         }))
     }
 
@@ -26,13 +28,13 @@ impl ToolbarItem {
         Self::Content(content.into_any_element())
     }
 
-    fn into_element(self, size: Size) -> AnyElement {
+    fn into_element(self, size: Size, joined: Option<(bool, bool)>) -> AnyElement {
         match self {
             Self::Sized(item) => div()
                 .flex()
                 .items_center()
                 .input_h(size)
-                .child(item(size))
+                .child(item(size, joined))
                 .into_any_element(),
             Self::Content(content) => content,
         }
@@ -114,15 +116,16 @@ impl Sizable for ToolbarGroup {
 }
 
 impl RenderOnce for ToolbarGroup {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
+        let count = self.children.len();
+        let joined = count > 1 && cx.theme().is_connected();
         BaseToolbarGroup::new(self.id)
+            .when(joined, |this| this.gap(gpui::px(1.)))
             .when_some(self.label, |this, label| this.label(label))
-            .children(
-                self.children
-                    .into_iter()
-                    .map(|item| item.into_element(size)),
-            )
+            .children(self.children.into_iter().enumerate().map(|(index, item)| {
+                item.into_element(size, joined.then_some((index == 0, index + 1 == count)))
+            }))
             .refine_style(&self.style)
     }
 }
@@ -242,7 +245,10 @@ impl Sizable for Toolbar {
 impl RenderOnce for Toolbar {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let size = self.size;
-        let items = self.items.into_iter().map(|item| item.into_element(size));
+        let items = self
+            .items
+            .into_iter()
+            .map(|item| item.into_element(size, None));
 
         BaseToolbar::new(self.id)
             .disabled(self.disabled)
@@ -351,6 +357,13 @@ mod tests {
         let button = Button::new("command").prepare_for_toolbar();
 
         assert_eq!(button.variant(), ButtonVariant::Ghost);
+        assert!(button.is_compact());
+    }
+
+    #[test]
+    fn joined_commands_keep_the_toolbar_size_and_use_a_button_face() {
+        let button = Button::new("command").prepare_for_joined_toolbar(true, false);
+        assert_eq!(button.variant(), ButtonVariant::Default);
         assert!(button.is_compact());
     }
 

@@ -123,6 +123,7 @@ impl RenderOnce for NumberInput {
             .theme()
             .relief()
             .filter(|_| self.appearance && !self.disabled);
+        let seam = cx.theme().is_connected().then(|| cx.theme().background);
         let button_foreground = cx.theme().secondary_foreground;
         let button = cx.theme().tokens.button;
         let (hover, active) = if relief.is_some() {
@@ -172,6 +173,7 @@ impl RenderOnce for NumberInput {
                     // Only the outer corners are rounded, to follow the frame.
                     .rounded_tl(button_radius)
                     .rounded_bl(button_radius)
+                    .when_some(seam, |this, color| this.border_r_1().border_color(color))
                     .child(Icon::new(IconName::Minus).with_size(button_size))
             })
             .input(
@@ -190,6 +192,7 @@ impl RenderOnce for NumberInput {
                 step(this.accessibility_label(t!("Input.Increment")))
                     .rounded_tr(button_radius)
                     .rounded_br(button_radius)
+                    .when_some(seam, |this, color| this.border_l_1().border_color(color))
                     .child(Icon::new(IconName::Plus).with_size(button_size))
             });
 

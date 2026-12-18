@@ -134,6 +134,9 @@ impl TabVariant {
     /// The chosen segment, filled and outlined. A disabled selection keeps
     /// the fill with a fainter outline.
     pub(super) fn segmented_pill<E: Styled>(pill: E, disabled: bool, cx: &App) -> E {
+        if cx.theme().is_connected() {
+            return pill.bg(cx.theme().tokens.button_active);
+        }
         let (fill, outline) = Self::segmented_selection(cx.theme());
         let pill = pill.bg(fill).border_1().border_color(if disabled {
             outline.opacity(0.5)

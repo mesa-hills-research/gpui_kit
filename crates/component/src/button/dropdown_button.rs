@@ -5,7 +5,7 @@ use gpui::{
 };
 
 use crate::{
-    Disableable, Selectable, Sizable, Size, StyledExt as _,
+    ActiveTheme as _, Disableable, Selectable, Sizable, Size, StyledExt as _,
     menu::{DropdownMenu, PopupMenu},
 };
 
@@ -166,6 +166,7 @@ impl RenderOnce for DropdownButton {
             .id(self.id)
             .when(is_ghost, |this| this.group(HALVES_GROUP))
             .h_flex()
+            .when(cx.theme().is_connected(), |this| this.gap(gpui::px(1.)))
             .refine_style(&self.style)
             .when_some(self.button, |this, button| {
                 let disabled = self.disabled || button.is_disabled();
