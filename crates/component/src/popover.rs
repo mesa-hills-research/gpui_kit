@@ -87,6 +87,10 @@ pub(crate) fn dropdown_popup(
     surface: impl IntoElement + Styled + 'static,
     cx: &App,
 ) -> gpui_base::Positioner {
+    // A joined panel must touch the trigger even if the positioner flips it above.
+    if cx.theme().is_connected() {
+        return dropdown_positioner(bounds).offset(px(0.)).child(surface);
+    }
     let travel: f32 = DROPDOWN_ENTER_OFFSET.into();
     // Read out here: the animation runs long after `cx` is gone.
     let ring = popover_ring(cx);
@@ -186,14 +190,21 @@ impl Popover {
     }
 
     /// Set the trigger element of the popover.
-    pub fn trigger<T>(mut self, trigger: T) -> Self
+    pub fn trigger<T>(self, trigger: T) -> Self
     where
         T: Selectable + IntoElement + 'static,
     {
-        self.trigger = Some(Box::new(|is_open, _, _| {
+        self.trigger_with(move |is_open, _, _| {
             let open = trigger.is_open();
             trigger.open(open || is_open).into_any_element()
-        }));
+        })
+    }
+
+    pub(crate) fn trigger_with(
+        mut self,
+        trigger: impl FnOnce(bool, &Window, &App) -> AnyElement + 'static,
+    ) -> Self {
+        self.trigger = Some(Box::new(trigger));
         self
     }
 
