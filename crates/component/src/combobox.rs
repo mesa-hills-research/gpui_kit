@@ -995,7 +995,7 @@ fn render_trigger_container(
                 .rounded(cx.theme().radius)
         })
         .when_some(relief, |this, relief| {
-            relief.trigger(this, open, &cx.theme().tokens)
+            relief.trigger(this, open, cx.theme())
         })
         .input_size(size)
         .input_text_size(size)

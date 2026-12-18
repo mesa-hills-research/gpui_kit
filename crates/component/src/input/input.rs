@@ -915,7 +915,7 @@ impl RenderOnce for Input {
                         this.border_1().border_color(cx.theme().input)
                     })
             })
-            .when_some(relief, |this, relief| relief.well(this))
+            .when_some(relief, |this, relief| relief.field(this, cx.theme()))
             .items_center()
             .gap(gap_x)
             .when(presentation.is_code_editor(), |this| {

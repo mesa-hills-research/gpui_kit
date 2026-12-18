@@ -465,6 +465,14 @@ pub struct ThemeConfigColors {
     /// Chart grid line color.
     #[serde(rename = "chart.grid")]
     pub chart_grid: Option<SharedString>,
+    /// Shadow color for joined controls that only sink on press.
+    #[serde(rename = "connected.shadow", default)]
+    #[serde(
+        deserialize_with = "deserialize_relief_shadow",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<SharedString>")]
+    pub connected_shadow: Option<Hsla>,
     /// Danger background color.
     #[serde(rename = "danger.background")]
     pub danger: Option<SharedString>,
@@ -561,7 +569,7 @@ pub struct ThemeConfigColors {
     /// Progress bar background color.
     #[serde(rename = "progress.bar.background")]
     pub progress_bar: Option<SharedString>,
-    /// Shadow color for raised actions and inset fields. Omit it for flat controls.
+    /// Shadow color for raised actions and inset fields.
     #[serde(rename = "relief.shadow", default)]
     #[serde(
         deserialize_with = "deserialize_relief_shadow",

@@ -202,7 +202,7 @@ impl RenderOnce for NumberInput {
                 this.bg(bg)
                     .border_1()
                     .border_color(border_color)
-                    .when_some(relief, |this, relief| relief.well(this))
+                    .when_some(relief, |this, relief| relief.field(this, cx.theme()))
                     .when(focused && self.focus_ring_enabled, |this| {
                         if relief.is_some() {
                             this.focus_ring_style(window, cx)

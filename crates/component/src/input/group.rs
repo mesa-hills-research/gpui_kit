@@ -216,7 +216,7 @@ impl RenderOnce for InputGroup {
             .text_color(foreground)
             .input_text_size(self.size)
             .shadow_none()
-            .when_some(relief, |this, relief| relief.well(this))
+            .when_some(relief, |this, relief| relief.field(this, cx.theme()))
             .when(disabled, |this| {
                 // Custom addon content must not bypass the group's disabled policy.
                 this.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
@@ -228,7 +228,9 @@ impl RenderOnce for InputGroup {
             })
             .refine_style(&self.style)
             .when(disabled, |this| this.bg(background).opacity(0.5))
-            .when(self.invalid || focused, |this| this.border_color(border))
+            .when(self.invalid || (focused && !ring), |this| {
+                this.border_color(border)
+            })
             .when(ring, |this| this.focus_ring_style(window, cx))
             .when_some(state.filter(|_| !disabled), |this, state| {
                 this.on_mouse_down(MouseButton::Left, move |_, window, cx| {

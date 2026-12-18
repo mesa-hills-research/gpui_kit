@@ -553,7 +553,7 @@ where
                                 .rounded(cx.theme().radius)
                         })
                         .when_some(relief, |this, relief| {
-                            relief.trigger(this, self.state.open, &cx.theme().tokens)
+                            relief.trigger(this, self.state.open, cx.theme())
                         })
                         .input_size(self.state.size)
                         .input_text_size(self.state.size)

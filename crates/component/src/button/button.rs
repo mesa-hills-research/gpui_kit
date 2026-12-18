@@ -635,7 +635,8 @@ impl RenderOnce for Button {
                 && !style.no_padding()
                 && !matches!(style, ButtonVariant::Custom(_))
         });
-        let normal_style = if relief.is_some() && loading {
+        let connected = cx.theme().is_connected();
+        let normal_style = if relief.is_some() && loading && !connected {
             style.active(self.outline, cx)
         } else {
             style.normal(self.outline, cx)
@@ -773,7 +774,7 @@ impl RenderOnce for Button {
                     .text_color(normal_style.fg)
                     .when(normal_style.underline, |this| this.text_decoration_1())
                     .when_some(relief, |this, relief| {
-                        if loading {
+                        if loading && !connected {
                             relief.pressed(this)
                         } else if style.is_ghost() {
                             this
@@ -887,7 +888,9 @@ impl RenderOnce for Button {
                             .bg(selected_style.bg)
                             .border_color(selected_style.border)
                             .text_color(selected_style.fg)
-                            .when_some(relief, |this, relief| relief.pressed(this))
+                            .when_some(relief.filter(|_| !connected), |this, relief| {
+                                relief.pressed(this)
+                            })
                             .refine_style(&instance_style)
                     })
                     .disabled(|style| {
@@ -1207,6 +1210,9 @@ impl ButtonVariant {
     }
 
     fn border_color(&self, outline: bool, cx: &mut App) -> Hsla {
+        if self.is_default() && cx.theme().is_connected() {
+            return cx.theme().transparent;
+        }
         match self {
             Self::Default => cx.theme().input,
             Self::Secondary => cx.theme().border,

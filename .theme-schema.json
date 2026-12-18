@@ -298,6 +298,10 @@
           "description": "Chart grid line color.",
           "type": ["string", "null"]
         },
+        "connected.shadow": {
+          "description": "Shadow color for joined controls that only sink on press.",
+          "type": ["string", "null"]
+        },
         "danger.background": {
           "description": "Danger background color.",
           "type": ["string", "null"]
@@ -467,7 +471,7 @@
           "type": ["string", "null"]
         },
         "relief.shadow": {
-          "description": "Shadow color for raised actions and inset fields. Omit it for flat controls.",
+          "description": "Shadow color for raised actions and inset fields.",
           "type": ["string", "null"]
         },
         "ring": {

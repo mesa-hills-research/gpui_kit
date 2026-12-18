@@ -13,7 +13,7 @@ python3 -I script/themes generate                  # rebuild themes from script/
 python3 -I script/themes preview -o preview.html   # an HTML page showing every theme
 ```
 
-## Raised controls
+## Control depth
 
 Set `relief.shadow` in `colors` to give actions a shadow and fields an inset edge. A press
 replaces the action's shadow with an inset edge. Use a hex color such as `#000000`. The kit
@@ -31,9 +31,13 @@ Use the button background tokens to shade the faces. For example:
 }
 ```
 
+Use `connected.shadow` instead for flat controls with joined edges. A control sinks only
+while pressed. If both keys have valid colors, `relief.shadow` takes precedence.
+
 Applications can give custom controls the same depth with `Theme::relief()`. It returns
-`Some(Relief)` for a theme with `relief.shadow`. Use `raised` on an action, `pressed` while
-the user holds it down, and `well` on a field.
+`Some(Relief)` for either style. Use `raised` on an action, `pressed` while the user holds
+it down, `well` on a track, and `field` on a text box. `Theme::is_connected()` tells you
+when to join adjacent controls.
 
 ## Checking a theme
 
