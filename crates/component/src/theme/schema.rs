@@ -64,12 +64,22 @@ where
     serde_json::from_value(Value::Object(colors)).map_err(D::Error::custom)
 }
 
+fn deserialize_control_style<'de, D>(deserializer: D) -> Result<ControlStyle, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(match Value::deserialize(deserializer)? {
+        value @ Value::String(_) => serde_json::from_value(value).unwrap_or_default(),
+        _ => ControlStyle::Standard,
+    })
+}
+
 fn deserialize_control_shadow<'de, D>(deserializer: D) -> Result<Option<Hsla>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let color = Option::<SharedString>::deserialize(deserializer)?;
-    Ok(color.and_then(|value| try_parse_color(&value).ok()))
+    let color = Value::deserialize(deserializer)?;
+    Ok(color.as_str().and_then(|value| try_parse_color(value).ok()))
 }
 
 fn deserialize_highlight<'de, D>(deserializer: D) -> Result<Option<HighlightThemeStyle>, D::Error>
@@ -468,7 +478,11 @@ pub struct ThemeConfigColors {
     pub chart_grid: Option<SharedString>,
     /// Control style for actions and fields.
     #[serde(rename = "control.style", default)]
-    #[serde(skip_serializing_if = "ControlStyle::is_standard")]
+    #[serde(
+        deserialize_with = "deserialize_control_style",
+        skip_serializing_if = "ControlStyle::is_standard"
+    )]
+    #[schemars(with = "Option<ControlStyle>")]
     pub control_style: ControlStyle,
     /// Shadow color for Relief and Connected controls. Defaults to black.
     #[serde(rename = "control.shadow", default)]
@@ -1243,19 +1257,46 @@ mod tests {
     use crate::{Colorize as _, Theme, ThemeConfig, ThemeMode, ThemeSet, try_parse_color};
 
     #[test]
-    fn an_unknown_control_shadow_keeps_the_other_themes_in_the_file() {
-        let set: ThemeSet = serde_json::from_value(serde_json::json!({
-            "themes": [
-                {"colors": {"control.shadow": "#00000g"}},
-                {"colors": {"control.shadow": "black/40"}}
-            ]
-        }))
-        .unwrap();
-        assert_eq!(set.themes[0].colors.control_shadow, None);
-        assert_eq!(
-            set.themes[1].colors.control_shadow,
-            Some(try_parse_color("black/40").unwrap())
-        );
+    fn every_color_key_accepts_null() {
+        let schema = schemars::schema_for!(super::ThemeConfigColors);
+        let colors = schema.as_value()["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|key| (key.clone(), serde_json::Value::Null))
+            .collect::<serde_json::Map<_, _>>();
+        let config: ThemeConfig =
+            serde_json::from_value(serde_json::json!({"colors": colors})).unwrap();
+        assert_eq!(config.colors.control_style, super::ControlStyle::Standard);
+    }
+
+    #[test]
+    fn invalid_control_settings_keep_the_other_themes_in_the_file() {
+        for invalid in serde_json::json!([null, true, 1, [], {"relief": null}, "#00000g"])
+            .as_array()
+            .unwrap()
+        {
+            let set: ThemeSet = serde_json::from_value(serde_json::json!({
+                "themes": [
+                    {"colors": {"control.style": invalid, "control.shadow": invalid}},
+                    {"colors": {"control.style": "relief", "control.shadow": "black/40"}}
+                ]
+            }))
+            .unwrap();
+            assert_eq!(
+                set.themes[0].colors.control_style,
+                super::ControlStyle::Standard
+            );
+            assert_eq!(set.themes[0].colors.control_shadow, None);
+            assert_eq!(
+                set.themes[1].colors.control_style,
+                super::ControlStyle::Relief
+            );
+            assert_eq!(
+                set.themes[1].colors.control_shadow,
+                Some(try_parse_color("black/40").unwrap())
+            );
+        }
     }
 
     #[test]

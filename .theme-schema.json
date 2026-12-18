@@ -300,8 +300,8 @@
         },
         "control.style": {
           "description": "Control style for actions and fields.",
-          "type": "string",
-          "enum": ["relief", "connected", "standard"]
+          "type": ["string", "null"],
+          "enum": ["relief", "connected", "standard", null]
         },
         "control.shadow": {
           "description": "Shadow color for Relief and Connected controls. Defaults to black.",

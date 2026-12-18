@@ -65,7 +65,7 @@ class KitReplay(unittest.TestCase):
         colors = dict.fromkeys(schema["$defs"]["ThemeConfigColors"]["required"], "black")
         colors["control.shadow"] = "black"
         data = {"name": "Example", "themes": [{"name": "Light", "mode": "light", "colors": colors}]}
-        for style in ("standard", "relief", "connected"):
+        for style in (None, "standard", "relief", "connected"):
             colors["control.style"] = style
             self.assertEqual(validate.validate(data), ([], []))
         colors["control.style"] = "blue"
