@@ -152,7 +152,7 @@ impl RenderOnce for Toggle {
         let disabled = self.disabled;
         let hoverable = !disabled && !checked;
         let rounding = cx.theme().radius;
-        let relief = cx.theme().relief().filter(|_| !disabled);
+        let relief = cx.theme().control_depth().filter(|_| !disabled);
         let connected = cx.theme().is_connected();
         let pressed_background = if connected {
             cx.theme().tokens.button_active

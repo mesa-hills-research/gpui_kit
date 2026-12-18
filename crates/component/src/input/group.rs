@@ -176,7 +176,7 @@ impl RenderOnce for InputGroup {
             .map(|input| render_control(input, presentation, multiline));
         let theme = cx.theme();
         let focused = focused && self.focus_ring;
-        let relief = theme.relief().filter(|_| !disabled);
+        let relief = theme.control_depth().filter(|_| !disabled);
         let ring = focused && relief.is_some() && theme.focus_ring;
         let appearance = GroupAppearance::new(theme, focused && !ring, disabled, self.invalid);
         let radius = theme.radius;

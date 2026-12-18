@@ -143,7 +143,7 @@ impl TabVariant {
         } else {
             outline
         });
-        match cx.theme().relief().filter(|_| !disabled) {
+        match cx.theme().control_depth().filter(|_| !disabled) {
             Some(relief) => relief.raised(pill.bg(cx.theme().tokens.button)),
             None => pill,
         }
@@ -895,7 +895,7 @@ impl RenderOnce for Tab {
 
         let relief = cx
             .theme()
-            .relief()
+            .control_depth()
             .filter(|_| self.variant == TabVariant::Segmented && !self.disabled);
         let inner_element = if let Some(relief) = relief {
             inner_content

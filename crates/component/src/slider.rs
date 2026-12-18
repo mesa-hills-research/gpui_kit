@@ -191,7 +191,7 @@ impl RenderOnce for Slider {
                 .unwrap_or(default_radius),
         };
 
-        let relief = cx.theme().relief().filter(|_| !self.disabled);
+        let relief = cx.theme().control_depth().filter(|_| !self.disabled);
         let ring_color = cx.theme().ring;
         let entity_id = self.state.entity_id();
         let start_ring = is_range.then(|| ThumbRing::new(entity_id, true, ring_color, window, cx));

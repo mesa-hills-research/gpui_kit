@@ -276,7 +276,7 @@ impl RenderOnce for Kbd {
                 .border_b_2()
                 .border_color(edge)
                 .bg(background)
-                .when_some(theme.relief(), |cap, relief| {
+                .when_some(theme.control_depth(), |cap, relief| {
                     relief.raised(cap.bg(theme.tokens.button))
                 })
                 .child(text)

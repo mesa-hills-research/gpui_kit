@@ -978,7 +978,10 @@ fn render_trigger_container(
     window: &Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let relief = cx.theme().relief().filter(|_| appearance && !disabled);
+    let relief = cx
+        .theme()
+        .control_depth()
+        .filter(|_| appearance && !disabled);
     div()
         .id("input")
         .relative()

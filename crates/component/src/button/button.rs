@@ -640,7 +640,7 @@ impl RenderOnce for Button {
         let mut base = self.base;
         let children = self.children;
         let instance_style = base.style().clone();
-        let relief = cx.theme().relief().filter(|_| {
+        let relief = cx.theme().control_depth().filter(|_| {
             // A caller can keep a row flat through hover and press with shadow_none().
             instance_style.box_shadow.is_none()
                 && !style.no_padding()
@@ -1072,7 +1072,7 @@ enum ButtonStyleState {
 
 impl ButtonVariant {
     fn outline_background(&self, state: ButtonStyleState, cx: &mut App) -> Background {
-        if self.is_default() && cx.theme().relief().is_some() {
+        if self.is_default() && cx.theme().control_depth().is_some() {
             return match state {
                 ButtonStyleState::Normal => cx.theme().tokens.button.into(),
                 ButtonStyleState::Hovered => cx.theme().tokens.button_hover.into(),
@@ -1351,7 +1351,7 @@ impl ButtonVariant {
             Self::Custom(colors) => colors.hover.into(),
             Self::Ghost => {
                 let accent: Background = cx.theme().tokens.accent.into();
-                if cx.theme().mode.is_dark() && cx.theme().relief().is_none() {
+                if cx.theme().mode.is_dark() && cx.theme().control_depth().is_none() {
                     accent.opacity(0.5)
                 } else {
                     accent
@@ -2000,7 +2000,8 @@ mod tests {
         cx.update(|cx| {
             let config = serde_json::from_value(serde_json::json!({
                 "colors": {
-                    "relief.shadow": "#000000",
+                    "control.style": "relief",
+                    "control.shadow": "#000000",
                     "button.background": "linear-gradient(180deg, #FFFFFF, #EEEEEE)",
                     "button.hover.background": "#FFFFFF",
                     "button.active.background": "#DDDDDD"

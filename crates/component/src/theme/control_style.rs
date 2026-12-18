@@ -1,39 +1,71 @@
 use gpui::{BoxShadow, Hsla, StatefulInteractiveElement, Styled, px};
 
-use super::Theme;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
-/// Control depth for a theme with `colors.relief.shadow` or `colors.connected.shadow`.
+use super::{Theme, ThemeConfigColors};
+
+/// How a theme groups controls and shows a press.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ControlStyle {
+    /// Raised actions and inset fields.
+    Relief,
+    /// Flat groups with an inset edge only during a press.
+    Connected,
+    /// The kit's standard controls.
+    #[default]
+    #[serde(other)]
+    Standard,
+}
+
+impl ControlStyle {
+    pub(super) fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
+/// The active theme's shadow treatments for custom controls.
 #[derive(Clone, Copy, Debug)]
-pub struct Relief {
+pub struct ControlDepth {
     color: Hsla,
     dark: bool,
     connected: bool,
 }
 
 impl Theme {
-    /// Returns the current theme's control shadows if it opts into relief.
-    pub fn relief(&self) -> Option<Relief> {
-        let dark = self.is_dark();
-        let config = if dark {
-            &self.dark_theme
+    fn active_colors(&self) -> &ThemeConfigColors {
+        if self.is_dark() {
+            &self.dark_theme.colors
         } else {
-            &self.light_theme
-        };
-        let colors = &config.colors;
-        Some(Relief {
-            color: colors.relief_shadow.or(colors.connected_shadow)?,
-            dark,
-            connected: colors.relief_shadow.is_none(),
+            &self.light_theme.colors
+        }
+    }
+
+    /// Returns the control style for the active light or dark theme.
+    pub fn control_style(&self) -> ControlStyle {
+        self.active_colors().control_style
+    }
+
+    /// Returns the depth treatments for Relief and Connected controls.
+    pub fn control_depth(&self) -> Option<ControlDepth> {
+        let colors = self.active_colors();
+        if colors.control_style.is_standard() {
+            return None;
+        }
+        Some(ControlDepth {
+            color: colors.control_shadow.unwrap_or_else(gpui::black),
+            dark: self.is_dark(),
+            connected: colors.control_style == ControlStyle::Connected,
         })
     }
 
-    /// Returns whether adjacent controls share an outline and stay flat until pressed.
-    pub fn is_connected(&self) -> bool {
-        self.relief().is_some_and(|relief| relief.connected)
+    pub(crate) fn is_connected(&self) -> bool {
+        self.control_style() == ControlStyle::Connected
     }
 }
 
-impl Relief {
+impl ControlDepth {
     /// Styles a selector's trigger as a neutral button until its menu closes.
     pub(crate) fn trigger<T: Styled + StatefulInteractiveElement>(
         self,
@@ -111,34 +143,36 @@ mod tests {
     use gpui::div;
 
     #[test]
-    fn relief_follows_the_active_theme() {
+    fn the_control_style_follows_the_active_theme() {
         let config = |value| Rc::new(serde_json::from_value::<ThemeConfig>(value).unwrap());
-        let relief = config(serde_json::json!({"colors": {"relief.shadow": "#000000"}}));
-        let ordinary = config(serde_json::json!({"shadow": true}));
+        let relief = config(
+            serde_json::json!({"colors": {"control.style": "relief", "control.shadow": "#234567"}}),
+        );
+        let ordinary =
+            config(serde_json::json!({"shadow": true, "colors": {"control.shadow": "black"}}));
         let dark = config(serde_json::json!({"mode": "dark"}));
         let mut theme = Theme::default();
-        assert!(theme.relief().is_none());
+        assert!(theme.control_depth().is_none());
         theme.apply_config(&relief);
-        let depth = theme.relief().unwrap();
+        assert_eq!(theme.control_style(), ControlStyle::Relief);
+        let depth = theme.control_depth().unwrap();
+        assert_eq!(depth.color, gpui::rgb(0x234567).into());
         let inset = |mut face: gpui::Div| face.style().box_shadow.as_ref().unwrap()[0].inset;
         assert!(!inset(depth.raised(div())));
         assert!(inset(depth.pressed(depth.raised(div()))));
         assert!(inset(depth.well(div())));
-        let joined = config(serde_json::json!({"colors": {"connected.shadow": "black"}}));
+        let joined = config(serde_json::json!({"colors": {"control.style": "connected"}}));
         theme.apply_config(&joined);
         assert!(theme.is_connected());
-        let depth = theme.relief().unwrap();
+        let depth = theme.control_depth().unwrap();
         assert!(depth.raised(div()).style().box_shadow.is_none());
         assert!(depth.well(div()).style().box_shadow.is_none());
         assert!(inset(depth.pressed(div())));
-        let both = config(
-            serde_json::json!({"colors": {"connected.shadow": "black", "relief.shadow": "black"}}),
-        );
-        theme.apply_config(&both);
-        assert!(!theme.is_connected());
+        assert_eq!(depth.color, gpui::black());
         theme.apply_config(&dark);
-        assert!(theme.relief().is_none());
+        assert!(theme.control_depth().is_none());
         theme.apply_config(&ordinary);
-        assert!(theme.relief().is_none());
+        assert_eq!(theme.control_style(), ControlStyle::Standard);
+        assert!(theme.control_depth().is_none());
     }
 }

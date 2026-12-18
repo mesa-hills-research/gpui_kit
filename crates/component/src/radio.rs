@@ -236,9 +236,10 @@ impl RenderOnce for Radio {
                         true if disabled => this.bg(bg),
                         true => this.bg(cx.theme().tokens.primary),
                     })
-                    .when_some(cx.theme().relief().filter(|_| !disabled), |this, relief| {
-                        relief.well(this)
-                    })
+                    .when_some(
+                        cx.theme().control_depth().filter(|_| !disabled),
+                        |this, relief| relief.well(this),
+                    )
                     .child(checkbox_check_icon(
                         self.id, self.size, checked, disabled, window, cx,
                     )),

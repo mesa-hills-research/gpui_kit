@@ -169,7 +169,7 @@ impl RenderOnce for Switch {
             .clone();
         let is_focused = focus_handle.is_focused(window);
 
-        let relief = cx.theme().relief().filter(|_| !self.disabled);
+        let relief = cx.theme().control_depth().filter(|_| !self.disabled);
         let checked_bg = self
             .color
             .map(Background::from)

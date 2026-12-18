@@ -861,7 +861,7 @@ impl RenderOnce for Input {
             .unwrap_or_else(|| ("input", state.entity_id()).into());
         let relief = cx
             .theme()
-            .relief()
+            .control_depth()
             .filter(|_| self.appearance && self.bordered && !disabled);
         let relief_ring = relief.is_some() && cx.theme().focus_ring;
         BaseInput::new(id)

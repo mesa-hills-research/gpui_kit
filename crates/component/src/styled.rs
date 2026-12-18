@@ -241,7 +241,7 @@ pub(crate) fn focus_style<T: Styled + ParentElement>(
 ) -> T {
     let theme = cx.theme();
     if theme.focus_ring {
-        if theme.relief().is_some() {
+        if theme.control_depth().is_some() {
             let gap = window.rem_size() * FOCUS_LINE_GAP;
             return focus_ring(element, window, theme.ring, px(1.), gap);
         }

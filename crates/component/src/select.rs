@@ -520,7 +520,7 @@ where
         let (bg, fg) = input_style(self.state.disabled, cx);
         let relief = cx
             .theme()
-            .relief()
+            .control_depth()
             .filter(|_| self.state.appearance && !self.state.disabled);
 
         self.state.list.update(cx, |list, cx| {

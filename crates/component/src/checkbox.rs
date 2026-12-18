@@ -310,7 +310,7 @@ impl RenderOnce for Checkbox {
                             })
                     })
                     .when_some(
-                        cx.theme().relief().filter(|_| !self.disabled),
+                        cx.theme().control_depth().filter(|_| !self.disabled),
                         |this, relief| relief.well(this),
                     )
                     .child(checkbox_check_icon(

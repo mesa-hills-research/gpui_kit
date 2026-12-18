@@ -298,8 +298,13 @@
           "description": "Chart grid line color.",
           "type": ["string", "null"]
         },
-        "connected.shadow": {
-          "description": "Shadow color for joined controls that only sink on press.",
+        "control.style": {
+          "description": "Control style for actions and fields.",
+          "type": "string",
+          "enum": ["relief", "connected", "standard"]
+        },
+        "control.shadow": {
+          "description": "Shadow color for Relief and Connected controls. Defaults to black.",
           "type": ["string", "null"]
         },
         "danger.background": {
@@ -468,10 +473,6 @@
         },
         "progress_bar.background": {
           "description": "Another name for `progress.bar.background`. A theme that sets both uses `progress.bar.background`.",
-          "type": ["string", "null"]
-        },
-        "relief.shadow": {
-          "description": "Shadow color for raised actions and inset fields.",
           "type": ["string", "null"]
         },
         "ring": {

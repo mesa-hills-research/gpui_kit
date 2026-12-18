@@ -12,8 +12,9 @@ use super::color::{
     try_parse_theme_color,
 };
 use super::{
-    Colorize, DEFAULT_FONT_SIZE, DEFAULT_MONO_FONT_SIZE, DEFAULT_RADIUS, DEFAULT_RADIUS_LG,
-    DEFAULT_SHADOW, SemanticThemeTokens, Theme, ThemeColor, ThemeMode, ThemeToken, ThemeTokens,
+    Colorize, ControlStyle, DEFAULT_FONT_SIZE, DEFAULT_MONO_FONT_SIZE, DEFAULT_RADIUS,
+    DEFAULT_RADIUS_LG, DEFAULT_SHADOW, SemanticThemeTokens, Theme, ThemeColor, ThemeMode,
+    ThemeToken, ThemeTokens,
 };
 
 /// Other names theme files use for color keys, as `(alias, key)`: the names in
@@ -63,7 +64,7 @@ where
     serde_json::from_value(Value::Object(colors)).map_err(D::Error::custom)
 }
 
-fn deserialize_relief_shadow<'de, D>(deserializer: D) -> Result<Option<Hsla>, D::Error>
+fn deserialize_control_shadow<'de, D>(deserializer: D) -> Result<Option<Hsla>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -465,14 +466,18 @@ pub struct ThemeConfigColors {
     /// Chart grid line color.
     #[serde(rename = "chart.grid")]
     pub chart_grid: Option<SharedString>,
-    /// Shadow color for joined controls that only sink on press.
-    #[serde(rename = "connected.shadow", default)]
+    /// Control style for actions and fields.
+    #[serde(rename = "control.style", default)]
+    #[serde(skip_serializing_if = "ControlStyle::is_standard")]
+    pub control_style: ControlStyle,
+    /// Shadow color for Relief and Connected controls. Defaults to black.
+    #[serde(rename = "control.shadow", default)]
     #[serde(
-        deserialize_with = "deserialize_relief_shadow",
+        deserialize_with = "deserialize_control_shadow",
         skip_serializing_if = "Option::is_none"
     )]
     #[schemars(with = "Option<SharedString>")]
-    pub connected_shadow: Option<Hsla>,
+    pub control_shadow: Option<Hsla>,
     /// Danger background color.
     #[serde(rename = "danger.background")]
     pub danger: Option<SharedString>,
@@ -569,14 +574,6 @@ pub struct ThemeConfigColors {
     /// Progress bar background color.
     #[serde(rename = "progress.bar.background")]
     pub progress_bar: Option<SharedString>,
-    /// Shadow color for raised actions and inset fields.
-    #[serde(rename = "relief.shadow", default)]
-    #[serde(
-        deserialize_with = "deserialize_relief_shadow",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[schemars(with = "Option<SharedString>")]
-    pub relief_shadow: Option<Hsla>,
     /// Used for focus ring.
     #[serde(rename = "ring")]
     pub ring: Option<SharedString>,
@@ -1246,17 +1243,17 @@ mod tests {
     use crate::{Colorize as _, Theme, ThemeConfig, ThemeMode, ThemeSet, try_parse_color};
 
     #[test]
-    fn an_unknown_relief_shadow_keeps_the_other_themes_in_the_file() {
+    fn an_unknown_control_shadow_keeps_the_other_themes_in_the_file() {
         let set: ThemeSet = serde_json::from_value(serde_json::json!({
             "themes": [
-                {"colors": {"relief.shadow": "#00000g"}},
-                {"colors": {"relief.shadow": "black/40"}}
+                {"colors": {"control.shadow": "#00000g"}},
+                {"colors": {"control.shadow": "black/40"}}
             ]
         }))
         .unwrap();
-        assert_eq!(set.themes[0].colors.relief_shadow, None);
+        assert_eq!(set.themes[0].colors.control_shadow, None);
         assert_eq!(
-            set.themes[1].colors.relief_shadow,
+            set.themes[1].colors.control_shadow,
             Some(try_parse_color("black/40").unwrap())
         );
     }

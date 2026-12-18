@@ -614,7 +614,9 @@ impl RenderOnce for TabBar {
                             .rounded(self.variant.tab_bar_radius(self.size, cx))
                             .border_1()
                             .border_color(TabVariant::segmented_track_outline(cx.theme()))
-                            .when_some(cx.theme().relief(), |track, relief| relief.well(track)),
+                            .when_some(cx.theme().control_depth(), |track, relief| {
+                                relief.well(track)
+                            }),
                     )
                 },
             )

@@ -121,7 +121,7 @@ impl RenderOnce for NumberInput {
         };
         let relief = cx
             .theme()
-            .relief()
+            .control_depth()
             .filter(|_| self.appearance && !self.disabled);
         let seam = cx.theme().is_connected().then(|| cx.theme().background);
         let button_foreground = cx.theme().secondary_foreground;
