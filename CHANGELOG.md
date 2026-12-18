@@ -4,6 +4,21 @@ Each release publishes six crates together at one version, and they pin each oth
 `mhr-gpui-kit`, `mhr-gpui-kit-component`, `mhr-gpui-kit-base`, `mhr-gpui-kit-writing`,
 `mhr-gpui-kit-assets` and `mhr-gpui-kit-component-macros`.
 
+## 0.9.0
+
+The six crates move to 0.9.0 together and pin mhr-gpui 0.2.1.
+
+- Themes can set `control.style` in `colors` to `relief` for raised buttons and inset
+  fields or `connected` for flat buttons with shared edges. In both styles a press
+  pushes the button in without moving its label. Existing themes keep their usual controls.
+- Custom controls can use `Theme::control_style()` and `Theme::control_depth()`.
+  See [Control depth](docs/themes.md#control-depth) for the available styles and tokens.
+
+### Breaking change
+
+`ThemeConfigColors` gains two fields. If you construct it with a struct literal, add
+`control_style` and `control_shadow` or use `..Default::default()`.
+
 ## 0.8.5
 
 - Speech records through Capta, the same way Arko does. Linux builds no longer need ALSA
