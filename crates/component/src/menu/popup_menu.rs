@@ -1491,10 +1491,7 @@ impl Render for PopupMenu {
             .when_some(
                 self.dropdown_anchor.filter(|_| cx.theme().is_connected()),
                 |this, anchor| {
-                    let this = this
-                        .shadow_none()
-                        .border_1()
-                        .border_color(cx.theme().border);
+                    let this = this.shadow_none().border_1().border_color(cx.theme().input);
                     match anchor {
                         Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => {
                             this.rounded_t_none()

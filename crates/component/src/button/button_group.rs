@@ -162,13 +162,13 @@ impl RenderOnce for ButtonGroup {
         }
 
         let vertical = self.layout == Axis::Vertical;
+        let connected = cx.theme().is_connected();
 
         div()
             .id(self.id)
             .flex()
             .when(vertical, |this| this.flex_col().justify_center())
             .when(!vertical, |this| this.items_center())
-            .when(cx.theme().is_connected(), |this| this.gap(gpui::px(1.)))
             .refine_style(&self.style)
             .children(
                 self.children
@@ -238,7 +238,17 @@ impl RenderOnce for ButtonGroup {
                             })
                         });
 
-                        child
+                        // Borderless buttons leave a hairline of the surface between them.
+                        let seam = connected
+                            && child_index + 1 < children_len
+                            && !child.variant().has_border(child.is_outline(), connected);
+                        child.when(seam, |this| {
+                            if vertical {
+                                this.mb(gpui::px(1.))
+                            } else {
+                                this.mr(gpui::px(1.))
+                            }
+                        })
                     }),
             )
             .when_some(

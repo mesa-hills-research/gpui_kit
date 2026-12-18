@@ -63,7 +63,7 @@ where
                 let trigger = trigger
                     .bg(cx.theme().tokens.popover)
                     .text_color(cx.theme().popover_foreground)
-                    .border_color(cx.theme().border);
+                    .border_color(cx.theme().input);
                 match anchor {
                     Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => {
                         trigger.rounded_b_none()

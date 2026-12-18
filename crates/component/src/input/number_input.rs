@@ -123,7 +123,7 @@ impl RenderOnce for NumberInput {
             .theme()
             .control_depth()
             .filter(|_| self.appearance && !self.disabled);
-        let seam = cx.theme().is_connected().then(|| cx.theme().background);
+        let seam = cx.theme().is_connected().then_some(border_color);
         let button_foreground = cx.theme().secondary_foreground;
         let button = cx.theme().tokens.button;
         let (hover, active) = if relief.is_some() {
@@ -204,8 +204,8 @@ impl RenderOnce for NumberInput {
             .when(self.appearance, |this| {
                 this.bg(bg)
                     .border_1()
+                    .when_some(relief, |this, depth| depth.field(this, cx.theme()))
                     .border_color(border_color)
-                    .when_some(relief, |this, relief| relief.field(this, cx.theme()))
                     .when(focused && self.focus_ring_enabled, |this| {
                         if relief.is_some() {
                             this.focus_ring_style(window, cx)

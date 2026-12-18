@@ -184,6 +184,10 @@ impl ButtonVariant {
     fn is_default(&self) -> bool {
         matches!(self, Self::Default)
     }
+
+    pub(super) fn has_border(self, outline: bool, connected: bool) -> bool {
+        outline || self.is_default() || (connected && self == Self::Secondary)
+    }
 }
 
 /// Whether every padded button centres and pads its label and icon by their ink, as
@@ -592,6 +596,10 @@ impl Sizable for Button {
     fn prepare_for_joined_toolbar(self, first: bool, last: bool) -> Self {
         self.with_variant(ButtonVariant::Default)
             .compact()
+            .border_edges(Edges {
+                left: first,
+                ..Edges::all(true)
+            })
             .border_corners(Corners {
                 top_left: first,
                 bottom_left: first,
@@ -773,7 +781,7 @@ impl RenderOnce for Button {
             .when(self.border_corners.bottom_right, |this| {
                 this.rounded_br(rounding)
             })
-            .when(self.variant.is_default() || self.outline, |this| {
+            .when(style.has_border(self.outline, connected), |this| {
                 this.when(self.border_edges.left, |this| this.border_l_1())
                     .when(self.border_edges.right, |this| this.border_r_1())
                     .when(self.border_edges.top, |this| this.border_t_1())
@@ -1221,11 +1229,9 @@ impl ButtonVariant {
     }
 
     fn border_color(&self, outline: bool, cx: &mut App) -> Hsla {
-        if self.is_default() && cx.theme().is_connected() {
-            return cx.theme().transparent;
-        }
         match self {
             Self::Default => cx.theme().input,
+            Self::Secondary if cx.theme().is_connected() => cx.theme().input,
             Self::Secondary => cx.theme().border,
             Self::Primary => cx.theme().primary,
             Self::Danger => {
@@ -1989,6 +1995,32 @@ mod tests {
             assert_eq!(selected_style.border, active_style.border);
             assert_eq!(selected_style.fg, cx.theme().danger);
             assert_ne!(selected_style.bg, cx.theme().tokens.danger_active.into());
+        });
+    }
+
+    #[gpui::test]
+    fn connected_actions_keep_a_single_edge_through_a_press(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init);
+        cx.update(|cx| {
+            let config = serde_json::from_value(serde_json::json!({
+                "colors": {"control.style": "connected", "input.border": "#696969"}
+            }))
+            .unwrap();
+            crate::Theme::global_mut(cx).apply_config(&Rc::new(config));
+            let edge = cx.theme().input;
+            for variant in [ButtonVariant::Default, ButtonVariant::Secondary] {
+                for outline in [false, true] {
+                    assert!(variant.has_border(outline, cx.theme().is_connected()));
+                    assert_eq!(variant.normal(outline, cx).border, edge);
+                    assert_eq!(variant.hovered(outline, cx).border, edge);
+                    assert_eq!(variant.active(outline, cx).border, edge);
+                    assert_eq!(variant.selected(outline, cx).border, edge);
+                }
+            }
+            let first = Button::new("first").prepare_for_joined_toolbar(true, false);
+            let last = Button::new("last").prepare_for_joined_toolbar(false, true);
+            assert!(first.border_edges.left && first.border_edges.right);
+            assert!(!last.border_edges.left && last.border_edges.right);
         });
     }
 

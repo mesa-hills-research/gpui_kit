@@ -361,6 +361,7 @@ impl Sizable for TabBar {
 
 impl RenderOnce for TabBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let joined = self.variant == TabVariant::Segmented && cx.theme().is_connected();
         let default_gap = match self.size {
             Size::Small | Size::XSmall => px(8.),
             Size::Large => px(16.),
@@ -378,6 +379,9 @@ impl RenderOnce for TabBar {
             TabVariant::Pill => {
                 let padding = Edges::all(px(0.));
                 (cx.theme().transparent.into(), padding, px(4.))
+            }
+            TabVariant::Segmented if joined => {
+                (cx.theme().tokens.button.into(), Edges::all(px(0.)), px(0.))
             }
             TabVariant::Segmented => {
                 let padding_x = TabVariant::segment_inset(self.size);
@@ -424,7 +428,11 @@ impl RenderOnce for TabBar {
         };
 
         let padding_x = paddings.left;
-        let indicator = self.render_indicator(&bounds_rc, window, cx);
+        let indicator = if joined {
+            None
+        } else {
+            self.render_indicator(&bounds_rc, window, cx)
+        };
         let indicator_epoch = indicator.as_ref().map(|(_, epoch)| *epoch).unwrap_or(0);
         let mut indicator_element = indicator.map(|(el, _)| el);
         let indicator_ready = indicator_element.is_some();
@@ -504,7 +512,29 @@ impl RenderOnce for TabBar {
                             this.child(indicator)
                         })
                     })
+                    .when(joined, |this| {
+                        this.when(ix == 0, |this| {
+                            this.rounded_l(self.variant.tab_bar_radius(self.size, cx))
+                        })
+                        .when(ix + 1 == num_tabs, |this| {
+                            this.rounded_r(self.variant.tab_bar_radius(self.size, cx))
+                        })
+                        .when(tab.selected, |this| {
+                            this.bg(cx.theme().tokens.button_active)
+                        })
+                    })
                     .child(tab)
+                    .when(joined && ix > 0, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .left_0()
+                                .w(px(1.))
+                                .bg(cx.theme().input),
+                        )
+                    })
                     .into_any_element()
             } else {
                 tab.into_any_element()
@@ -604,22 +634,23 @@ impl RenderOnce for TabBar {
             // The segmented track's outline, drawn last so a segment scrolled to
             // the edge can't cover it, and positioned outside the layout so the
             // bar keeps its height.
-            .when(
-                self.variant == TabVariant::Segmented && !cx.theme().is_connected(),
-                |this| {
-                    this.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .rounded(self.variant.tab_bar_radius(self.size, cx))
-                            .border_1()
-                            .border_color(TabVariant::segmented_track_outline(cx.theme()))
-                            .when_some(cx.theme().control_depth(), |track, relief| {
-                                relief.well(track)
-                            }),
-                    )
-                },
-            )
+            .when(self.variant == TabVariant::Segmented, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(self.variant.tab_bar_radius(self.size, cx))
+                        .border_1()
+                        .border_color(if joined {
+                            cx.theme().input
+                        } else {
+                            TabVariant::segmented_track_outline(cx.theme())
+                        })
+                        .when_some(cx.theme().control_depth(), |track, relief| {
+                            relief.well(track)
+                        }),
+                )
+            })
     }
 }
 

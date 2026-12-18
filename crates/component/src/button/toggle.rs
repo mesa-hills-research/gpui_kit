@@ -205,7 +205,7 @@ impl RenderOnce for Toggle {
             })
             .when(connected, |this| {
                 this.bg(cx.theme().tokens.button)
-                    .border_color(cx.theme().transparent)
+                    .border_color(cx.theme().input)
             })
             .when_some(relief, |this, relief| {
                 this.active(|style| relief.pressed(style.bg(cx.theme().tokens.button_active)))
@@ -329,6 +329,11 @@ impl RenderOnce for ToggleGroup {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.disabled;
         let items_len = self.items.len();
+        let variant = if self.segmented && cx.theme().is_connected() {
+            ToggleVariant::Outline
+        } else {
+            self.variant
+        };
         let checks = self
             .items
             .iter()
@@ -342,9 +347,6 @@ impl RenderOnce for ToggleGroup {
                 crate::h_flex()
                     .items_center()
                     .when(!self.segmented, |this| this.gap_2())
-                    .when(self.segmented && cx.theme().is_connected(), |this| {
-                        this.gap(gpui::px(1.))
-                    })
                     .refine_style(&self.style)
                     .children(self.items.into_iter().enumerate().map({
                         {
@@ -397,7 +399,7 @@ impl RenderOnce for ToggleGroup {
                                 let clicked_index = clicked_index.clone();
                                 item.disabled(effective_disabled)
                                     .with_size(self.size)
-                                    .with_variant(self.variant)
+                                    .with_variant(variant)
                                     .on_click(move |_, _, cx| {
                                         clicked_index.set(Some(ix));
                                         cx.propagate();

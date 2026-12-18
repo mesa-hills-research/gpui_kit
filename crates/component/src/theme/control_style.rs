@@ -74,11 +74,6 @@ impl ControlDepth {
         theme: &Theme,
     ) -> T {
         let tokens = &theme.tokens;
-        let face = if self.connected {
-            face.border_color(theme.transparent)
-        } else {
-            face
-        };
         if open && self.connected {
             face.bg(tokens.popover)
         } else if open {

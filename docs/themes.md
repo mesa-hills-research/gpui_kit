@@ -19,6 +19,9 @@ Set `control.style` in `colors` to `relief` for raised actions and inset fields,
 `connected` for flat groups with joined edges. In both styles an action sinks on press.
 Omit `control.style` for standard controls.
 
+Connected uses `input.border` for the one-pixel edge around secondary buttons and the
+seams between grouped buttons. Give it at least 3:1 contrast with the surface underneath.
+
 In both styles switches use `button.primary.background` when on. You can keep
 `primary.background` neutral for selection and use a brighter color for actions.
 

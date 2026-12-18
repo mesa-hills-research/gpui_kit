@@ -121,7 +121,6 @@ impl RenderOnce for ToolbarGroup {
         let count = self.children.len();
         let joined = count > 1 && cx.theme().is_connected();
         BaseToolbarGroup::new(self.id)
-            .when(joined, |this| this.gap(gpui::px(1.)))
             .when_some(self.label, |this, label| this.label(label))
             .children(self.children.into_iter().enumerate().map(|(index, item)| {
                 item.into_element(size, joined.then_some((index == 0, index + 1 == count)))
