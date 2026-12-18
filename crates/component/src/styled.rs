@@ -241,10 +241,16 @@ pub(crate) fn focus_style<T: Styled + ParentElement>(
 ) -> T {
     let theme = cx.theme();
     if theme.focus_ring {
+        if theme.relief().is_some() {
+            let gap = window.rem_size() * FOCUS_LINE_GAP;
+            return focus_ring(element, window, theme.ring, px(1.), gap);
+        }
         return focus_ring(
             element.border_color(theme.ring),
             window,
             theme.ring.alpha(FOCUS_RING_OPACITY),
+            FOCUS_RING_WIDTH,
+            Pixels::ZERO,
         );
     }
 
@@ -284,16 +290,18 @@ pub(crate) fn focus_style<T: Styled + ParentElement>(
 }
 
 /// Paint only the outside band, preserving translucent control backgrounds.
-pub(crate) fn focus_ring<T: Styled + ParentElement>(
+fn focus_ring<T: Styled + ParentElement>(
     mut element: T,
     window: &Window,
     color: Hsla,
+    width: Pixels,
+    gap: Pixels,
 ) -> T {
+    let inset = width + gap;
     let rem_size = window.rem_size();
     let border_widths = border_widths(element.style(), rem_size);
-    let radius = corner_radii(element.style(), rem_size).map(|value| *value + FOCUS_RING_WIDTH);
+    let radius = corner_radii(element.style(), rem_size).map(|value| *value + inset);
     let ring_style = corner_radii_refinement(radius);
-    let inset = FOCUS_RING_WIDTH;
 
     element.child(
         div()
@@ -306,7 +314,7 @@ pub(crate) fn focus_ring<T: Styled + ParentElement>(
             .left(-(inset + border_widths.left))
             .right(-(inset + border_widths.right))
             .bottom(-(inset + border_widths.bottom))
-            .border(FOCUS_RING_WIDTH)
+            .border(width)
             .border_color(color)
             .refine_style(&ring_style),
     )

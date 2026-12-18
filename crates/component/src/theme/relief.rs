@@ -1,6 +1,6 @@
-use gpui::{BoxShadow, Hsla, Styled, px};
+use gpui::{BoxShadow, Hsla, StatefulInteractiveElement, Styled, px};
 
-use super::Theme;
+use super::{Theme, ThemeTokens};
 
 /// Control shadows for a theme that sets `colors.relief.shadow`.
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +26,22 @@ impl Theme {
 }
 
 impl Relief {
+    /// Styles a selector's trigger as a neutral button until its menu closes.
+    pub(crate) fn trigger<T: Styled + StatefulInteractiveElement>(
+        self,
+        face: T,
+        open: bool,
+        tokens: &ThemeTokens,
+    ) -> T {
+        if open {
+            self.pressed(face.bg(tokens.button_active))
+        } else {
+            self.raised(face.bg(tokens.button))
+                .hover(|style| style.bg(tokens.button_hover))
+                .active(|style| self.pressed(style.bg(tokens.button_active)))
+        }
+    }
+
     /// Lifts an action one pixel above the surface.
     pub fn raised<T: Styled>(self, face: T) -> T {
         let color = self.color.opacity(if self.dark { 0.40 } else { 0.08 });

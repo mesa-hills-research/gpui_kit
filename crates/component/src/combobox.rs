@@ -685,7 +685,7 @@ where
                     bg,
                     fg,
                     outline_visible,
-                    allow_open,
+                    open,
                     trigger_body,
                     trailing,
                     toggle_handler,
@@ -971,13 +971,14 @@ fn render_trigger_container(
     bg: Hsla,
     fg: Hsla,
     outline_visible: bool,
-    allow_open: bool,
+    open: bool,
     trigger_body: AnyElement,
     trailing: AnyElement,
     toggle_handler: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
     window: &Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    let relief = cx.theme().relief().filter(|_| appearance && !disabled);
     div()
         .id("input")
         .relative()
@@ -993,19 +994,21 @@ fn render_trigger_container(
                 .border_color(cx.theme().input)
                 .rounded(cx.theme().radius)
         })
+        .when_some(relief, |this, relief| {
+            relief.trigger(this, open, &cx.theme().tokens)
+        })
         .input_size(size)
         .input_text_size(size)
         .refine_style(style)
-        .when(outline_visible && appearance, |this| {
-            this.border_1().border_color(cx.theme().ring)
-        })
+        .when(
+            outline_visible && appearance && (relief.is_none() || !focus_ring_enabled),
+            |this| this.border_1().border_color(cx.theme().ring),
+        )
         .when(
             outline_visible && appearance && focus_ring_enabled,
             |this| this.focus_ring_style(window, cx),
         )
-        .when(allow_open, |this| {
-            this.when_some(toggle_handler, |this, handler| this.on_click(handler))
-        })
+        .when_some(toggle_handler, |this, handler| this.on_click(handler))
         .child(
             h_flex()
                 .id("inner")
