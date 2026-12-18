@@ -4,8 +4,8 @@ use crate::{
 };
 use gpui::{
     App, Background, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
-    px,
+    RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 use gpui_base::{Switch as BaseSwitch, SwitchThumb, SwitchTrack, spring};
 use std::rc::Rc;
@@ -169,6 +169,7 @@ impl RenderOnce for Switch {
             .clone();
         let is_focused = focus_handle.is_focused(window);
 
+        let relief = cx.theme().relief().filter(|_| !self.disabled);
         let checked_bg = self
             .color
             .map(Background::from)
@@ -262,6 +263,9 @@ impl RenderOnce for Switch {
                         .border_color(cx.theme().transparent)
                         .p(inset - px(1.))
                         .when(!checked, |this| this.bg(unchecked_bg))
+                        .when_some(relief, |track, relief| {
+                            relief.well(track).active(|style| relief.pressed(style))
+                        })
                         .styles(|styles| {
                             styles
                                 .checked(|style| style.bg(checked_bg))
@@ -279,7 +283,8 @@ impl RenderOnce for Switch {
                                 .rounded(concentric_radius(radius, inset))
                                 .size(bar_width)
                                 .left(thumb_x)
-                                .bg(toggle_bg),
+                                .bg(toggle_bg)
+                                .when_some(relief, |thumb, relief| relief.raised(thumb)),
                         ),
                 )
                 .when_some(self.label, |this, label| {

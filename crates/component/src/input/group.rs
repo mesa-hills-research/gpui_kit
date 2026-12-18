@@ -18,7 +18,7 @@ use gpui::{
 
 use crate::{
     ActiveTheme as _, Disableable, FocusableExt as _, Icon, Selectable, Sizable, Size,
-    StyleSized as _, StyledExt as _,
+    StyleSized as _, StyledExt as _, ThemeStyled as _,
     button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
     h_flex,
     input::{Input, Textarea},
@@ -176,7 +176,9 @@ impl RenderOnce for InputGroup {
             .map(|input| render_control(input, presentation, multiline));
         let theme = cx.theme();
         let focused = focused && self.focus_ring;
-        let appearance = GroupAppearance::new(theme, focused, disabled, self.invalid);
+        let relief = theme.relief().filter(|_| !disabled);
+        let ring = focused && relief.is_some() && theme.focus_ring;
+        let appearance = GroupAppearance::new(theme, focused && !ring, disabled, self.invalid);
         let radius = theme.radius;
         let foreground = theme.foreground;
         let motion = theme.motion_tokens();
@@ -214,6 +216,7 @@ impl RenderOnce for InputGroup {
             .text_color(foreground)
             .input_text_size(self.size)
             .shadow_none()
+            .when_some(relief, |this, relief| relief.well(this))
             .when(disabled, |this| {
                 // Custom addon content must not bypass the group's disabled policy.
                 this.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
@@ -226,6 +229,7 @@ impl RenderOnce for InputGroup {
             .refine_style(&self.style)
             .when(disabled, |this| this.bg(background).opacity(0.5))
             .when(self.invalid || focused, |this| this.border_color(border))
+            .when(ring, |this| this.focus_ring_style(window, cx))
             .when_some(state.filter(|_| !disabled), |this, state| {
                 this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     // Native buttons prevent the default mouse-down focus action.

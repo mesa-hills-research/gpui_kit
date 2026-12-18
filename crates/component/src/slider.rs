@@ -191,6 +191,7 @@ impl RenderOnce for Slider {
                 .unwrap_or(default_radius),
         };
 
+        let relief = cx.theme().relief().filter(|_| !self.disabled);
         let ring_color = cx.theme().ring;
         let entity_id = self.state.entity_id();
         let start_ring = is_range.then(|| ThumbRing::new(entity_id, true, ring_color, window, cx));
@@ -253,7 +254,14 @@ impl RenderOnce for Slider {
                                 .flex_shrink_0()
                                 .size_full()
                                 .rounded_full_style(cx)
-                                .bg(thumb_bg),
+                                .bg(thumb_bg)
+                                .when_some(relief, |thumb, relief| {
+                                    if ring.interaction.read(cx).pressed {
+                                        relief.pressed(thumb)
+                                    } else {
+                                        relief.raised(thumb)
+                                    }
+                                }),
                         )
                 })
         };
@@ -288,6 +296,7 @@ impl RenderOnce for Slider {
                             .when(axis.is_horizontal(), |this| this.w_full().h_1p5())
                             .when(axis.is_vertical(), |this| this.h_full().w_1p5())
                             .bg(bar_color.opacity(0.2))
+                            .when_some(relief, |track, relief| relief.well(track))
                             .active(|this| this.bg(bar_color.opacity(0.4)))
                             .corner_radii(radius)
                             .child(

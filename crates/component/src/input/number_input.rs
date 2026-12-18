@@ -9,7 +9,8 @@ use gpui::{
 };
 
 use crate::{
-    Disableable, Icon, IconName, Sizable, Size, StyleSized as _, StyledExt as _, concentric_radius,
+    Disableable, Icon, IconName, Sizable, Size, StyleSized as _, StyledExt as _, ThemeStyled as _,
+    concentric_radius,
 };
 
 use super::{Input, InputState, input::input_style};
@@ -118,11 +119,43 @@ impl RenderOnce for NumberInput {
         } else {
             cx.theme().input
         };
-        // Transparent like a ghost button, but tinted to the frame on hover.
+        let relief = cx
+            .theme()
+            .relief()
+            .filter(|_| self.appearance && !self.disabled);
         let button_foreground = cx.theme().secondary_foreground;
-        let button_hover = cx.theme().input.opacity(0.4);
-        let button_active = cx.theme().input.opacity(0.6);
+        let button = cx.theme().tokens.button;
+        let (hover, active) = if relief.is_some() {
+            (
+                cx.theme().tokens.button_hover.background,
+                cx.theme().tokens.button_active.background,
+            )
+        } else {
+            (
+                cx.theme().input.opacity(0.4).into(),
+                cx.theme().input.opacity(0.6).into(),
+            )
+        };
         let button_size = self.size;
+        let step = move |this: gpui_base::Button| {
+            this.flex()
+                .items_center()
+                .justify_center()
+                .text_color(button_foreground)
+                .when_some(relief, |this, relief| relief.raised(this.bg(button)))
+                .hover(|style| style.bg(hover))
+                .active(|style| match relief {
+                    Some(relief) => relief.pressed(style.bg(active)),
+                    None => style.bg(active),
+                })
+                // The frame owns the control height, so both buttons fill it.
+                .h_full()
+                .map(|this| match button_size {
+                    Size::XSmall | Size::Small => this.min_w_6(),
+                    Size::Medium | Size::Large => this.min_w_8(),
+                    Size::Size(size) => this.min_w(size),
+                })
+        };
         // The buttons sit inside the 1px frame, so their corners are a pixel
         // tighter than the frame's, or they paint over its inner curve.
         let button_radius = if self.appearance {
@@ -135,21 +168,7 @@ impl RenderOnce for NumberInput {
             .disabled(self.disabled)
             .size_full()
             .decrement_button(move |this| {
-                this.accessibility_label(t!("Input.Decrement"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(button_foreground)
-                    .hover(move |this| this.bg(button_hover))
-                    .active(move |this| this.bg(button_active))
-                    // The frame owns the control height, so the buttons fill it
-                    // rather than setting their own and outgrowing the border.
-                    .h_full()
-                    .map(|this| match button_size {
-                        Size::XSmall | Size::Small => this.min_w_6(),
-                        Size::Medium | Size::Large => this.min_w_8(),
-                        Size::Size(size) => this.min_w(size),
-                    })
+                step(this.accessibility_label(t!("Input.Decrement")))
                     // Only the outer corners are rounded, to follow the frame.
                     .rounded_tl(button_radius)
                     .rounded_bl(button_radius)
@@ -168,19 +187,7 @@ impl RenderOnce for NumberInput {
                     .when_some(self.suffix, |this, suffix| this.suffix(suffix)),
             )
             .increment_button(move |this| {
-                this.accessibility_label(t!("Input.Increment"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(button_foreground)
-                    .hover(move |this| this.bg(button_hover))
-                    .active(move |this| this.bg(button_active))
-                    .h_full()
-                    .map(|this| match button_size {
-                        Size::XSmall | Size::Small => this.min_w_6(),
-                        Size::Medium | Size::Large => this.min_w_8(),
-                        Size::Size(size) => this.min_w(size),
-                    })
+                step(this.accessibility_label(t!("Input.Increment")))
                     .rounded_tr(button_radius)
                     .rounded_br(button_radius)
                     .child(Icon::new(IconName::Plus).with_size(button_size))
@@ -195,8 +202,13 @@ impl RenderOnce for NumberInput {
                 this.bg(bg)
                     .border_1()
                     .border_color(border_color)
+                    .when_some(relief, |this, relief| relief.well(this))
                     .when(focused && self.focus_ring_enabled, |this| {
-                        this.border_color(cx.theme().ring)
+                        if relief.is_some() {
+                            this.focus_ring_style(window, cx)
+                        } else {
+                            this.border_color(cx.theme().ring)
+                        }
                     })
             })
             .refine_style(&self.style)

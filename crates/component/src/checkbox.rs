@@ -309,6 +309,10 @@ impl RenderOnce for Checkbox {
                                     .when(checked, |style| style.bg(disabled_indicator_color))
                             })
                     })
+                    .when_some(
+                        cx.theme().relief().filter(|_| !self.disabled),
+                        |this, relief| relief.well(this),
+                    )
                     .child(checkbox_check_icon(
                         self.id,
                         self.size,
