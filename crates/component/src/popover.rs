@@ -115,6 +115,7 @@ pub struct Popover {
     anchor: Anchor,
     offset: Option<Pixels>,
     arrow: bool,
+    joined: bool,
     default_open: bool,
     open: Option<bool>,
     tracked_focus_handle: Option<FocusHandle>,
@@ -144,6 +145,7 @@ impl Popover {
             anchor: Anchor::TopLeft,
             offset: None,
             arrow: false,
+            joined: false,
             trigger: None,
             trigger_style: None,
             content: None,
@@ -187,6 +189,11 @@ impl Popover {
     pub fn mouse_button(mut self, mouse_button: MouseButton) -> Self {
         self.mouse_button = mouse_button;
         self
+    }
+
+    pub(crate) fn joined(mut self, trigger_width: Pixels) -> Self {
+        self.joined = true;
+        self.offset(px(0.)).min_w(trigger_width)
     }
 
     /// Set the trigger element of the popover.
@@ -337,6 +344,7 @@ impl RenderOnce for Popover {
         let resolved = Rc::new(Cell::new(None));
         let arrow_position = resolved.clone();
         let arrow = self.arrow;
+        let joined = self.joined;
         let background = self
             .style
             .background
@@ -369,7 +377,7 @@ impl RenderOnce for Popover {
                     })
                     .children(children)
                     .refine_style(&style)
-                    .when(arrow, |this| {
+                    .when(arrow || joined, |this| {
                         this.child(
                             canvas(
                                 |_, _, _| {},
@@ -378,6 +386,13 @@ impl RenderOnce for Popover {
                                         return;
                                     };
                                     let (side, target) = arrow_anchor(anchor, trigger);
+                                    if joined {
+                                        window.paint_quad(gpui::fill(
+                                            dropdown_join(bounds, trigger, side),
+                                            background,
+                                        ));
+                                        return;
+                                    }
                                     let trigger = Bounds::new(target, gpui::size(px(0.), px(0.)));
                                     let points =
                                         arrow_points(bounds, trigger, side, arrow_size, radius);
@@ -423,6 +438,37 @@ impl RenderOnce for Popover {
                 this.on_open_change(move |open, window, cx| callback(open, window, cx))
             })
             .into_any_element()
+    }
+}
+
+/// Covers the two hairlines only where the trigger and panel meet. The rest
+/// of a wider menu keeps its outline.
+fn dropdown_join(
+    panel: Bounds<Pixels>,
+    trigger: Bounds<Pixels>,
+    side: Placement,
+) -> Bounds<Pixels> {
+    let stroke = px(1.);
+    if side.is_horizontal() {
+        let x = if side == Placement::Right {
+            panel.left()
+        } else {
+            panel.right()
+        };
+        Bounds::from_corners(
+            point(x - stroke, panel.top().max(trigger.top()) + stroke),
+            point(x + stroke, panel.bottom().min(trigger.bottom()) - stroke),
+        )
+    } else {
+        let y = if side == Placement::Bottom {
+            panel.top()
+        } else {
+            panel.bottom()
+        };
+        Bounds::from_corners(
+            point(panel.left().max(trigger.left()) + stroke, y - stroke),
+            point(panel.right().min(trigger.right()) - stroke, y + stroke),
+        )
     }
 }
 
@@ -510,6 +556,17 @@ mod tests {
     use gpui::{Bounds, Context, MouseButton, Point, Render, div, point, px, size};
     use gpui_base::Popup as BasePopup;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn a_wider_menu_keeps_the_outline_beyond_its_trigger() {
+        let panel = Bounds::new(point(px(12.), px(36.)), size(px(240.), px(100.)));
+        let trigger = Bounds::new(point(px(152.), px(4.)), size(px(100.), px(32.)));
+        let join = dropdown_join(panel, trigger, Placement::Bottom);
+        assert_eq!(join.left(), trigger.left() + px(1.));
+        assert_eq!(join.right(), panel.right() - px(1.));
+        assert_eq!(join.top(), trigger.bottom() - px(1.));
+        assert_eq!(join.bottom(), panel.top() + px(1.));
+    }
 
     #[test]
     fn test_popover_builder_chaining() {

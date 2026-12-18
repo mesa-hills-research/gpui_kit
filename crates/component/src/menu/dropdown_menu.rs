@@ -62,7 +62,8 @@ where
             join: |trigger, anchor, cx| {
                 let trigger = trigger
                     .bg(cx.theme().tokens.popover)
-                    .border_color(cx.theme().transparent);
+                    .text_color(cx.theme().popover_foreground)
+                    .border_color(cx.theme().border);
                 match anchor {
                     Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => {
                         trigger.rounded_b_none()
@@ -143,9 +144,7 @@ where
                 }
             })
             .anchor(anchor)
-            .when(cx.theme().is_connected(), |this| {
-                this.offset(gpui::px(0.)).min_w(width)
-            })
+            .when(cx.theme().is_connected(), |this| this.joined(width))
             .when_some(self.on_open_change, |this, callback| {
                 this.on_open_change(move |open, window, cx| callback(open, window, cx))
             })
