@@ -629,10 +629,12 @@ impl RenderOnce for Button {
         let mut base = self.base;
         let children = self.children;
         let instance_style = base.style().clone();
-        let relief = cx
-            .theme()
-            .relief()
-            .filter(|_| !style.no_padding() && !matches!(style, ButtonVariant::Custom(_)));
+        let relief = cx.theme().relief().filter(|_| {
+            // A caller can keep a row flat through hover and press with shadow_none().
+            instance_style.box_shadow.is_none()
+                && !style.no_padding()
+                && !matches!(style, ButtonVariant::Custom(_))
+        });
         let normal_style = if relief.is_some() && loading {
             style.active(self.outline, cx)
         } else {
@@ -1332,7 +1334,7 @@ impl ButtonVariant {
             Self::Custom(colors) => colors.hover.into(),
             Self::Ghost => {
                 let accent: Background = cx.theme().tokens.accent.into();
-                if cx.theme().mode.is_dark() {
+                if cx.theme().mode.is_dark() && cx.theme().relief().is_none() {
                     accent.opacity(0.5)
                 } else {
                     accent
