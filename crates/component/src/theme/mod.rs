@@ -20,6 +20,7 @@ use std::{
 };
 
 mod color;
+mod control_style;
 mod font_overrides;
 mod mono_font;
 mod motion;
@@ -29,6 +30,7 @@ mod system_font;
 mod theme_color;
 
 pub use color::*;
+pub use control_style::{ControlDepth, ControlStyle};
 pub use font_overrides::FontOverrides;
 pub use motion::*;
 pub use registry::*;

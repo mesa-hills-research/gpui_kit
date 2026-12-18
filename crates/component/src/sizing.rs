@@ -203,6 +203,12 @@ pub trait Sizable: Sized {
         self
     }
 
+    /// Keeps only the outside corners of a grouped toolbar command.
+    #[doc(hidden)]
+    fn prepare_for_joined_toolbar(self, _first: bool, _last: bool) -> Self {
+        self.prepare_for_toolbar()
+    }
+
     /// Set to Size::XSmall
     #[inline(always)]
     fn xsmall(self) -> Self {

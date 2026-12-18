@@ -89,7 +89,7 @@ def validate(data, schema: dict | None = None) -> tuple[list[str], list[str]]:
             if key not in kit.COLOR_KEYS and key not in kit.COLOR_ALIASES:
                 notes.append(f"{where}: colors.{key} is not read by the kit")
                 continue
-            if not isinstance(value, str):
+            if key == "control.style" or not isinstance(value, str):
                 continue
             try:
                 kit.parse_token(value)

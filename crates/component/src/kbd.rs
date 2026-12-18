@@ -1,7 +1,7 @@
 use gpui::{
     Action, App, AsKeystroke, FocusHandle, Half, InteractiveElement as _, IntoElement, KeyBinding,
     KeyContext, Keystroke, ParentElement as _, RenderOnce, StyleRefinement, Styled, Window, div,
-    px, relative, rems,
+    prelude::FluentBuilder as _, px, relative, rems,
 };
 
 use crate::{ActiveTheme, StyledExt, h_flex};
@@ -275,6 +275,9 @@ impl RenderOnce for Kbd {
                 .border_b_2()
                 .border_color(edge)
                 .bg(background)
+                .when_some(theme.control_depth(), |cap, relief| {
+                    relief.raised(cap.bg(theme.tokens.button))
+                })
                 .child(text)
         };
         let selector = self

@@ -518,6 +518,10 @@ where
         let outline_visible = self.state.open || (is_focused && !self.state.disabled);
 
         let (bg, fg) = input_style(self.state.disabled, cx);
+        let relief = cx
+            .theme()
+            .control_depth()
+            .filter(|_| self.state.appearance && !self.state.disabled);
 
         self.state.list.update(cx, |list, cx| {
             list.set_searchable(searchable, cx);
@@ -548,12 +552,18 @@ where
                                 .border_color(cx.theme().input)
                                 .rounded(cx.theme().radius)
                         })
+                        .when_some(relief, |this, relief| {
+                            relief.trigger(this, self.state.open, cx.theme())
+                        })
                         .input_size(self.state.size)
                         .input_text_size(self.state.size)
                         .refine_style(&self.state.style)
-                        .when(outline_visible && self.state.appearance, |this| {
-                            this.border_1().border_color(cx.theme().ring)
-                        })
+                        .when(
+                            outline_visible
+                                && self.state.appearance
+                                && (relief.is_none() || !self.focus_ring_enabled),
+                            |this| this.border_1().border_color(cx.theme().ring),
+                        )
                         .when(
                             outline_visible && self.state.appearance && self.focus_ring_enabled,
                             |this| this.focus_ring_style(window, cx),

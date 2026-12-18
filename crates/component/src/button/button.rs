@@ -184,6 +184,10 @@ impl ButtonVariant {
     fn is_default(&self) -> bool {
         matches!(self, Self::Default)
     }
+
+    pub(super) fn has_border(self, outline: bool, connected: bool) -> bool {
+        outline || self.is_default() || (connected && self == Self::Secondary)
+    }
 }
 
 /// Whether to center and pad every padded button using the visible bounds of
@@ -589,6 +593,21 @@ impl Sizable for Button {
     fn prepare_for_toolbar(self) -> Self {
         self.ghost().compact()
     }
+
+    fn prepare_for_joined_toolbar(self, first: bool, last: bool) -> Self {
+        self.with_variant(ButtonVariant::Default)
+            .compact()
+            .border_edges(Edges {
+                left: first,
+                ..Edges::all(true)
+            })
+            .border_corners(Corners {
+                top_left: first,
+                bottom_left: first,
+                top_right: last,
+                bottom_right: last,
+            })
+    }
 }
 
 impl ButtonVariants for Button {
@@ -630,7 +649,18 @@ impl RenderOnce for Button {
         let mut base = self.base;
         let children = self.children;
         let instance_style = base.style().clone();
-        let normal_style = style.normal(self.outline, cx);
+        let relief = cx.theme().control_depth().filter(|_| {
+            // A caller can keep a row flat through hover and press with shadow_none().
+            instance_style.box_shadow.is_none()
+                && !style.no_padding()
+                && !matches!(style, ButtonVariant::Custom(_))
+        });
+        let connected = cx.theme().is_connected();
+        let normal_style = if relief.is_some() && loading && !connected {
+            style.active(self.outline, cx)
+        } else {
+            style.normal(self.outline, cx)
+        };
         let selected_style = style.selected(self.outline, cx);
         let disabled_style = style.disabled(self.outline, cx);
         let icon_size = self.icon_size.unwrap_or_else(|| match self.size {
@@ -752,7 +782,7 @@ impl RenderOnce for Button {
             .when(self.border_corners.bottom_right, |this| {
                 this.rounded_br(rounding)
             })
-            .when(self.variant.is_default() || self.outline, |this| {
+            .when(style.has_border(self.outline, connected), |this| {
                 this.when(self.border_edges.left, |this| this.border_l_1())
                     .when(self.border_edges.right, |this| this.border_r_1())
                     .when(self.border_edges.top, |this| this.border_t_1())
@@ -763,20 +793,40 @@ impl RenderOnce for Button {
                     .bg(normal_style.bg)
                     .text_color(normal_style.fg)
                     .when(normal_style.underline, |this| this.text_decoration_1())
-                    // A loading button keeps its normal colors, but must not react
-                    // to the pointer, it is not waiting for another click.
+                    .when_some(relief, |this, relief| {
+                        if loading && !connected {
+                            relief.pressed(this)
+                        } else if style.is_ghost() {
+                            this
+                        } else {
+                            relief.raised(this)
+                        }
+                    })
+                    // A loading button is not waiting for another click.
                     .when(interactive, |this| {
                         this.hover(|this| {
                             let hover_style = style.hovered(self.outline, cx);
-                            this.bg(hover_style.bg)
+                            let this = this
+                                .bg(hover_style.bg)
                                 .border_color(hover_style.border)
-                                .text_color(hover_style.fg)
+                                .text_color(hover_style.fg);
+                            match relief {
+                                Some(relief) if style.is_ghost() => {
+                                    relief.raised(this.bg(cx.theme().tokens.button_hover))
+                                }
+                                _ => this,
+                            }
                         })
                         .active(|this| {
                             let active_style = style.active(self.outline, cx);
-                            this.bg(active_style.bg)
+                            let this = this
+                                .bg(active_style.bg)
                                 .border_color(active_style.border)
-                                .text_color(active_style.fg)
+                                .text_color(active_style.fg);
+                            match relief {
+                                Some(relief) => relief.pressed(this),
+                                None => this,
+                            }
                         })
                         .when_some(hover_group, |this, group| {
                             let idle_bg = style.hovered(self.outline, cx).bg.opacity(0.5);
@@ -858,6 +908,9 @@ impl RenderOnce for Button {
                             .bg(selected_style.bg)
                             .border_color(selected_style.border)
                             .text_color(selected_style.fg)
+                            .when_some(relief.filter(|_| !connected), |this, relief| {
+                                relief.pressed(this)
+                            })
                             .refine_style(&instance_style)
                     })
                     .disabled(|style| {
@@ -865,6 +918,11 @@ impl RenderOnce for Button {
                             .bg(disabled_style.bg)
                             .text_color(disabled_style.fg)
                             .border_color(disabled_style.border)
+                            .when(relief.is_some(), |this| {
+                                this.bg(cx.theme().transparent)
+                                    .border_color(cx.theme().border)
+                                    .text_color(cx.theme().muted_foreground)
+                            })
                             .shadow_none()
                             .refine_style(&instance_style)
                     })
@@ -1021,6 +1079,13 @@ enum ButtonStyleState {
 
 impl ButtonVariant {
     fn outline_background(&self, state: ButtonStyleState, cx: &mut App) -> Background {
+        if self.is_default() && cx.theme().control_depth().is_some() {
+            return match state {
+                ButtonStyleState::Normal => cx.theme().tokens.button.into(),
+                ButtonStyleState::Hovered => cx.theme().tokens.button_hover.into(),
+                ButtonStyleState::Active => cx.theme().tokens.button_active.into(),
+            };
+        }
         match (self, state) {
             (Self::Default, ButtonStyleState::Normal) => cx.theme().input_background().into(),
             (Self::Default, ButtonStyleState::Hovered) => cx
@@ -1165,6 +1230,7 @@ impl ButtonVariant {
     fn border_color(&self, outline: bool, cx: &mut App) -> Hsla {
         match self {
             Self::Default => cx.theme().input,
+            Self::Secondary if cx.theme().is_connected() => cx.theme().input,
             Self::Secondary => cx.theme().border,
             Self::Primary => cx.theme().primary,
             Self::Danger => {
@@ -1290,7 +1356,7 @@ impl ButtonVariant {
             Self::Custom(colors) => colors.hover.into(),
             Self::Ghost => {
                 let accent: Background = cx.theme().tokens.accent.into();
-                if cx.theme().mode.is_dark() {
+                if cx.theme().mode.is_dark() && cx.theme().control_depth().is_none() {
                     accent.opacity(0.5)
                 } else {
                     accent
@@ -1927,6 +1993,66 @@ mod tests {
             assert_eq!(selected_style.border, active_style.border);
             assert_eq!(selected_style.fg, cx.theme().danger);
             assert_ne!(selected_style.bg, cx.theme().tokens.danger_active.into());
+        });
+    }
+
+    #[gpui::test]
+    fn connected_actions_keep_a_single_edge_through_a_press(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init);
+        cx.update(|cx| {
+            let config = serde_json::from_value(serde_json::json!({
+                "colors": {"control.style": "connected", "input.border": "#696969"}
+            }))
+            .unwrap();
+            crate::Theme::global_mut(cx).apply_config(&Rc::new(config));
+            let edge = cx.theme().input;
+            for variant in [ButtonVariant::Default, ButtonVariant::Secondary] {
+                for outline in [false, true] {
+                    assert!(variant.has_border(outline, cx.theme().is_connected()));
+                    assert_eq!(variant.normal(outline, cx).border, edge);
+                    assert_eq!(variant.hovered(outline, cx).border, edge);
+                    assert_eq!(variant.active(outline, cx).border, edge);
+                    assert_eq!(variant.selected(outline, cx).border, edge);
+                }
+            }
+            let first = Button::new("first").prepare_for_joined_toolbar(true, false);
+            let last = Button::new("last").prepare_for_joined_toolbar(false, true);
+            assert!(first.border_edges.left && first.border_edges.right);
+            assert!(!last.border_edges.left && last.border_edges.right);
+        });
+    }
+
+    #[gpui::test]
+    fn relief_outline_actions_follow_the_button_face_through_a_press(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init);
+        cx.update(|cx| {
+            let config = serde_json::from_value(serde_json::json!({
+                "colors": {
+                    "control.style": "relief",
+                    "control.shadow": "#000000",
+                    "button.background": "linear-gradient(180deg, #FFFFFF, #EEEEEE)",
+                    "button.hover.background": "#FFFFFF",
+                    "button.active.background": "#DDDDDD"
+                }
+            }))
+            .unwrap();
+            crate::Theme::global_mut(cx).apply_config(&Rc::new(config));
+            let button = ButtonVariant::Default;
+            assert_eq!(
+                button.normal(true, cx).bg,
+                cx.theme().tokens.button.background
+            );
+            assert_eq!(
+                button.hovered(true, cx).bg,
+                cx.theme().tokens.button_hover.background
+            );
+            assert_eq!(
+                button.active(true, cx).bg,
+                cx.theme().tokens.button_active.background
+            );
+            assert_eq!(button.selected(true, cx).bg, button.active(true, cx).bg);
         });
     }
 

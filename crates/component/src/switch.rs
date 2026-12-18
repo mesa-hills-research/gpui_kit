@@ -4,8 +4,8 @@ use crate::{
 };
 use gpui::{
     App, Background, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
-    px,
+    RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 use gpui_base::{Switch as BaseSwitch, SwitchThumb, SwitchTrack, spring};
 use std::rc::Rc;
@@ -97,11 +97,21 @@ impl Switch {
         self
     }
 
-    /// Set the background color of the switch when checked.
-    /// Defaults to `cx.theme().primary`.
+    /// Sets the track color when checked. Relief and Connected use the primary
+    /// button color by default. Other styles use the theme's primary color.
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
         self.color = Some(color.into());
         self
+    }
+
+    fn checked_background(&self, theme: &crate::Theme) -> Background {
+        if let Some(color) = self.color {
+            color.into()
+        } else if theme.control_depth().is_some() {
+            theme.button_primary.into()
+        } else {
+            theme.tokens.primary.into()
+        }
     }
 
     /// Set tooltip text for the switch.
@@ -169,10 +179,8 @@ impl RenderOnce for Switch {
             .clone();
         let is_focused = focus_handle.is_focused(window);
 
-        let checked_bg = self
-            .color
-            .map(Background::from)
-            .unwrap_or(cx.theme().tokens.primary.into());
+        let relief = cx.theme().control_depth().filter(|_| !self.disabled);
+        let checked_bg = self.checked_background(cx.theme());
         let unchecked_bg: Background = cx.theme().tokens.switch.into();
         // GPUI applies opacity to individual primitives instead of compositing
         // the group. Fading the entire control would show the track through the
@@ -260,6 +268,9 @@ impl RenderOnce for Switch {
                         .border_color(cx.theme().transparent)
                         .p(inset - px(1.))
                         .when(!checked, |this| this.bg(unchecked_bg))
+                        .when_some(relief, |track, relief| {
+                            relief.well(track).active(|style| relief.pressed(style))
+                        })
                         .styles(|styles| {
                             styles
                                 .checked(|style| style.bg(checked_bg))
@@ -277,7 +288,8 @@ impl RenderOnce for Switch {
                                 .rounded(concentric_radius(radius, inset))
                                 .size(bar_width)
                                 .left(thumb_x)
-                                .bg(toggle_bg),
+                                .bg(toggle_bg)
+                                .when_some(relief, |thumb, relief| relief.raised(thumb)),
                         ),
                 )
                 .when_some(self.label, |this, label| {
@@ -309,6 +321,31 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn the_on_track_can_follow_the_action_color_independently_of_selection() {
+        let mut theme = crate::Theme::default();
+        for style in ["relief", "connected", "standard"] {
+            let config = serde_json::from_value(serde_json::json!({"colors": {
+                "control.style": style,
+                "button.primary.background": "#0060DE",
+                "primary.background": "#606060"
+            }}))
+            .unwrap();
+            theme.apply_config(&Rc::new(config));
+            let expected = if style == "standard" {
+                theme.primary
+            } else {
+                theme.button_primary
+            };
+            let switch = Switch::new("setting");
+            assert_eq!(switch.checked_background(&theme), expected.into());
+            assert_eq!(
+                switch.color(gpui::black()).checked_background(&theme),
+                gpui::black().into()
+            );
+        }
+    }
 
     #[test]
     fn an_explicit_accessibility_label_replaces_the_visible_one() {

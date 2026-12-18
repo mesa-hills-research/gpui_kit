@@ -36,7 +36,7 @@ COLOR_KEYS = [
     "button.warning.active.background", "button.warning.foreground", "button.warning.hover.background",
     "group_box.background", "group_box.foreground", "group_box.title.foreground", "caret",
     "chart.1", "chart.2", "chart.3", "chart.4", "chart.5", "chart.bullish", "chart.bearish", "chart.grid",
-    "danger.background", "danger.active.background", "danger.foreground", "danger.hover.background",
+    "control.style", "control.shadow", "danger.background", "danger.active.background", "danger.foreground", "danger.hover.background",
     "description_list.label.background", "description_list.label.foreground", "drag.border",
     "drop_target.background", "foreground", "info.background", "info.active.background",
     "info.foreground", "info.hover.background", "input.border", "link", "link.active", "link.hover",

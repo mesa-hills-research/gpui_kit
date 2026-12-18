@@ -60,6 +60,20 @@ class KitReplay(unittest.TestCase):
             for key, prop in defs[name]["properties"].items():
                 self.assertTrue(prop.get("description"), f"{name}.{key} has no description")
 
+    def test_control_style_is_a_choice_and_control_shadow_is_a_color(self):
+        schema = json.loads(validate.SCHEMA_PATH.read_text())
+        colors = dict.fromkeys(schema["$defs"]["ThemeConfigColors"]["required"], "black")
+        colors["control.shadow"] = "black"
+        data = {"name": "Example", "themes": [{"name": "Light", "mode": "light", "colors": colors}]}
+        for style in (None, "standard", "relief", "connected"):
+            colors["control.style"] = style
+            self.assertEqual(validate.validate(data), ([], []))
+        colors["control.style"] = "blue"
+        self.assertTrue(validate.validate(data)[0])
+        colors["control.style"] = "connected"
+        colors["control.shadow"] = "#00000g"
+        self.assertTrue(validate.validate(data)[0])
+
     def test_aliases_apply_unless_the_key_is_set(self):
         theme = {"name": "T", "mode": "light", "colors": {
             "link.foreground": "#112233", "drag_border": "#445566", "drag.border": "#778899",

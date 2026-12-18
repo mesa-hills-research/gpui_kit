@@ -6,7 +6,7 @@ use gpui::{
     RenderOnce, SharedString, Styled, Window, prelude::FluentBuilder,
 };
 
-use crate::{Selectable, button::Button, menu::PopupMenu, popover::Popover};
+use crate::{ActiveTheme as _, Selectable, button::Button, menu::PopupMenu, popover::Popover};
 
 /// Adds dropdown menus to buttons and other interactive elements.
 pub trait DropdownMenu: Styled + Selectable + InteractiveElement + IntoElement + 'static {
@@ -39,6 +39,7 @@ pub struct DropdownMenuPopover<T: Selectable + IntoElement + 'static> {
     id: ElementId,
     anchor: Anchor,
     trigger: T,
+    join: fn(T, Anchor, &App) -> T,
     builder: Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
 }
@@ -52,11 +53,30 @@ where
         anchor: impl Into<Anchor>,
         trigger: T,
         builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-    ) -> Self {
+    ) -> Self
+    where
+        T: Styled,
+    {
         Self {
             id: SharedString::from(format!("dropdown-menu:{:?}", id)).into(),
             anchor: anchor.into(),
             trigger,
+            join: |trigger, anchor, cx| {
+                let trigger = trigger
+                    .bg(cx.theme().tokens.popover)
+                    .text_color(cx.theme().popover_foreground)
+                    .border_color(cx.theme().input);
+                match anchor {
+                    Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => {
+                        trigger.rounded_b_none()
+                    }
+                    Anchor::BottomLeft | Anchor::BottomCenter | Anchor::BottomRight => {
+                        trigger.rounded_t_none()
+                    }
+                    Anchor::LeftCenter => trigger.rounded_r_none(),
+                    Anchor::RightCenter => trigger.rounded_l_none(),
+                }
+            },
             builder: Rc::new(builder),
             on_open_change: None,
         }
@@ -90,8 +110,8 @@ where
     T: Selectable + IntoElement + 'static,
 {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        TriggerFocus::new(self.id.clone(), move |trigger_focus, window, cx| {
-            self.render_popover(trigger_focus, window, cx)
+        TriggerFocus::new(self.id.clone(), move |trigger_focus, width, window, cx| {
+            self.render_popover(trigger_focus, width, window, cx)
                 .into_any_element()
         })
     }
@@ -104,6 +124,7 @@ where
     fn render_popover(
         self,
         trigger_focus: FocusHandle,
+        width: gpui::Pixels,
         window: &mut Window,
         cx: &mut App,
     ) -> Popover {
@@ -111,11 +132,21 @@ where
         let menu_state =
             window.use_keyed_state(self.id.clone(), cx, |_, _| DropdownMenuState::default());
 
+        let anchor = self.anchor;
         Popover::new(SharedString::from(format!("popover:{}", self.id)))
             .appearance(false)
             .overlay_closable(false)
-            .trigger(self.trigger)
-            .anchor(self.anchor)
+            .trigger_with(move |open, _, cx| {
+                let held = self.trigger.is_open();
+                let trigger = self.trigger.open(open || held);
+                if open && cx.theme().is_connected() {
+                    (self.join)(trigger, anchor, cx).into_any_element()
+                } else {
+                    trigger.into_any_element()
+                }
+            })
+            .anchor(anchor)
+            .when(cx.theme().is_connected(), |this| this.joined(width))
             .when_some(self.on_open_change, |this, callback| {
                 this.on_open_change(move |open, window, cx| callback(open, window, cx))
             })
@@ -134,6 +165,7 @@ where
                             builder(menu, window, cx)
                         });
                         menu.update(cx, |menu, cx| {
+                            menu.dropdown_anchor = Some(anchor);
                             menu.set_trigger_focus(Some(trigger_focus.clone()), cx)
                         });
                         menu_state.update(cx, |state, _| {
@@ -174,7 +206,8 @@ where
     }
 }
 
-type TriggerFocusBuild = Box<dyn FnOnce(FocusHandle, &mut Window, &mut App) -> AnyElement>;
+type TriggerFocusBuild =
+    Box<dyn FnOnce(FocusHandle, gpui::Pixels, &mut Window, &mut App) -> AnyElement>;
 
 /// Register a focus handle on the trigger's dispatch node without focusing it.
 /// The menu uses the trigger's key contexts for shortcut hints on the frame it
@@ -188,17 +221,19 @@ struct TriggerFocus {
 #[derive(Default)]
 struct TriggerFocusState {
     focus_handle: Option<FocusHandle>,
+    width: Rc<std::cell::Cell<gpui::Pixels>>,
 }
 
 struct TriggerFocusFrame {
     focus_handle: FocusHandle,
+    width: Rc<std::cell::Cell<gpui::Pixels>>,
     child: AnyElement,
 }
 
 impl TriggerFocus {
     fn new(
         id: ElementId,
-        build: impl FnOnce(FocusHandle, &mut Window, &mut App) -> AnyElement + 'static,
+        build: impl FnOnce(FocusHandle, gpui::Pixels, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> Self {
         Self {
             id,
@@ -234,23 +269,24 @@ impl Element for TriggerFocus {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let focus_handle =
+        let (focus_handle, width) =
             window.with_optional_element_state::<TriggerFocusState, _>(id, |state, _| {
                 let mut state = state.flatten().unwrap_or_default();
                 let focus_handle = state
                     .focus_handle
                     .get_or_insert_with(|| cx.focus_handle())
                     .clone();
-                (focus_handle, Some(state))
+                ((focus_handle, state.width.clone()), Some(state))
             });
         let build = self.build.take().expect("TriggerFocus is laid out once");
-        let mut child = build(focus_handle.clone(), window, cx);
+        let mut child = build(focus_handle.clone(), width.get(), window, cx);
         let layout_id = child.request_layout(window, cx);
 
         (
             layout_id,
             TriggerFocusFrame {
                 focus_handle,
+                width,
                 child,
             },
         )
@@ -260,11 +296,12 @@ impl Element for TriggerFocus {
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: gpui::Bounds<gpui::Pixels>,
+        bounds: gpui::Bounds<gpui::Pixels>,
         frame: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        frame.width.set(bounds.size.width);
         window.set_focus_handle(&frame.focus_handle, cx);
         frame.child.prepaint(window, cx);
     }

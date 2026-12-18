@@ -135,12 +135,19 @@ impl TabVariant {
     /// The chosen segment, filled and outlined. A disabled selection keeps
     /// the fill with a fainter outline.
     pub(super) fn segmented_pill<E: Styled>(pill: E, disabled: bool, cx: &App) -> E {
+        if cx.theme().is_connected() {
+            return pill.bg(cx.theme().tokens.button_active);
+        }
         let (fill, outline) = Self::segmented_selection(cx.theme());
-        pill.bg(fill).border_1().border_color(if disabled {
+        let pill = pill.bg(fill).border_1().border_color(if disabled {
             outline.opacity(0.5)
         } else {
             outline
-        })
+        });
+        match cx.theme().control_depth().filter(|_| !disabled) {
+            Some(relief) => relief.raised(pill.bg(cx.theme().tokens.button)),
+            None => pill,
+        }
     }
 
     fn height(&self, size: Size) -> Pixels {
@@ -887,7 +894,16 @@ impl RenderOnce for Tab {
                 }
             });
 
-        let inner_element = if animate_fg {
+        let relief = cx
+            .theme()
+            .control_depth()
+            .filter(|_| self.variant == TabVariant::Segmented && !self.disabled);
+        let inner_element = if let Some(relief) = relief {
+            inner_content
+                .id("segment")
+                .active(|style| relief.pressed(style.bg(cx.theme().tokens.button_active)))
+                .into_any_element()
+        } else if animate_fg {
             inner_content
                 .with_animation(
                     ElementId::NamedInteger("tab-fg".into(), self.indicator_epoch),

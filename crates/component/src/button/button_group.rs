@@ -9,7 +9,7 @@ use gpui::{
 use std::{cell::Cell, rc::Rc};
 
 use crate::{
-    Disableable, Sizable, Size, StyledExt,
+    ActiveTheme as _, Disableable, Sizable, Size, StyledExt,
     button::{Button, ButtonVariant, ButtonVariants},
 };
 
@@ -151,7 +151,7 @@ impl ButtonVariants for ButtonGroup {
 }
 
 impl RenderOnce for ButtonGroup {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let children_len = self.children.len();
         let mut selected_ixs: Vec<usize> = Vec::new();
         let state = Rc::new(Cell::new(None));
@@ -163,6 +163,7 @@ impl RenderOnce for ButtonGroup {
         }
 
         let vertical = self.layout == Axis::Vertical;
+        let connected = cx.theme().is_connected();
 
         div()
             .id(self.id)
@@ -238,7 +239,17 @@ impl RenderOnce for ButtonGroup {
                             })
                         });
 
-                        child
+                        // Borderless buttons leave a hairline of the surface between them.
+                        let seam = connected
+                            && child_index + 1 < children_len
+                            && !child.variant().has_border(child.is_outline(), connected);
+                        child.when(seam, |this| {
+                            if vertical {
+                                this.mb(gpui::px(1.))
+                            } else {
+                                this.mr(gpui::px(1.))
+                            }
+                        })
                     }),
             )
             .when_some(

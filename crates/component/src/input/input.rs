@@ -13,7 +13,7 @@ use crate::input::clear_button;
 use crate::native_menu::NativeMenu;
 use crate::spinner::Spinner;
 use crate::touch_selection::{EditMenuItem, TouchSelectionOverlay};
-use crate::{ActiveTheme, Colorize, v_flex};
+use crate::{ActiveTheme, Colorize, ThemeStyled as _, v_flex};
 use crate::{IconName, Size};
 use crate::{RoleOverride, Selectable, StyledExt, h_flex};
 use crate::{Sizable, StyleSized};
@@ -858,6 +858,11 @@ impl RenderOnce for Input {
         let id = self
             .id
             .unwrap_or_else(|| ("input", state.entity_id()).into());
+        let relief = cx
+            .theme()
+            .control_depth()
+            .filter(|_| self.appearance && self.bordered && !disabled);
+        let relief_ring = relief.is_some() && cx.theme().focus_ring;
         BaseInput::new(id)
             .focused(focused)
             .disabled(disabled)
@@ -868,7 +873,7 @@ impl RenderOnce for Input {
             .styles(|styles| {
                 styles.focused(|style| {
                     style.when(
-                        self.appearance && self.bordered && self.focus_bordered,
+                        self.appearance && self.bordered && self.focus_bordered && !relief_ring,
                         |style| style.border_1().border_color(cx.theme().ring),
                     )
                 })
@@ -909,6 +914,7 @@ impl RenderOnce for Input {
                         this.border_1().border_color(cx.theme().input)
                     })
             })
+            .when_some(relief, |this, relief| relief.field(this, cx.theme()))
             .items_center()
             .gap(gap_x)
             .when(presentation.is_code_editor(), |this| {
@@ -953,6 +959,9 @@ impl RenderOnce for Input {
                 )
             })
             .relative()
+            .when(focused && self.focus_bordered && relief_ring, |this| {
+                this.focus_ring_style(window, cx)
+            })
             .children(overlays.floating)
             .when_some(paste_handler, |this, handler| {
                 this.capture_action(move |_: &gpui_base::input::Paste, window, cx| {

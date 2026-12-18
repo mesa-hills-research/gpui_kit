@@ -152,7 +152,13 @@ impl RenderOnce for Toggle {
         let disabled = self.disabled;
         let hoverable = !disabled && !checked;
         let rounding = cx.theme().radius;
-        let pressed_background = cx.theme().tokens.accent;
+        let relief = cx.theme().control_depth().filter(|_| !disabled);
+        let connected = cx.theme().is_connected();
+        let pressed_background = if connected {
+            cx.theme().tokens.button_active
+        } else {
+            cx.theme().tokens.accent
+        };
         let pressed_foreground = cx.theme().accent_foreground;
         let instance_style = self.style.clone();
 
@@ -197,10 +203,21 @@ impl RenderOnce for Toggle {
                     .border_color(cx.theme().border)
                     .bg(cx.theme().tokens.background)
             })
+            .when(connected, |this| {
+                this.bg(cx.theme().tokens.button)
+                    .border_color(cx.theme().input)
+            })
+            .when_some(relief, |this, relief| {
+                this.active(|style| relief.pressed(style.bg(cx.theme().tokens.button_active)))
+            })
             .when(hoverable, |this| {
                 this.hover(|this| {
-                    this.bg(cx.theme().tokens.accent)
-                        .text_color(cx.theme().accent_foreground)
+                    this.bg(if connected {
+                        cx.theme().tokens.button_hover
+                    } else {
+                        cx.theme().tokens.accent
+                    })
+                    .text_color(cx.theme().accent_foreground)
                 })
             })
             .styles(|styles| {
@@ -208,6 +225,9 @@ impl RenderOnce for Toggle {
                     style
                         .bg(pressed_background)
                         .text_color(pressed_foreground)
+                        .when_some(relief.filter(|_| !connected), |this, relief| {
+                            relief.pressed(this)
+                        })
                         .refine_style(&instance_style)
                 })
             })
@@ -306,9 +326,14 @@ impl Styled for ToggleGroup {
 }
 
 impl RenderOnce for ToggleGroup {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.disabled;
         let items_len = self.items.len();
+        let variant = if self.segmented && cx.theme().is_connected() {
+            ToggleVariant::Outline
+        } else {
+            self.variant
+        };
         let checks = self
             .items
             .iter()
@@ -374,7 +399,7 @@ impl RenderOnce for ToggleGroup {
                                 let clicked_index = clicked_index.clone();
                                 item.disabled(effective_disabled)
                                     .with_size(self.size)
-                                    .with_variant(self.variant)
+                                    .with_variant(variant)
                                     .on_click(move |_, _, cx| {
                                         clicked_index.set(Some(ix));
                                         cx.propagate();

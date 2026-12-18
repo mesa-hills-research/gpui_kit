@@ -12,6 +12,35 @@ python3 -I script/themes generate                  # rebuild themes from script/
 python3 -I script/themes preview -o preview.html   # an HTML page showing every theme
 ```
 
+## Control depth
+
+Set `control.style` in `colors` to `relief` for raised actions and inset fields, or to
+`connected` for flat groups with joined edges. In both styles an action sinks on press.
+Omit `control.style` for standard controls.
+
+Connected uses `input.border` for the one-pixel edge around secondary buttons and the
+seams between grouped buttons. Give it at least 3:1 contrast with the surface underneath.
+
+In both styles switches use `button.primary.background` when on. You can keep
+`primary.background` neutral for selection and use a brighter color for actions.
+
+`control.shadow` defaults to black. The kit adjusts the opacity for light and dark themes.
+Use the button background tokens to shade the faces. For example:
+
+```json
+{
+  "control.style": "relief",
+  "control.shadow": "#000000",
+  "button.background": "linear-gradient(180deg, #FAFAFA, #EAEAEA)",
+  "button.hover.background": "linear-gradient(180deg, #FFFFFF, #F1F1F1)",
+  "button.active.background": "#D9D9D9"
+}
+```
+
+Use `Theme::control_style()` to read the active style. `Theme::control_depth()` returns
+`Some(ControlDepth)` for Relief and Connected. For custom controls use `raised` on an
+action, `pressed` while the user holds it down, `well` on a track, and `field` on a text box.
+
 ## Checking a theme
 
 `check` validates each file against [`.theme-schema.json`](../.theme-schema.json). It then

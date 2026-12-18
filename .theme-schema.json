@@ -298,6 +298,15 @@
           "description": "Chart grid line color.",
           "type": ["string", "null"]
         },
+        "control.style": {
+          "description": "Control style for actions and fields.",
+          "type": ["string", "null"],
+          "enum": ["relief", "connected", "standard", null]
+        },
+        "control.shadow": {
+          "description": "Shadow color for Relief and Connected controls. Defaults to black.",
+          "type": ["string", "null"]
+        },
         "danger.background": {
           "description": "Danger background color.",
           "type": ["string", "null"]
