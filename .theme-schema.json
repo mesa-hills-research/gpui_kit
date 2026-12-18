@@ -468,8 +468,7 @@
         },
         "relief.shadow": {
           "description": "Shadow color for raised actions and inset fields. Omit it for flat controls.",
-          "type": ["string", "null"],
-          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+          "type": ["string", "null"]
         },
         "ring": {
           "description": "Used for focus ring.",

@@ -63,6 +63,14 @@ where
     serde_json::from_value(Value::Object(colors)).map_err(D::Error::custom)
 }
 
+fn deserialize_relief_shadow<'de, D>(deserializer: D) -> Result<Option<Hsla>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let color = Option::<SharedString>::deserialize(deserializer)?;
+    Ok(color.and_then(|value| try_parse_color(&value).ok()))
+}
+
 fn deserialize_highlight<'de, D>(deserializer: D) -> Result<Option<HighlightThemeStyle>, D::Error>
 where
     D: Deserializer<'de>,
@@ -554,7 +562,12 @@ pub struct ThemeConfigColors {
     #[serde(rename = "progress.bar.background")]
     pub progress_bar: Option<SharedString>,
     /// Shadow color for raised actions and inset fields. Omit it for flat controls.
-    #[serde(rename = "relief.shadow", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "relief.shadow", default)]
+    #[serde(
+        deserialize_with = "deserialize_relief_shadow",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<SharedString>")]
     pub relief_shadow: Option<Hsla>,
     /// Used for focus ring.
     #[serde(rename = "ring")]
@@ -1223,6 +1236,22 @@ mod tests {
     use gpui::{linear_color_stop, linear_gradient, px};
 
     use crate::{Colorize as _, Theme, ThemeConfig, ThemeMode, ThemeSet, try_parse_color};
+
+    #[test]
+    fn an_unknown_relief_shadow_keeps_the_other_themes_in_the_file() {
+        let set: ThemeSet = serde_json::from_value(serde_json::json!({
+            "themes": [
+                {"colors": {"relief.shadow": "#00000g"}},
+                {"colors": {"relief.shadow": "black/40"}}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(set.themes[0].colors.relief_shadow, None);
+        assert_eq!(
+            set.themes[1].colors.relief_shadow,
+            Some(try_parse_color("black/40").unwrap())
+        );
+    }
 
     #[test]
     fn search_match_tokens_default_and_accept_theme_overrides() {
