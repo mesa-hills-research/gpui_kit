@@ -11,7 +11,7 @@ GPUI's `Styled` trait lets you chain CSS-like methods for flexbox layout, colors
 ### Basic Styling
 
 ```rust
-use gpui_kit::*;
+use sitka_gpui::*;
 
 div()
     .w(px(200.))
@@ -140,10 +140,10 @@ div()
 
 ## h_flex / v_flex Helpers
 
-Prefer `h_flex()` and `v_flex()` to `div().flex()` for standard layouts in `gpui_kit::component`. `h_flex()` centers children vertically in a row. `v_flex()` arranges them in a column:
+Prefer `h_flex()` and `v_flex()` to `div().flex()` for standard layouts in `sitka_gpui::component`. `h_flex()` centers children vertically in a row. `v_flex()` arranges them in a column:
 
 ```rust
-use gpui_kit::component::{h_flex, v_flex};
+use sitka_gpui::component::{h_flex, v_flex};
 
 // h_flex() = div().flex().flex_row().items_center()
 h_flex()
@@ -184,7 +184,7 @@ Use Tailwind-style shorthands for spacing and sizes. The pixel values below assu
 ## Overflow and Scroll
 
 ```rust
-use gpui_kit::component::scroll::ScrollableElement as _;
+use sitka_gpui::component::scroll::ScrollableElement as _;
 
 div().overflow_hidden()                 // clip content
 div().overflow_x_hidden()               // Clip horizontally
@@ -244,7 +244,7 @@ div()
 ## Conditional Styling
 
 ```rust
-use gpui_kit::prelude::FluentBuilder as _;
+use sitka_gpui::prelude::FluentBuilder as _;
 
 div()
     .when(is_active, |el| el.bg(cx.theme().primary))

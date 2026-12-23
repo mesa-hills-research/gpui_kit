@@ -1,10 +1,10 @@
 use super::common;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     menu::{ContextMenuExt as _, PopupMenuItem},
     tooltip::{ManagedTooltipExt as _, Tooltip},
 };
-use gpui_kit::test::{TestSupportExt as _, TestWindowExt as _};
-use gpui_kit::{
+use sitka_gpui::test::{TestSupportExt as _, TestWindowExt as _};
+use sitka_gpui::{
     AppContext as _, Context, Modifiers, Render, TestAppContext, VisualTestContext, Window, div,
     point, prelude::*, px, size,
 };
@@ -27,10 +27,10 @@ impl Render for Heading {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_custom_heading_uses_managed_tooltips_and_open_menu_suppression(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         cx.set_reduce_motion(true);
     });
     let (window, _) = common::open_window(cx, Some(size(px(400.), px(300.))), |_, cx| {

@@ -442,9 +442,9 @@ impl DataFetcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::TestAppContext;
+    use sitka_gpui::TestAppContext;
 
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn test_entity_update(cx: &mut TestAppContext) {
         let entity = cx.new(|_| MyState { count: 0 });
 
@@ -462,7 +462,7 @@ mod tests {
 ### Test Entity Observation
 
 ```rust
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_entity_observation(cx: &mut TestAppContext) {
     let observed = cx.new(|_| MyState { value: 0 });
     let observer = cx.new(|cx| Observer::new(observed.clone(), cx));

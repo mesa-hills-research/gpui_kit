@@ -1,10 +1,10 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement as _,
     Render, Role, Styled, Subscription, Window, div,
 };
 
 use crate::{ChangeStorySize, section, story_toolbar};
-use gpui_kit::component::{button::*, input::*, label::Label, *};
+use sitka_gpui::component::{button::*, input::*, label::Label, *};
 
 pub fn init(_: &mut App) {}
 
@@ -31,7 +31,7 @@ pub struct InputStory {
     custom_menu_input: Entity<InputState>,
     color_input: Entity<InputState>,
     content_type_inputs: Vec<ContentTypeInput>,
-    size: gpui_kit::component::Size,
+    size: sitka_gpui::component::Size,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -288,7 +288,7 @@ impl InputStory {
             input_text_centered,
             input_text_right,
             content_type_inputs,
-            size: gpui_kit::component::Size::Medium,
+            size: sitka_gpui::component::Size::Medium,
             _subscriptions,
         }
     }

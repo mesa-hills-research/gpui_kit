@@ -1,10 +1,10 @@
 mod common;
-use gpui_kit::component::dock::{
+use sitka_gpui::component::dock::{
     BasePanel, DockArea, DockLayout, DockSkin, Panel, PanelControl, PanelEvent, PanelStyle,
     panel_handle,
 };
-use gpui_kit::test::{TestAppContextExt, TestSupportExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestAppContextExt, TestSupportExt, TestWindowExt};
+use sitka_gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, TestAppContext, Window,
     div, prelude::*, px, size,
 };
@@ -50,9 +50,9 @@ impl Render for Editor {
         div().size_full().child(self.area.clone())
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn dock_switches_and_reorders_real_tabs(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(900.), px(600.))), |window, cx| {
         let (area, skin) = DockSkin::dock_area("editor", None, window, cx);
         skin.set_panel_style(PanelStyle::TabBar, cx);
@@ -96,9 +96,9 @@ async fn dock_switches_and_reorders_real_tabs(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn dock_moves_a_tab_between_groups_and_zooms_the_result(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(900.), px(600.))), |window, cx| {
         let (area, _) = DockSkin::dock_area("editor", None, window, cx);
         let a = cx.new(|cx| Document {

@@ -34,11 +34,11 @@ fn towards_the_submenu(mode: ThemeMode) -> Screenshot {
         window.render_frame(cx);
         let start = window.find(1usize).bounds().center();
         let save = window.find(2usize).bounds();
-        let end = start + gpui_kit::point(px(32.), px(24.));
+        let end = start + sitka_gpui::point(px(32.), px(24.));
         assert!(save.contains(&end));
         for step in 0..=4 {
             window.dispatch_event(
-                gpui_kit::MouseMoveEvent {
+                sitka_gpui::MouseMoveEvent {
                     position: start + (end - start) * (step as f32 / 4.),
                     pressed_button: None,
                     modifiers: Modifiers::default(),

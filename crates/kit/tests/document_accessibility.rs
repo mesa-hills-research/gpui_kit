@@ -4,7 +4,7 @@ mod common;
 
 use std::collections::HashMap;
 
-use gpui_kit::{
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, Render, Role,
     TestAppContext, VisualTestContext, Window,
     accesskit::{Action, ActionRequest, Node, NodeId, TreeId},
@@ -77,7 +77,7 @@ impl Page {
         state: impl FnOnce(&mut Context<TextViewState>) -> TextViewState,
         cx: &mut TestAppContext,
     ) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let (window, document) =
             common::open_window(cx, Some(size(px(400.), px(300.))), |_, cx| {
                 cx.new(|cx| Document {
@@ -182,7 +182,7 @@ fn write_children(id: NodeId, depth: usize, nodes: &HashMap<NodeId, &Node>, line
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_document_is_read_in_its_order(cx: &mut TestAppContext) {
     let mut page = Page::markdown(
         "# Notes for *2.0*\n\n\
@@ -241,7 +241,7 @@ Table
 }
 
 /// Code and images break a paragraph into pieces on the screen, and it's still one paragraph.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_paragraph_in_pieces_is_read_as_one(cx: &mut TestAppContext) {
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
     let mut page = Page::markdown(
@@ -267,7 +267,7 @@ fn a_paragraph_in_pieces_is_read_as_one(cx: &mut TestAppContext) {
 }
 
 /// A plugin's object is read where it stands. It has its name, unless it tells about itself.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_plugin_object_is_read_in_its_place(cx: &mut TestAppContext) {
     let mut page = Page::markdown(
         "Ask [a](mention:ada) or [b](button:bo), then **[c](mention:cy)**",
@@ -292,7 +292,7 @@ fn a_plugin_object_is_read_in_its_place(cx: &mut TestAppContext) {
 }
 
 /// An image splits the link around it, and each part has its own text.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_link_around_an_image_is_read_once(cx: &mut TestAppContext) {
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
     let mut page = Page::markdown(
@@ -312,7 +312,7 @@ fn a_link_around_an_image_is_read_once(cx: &mut TestAppContext) {
 }
 
 /// Only the blocks in view are drawn, so a screen reader scrolls to the others.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_screen_reader_scrolls_a_long_document(cx: &mut TestAppContext) {
     let text: String = (0..200).map(|n| format!("Paragraph {n}\n\n")).collect();
     let mut page = Page::markdown(&text, cx);
@@ -341,7 +341,7 @@ fn a_screen_reader_scrolls_a_long_document(cx: &mut TestAppContext) {
 }
 
 /// The HTML parser knows no positions in the source, which tell the parts of a Markdown document apart.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_html_document_is_read_too(cx: &mut TestAppContext) {
     let html = "<h2>Notes</h2><p>One</p><p>Two <a href=\"https://example.com/\">more</a></p>\
                 <blockquote><p>Three</p><p>Four</p></blockquote><ul><li><p>Five</p><p>Six</p></li></ul>";
@@ -364,7 +364,7 @@ List
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_screen_reader_opens_a_link(cx: &mut TestAppContext) {
     let mut page = Page::markdown(
         "[Notes](https://example.com/notes), `code` and [a file](file:///tmp/notes.txt)",
@@ -380,7 +380,7 @@ fn a_screen_reader_opens_a_link(cx: &mut TestAppContext) {
 }
 
 /// The nodes keep their identity while a reply is written, so a screen reader doesn't lose its place.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_growing_document_keeps_its_nodes(cx: &mut TestAppContext) {
     let mut page = Page::markdown("First [link](https://example.com/1).\n\nSecond", cx);
     let ids = |page: &mut Page| {
@@ -404,7 +404,7 @@ fn a_growing_document_keeps_its_nodes(cx: &mut TestAppContext) {
 }
 
 /// A link's bounds are those of its text, on every line that it takes.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_link_says_where_it_is(cx: &mut TestAppContext) {
     for markdown in [
         "A [link](https://example.com/) here",
@@ -444,9 +444,9 @@ impl Render for Plain {
 }
 
 /// An application's own text is read where it stands, and the name of a button once.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn plain_text_is_read(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, _) = common::open_window(cx, None, |_, cx| cx.new(|_| Plain));
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     cx.update(|window, _| window.simulate_a11y_activation());

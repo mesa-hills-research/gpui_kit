@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, Styled as _, Subscription, Window, div,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Selectable as _, Sizable as _,
     button::Button,
     h_flex,
@@ -13,10 +13,10 @@ use gpui_kit::component::{
     switch::Switch,
     v_flex,
 };
-use gpui_kit::writing::{SuggestionMode, WordSuggestions, Writing, WritingOptions};
+use sitka_gpui::writing::{SuggestionMode, WordSuggestions, Writing, WritingOptions};
 
 const DOCUMENT: &str = "\
-Spell checking and word suggestions from GPUI Kit Writing
+Spell checking and word suggestions from Sitka Writing
 
 This text is checked against the bundled English word list, so a typo like recieve or seperate \
 gets a wavy underline. Right-click it for corrections.

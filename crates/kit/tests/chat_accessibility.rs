@@ -5,7 +5,7 @@ mod common;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
-use gpui_kit::{
+use sitka_gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, Render, Role,
     TestAppContext, VisualTestContext, Window,
     accesskit::{Action, ActionRequest, Live, Node, NodeId, TreeId, TreeUpdate},
@@ -44,7 +44,7 @@ impl Page {
         cx: &mut TestAppContext,
         content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
     ) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         cx.update(|cx| cx.set_reduce_motion(true));
         let (window, _) = common::open_window(cx, Some(size(px(400.), px(300.))), |_, cx| {
             cx.new(|_| Scene(Box::new(content)))
@@ -147,7 +147,7 @@ fn talk(messages: &Messages, state: &Entity<MessageScrollerState>) -> MessageScr
 }
 
 /// Only the messages near the view are drawn, and a screen reader reads all of them.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_long_conversation_is_read_message_by_message(cx: &mut TestAppContext) {
     let (messages, state) = conversation(100, cx);
     let mut page = Page::open(cx, move |_, _| talk(&messages, &state).into_any_element());
@@ -179,7 +179,7 @@ fn a_long_conversation_is_read_message_by_message(cx: &mut TestAppContext) {
 
 /// A screen reader with a cursor of its own asks for each message that it gets to. GPUI draws the rows next
 /// to the ones in sight for it.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 #[ignore = "GPUI's list draws only the rows in sight"]
 fn the_view_follows_the_cursor_of_a_screen_reader(cx: &mut TestAppContext) {
     let (messages, state) = conversation(100, cx);
@@ -206,7 +206,7 @@ fn the_view_follows_the_cursor_of_a_screen_reader(cx: &mut TestAppContext) {
 }
 
 /// A message that comes in doesn't take away the one that's being read, and neither do older ones.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_message_being_read_stays_while_others_come(cx: &mut TestAppContext) {
     let (messages, state) = conversation(5, cx);
     let mut page = Page::open(cx, {
@@ -247,7 +247,7 @@ fn the_message_being_read_stays_while_others_come(cx: &mut TestAppContext) {
     assert_eq!(page.focused().label(), Some("Message 4"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_new_message_is_said_once_its_text_stands_still(cx: &mut TestAppContext) {
     let (messages, state) = conversation(30, cx);
     let mut page = Page::open(cx, {
@@ -297,7 +297,7 @@ fn a_new_message_is_said_once_its_text_stands_still(cx: &mut TestAppContext) {
     assert!(page.told().is_empty());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn files_and_people_are_read(cx: &mut TestAppContext) {
     let mut page = Page::open(cx, |_, _| {
         let file = |id: &'static str, status| {
@@ -350,7 +350,7 @@ Group "In this conversation"
 }
 
 /// A marker that reports something says it when it changes.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_status_is_said(cx: &mut TestAppContext) {
     let step = Rc::new(RefCell::new("Thinking"));
     let mut page = Page::open(cx, {
@@ -375,7 +375,7 @@ fn a_status_is_said(cx: &mut TestAppContext) {
     assert_eq!(page.told(), ["Reading for 4 s"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_copy_is_said(cx: &mut TestAppContext) {
     let mut page = Page::open(cx, |_, _| {
         Clipboard::new("copy").value("Hello").into_any_element()
@@ -389,7 +389,7 @@ fn a_copy_is_said(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_image_viewer_says_which_image_it_shows(cx: &mut TestAppContext) {
     let mut page = Page::open(cx, |_, _| div().into_any_element());
     page.0.update(|window, cx| {
@@ -404,7 +404,7 @@ fn an_image_viewer_says_which_image_it_shows(cx: &mut TestAppContext) {
 }
 
 /// A screen reader says that a dialog came up, and reads what it says.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_dialog_is_a_dialog(cx: &mut TestAppContext) {
     let mut page = Page::open(cx, |_, _| div().into_any_element());
     page.0.update(|window, cx| {
@@ -425,7 +425,7 @@ fn a_dialog_is_a_dialog(cx: &mut TestAppContext) {
 }
 
 /// What a closed section hides isn't read.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_closed_section_is_silent(cx: &mut TestAppContext) {
     let mut page = Page::open(cx, |_, _| {
         Accordion::new("sections")

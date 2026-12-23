@@ -65,7 +65,7 @@ fn tentative_text() {
 /// for the tentative words and 3:1 for the hairline.
 #[test]
 fn tentative_text_keeps_its_contrast_in_every_theme() {
-    use gpui_kit::component::ThemeRegistry;
+    use sitka_gpui::component::ThemeRegistry;
 
     let mut app = app(ThemeMode::Light);
     app.update(|cx| {

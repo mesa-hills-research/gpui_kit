@@ -1,11 +1,11 @@
-use gpui_kit::{
+use regex::Regex;
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, Focusable, InteractiveElement, IntoElement,
     ParentElement as _, Render, Styled, Subscription, Window, px,
 };
-use regex::Regex;
 
 use crate::section;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Disableable, IconName, Sizable,
     button::{Button, ButtonVariants},
     input::{InputEvent, InputState, MaskPattern, NumberInput, NumberInputEvent, StepAction},
@@ -185,7 +185,7 @@ impl NumberInputStory {
 }
 
 impl Focusable for NumberInputStory {
-    fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, cx: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.number_input1.focus_handle(cx)
     }
 }

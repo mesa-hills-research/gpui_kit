@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _,
     bubble::{
         Bubble, BubbleContent, BubbleGroup, BubbleReactionSide, BubbleReactions, BubbleVariant,
@@ -11,7 +11,7 @@ use gpui_kit::component::{
     popover::Popover,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, Styled as _, Window, div, rems,
 };
@@ -201,7 +201,7 @@ impl Render for BubbleStory {
                                     .child("The implementation guide is available online.")
                                     .child(
                                         Link::new("bubble-documentation-link")
-                                            .href("https://docs.rs/mhr-gpui-kit")
+                                            .href("https://docs.rs/sitka-gpui")
                                             .child("Open the component documentation"),
                                     ),
                             ),

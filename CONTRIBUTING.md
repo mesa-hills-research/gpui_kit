@@ -2,17 +2,17 @@
 
 Open an issue or submit a pull request if you find a bug or have an idea. Keep your code clean, follow the project's style and organization, and make sure all tests pass. Limit each pull request to one change so it's easier to review and merge.
 
-## GPUI and GPUI Kit
+## GPUI and Sitka
 
-GPUI handles rendering, windowing, and platform integration. GPUI Kit builds on GPUI rather than providing its own implementation. It supplies UI components, application frameworks, developer tools, and native integrations.
+GPUI handles rendering, windowing, and platform integration. Sitka builds on GPUI rather than providing its own implementation. It supplies UI components, application frameworks, developer tools, and native integrations.
 
-Changes to GPUI's core APIs or platform behavior belong in [Mesa Hills Research's fork of GPUI](https://github.com/mesa-hills-research/gpui) (published as `mhr-gpui`) or upstream in Zed. If you can implement an extension without changing GPUI, it's welcome in GPUI Kit.
+Changes to GPUI's core APIs or platform behavior belong in [Mesa Hills Research's fork of GPUI](https://github.com/mesa-hills-research/gpui) (published as `mhr-gpui`) or upstream in Zed. If you can implement an extension without changing GPUI, it's welcome in Sitka.
 
-The workspace `Cargo.toml` pins each `mhr-*` crate to an exact version (`=x.y.z`). The published `mhr-gpui-kit` crates keep those requirements on crates.io. CI runs `bun script/check-gpui-pin.ts` to reject any requirement that isn't exact.
+The workspace `Cargo.toml` pins each `mhr-*` crate to an exact version (`=x.y.z`). The published `sitka-gpui` crates keep those requirements on crates.io. CI runs `bun script/check-gpui-pin.ts` to reject any requirement that isn't exact.
 
-GPUI crates are released individually and can have different versions. Each kit release builds against the versions it was tested with. Apps get new GPUI releases when they update to a kit release that changes the pins. The six published `mhr-gpui-kit*` crates share a version and pin each other to that exact version.
+GPUI crates are released individually and can have different versions. Each kit release builds against the versions it was tested with. Apps get new GPUI releases when they update to a kit release that changes the pins. The six published `sitka-gpui*` crates share a version and pin each other to that exact version.
 
-To update GPUI, change the `=x.y.z` requirement in the workspace `Cargo.toml` for every `mhr-*` crate that changed in the release. Include `mhr-gpui-screenshot`. Run `cargo update` for those crates and adapt GPUI Kit to any API changes in the same pull request.
+To update GPUI, change the `=x.y.z` requirement in the workspace `Cargo.toml` for every `mhr-*` crate that changed in the release. Include `mhr-gpui-screenshot`. Run `cargo update` for those crates and adapt Sitka to any API changes in the same pull request.
 
 ## AI-Assisted Contributions
 
@@ -21,8 +21,8 @@ Changes should be thoughtful, focused, and well tested regardless of who
 wrote the code. You're responsible for the result. Before opening a pull request:
 
 - Check that the problem is real and the change is necessary.
-- Follow existing GPUI and GPUI Kit patterns in the API and implementation.
-- Follow GPUI Kit's visual and interaction conventions for UI changes.
+- Follow existing GPUI and Sitka patterns in the API and implementation.
+- Follow Sitka's visual and interaction conventions for UI changes.
 - Review and test the code yourself. Run the affected stories or examples.
   Screenshots or recordings help with UI changes.
 - Keep the diff as small as practical. Ask AI to avoid unrelated refactoring,
@@ -48,7 +48,7 @@ decline it.
 
 Read the surrounding code before you start. Match its style and organization.
 
-Before changing a component, read the [Coding Guides](skills/gpui-kit/references/coding-guides.md) and the [Design Guides](skills/gpui-kit-design-guides/references/design-guides.md) for the project's code and interface rules. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crate layers.
+Before changing a component, read the [Coding Guides](skills/sitka-gpui/references/coding-guides.md) and the [Design Guides](skills/sitka-gpui-design-guides/references/design-guides.md) for the project's code and interface rules. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crate layers.
 
 - Name functions, properties, and structs after similar items in the project or in the macOS and Windows control APIs.
 - Avoid `Kind` as a type-name suffix. Name an enum after what its variants are.
@@ -85,7 +85,7 @@ cargo test --workspace --features gpui-component-story/test-support
 CI also tests the published crates together with only their own features enabled. This catches dependencies on features enabled only by the gallery:
 
 ```bash
-cargo test -p mhr-gpui-kit -p mhr-gpui-kit-component -p mhr-gpui-kit-base -p mhr-gpui-kit-writing -p mhr-gpui-kit-assets -p mhr-gpui-kit-component-macros
+cargo test -p sitka-gpui -p sitka-gpui-component -p sitka-gpui-base -p sitka-gpui-writing -p sitka-gpui-assets -p sitka-gpui-macros
 ```
 
 Test behavior, interaction, data flow, and regressions. Changes to size or appearance alone don't need tests that assert those properties. Use `#[test]` if you don't need a GPUI context. Use `#[gpui::test]` to render, open a window, or send events.
@@ -181,7 +181,7 @@ Perform the actions you want to profile. Press Ctrl-C in the terminal to stop re
    cargo set-version x.y.z
    ```
 
-   Set the requirements for all six `mhr-gpui-kit*` crates to `=x.y.z` in the workspace `Cargo.toml`.
+   Set the requirements for all six `sitka-gpui*` crates to `=x.y.z` in the workspace `Cargo.toml`.
 
 2. Commit the changes with the message `Bump vx.y.z`.
 3. Tag the commit `vx.y.z`. Push `main` and the tag to the remote.

@@ -1,9 +1,9 @@
 //! Choosing several rows of a DataTable, by mouse and by key. The rules are those of a List.
 mod common;
 
-use gpui_kit::component::table::{Column, DataTable, TableDelegate, TableEvent, TableState};
-use gpui_kit::test::{TestSupportExt as _, TestWindowExt as _};
-use gpui_kit::{
+use sitka_gpui::component::table::{Column, DataTable, TableDelegate, TableEvent, TableState};
+use sitka_gpui::test::{TestSupportExt as _, TestWindowExt as _};
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, InputEvent as _,
     Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, Role, SharedString, Task,
     TestAppContext, Window, base::test_support::snapshots, div, point, prelude::*, px, size,
@@ -105,7 +105,7 @@ impl<'a> Hand<'a> {
         names: &str,
         build: impl FnOnce(TableState<Files>) -> TableState<Files>,
     ) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let names: Vec<&'static str> = names
             .split(' ')
             .map(|name| &*name.to_owned().leak())
@@ -155,7 +155,7 @@ impl<'a> Hand<'a> {
         &mut self,
         ix: usize,
         modifiers: Modifiers,
-        x: gpui_kit::Pixels,
+        x: sitka_gpui::Pixels,
         click_count: usize,
     ) -> String {
         self.update(|window, cx| {
@@ -209,7 +209,7 @@ impl<'a> Hand<'a> {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_mouse_chooses_several_rows(cx: &mut TestAppContext) {
     let (shift, ctrl) = (Modifiers::shift(), Modifiers::secondary_key());
     let mut hand = Hand::open(cx, "a b off c d");
@@ -228,7 +228,7 @@ fn the_mouse_chooses_several_rows(cx: &mut TestAppContext) {
     assert_eq!(hand.click(4, NONE, false), "d");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_choose_several_rows(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, "off a b off c d");
     assert_eq!(hand.press("down"), "a");
@@ -255,7 +255,7 @@ fn the_keys_choose_several_rows(cx: &mut TestAppContext) {
     assert_eq!(hand.press("shift-pageup"), "a b c d");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_choice_stays_with_its_rows(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, "a b c d");
     hand.click(1, NONE, false);
@@ -275,7 +275,7 @@ fn a_choice_stays_with_its_rows(cx: &mut TestAppContext) {
     assert_eq!(hand.press("up"), "c");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_range_asks_for_the_keys_of_rows_that_are_not_loaded(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, "a b");
     hand.show(&["a", "b", "c", "", "", "f"]);
@@ -291,7 +291,7 @@ fn a_range_asks_for_the_keys_of_rows_that_are_not_loaded(cx: &mut TestAppContext
 }
 
 /// In a table with cells to select, the header beside a row chooses it. A selected cell leaves the choice.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_header_of_a_row_chooses_it(cx: &mut TestAppContext) {
     let ctrl = Modifiers::secondary_key();
     let mut hand = Hand::open_with(cx, "a b c", |table| table.cell_selectable(true));
@@ -319,7 +319,7 @@ fn the_header_of_a_row_chooses_it(cx: &mut TestAppContext) {
 }
 
 /// Without it, a table is as before, and the other keys are the application's.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_table_with_one_choice_is_as_before(cx: &mut TestAppContext) {
     let mut hand = Hand::open_with(cx, "a b c", |table| table.multiple(false));
     let opened = std::rc::Rc::new(std::cell::Cell::new(0));

@@ -1,4 +1,4 @@
-# The shell has its own workspace so Cargo can build GPUI Kit without fetching
+# The shell has its own workspace so Cargo can build Sitka without fetching
 # the shell's Git dependencies on QuickJS and LLRT. The shell uses the kit
 # crates by path. From the repository root, run
 # `cargo <command> --manifest-path shell/Cargo.toml`.
@@ -17,9 +17,9 @@ publish = false
 edition = "2024"
 
 [workspace.dependencies]
-gpui-kit = { package = "mhr-gpui-kit", path = "../crates/kit" }
-gpui-component = { package = "mhr-gpui-kit-component", path = "../crates/component" }
-gpui-base = { package = "mhr-gpui-kit-base", path = "../crates/base" }
+sitka-gpui = { path = "../crates/kit" }
+gpui-component = { package = "sitka-gpui-component", path = "../crates/component" }
+gpui-base = { package = "sitka-gpui-base", path = "../crates/base" }
 gpui-fps = { path = "../crates/fps" }
 gpui-component-story = { path = "../crates/story" }
 gpui-shell = { path = "crates/shell" }

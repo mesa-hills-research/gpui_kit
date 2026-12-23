@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use gpui_kit::base::LruImageCache;
-use gpui_kit::component::{
+use sitka_gpui::base::LruImageCache;
+use sitka_gpui::component::{
     ActiveTheme as _, WindowExt as _, h_flex,
     image_viewer::{ImageViewerItem, ImageViewerState},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, Image, ImageFormat,
     InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px, rems,
@@ -140,7 +140,7 @@ impl Render for ImageViewerStory {
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.open(ix, window, cx)
                                     }))
-                                    .on_key_down(cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                                    .on_key_down(cx.listener(move |this, event: &sitka_gpui::KeyDownEvent, window, cx| {
                                         if event.keystroke.key == "enter" {
                                             this.open(ix, window, cx);
                                         }

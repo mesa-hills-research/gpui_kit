@@ -208,8 +208,8 @@ name = "app_assets"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
  "rust-embed",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -1867,7 +1867,7 @@ name = "dialog_overlay"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -2237,7 +2237,7 @@ name = "example-brush"
 version = "0.7.1"
 dependencies = [
  "gpui-component-story",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -2246,10 +2246,10 @@ version = "0.7.1"
 dependencies = [
  "anyhow",
  "gpui-component-story",
- "mhr-gpui-kit",
  "rand 0.8.8",
  "serde",
  "serde_json",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -2262,8 +2262,8 @@ dependencies = [
  "gpui-component-story",
  "lsp-types 0.97.0",
  "mesquite_haskell",
- "mhr-gpui-kit",
  "serde_json",
+ "sitka-gpui",
  "smol",
 ]
 
@@ -2272,7 +2272,7 @@ name = "example-html"
 version = "0.7.1"
 dependencies = [
  "gpui-component-story",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -2280,7 +2280,7 @@ name = "example-large-text"
 version = "0.7.1"
 dependencies = [
  "gpui-component-story",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -2289,8 +2289,8 @@ version = "0.7.1"
 dependencies = [
  "gpui-component-story",
  "lsp-types 0.97.0",
- "mhr-gpui-kit",
  "regex",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -2298,8 +2298,8 @@ name = "example-stream-markdown"
 version = "0.7.1"
 dependencies = [
  "gpui-component-story",
- "mhr-gpui-kit",
  "rand 0.8.8",
+ "sitka-gpui",
  "smol",
 ]
 
@@ -2472,7 +2472,7 @@ name = "focus_trap"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -2569,7 +2569,7 @@ name = "fps_monitor"
 version = "0.7.1"
 dependencies = [
  "gpui-fps",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -3106,9 +3106,9 @@ version = "0.7.1"
 dependencies = [
  "chrono",
  "mhr-gpui",
- "mhr-gpui-kit-base",
  "mhr-gpui-platform",
  "mhr-reqwest-client",
+ "sitka-gpui-base",
  "syntect",
 ]
 
@@ -3127,13 +3127,13 @@ dependencies = [
  "gpui-fps",
  "gtk",
  "itertools 0.14.0",
- "mhr-gpui-kit",
  "mhr-reqwest-client",
  "rand 0.8.8",
  "regex",
  "rust-i18n",
  "serde",
  "serde_json",
+ "sitka-gpui",
  "smol",
  "syntect",
  "tracing",
@@ -3155,13 +3155,6 @@ dependencies = [
  "wayland-client",
  "web-time",
  "windows 0.58.0",
-]
-
-[[package]]
-name = "gpui-kit-recipes"
-version = "0.7.1"
-dependencies = [
- "mhr-gpui-kit",
 ]
 
 [[package]]
@@ -3414,7 +3407,7 @@ name = "hello_world"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -3841,7 +3834,7 @@ name = "input"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -4469,7 +4462,7 @@ dependencies = [
 name = "markdown_table"
 version = "0.7.1"
 dependencies = [
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -5234,208 +5227,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "parking_lot",
-]
-
-[[package]]
-name = "mhr-gpui-kit"
-version = "0.10.0"
-dependencies = [
- "chrono",
- "lsp-types 0.97.0",
- "mhr-gpui",
- "mhr-gpui-kit-assets",
- "mhr-gpui-kit-base",
- "mhr-gpui-kit-component",
- "mhr-gpui-kit-writing",
- "mhr-gpui-platform",
- "mhr-gpui-screenshot",
- "mhr-gpui-web",
- "serde_json",
-]
-
-[[package]]
-name = "mhr-gpui-kit-assets"
-version = "0.10.0"
-dependencies = [
- "anyhow",
- "gpui-pre-reqwest",
- "log",
- "mhr-gpui",
- "mhr-gpui-platform",
- "rust-embed",
- "wasm-bindgen",
- "wasm-bindgen-futures",
-]
-
-[[package]]
-name = "mhr-gpui-kit-base"
-version = "0.10.0"
-dependencies = [
- "aho-corasick",
- "anyhow",
- "ashpd",
- "async-channel",
- "block2 0.6.2",
- "chrono",
- "criterion",
- "data-url",
- "futures",
- "html5ever 0.27.0",
- "icu_normalizer",
- "image",
- "indoc",
- "instant",
- "itertools 0.13.0",
- "lsp-types 0.97.0",
- "markdown",
- "markup5ever_rcdom",
- "mhr-gpui",
- "mhr-gpui-macros",
- "mhr-gpui-platform",
- "mhr-reqwest-client",
- "mhr-sum-tree",
- "num-traits",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "raw-window-handle",
- "regex",
- "ropey",
- "rust_decimal",
- "schemars",
- "serde",
- "serde_json",
- "smallvec",
- "smol",
- "tracing",
- "unicode-linebreak",
- "unicode-segmentation",
- "web-time",
- "windows 0.58.0",
-]
-
-[[package]]
-name = "mhr-gpui-kit-component"
-version = "0.10.0"
-dependencies = [
- "anyhow",
- "block2 0.6.2",
- "capta",
- "chrono",
- "core-text",
- "criterion",
- "enum-iterator",
- "fontdb",
- "indoc",
- "instant",
- "itertools 0.13.0",
- "log",
- "lsp-types 0.97.0",
- "markdown",
- "mesquite",
- "mesquite_astro",
- "mesquite_bash",
- "mesquite_c",
- "mesquite_c_sharp",
- "mesquite_cmake",
- "mesquite_cpp",
- "mesquite_css",
- "mesquite_dart",
- "mesquite_diff",
- "mesquite_elixir",
- "mesquite_elm",
- "mesquite_embedded_template",
- "mesquite_erlang",
- "mesquite_fsharp",
- "mesquite_glsl",
- "mesquite_go",
- "mesquite_graphql",
- "mesquite_haskell",
- "mesquite_hcl",
- "mesquite_html",
- "mesquite_java",
- "mesquite_javascript",
- "mesquite_jsdoc",
- "mesquite_json",
- "mesquite_julia",
- "mesquite_kotlin",
- "mesquite_lua",
- "mesquite_make",
- "mesquite_markdown",
- "mesquite_objc",
- "mesquite_ocaml",
- "mesquite_perl",
- "mesquite_php",
- "mesquite_powershell",
- "mesquite_proto",
- "mesquite_python",
- "mesquite_r",
- "mesquite_ruby",
- "mesquite_rust",
- "mesquite_scala",
- "mesquite_sql",
- "mesquite_svelte",
- "mesquite_swift",
- "mesquite_toml",
- "mesquite_typescript",
- "mesquite_xml",
- "mesquite_yaml",
- "mesquite_zig",
- "mhr-gpui",
- "mhr-gpui-kit-assets",
- "mhr-gpui-kit-base",
- "mhr-gpui-kit-component-macros",
- "mhr-gpui-macros",
- "mhr-gpui-platform",
- "mhr-sum-tree",
- "notify",
- "num-traits",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-av-foundation",
- "objc2-avf-audio",
- "objc2-foundation 0.3.2",
- "objc2-speech",
- "once_cell",
- "paste",
- "raw-window-handle",
- "regex",
- "resvg 0.45.1",
- "ropey",
- "rust-i18n",
- "schemars",
- "serde",
- "serde_json",
- "serde_repr",
- "smallvec",
- "smol",
- "tracing",
- "ttf-parser",
- "uuid",
- "web-time",
- "windows 0.58.0",
-]
-
-[[package]]
-name = "mhr-gpui-kit-component-macros"
-version = "0.10.0"
-dependencies = [
- "proc-macro-crate 3.5.0",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "mhr-gpui-kit-writing"
-version = "0.10.0"
-dependencies = [
- "anyhow",
- "log",
- "mhr-gpui",
- "mhr-gpui-kit-base",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -8717,7 +8508,7 @@ name = "sidebar"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -8781,6 +8572,215 @@ name = "siphasher"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
+
+[[package]]
+name = "sitka-gpui"
+version = "0.10.0"
+dependencies = [
+ "chrono",
+ "lsp-types 0.97.0",
+ "mhr-gpui",
+ "mhr-gpui-platform",
+ "mhr-gpui-screenshot",
+ "mhr-gpui-web",
+ "serde_json",
+ "sitka-gpui-assets",
+ "sitka-gpui-base",
+ "sitka-gpui-component",
+ "sitka-gpui-writing",
+]
+
+[[package]]
+name = "sitka-gpui-assets"
+version = "0.10.0"
+dependencies = [
+ "anyhow",
+ "gpui-pre-reqwest",
+ "log",
+ "mhr-gpui",
+ "mhr-gpui-platform",
+ "rust-embed",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "sitka-gpui-base"
+version = "0.10.0"
+dependencies = [
+ "aho-corasick",
+ "anyhow",
+ "ashpd",
+ "async-channel",
+ "block2 0.6.2",
+ "chrono",
+ "criterion",
+ "data-url",
+ "futures",
+ "html5ever 0.27.0",
+ "icu_normalizer",
+ "image",
+ "indoc",
+ "instant",
+ "itertools 0.13.0",
+ "lsp-types 0.97.0",
+ "markdown",
+ "markup5ever_rcdom",
+ "mhr-gpui",
+ "mhr-gpui-macros",
+ "mhr-gpui-platform",
+ "mhr-reqwest-client",
+ "mhr-sum-tree",
+ "num-traits",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "regex",
+ "ropey",
+ "rust_decimal",
+ "schemars",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "smol",
+ "tracing",
+ "unicode-linebreak",
+ "unicode-segmentation",
+ "web-time",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "sitka-gpui-component"
+version = "0.10.0"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "capta",
+ "chrono",
+ "core-text",
+ "criterion",
+ "enum-iterator",
+ "fontdb",
+ "indoc",
+ "instant",
+ "itertools 0.13.0",
+ "log",
+ "lsp-types 0.97.0",
+ "markdown",
+ "mesquite",
+ "mesquite_astro",
+ "mesquite_bash",
+ "mesquite_c",
+ "mesquite_c_sharp",
+ "mesquite_cmake",
+ "mesquite_cpp",
+ "mesquite_css",
+ "mesquite_dart",
+ "mesquite_diff",
+ "mesquite_elixir",
+ "mesquite_elm",
+ "mesquite_embedded_template",
+ "mesquite_erlang",
+ "mesquite_fsharp",
+ "mesquite_glsl",
+ "mesquite_go",
+ "mesquite_graphql",
+ "mesquite_haskell",
+ "mesquite_hcl",
+ "mesquite_html",
+ "mesquite_java",
+ "mesquite_javascript",
+ "mesquite_jsdoc",
+ "mesquite_json",
+ "mesquite_julia",
+ "mesquite_kotlin",
+ "mesquite_lua",
+ "mesquite_make",
+ "mesquite_markdown",
+ "mesquite_objc",
+ "mesquite_ocaml",
+ "mesquite_perl",
+ "mesquite_php",
+ "mesquite_powershell",
+ "mesquite_proto",
+ "mesquite_python",
+ "mesquite_r",
+ "mesquite_ruby",
+ "mesquite_rust",
+ "mesquite_scala",
+ "mesquite_sql",
+ "mesquite_svelte",
+ "mesquite_swift",
+ "mesquite_toml",
+ "mesquite_typescript",
+ "mesquite_xml",
+ "mesquite_yaml",
+ "mesquite_zig",
+ "mhr-gpui",
+ "mhr-gpui-macros",
+ "mhr-gpui-platform",
+ "mhr-sum-tree",
+ "notify",
+ "num-traits",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-foundation 0.3.2",
+ "objc2-speech",
+ "once_cell",
+ "paste",
+ "raw-window-handle",
+ "regex",
+ "resvg 0.45.1",
+ "ropey",
+ "rust-i18n",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_repr",
+ "sitka-gpui-assets",
+ "sitka-gpui-base",
+ "sitka-gpui-macros",
+ "smallvec",
+ "smol",
+ "tracing",
+ "ttf-parser",
+ "uuid",
+ "web-time",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "sitka-gpui-macros"
+version = "0.10.0"
+dependencies = [
+ "proc-macro-crate 3.5.0",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "sitka-gpui-recipes"
+version = "0.7.1"
+dependencies = [
+ "sitka-gpui",
+]
+
+[[package]]
+name = "sitka-gpui-writing"
+version = "0.10.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "mhr-gpui",
+ "serde",
+ "serde_json",
+ "sitka-gpui-base",
+]
 
 [[package]]
 name = "skrifa"
@@ -8891,7 +8891,7 @@ version = "0.7.1"
 dependencies = [
  "anyhow",
  "capta",
- "mhr-gpui-kit",
+ "sitka-gpui",
  "smol",
 ]
 
@@ -9291,7 +9291,7 @@ dependencies = [
  "anyhow",
  "core-foundation 0.10.1",
  "metal",
- "mhr-gpui-kit",
+ "sitka-gpui",
  "smol",
  "starship-battery",
  "sysinfo 0.37.2",
@@ -9302,7 +9302,7 @@ dependencies = [
 name = "table_in_scrollable"
 version = "0.7.1"
 dependencies = [
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -9395,8 +9395,8 @@ name = "text_max_lines"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
  "mhr-reqwest-client",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -9404,7 +9404,7 @@ name = "text_selection"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -9751,7 +9751,7 @@ name = "tooltip_top_edge"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -9759,7 +9759,7 @@ name = "touch_selection"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -10568,8 +10568,8 @@ dependencies = [
  "gpui-wry",
  "gtk",
  "lb-wry",
- "mhr-gpui-kit",
  "raw-window-handle",
+ "sitka-gpui",
 ]
 
 [[package]]
@@ -10837,7 +10837,7 @@ name = "window_title"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "mhr-gpui-kit",
+ "sitka-gpui",
 ]
 
 [[package]]

@@ -121,7 +121,7 @@ pub fn write_type_declarations_with_components(
 /// editor. Returns the links it wrote. If the application has no manifest or
 /// declares no dependencies, it returns an empty list.
 ///
-/// `gpui-kit.d.ts` describes the runtime. The links let an editor resolve
+/// `sitka-gpui.d.ts` describes the runtime. The links let an editor resolve
 /// imports from other packages and show types, parameter hints, and
 /// documentation. Without them, `import { style } from "omarchy-ui"` may work
 /// at runtime but fail to resolve in the editor.
@@ -312,7 +312,7 @@ mod init_tests {
 /// # Ok::<(), gpui_shell::HostError>(())
 /// ```
 ///
-/// Scripts import the module by name just as they import `gpui-kit` or `path`:
+/// Scripts import the module by name just as they import `sitka-gpui` or `path`:
 ///
 /// ```js
 /// import { project_name } from "workspace";
@@ -345,7 +345,7 @@ mod init_tests {
 /// # TypeScript declarations
 ///
 /// Type declarations are optional. Use [`HostModule::declarations`] to
-/// include types in the generated `gpui-kit.d.ts`. Registration checks the
+/// include types in the generated `sitka-gpui.d.ts`. Registration checks the
 /// declarations against the registered exports and reports mismatched names
 /// at startup, before an editor can suggest a deleted function.
 ///

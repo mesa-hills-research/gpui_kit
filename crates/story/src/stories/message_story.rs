@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
     attachment::{
         Attachment, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentMedia,
@@ -13,7 +13,7 @@ use gpui_kit::component::{
     },
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Axis, Context, Entity, FocusHandle, Focusable, IntoElement,
     ParentElement as _, Render, StyleRefinement, Styled as _, Window, div, rems,
 };

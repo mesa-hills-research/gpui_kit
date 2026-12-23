@@ -30,8 +30,8 @@ The HUD works in any GPUI app without a dependency on `gpui-component`.
 
 ### 1. Add the dependency
 
-`gpui-fps` isn't published on crates.io. Use the commit for the `mhr-gpui-kit`
-0.8.5 release in this repository:
+`gpui-fps` isn't published on crates.io. Use the commit for the 0.8.5 release
+in this repository:
 
 ```toml
 [dependencies]
@@ -39,8 +39,8 @@ gpui-fps = { git = "https://github.com/mesa-hills-research/gpui_kit", rev = "a1e
 ```
 
 Your app and `gpui-fps` must resolve to the same `gpui` crate. Cargo unifies
-them if both depend on the same `mhr-gpui` version. This commit and
-`mhr-gpui-kit` 0.8.5 both use `mhr-gpui` 0.2.1. A `[patch]`, a different
+them if both depend on the same `mhr-gpui` version. This commit uses
+`mhr-gpui` 0.2.1. A `[patch]`, a different
 `mhr-gpui` version, or a Zed checkout can introduce a second, incompatible
 `gpui` crate. The compiler then reports mismatched `Window` types rather than
 a version conflict.

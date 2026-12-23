@@ -93,7 +93,8 @@ const RED_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4n
 /// An SVG in a `data:` URL shows what it holds itself.
 #[gpui::test]
 fn an_embedded_svg_draws_without_files(cx: &mut TestAppContext) {
-    let picture = std::env::temp_dir().join(format!("gpui-kit-picture-{}.png", std::process::id()));
+    let picture =
+        std::env::temp_dir().join(format!("sitka-gpui-picture-{}.png", std::process::id()));
     let png = data_url::DataUrl::process(&format!("data:image/png;base64,{RED_PNG}"))
         .unwrap()
         .decode_to_vec()

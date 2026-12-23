@@ -1,37 +1,37 @@
-# Icon assets in GPUI Kit applications
+# Icon assets in Sitka applications
 
 An `IconName` identifies an SVG path. Register an `AssetSource` that can load that
-path. Using an `IconName` or depending on `mhr-gpui-kit-assets` alone doesn't make
+path. Using an `IconName` or depending on `sitka-gpui-assets` alone doesn't make
 the full SVG catalog available at run time.
 
-Add `mhr-gpui-kit` to your app. Its default features include `mhr-gpui-kit-assets`
+Add `sitka-gpui` to your app. Its default features include `sitka-gpui-assets`
 and GPUI Component:
 
 ```toml
 [dependencies]
-mhr-gpui-kit = "0.8"
+sitka-gpui = "0.10"
 ```
 
 Choose the source that matches the icons the application uses:
 
 | Need | Register on native desktop | Result |
 | --- | --- | --- |
-| Built-in component icons | `gpui_kit::assets::Assets` | Embeds the 101 default component SVGs. |
+| Built-in component icons | `sitka_gpui::assets::Assets` | Embeds the 101 default component SVGs. |
 | A few additional catalog icons | A composite of `icon_assets!` output and `Assets` | Embeds the selected extras and keeps component icons. |
-| The complete catalog | `gpui_kit::assets::AllAssets` | Embeds all catalog SVGs. |
+| The complete catalog | `sitka_gpui::assets::AllAssets` | Embeds all catalog SVGs. |
 | Your own SVG files | An application `AssetSource` | Loads your paths. Combine with `Assets` for built-in component icons. |
 
 For the default icons, register the source before opening windows:
 
 ```rust
-let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+let app = sitka_gpui::application().with_assets(sitka_gpui::assets::Assets);
 ```
 
 For selected extra catalog icons, `icon_assets!` creates a separate source. It
 does not change the registered source automatically:
 
 ```rust
-use gpui_kit::assets::icon_assets;
+use sitka_gpui::assets::icon_assets;
 
 icon_assets!(ExtraIcons, [Accessibility, AlarmClock]);
 ```

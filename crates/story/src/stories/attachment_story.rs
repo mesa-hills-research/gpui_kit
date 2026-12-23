@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _,
     attachment::{
         Attachment, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup,
@@ -8,7 +8,7 @@ use gpui_kit::component::{
     shimmer::ShimmerStyle,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Axis, Context, Entity, FocusHandle, Focusable, IntoElement,
     ParentElement as _, Render, Styled as _, Window, rems,
 };

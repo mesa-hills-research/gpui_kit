@@ -8,12 +8,12 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-use gpui_kit::{
+use sitka_gpui::{
     App, Global, KeyBinding, TestAppContext,
     component::input::{Keymap, KeymapPlatform},
 };
 
-/// Marks a test's app as initialized, so [`init`] runs `gpui_kit::init` once.
+/// Marks a test's app as initialized, so [`init`] runs `sitka_gpui::init` once.
 struct Initialized;
 
 impl Global for Initialized {}
@@ -23,7 +23,7 @@ impl Global for Initialized {}
 pub fn init(platform: KeymapPlatform, cx: &mut TestAppContext) {
     cx.update(|cx| {
         if !cx.has_global::<Initialized>() {
-            gpui_kit::init(cx);
+            sitka_gpui::init(cx);
             cx.set_global(Initialized);
         }
         bind_keymaps(platform, cx);
@@ -32,7 +32,7 @@ pub fn init(platform: KeymapPlatform, cx: &mut TestAppContext) {
 
 /// Bind the text keymaps (CUA, Emacs, and Vim) of `platform` in place of the
 /// ones bound now. They keep their place among the other bindings, where
-/// `gpui_kit::init` put them, since the order decides between bindings of
+/// `sitka_gpui::init` put them, since the order decides between bindings of
 /// the same keys.
 fn bind_keymaps(platform: KeymapPlatform, cx: &mut App) {
     let is_keymap = |binding: &KeyBinding| {
@@ -47,7 +47,7 @@ fn bind_keymaps(platform: KeymapPlatform, cx: &mut App) {
     let first = bindings
         .iter()
         .position(is_keymap)
-        .expect("gpui_kit::init binds the text keymaps");
+        .expect("sitka_gpui::init binds the text keymaps");
     let mut rebound = Vec::with_capacity(bindings.len());
     for (index, binding) in bindings.into_iter().enumerate() {
         if index == first {

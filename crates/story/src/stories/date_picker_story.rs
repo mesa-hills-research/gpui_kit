@@ -1,11 +1,11 @@
 use chrono::{Datelike, Days, Duration, Utc};
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Sizable as _, Size, StyledExt, calendar,
     date_picker::{DatePicker, DatePickerEvent, DatePickerState, DateRangePreset},
     time_field::{HourCycle, TimePrecision},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, Window, div, px,
 };
@@ -174,7 +174,7 @@ impl DatePickerStory {
 }
 
 impl Focusable for DatePickerStory {
-    fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, cx: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.date_picker.focus_handle(cx)
     }
 }

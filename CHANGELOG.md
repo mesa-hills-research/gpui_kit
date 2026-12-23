@@ -1,11 +1,16 @@
 # Changelog
 
 Each release publishes six crates together at one version, and they pin each other exactly:
-`mhr-gpui-kit`, `mhr-gpui-kit-component`, `mhr-gpui-kit-base`, `mhr-gpui-kit-writing`,
-`mhr-gpui-kit-assets` and `mhr-gpui-kit-component-macros`.
+`sitka-gpui`, `sitka-gpui-component`, `sitka-gpui-base`, `sitka-gpui-writing`,
+`sitka-gpui-assets` and `sitka-gpui-macros`.
 
 ## Unreleased
 
+- GPUI Kit is now Sitka. The package is `sitka-gpui` instead of `mhr-gpui-kit`, and its library is `sitka_gpui`
+  instead of `gpui_kit`. `mhr-gpui-kit-component`, `-base`, `-assets`, and `-writing` are `sitka-gpui-component`,
+  `-base`, `-assets`, and `-writing`, and `mhr-gpui-kit-component-macros` is `sitka-gpui-macros`. To keep the
+  paths in your code, write `gpui-kit = { package = "sitka-gpui", version = "0.10" }`. Scripts for the GPUI
+  Shell import `sitka-gpui` instead of `gpui-kit`, or `gpui` as before.
 - An application can change more details of interaction, or turn them off, for one component or for all
   of them with `Behavior`. [docs/behavior.md](docs/behavior.md) lists them.
 - `submenu_cone` on a menu changes how it treats a pointer on its way to an open submenu.
@@ -273,11 +278,6 @@ Each release publishes six crates together at one version, and they pin each oth
   do the same for charts of your own.
 - The blue of buttons and checked controls in macOS Classic Dark is darker and its text is white, so a
   button's label has a contrast of 6:1. Links and focus rings keep their lighter blue.
-
-## 0.10.0
-
-The six crates move to 0.10.0 together and pin mhr-gpui 0.2.1.
-
 - Enter on a dialog's Cancel button cancels. Before, it ran `on_ok`, so in a "Delete this folder?"
   dialog it deleted the folder. Enter confirms only when the focus is on the dialog itself or on a
   form field in it. On anything else, your own controls included, the control gets the key. Tables,
@@ -393,6 +393,7 @@ The six crates move to 0.10.0 together and pin mhr-gpui 0.2.1.
 
 ### What an app may have to change
 
+- The package in `Cargo.toml` is `sitka-gpui`, as the first entry says.
 - Images that a document names by an address need `remote_images(true)` on the `TextView`, or
   `TextViewDefaults::with_remote_images` for the application.
 - Links that aren't web or mail addresses need `on_link_click` on a `TextView` and `on_click` on a `Link`.

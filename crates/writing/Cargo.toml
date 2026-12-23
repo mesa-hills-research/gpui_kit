@@ -1,6 +1,6 @@
 [package]
-name = "mhr-gpui-kit-writing"
-description = "Spell checking and learned word suggestions for GPUI Kit text areas."
+name = "sitka-gpui-writing"
+description = "Spell checking and learned word suggestions for Sitka text areas."
 keywords = ["gpui", "spellcheck", "autocomplete", "text", "editor"]
 categories = ["gui", "text-processing"]
 license = "Apache-2.0"
@@ -14,7 +14,7 @@ publish = true
 version = "0.10.0"
 
 [lib]
-name = "gpui_kit_writing"
+name = "sitka_gpui_writing"
 doctest = false
 
 [features]

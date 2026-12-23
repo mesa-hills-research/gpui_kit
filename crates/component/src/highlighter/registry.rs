@@ -514,9 +514,9 @@ impl LanguageRegistry {
     /// to display.
     ///
     /// ```no_run
-    /// # mod gpui_kit { pub extern crate gpui_component as component; }
+    /// # mod sitka_gpui { pub extern crate gpui_component as component; }
     /// # fn start(cx: &gpui::App) {
-    /// use gpui_kit::component::highlighter::LanguageRegistry;
+    /// use sitka_gpui::component::highlighter::LanguageRegistry;
     ///
     /// LanguageRegistry::singleton().warm_up(["rust", "typescript", "python", "bash"], cx);
     /// # }

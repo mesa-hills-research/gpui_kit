@@ -11,7 +11,7 @@ Implement `Global` on a type to share a value of that type across the app. You c
 ### Define Global State
 
 ```rust
-use gpui_kit::Global;
+use sitka_gpui::Global;
 
 #[derive(Clone)]
 struct AppSettings {
@@ -26,7 +26,7 @@ impl Global for AppSettings {}
 
 ```rust
 fn main() {
-    gpui_kit::application().run(|cx: &mut App| {
+    sitka_gpui::application().run(|cx: &mut App| {
         cx.set_global(AppSettings {
             theme: Theme::Dark,
             language: "en".to_string(),

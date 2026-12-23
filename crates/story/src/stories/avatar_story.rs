@@ -1,10 +1,10 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, IconName, Sizable as _, Size, StyledExt,
     avatar::{Avatar, AvatarGroup},
     dock::PanelControl,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Window, px,
 };
@@ -26,7 +26,7 @@ const AVATARS: [&str; 11] = [
 ];
 
 pub struct AvatarStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     size: Size,
 }
 

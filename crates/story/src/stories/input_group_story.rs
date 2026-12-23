@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Size,
     button::ButtonVariants as _,
     input::{
@@ -12,7 +12,7 @@ use gpui_kit::component::{
     spinner::Spinner,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, Focusable, IntoElement,
     Keystroke, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, rems,
@@ -74,7 +74,7 @@ impl InputGroupStory {
             let shortcut = cx.new(|cx| InputState::new(window, cx).placeholder("Search…"));
             let notes = cx.new(|cx| {
                 TextareaState::new(window, cx)
-                    .default_value("console.log('Hello, GPUI Kit!');")
+                    .default_value("console.log('Hello, Sitka!');")
                     .rows(4)
             });
             let message = cx.new(|cx| {

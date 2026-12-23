@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::{
+use sitka_gpui::{
     KeyBinding, actions,
     component::{Disableable as _, WindowExt as _, button::Button, image_viewer::ImageViewerItem},
 };
@@ -8,7 +8,7 @@ actions!(focus_test, [Indent]);
 
 /// Clicking an empty place takes the focus from every control. The keyboard still finds its way
 /// back.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_reaches_a_control_when_nothing_has_the_focus(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| {
         div()
@@ -27,7 +27,7 @@ fn tab_reaches_a_control_when_nothing_has_the_focus(cx: &mut TestAppContext) {
 }
 
 /// An application such as a drawing canvas may use Tab for itself.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_applications_own_tab_comes_first(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open(cx, |_, _| Button::new("back").label("Back"));
@@ -47,7 +47,7 @@ fn an_applications_own_tab_comes_first(cx: &mut TestAppContext) {
 }
 
 /// Without the focus, a dialog wouldn't hear Escape.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_stay_in_a_dialog_when_its_button_is_disabled(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open(cx, |_, _| div());
@@ -87,7 +87,7 @@ fn the_keys_stay_in_a_dialog_when_its_button_is_disabled(cx: &mut TestAppContext
 }
 
 /// The button to the next image is disabled at the last one.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_stay_in_an_image_viewer_at_its_last_image(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| div());
     cx.update_window(window, |_, window, cx| {

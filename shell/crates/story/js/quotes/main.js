@@ -10,7 +10,7 @@
 // six cells, 20 times a second by default. The counters below the panels
 // compare the cost of a rebuild with the cost of redrawing the same data.
 
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { h_flex, v_flex } from "gpui-base";
 import {
   quotes as readQuotes,
@@ -54,7 +54,7 @@ export default class QuoteBoard extends View {
    * @param {number} total
    * @param {number} watched
    * @param {number} ticks
-   * @param {import("gpui-kit").Context} cx
+   * @param {import("sitka-gpui").Context} cx
    */
   heading(total, watched, ticks, cx) {
     return h_flex()
@@ -79,7 +79,7 @@ export default class QuoteBoard extends View {
 
   /**
    * @param {Quote[]} quotes
-   * @param {import("gpui-kit").Context} cx
+   * @param {import("sitka-gpui").Context} cx
    */
   rows(quotes, cx) {
     if (quotes.length === 0) {
@@ -99,7 +99,7 @@ export default class QuoteBoard extends View {
   /**
    * @param {number} total
    * @param {number} watched
-   * @param {import("gpui-kit").Context} cx
+   * @param {import("sitka-gpui").Context} cx
    */
   actions(total, watched, cx) {
     return h_flex()
@@ -149,7 +149,7 @@ export default class QuoteBoard extends View {
    * `summary` with `async_function` so the work runs off the main thread
    * and JavaScript gets a promise.
    *
-   * @param {import("gpui-kit").Context} cx
+   * @param {import("sitka-gpui").Context} cx
    */
   loadSummary(cx) {
     this.loading = true;

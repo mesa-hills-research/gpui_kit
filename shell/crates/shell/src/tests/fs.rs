@@ -14,7 +14,7 @@ use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
 
 /// A view that runs filesystem calls in a task and displays the results.
 const PROBE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 import * as fs from "fs/promises";
 
@@ -56,7 +56,7 @@ export default class Probe extends View {
 "#;
 
 const DENIAL_PROBE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 import * as fs from "fs/promises";
 export default class Probe extends View {
@@ -258,7 +258,7 @@ impl gpui::Render for Empty {
 /// `setItem` updates the cache synchronously so `render` can read the new value
 /// during the background write. `flush()` resolves when the write finishes.
 const STORE_PROBE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 
 export default class Probe extends View {
@@ -350,7 +350,7 @@ fn the_store_answers_from_memory_and_persists_off_thread(cx: &mut TestAppContext
 }
 
 const STORE_RETRY_PROBE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex, Checkbox } from "gpui-base";
 
 export default class Probe extends View {

@@ -3,7 +3,7 @@
 //! paragraphs again. The measurement includes shaping cache lookups, line
 //! wrapping, and measurement of each paragraph.
 //!
-//! Run with `cargo bench -p mhr-gpui-kit-base --bench text_view_scroll`.
+//! Run with `cargo bench -p sitka-gpui-base --bench text_view_scroll`.
 
 use std::fmt::Write as _;
 

@@ -1,10 +1,10 @@
-use gpui_kit::component::{
+use serde::{Deserialize, Serialize};
+use sitka_gpui::component::{
     ActiveTheme as _, IconName, Theme, ThemeConfig, ThemeMode, ThemeRegistry,
     command::{CommandEntry, CommandGroup, CommandItem},
     scroll::ScrollbarMode,
 };
-use gpui_kit::*;
-use serde::{Deserialize, Serialize};
+use sitka_gpui::*;
 
 use crate::AppState;
 
@@ -72,11 +72,11 @@ fn apply_persisted_radius(state: &State, cx: &mut App) {
     };
 
     Theme::update(cx, |theme| {
-        theme.radius = gpui_kit::px(radius);
+        theme.radius = sitka_gpui::px(radius);
         theme.radius_lg = if radius > 0. {
-            gpui_kit::px(radius + 2.)
+            sitka_gpui::px(radius + 2.)
         } else {
-            gpui_kit::px(0.)
+            sitka_gpui::px(0.)
         };
     });
 }
@@ -204,7 +204,7 @@ pub(crate) fn theme_entries(cx: &App) -> Vec<CommandEntry> {
 }
 
 pub(crate) fn theme_name_at(
-    index: gpui_kit::component::IndexPath,
+    index: sitka_gpui::component::IndexPath,
     cx: &App,
 ) -> Option<SharedString> {
     let mode = [ThemeMode::Light, ThemeMode::Dark].get(index.section)?;
@@ -232,12 +232,12 @@ mod tests {
     use super::*;
     // `super::*` also carries GPUI's `test` attribute; keep the built-in one for `#[test]`.
     use core::prelude::v1::test;
-    use gpui_kit::component::ThemeConfig;
+    use sitka_gpui::component::ThemeConfig;
     use std::rc::Rc;
 
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn applying_custom_theme_updates_base_component_colors(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let config = Rc::new(
             serde_json::from_value::<ThemeConfig>(serde_json::json!({
                 "name": "Custom Dark",
@@ -257,7 +257,7 @@ mod tests {
 
         cx.read(|cx| {
             let theme = cx.theme();
-            let base = gpui_kit::base::Theme::global(cx);
+            let base = sitka_gpui::base::Theme::global(cx);
             assert_eq!(base.tokens.colors.surface, theme.popover);
             assert_eq!(
                 base.tokens.colors.surface_foreground,
@@ -271,9 +271,9 @@ mod tests {
 
     /// Switching from a theme with square corners and no shadow to one that
     /// sets neither brings back the default corners and shadow.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn switching_themes_drops_the_previous_themes_radius(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let config = |json| Rc::new(serde_json::from_value::<ThemeConfig>(json).unwrap());
         let square = config(serde_json::json!({
             "name": "Square",
@@ -311,9 +311,9 @@ mod tests {
         assert_eq!(json["radius"], 4.0);
     }
 
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn persisted_radius_overrides_the_theme_radius(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let config = Rc::new(
             serde_json::from_value::<ThemeConfig>(serde_json::json!({
                 "name": "Rounded Theme",

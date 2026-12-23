@@ -1,9 +1,9 @@
 //! Main window options and the close check.
 
-use gpui_kit::component::TitleBar;
-use gpui_kit::*;
+use sitka_gpui::component::TitleBar;
+use sitka_gpui::*;
 
-/// Configure the main window for GPUI Kit's `TitleBar`. The app draws the
+/// Configure the main window for Sitka's `TitleBar`. The app draws the
 /// transparent title bar and handles dragging. On macOS the window controls sit
 /// at (9, 9).
 pub fn window_options(cx: &App) -> WindowOptions {

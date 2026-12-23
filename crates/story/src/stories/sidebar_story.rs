@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
-use gpui_kit::component::red_500;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use sitka_gpui::component::red_500;
+use sitka_gpui::prelude::FluentBuilder;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, Side, Sizable, StyledExt, ThemeStyled as _,
     badge::Badge,
     breadcrumb::{Breadcrumb, BreadcrumbItem},
@@ -19,7 +20,6 @@ use gpui_kit::component::{
     switch::Switch,
     v_flex,
 };
-use serde::Deserialize;
 
 #[derive(Action, Clone, PartialEq, Eq, Deserialize)]
 #[action(namespace = sidebar_story, no_json)]
@@ -47,7 +47,7 @@ pub struct SidebarStory {
     click_to_open_submenu: bool,
     show_dynamic_children: bool,
     snap: bool,
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     checked: bool,
 }
 
@@ -434,7 +434,7 @@ impl super::Story for SidebarStory {
 }
 
 impl Focusable for SidebarStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -442,9 +442,9 @@ impl Focusable for SidebarStory {
 impl Render for SidebarStory {
     fn render(
         &mut self,
-        window: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        window: &mut sitka_gpui::Window,
+        cx: &mut sitka_gpui::Context<Self>,
+    ) -> impl sitka_gpui::IntoElement {
         let groups: [Vec<Item>; 2] = [
             vec![
                 Item::Playground,

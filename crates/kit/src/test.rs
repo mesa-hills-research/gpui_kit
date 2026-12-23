@@ -1,11 +1,11 @@
-//! UI integration testing for GPUI Kit components and application views.
+//! UI integration testing for Sitka components and application views.
 //!
 //! Render real components in a headless window and simulate clicks, keystrokes,
 //! and scrolling. Check the resulting state, focus, layout, and application
 //! callbacks. For example, clicking a Checkbox should change the owner's value
 //! unless the Checkbox is disabled.
 //!
-//! `#[gpui_kit::test]` runs the test and provides its GPUI context. This module
+//! `#[sitka_gpui::test]` runs the test and provides its GPUI context. This module
 //! simulates UI interactions and takes snapshots without inspecting rendered
 //! pixels.
 //!

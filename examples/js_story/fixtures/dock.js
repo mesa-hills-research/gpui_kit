@@ -1,4 +1,4 @@
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { createDockStory, renderDockStory } from "../stories/dock.js";
 
 export default class DockStoryFixture extends View {

@@ -46,7 +46,7 @@ const ROUNDS: usize = 7;
 const SIZES: [(usize, usize); 4] = [(40, 5), (100, 10), (200, 10), (400, 10)];
 
 const TEMPLATE: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { v_flex, h_flex, Button } from "gpui-base";
 
 export default class Grid extends View {
@@ -96,7 +96,7 @@ export default class Grid extends View {
 
 #[cfg(not(debug_assertions))]
 const COMPUTE_TEMPLATE: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 
 function layoutKernel(batches, seed) {
   let checksum = seed;
@@ -122,7 +122,7 @@ export default class NumericLayout extends View {
 
 #[cfg(not(debug_assertions))]
 const MIXED_MARKET_TEMPLATE: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 
 function quoteScore(seed, index) {
   let previous = seed;

@@ -1,10 +1,10 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     button::Button,
     checkbox::Checkbox,
     font_picker::{FontCatalog, FontPicker, FontPickerState},
     h_flex, v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, Styled as _, Task, Window, prelude::FluentBuilder as _,
 };

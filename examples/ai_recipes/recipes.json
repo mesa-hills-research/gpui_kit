@@ -3,7 +3,7 @@
     "id": "settings",
     "source": "examples/ai_recipes/src/settings.rs",
     "documents": [
-      "skills/gpui-kit/references/recipes.md"
+      "skills/sitka-gpui/references/recipes.md"
     ],
     "trust": "Tested consumer recipe"
   }

@@ -38,7 +38,7 @@ fn questionnaire_answers_and_advances_from_script_declared_questions(cx: &mut Te
     let runtime = gpui_component_shell::new_isolated_runtime().expect("runtime");
     let app = TempApp::new(
         r##"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { Questionnaire, QuestionnaireItem, QuestionnaireChoice } from "gpui-component";
 export default class QuestionnaireHost extends View {
   render() {

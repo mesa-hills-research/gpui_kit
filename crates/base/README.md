@@ -1,16 +1,16 @@
-# mhr-gpui-kit-base
+# sitka-gpui-base
 
-[![Crates.io](https://img.shields.io/crates/v/mhr-gpui-kit-base.svg)](https://crates.io/crates/mhr-gpui-kit-base)
-[![Documentation](https://docs.rs/mhr-gpui-kit-base/badge.svg)](https://docs.rs/mhr-gpui-kit-base)
-[![License](https://img.shields.io/crates/l/mhr-gpui-kit-base.svg)](../../LICENSE-APACHE)
+[![Crates.io](https://img.shields.io/crates/v/sitka-gpui-base.svg)](https://crates.io/crates/sitka-gpui-base)
+[![Documentation](https://docs.rs/sitka-gpui-base/badge.svg)](https://docs.rs/sitka-gpui-base)
+[![License](https://img.shields.io/crates/l/sitka-gpui-base.svg)](../../LICENSE-APACHE)
 
-Use `gpui-base` to build your own design system with [GPUI Kit](https://github.com/mesa-hills-research/gpui_kit), a Rust desktop framework built on GPUI. The crate provides interaction behavior, focus management, accessibility semantics, animation, virtual lists, and theme tokens. Your app controls the visual style.
+Use `gpui-base` to build your own design system with [Sitka](https://github.com/mesa-hills-research/gpui_kit), a Rust desktop framework built on GPUI. The crate provides interaction behavior, focus management, accessibility semantics, animation, virtual lists, and theme tokens. Your app controls the visual style.
 
-Choose [`gpui-component`](https://crates.io/crates/mhr-gpui-kit-component) for ready-to-use styled components. Choose `gpui-base` to maintain your own component source and styles while sharing stable behavior.
+Choose [`gpui-component`](https://crates.io/crates/sitka-gpui-component) for ready-to-use styled components. Choose `gpui-base` to maintain your own component source and styles while sharing stable behavior.
 
-## Where Base Fits in GPUI Kit
+## Where Base Fits in Sitka
 
-GPUI Kit provides two layers you can use directly:
+Sitka provides two layers you can use directly:
 
 ```text
 application
@@ -23,14 +23,14 @@ Higher layers depend on Base. Base doesn't depend on `gpui-component`. Existing 
 
 ## Relationship to the shadcn Ecosystem
 
-GPUI Kit uses a similar structure to [shadcn](https://ui.shadcn.com):
+Sitka uses a similar structure to [shadcn](https://ui.shadcn.com):
 
 | GPUI ecosystem                       | shadcn ecosystem               |
 | ------------------------------------ | ------------------------------ |
 | GPUI                                 | HTML + Tailwind CSS            |
 | `gpui-base`                          | [Base UI](https://base-ui.com) |
 | `gpui-component`                     | shadcn                         |
-| `crates/component` in GPUI Kit       | shadcn's default UI            |
+| `crates/component` in Sitka       | shadcn's default UI            |
 
 ## Design Principles
 
@@ -43,18 +43,18 @@ The Base API guarantees that controls start unstyled. For example, `Button::new(
 
 ## Installation
 
-Add `mhr-gpui-kit` to pin the GPUI crates used to build `gpui-base`. The kit
-re-exports them as `gpui_kit::gpui` and `gpui_kit::platform`. Base is always
-available as `gpui_kit::base`. Disable the default features to skip the styled
+Add `sitka-gpui` to pin the GPUI crates used to build `gpui-base`. The kit
+re-exports them as `sitka_gpui::gpui` and `sitka_gpui::platform`. Base is always
+available as `sitka_gpui::base`. Disable the default features to skip the styled
 layers:
 
 ```toml
 [dependencies]
-mhr-gpui-kit = { version = "0.8", default-features = false }
+sitka-gpui = { version = "0.10", default-features = false }
 ```
 
 If Cargo reports incompatible GPUI types, check whether your application pulls
-GPUI in from somewhere other than `mhr-gpui-kit`.
+GPUI in from somewhere other than `sitka-gpui`.
 
 ### Optional Features
 
@@ -64,30 +64,30 @@ GPUI in from somewhere other than `mhr-gpui-kit`.
 
 ## Initialization
 
-Call `gpui_kit::base::init(cx)` once before creating windows or using Base controls. It installs the global theme and focus trap support.
+Call `sitka_gpui::base::init(cx)` once before creating windows or using Base controls. It installs the global theme and focus trap support.
 
 ```rust
-use gpui_kit::*;
+use sitka_gpui::*;
 
 fn main() {
-    gpui_kit::application().run(|cx| {
-        gpui_kit::base::init(cx);
+    sitka_gpui::application().run(|cx| {
+        sitka_gpui::base::init(cx);
 
         // Create windows and views after initialization.
     });
 }
 ```
 
-If your app calls `gpui_kit::init(cx)`, skip `gpui_kit::base::init(cx)`. The kit already initializes Base.
+If your app calls `sitka_gpui::init(cx)`, skip `sitka_gpui::base::init(cx)`. The kit already initializes Base.
 
 ## Quick Start
 
 Foundation controls can be styled and given children like ordinary GPUI elements:
 
 ```rust
-use gpui_kit::prelude::*;
-use gpui_kit::{Context, IntoElement, Render, Window, px, rgb};
-use gpui_kit::base::Button;
+use sitka_gpui::prelude::*;
+use sitka_gpui::{Context, IntoElement, Render, Window, px, rgb};
+use sitka_gpui::base::Button;
 
 struct SaveButton;
 
@@ -113,9 +113,9 @@ Keep each `ElementId` stable within a view so GPUI can preserve focus and elemen
 `Checkbox`, `Radio`, `Switch`, and `Toggle` are controlled components. Their callbacks report the next value. Update your app state and pass the value back on the next render:
 
 ```rust
-use gpui_kit::prelude::*;
-use gpui_kit::{Context, IntoElement, Render, Window};
-use gpui_kit::base::{Checkbox, CheckboxIndicator};
+use sitka_gpui::prelude::*;
+use sitka_gpui::{Context, IntoElement, Render, Window};
+use sitka_gpui::base::{Checkbox, CheckboxIndicator};
 
 struct Settings {
     telemetry: bool,
@@ -131,7 +131,7 @@ impl Render for Settings {
             .accessibility_label("Send anonymous usage data")
             .on_change(move |state, _, cx| {
                 _ = settings.update(cx, |this, cx| {
-                    this.telemetry = state == gpui_kit::base::CheckboxState::Checked;
+                    this.telemetry = state == sitka_gpui::base::CheckboxState::Checked;
                     cx.notify();
                 });
             })
@@ -198,9 +198,9 @@ Each text field exposes only the editing features it needs:
 
 | Control                                                                                     | State           | Use                                                                                       |
 | ------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------- |
-| [`Input`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/struct.Input.html)       | `InputState`    | Single-line values, masking, validation, and number stepping                              |
-| [`Textarea`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/struct.Textarea.html) | `TextareaState` | Ordinary multi-line text, fixed rows, wrapping, and auto-grow                             |
-| [`Editor`](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/input/struct.Editor.html)     | `EditorState`   | Source code, highlighting, gutter, folding, decorations, diagnostics, and LSP integration |
+| [`Input`](https://docs.rs/sitka-gpui-base/latest/gpui_base/input/struct.Input.html)       | `InputState`    | Single-line values, masking, validation, and number stepping                              |
+| [`Textarea`](https://docs.rs/sitka-gpui-base/latest/gpui_base/input/struct.Textarea.html) | `TextareaState` | Ordinary multi-line text, fixed rows, wrapping, and auto-grow                             |
+| [`Editor`](https://docs.rs/sitka-gpui-base/latest/gpui_base/input/struct.Editor.html)     | `EditorState`   | Source code, highlighting, gutter, folding, decorations, diagnostics, and LSP integration |
 
 All three controls share the internal `InputBaseState` editing engine. Create
 the state for the control you need rather than configuring modes on the engine.
@@ -232,7 +232,7 @@ Unlike GPUI's `uniform_list`, a virtual list can display rows or columns of diff
 
 Base controls don't animate automatically. Your app chooses which properties to animate and when.
 
-See the [`motion` module](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/motion/index.html). To run the six interactive demos:
+See the [`motion` module](https://docs.rs/sitka-gpui-base/latest/gpui_base/motion/index.html). To run the six interactive demos:
 
 ```bash
 cargo run -p gpui-base-examples --bin motion
@@ -249,8 +249,8 @@ cargo run -p gpui-base-examples --bin motion
 The global base theme can be customized after initialization:
 
 ```rust
-use gpui_kit::{px, rgb};
-use gpui_kit::base::Theme;
+use sitka_gpui::{px, rgb};
+use sitka_gpui::base::Theme;
 
 let theme = Theme::global_mut(cx);
 theme.tokens.colors.primary = rgb(0x2563eb).into();
@@ -280,13 +280,13 @@ You can use both crates in one app:
 | Default presentation | None                                                             | Included                                                   |
 | Visual style owner   | Application                                                      | Component library, customizable through its Theme and APIs |
 | Best suited for      | Custom design systems, registry components, and foundation reuse | Building complete desktop applications quickly             |
-| Initialization       | `gpui_kit::base::init(cx)`                                       | `gpui_kit::init(cx)`, which includes base initialization   |
+| Initialization       | `sitka_gpui::base::init(cx)`                                       | `sitka_gpui::init(cx)`, which includes base initialization   |
 
-Changing imports alone won't migrate an app from `gpui-component`. For example, `gpui_kit::component::button::Button` comes fully styled. With `gpui_kit::base::Button` you supply the children and all styles.
+Changing imports alone won't migrate an app from `gpui-component`. For example, `sitka_gpui::component::button::Button` comes fully styled. With `sitka_gpui::base::Button` you supply the children and all styles.
 
 ## Platform Support
 
-Platform support follows GPUI and GPUI Kit:
+Platform support follows GPUI and Sitka:
 
 - macOS on Apple Silicon and Intel
 - Linux on x86_64
@@ -295,16 +295,16 @@ Platform support follows GPUI and GPUI Kit:
 
 ## Development and Verification
 
-Run these commands from the GPUI Kit repository root:
+Run these commands from the Sitka repository root:
 
 ```bash
-cargo check -p mhr-gpui-kit-base
+cargo check -p sitka-gpui-base
 
-cargo test -p mhr-gpui-kit-base
+cargo test -p sitka-gpui-base
 
 cargo fmt --check
 
-cargo clippy -p mhr-gpui-kit-base -- --deny warnings
+cargo clippy -p sitka-gpui-base -- --deny warnings
 ```
 
 [Architecture](../../docs/ARCHITECTURE.md) describes how the modules fit together.
@@ -313,9 +313,9 @@ contracts.
 
 ## Related Resources
 
-- [GPUI Kit repository](https://github.com/mesa-hills-research/gpui_kit)
-- [`mhr-gpui-kit-component` crate](https://crates.io/crates/mhr-gpui-kit-component)
-- [`mhr-gpui-kit-base` API documentation](https://docs.rs/mhr-gpui-kit-base)
+- [Sitka repository](https://github.com/mesa-hills-research/gpui_kit)
+- [`sitka-gpui-component` crate](https://crates.io/crates/sitka-gpui-component)
+- [`sitka-gpui-base` API documentation](https://docs.rs/sitka-gpui-base)
 - [Contributing guide](../../CONTRIBUTING.md)
 
 ## License

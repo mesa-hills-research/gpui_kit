@@ -1,4 +1,4 @@
-//! Bundled Lucide icons shared by GPUI Kit presentation and behavior layers.
+//! Bundled Lucide icons shared by Sitka presentation and behavior layers.
 //!
 //! [`IconName`] and [`IconNamed`] do not depend on GPUI Component. Register
 //! [`Assets`] for the default component bundle, or [`AllAssets`] for the full
@@ -15,7 +15,7 @@ pub mod fonts;
 /// ## Usage
 ///
 /// ```rust,no_run
-/// use gpui_kit_assets::Assets;
+/// use sitka_gpui_assets::Assets;
 ///
 /// let app = gpui_platform::application().with_assets(Assets);
 /// ```
@@ -43,7 +43,7 @@ pub use wasm_assets::Assets;
 pub use wasm_assets::Assets as AllAssets;
 
 // Public only so exported macros can resolve dependencies in downstream crates,
-// including applications that depend solely on the gpui-kit umbrella crate.
+// including applications that depend solely on the sitka-gpui umbrella crate.
 #[doc(hidden)]
 pub mod __private {
     pub use crate::icon::embedded::*;
@@ -53,9 +53,9 @@ pub mod __private {
 /// Embeds only the selected icons in a native or WebAssembly application.
 ///
 /// ```ignore
-/// use gpui_kit::assets::{icon_assets, IconName};
+/// use sitka_gpui::assets::{icon_assets, IconName};
 /// icon_assets!(AppAssets, [Search, Check]);
-/// // gpui_kit::application().with_assets(AppAssets)
+/// // sitka_gpui::application().with_assets(AppAssets)
 /// ```
 ///
 /// The source borrows SVG bytes from static storage without copying them or

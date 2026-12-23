@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, IndexPath, Sizable as _, ThemeStyled as _,
     button::Button,
     button::ButtonVariants as _,
@@ -10,7 +10,7 @@ use gpui_kit::component::{
     },
     v_flex, white,
 };
-use gpui_kit::{prelude::FluentBuilder as _, *};
+use sitka_gpui::{prelude::FluentBuilder as _, *};
 
 use crate::section;
 
@@ -82,10 +82,10 @@ impl SearchableListItem for Industry {
 
     fn render(
         &self,
-        _window: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::App,
-    ) -> impl gpui_kit::IntoElement {
-        use gpui_kit::component::ActiveTheme as _;
+        _window: &mut sitka_gpui::Window,
+        cx: &mut sitka_gpui::App,
+    ) -> impl sitka_gpui::IntoElement {
+        use sitka_gpui::component::ActiveTheme as _;
 
         h_flex()
             .w_full()
@@ -96,7 +96,7 @@ impl SearchableListItem for Industry {
                     .small()
                     .text_color(cx.theme().muted_foreground),
             )
-            .child(gpui_kit::div().child(self.label.clone()))
+            .child(sitka_gpui::div().child(self.label.clone()))
     }
 }
 

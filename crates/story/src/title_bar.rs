@@ -1,13 +1,13 @@
 use std::rc::Rc;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, IconName, Side, Sizable as _, Theme, TitleBar, WindowExt as _,
     badge::Badge,
     button::{Button, ButtonVariants as _},
     menu::{AppMenuBar, DropdownMenu as _},
     scroll::ScrollbarMode,
 };
-use gpui_kit::{
+use sitka_gpui::{
     Anchor, AnyElement, App, AppContext, Context, Entity, FocusHandle, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,

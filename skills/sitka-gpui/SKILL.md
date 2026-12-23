@@ -1,15 +1,15 @@
 ---
-name: gpui-kit
-description: 'Build Rust desktop applications with GPUI Kit, published as mhr-gpui-kit. Use this skill for setup, component choice and use, state, themes, and window overlays. Components include Button, Input, Select, Dialog, Sheet, Tabs, Sidebar, List, DataTable, Tree, and Chart. Also use it for GPUI actions, key bindings, async tasks, contexts, custom elements, entities, events, focus, global state, layout, styling, ElementId, and tests including UI integration tests. Read the Coding Guides before decisions about architecture, state ownership, public APIs, naming, or testing. Use gpui-kit-design-guides for the Design Guides.'
+name: sitka-gpui
+description: 'Build Rust desktop applications with Sitka, published as sitka-gpui. Use this skill for setup, component choice and use, state, themes, and window overlays. Components include Button, Input, Select, Dialog, Sheet, Tabs, Sidebar, List, DataTable, Tree, and Chart. Also use it for GPUI actions, key bindings, async tasks, contexts, custom elements, entities, events, focus, global state, layout, styling, ElementId, and tests including UI integration tests. Read the Coding Guides before decisions about architecture, state ownership, public APIs, naming, or testing. Use sitka-gpui-design-guides for the Design Guides.'
 ---
 
-# GPUI Kit
+# Sitka
 
-Add `mhr-gpui-kit` as your only UI dependency. In Rust, import GPUI with
-`use gpui_kit::*;`. The same crate provides styled components through
-`gpui_kit::component`, unstyled behavior through `gpui_kit::base`, default
-icons through `gpui_kit::assets`, and platform support through
-`gpui_kit::platform`.
+Add `sitka-gpui` as your only UI dependency. In Rust, import GPUI with
+`use sitka_gpui::*;`. The same crate provides styled components through
+`sitka_gpui::component`, unstyled behavior through `sitka_gpui::base`, default
+icons through `sitka_gpui::assets`, and platform support through
+`sitka_gpui::platform`.
 
 Start with [component-family conventions](references/conventions.md) to
 choose a constructor, state owner, event, and layout. Then check that the
@@ -25,12 +25,12 @@ summary, a similar file in the codebase, or training data.
 
 | Guide                                                  | Read before                                                                                                                   |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Design Guides, skill `gpui-kit-design-guides`          | Choosing components, layout, spacing, hierarchy, color, density, interaction states, overlays, motion, interface copy          |
+| Design Guides, skill `sitka-gpui-design-guides`          | Choosing components, layout, spacing, hierarchy, color, density, interaction states, overlays, motion, interface copy          |
 | [Coding Guides](references/coding-guides.md)           | Crate layering, `RenderOnce` vs `Entity<T>`, state ownership, `ElementId`, events, focus, async, public API, naming, testing |
 
 For visible changes, read the Design Guides first. Structure the code to
 preserve the design. If the design skill isn't installed, read
-[its guide in the repository](https://github.com/mesa-hills-research/gpui_kit/blob/main/skills/gpui-kit-design-guides/references/design-guides.md).
+[its guide in the repository](https://github.com/mesa-hills-research/gpui_kit/blob/main/skills/sitka-gpui-design-guides/references/design-guides.md).
 The coding guide's links to the Design Guides go to that skill, and its links
 to GPUI concepts go to this skill's references and to GPUI's API on docs.rs.
 
@@ -59,7 +59,7 @@ section for the change (`grep -n '^## ' references/coding-guides.md`).
 | Public API design                    | Public builders, private fields, and setter and reader names           |
 | Platform and capability boundaries   | macOS/Windows/Linux/wasm differences, feature gates                    |
 | File and naming conventions          | New files, modules, type and method names, `Kind` suffix, `Context`    |
-| Testing strategy                     | What to test, `#[gpui_kit::test]`, `TestAppContext`                    |
+| Testing strategy                     | What to test, `#[sitka_gpui::test]`, `TestAppContext`                    |
 | Performance rules                    | Render cost, allocation, re-render triggers                            |
 | Common failure modes                 | Before finishing. Check for invented APIs, state in render, and index IDs. |
 | Rules for coding agents              | Always when an agent writes code                                       |
@@ -84,16 +84,16 @@ These rules supplement the guides:
 
 | Crate | Reached as | Docs |
 | ----- | ---------- | ---- |
-| `mhr-gpui-kit` | `gpui_kit` | <https://docs.rs/mhr-gpui-kit> |
-| `mhr-gpui-kit-component` | `gpui_kit::component` | <https://docs.rs/mhr-gpui-kit-component> |
-| `mhr-gpui-kit-base` | `gpui_kit::base` | <https://docs.rs/mhr-gpui-kit-base> |
-| `mhr-gpui-kit-assets` | `gpui_kit::assets` | <https://docs.rs/mhr-gpui-kit-assets> |
-| `mhr-gpui-kit-writing` | `gpui_kit::writing` | <https://docs.rs/mhr-gpui-kit-writing> |
-| `mhr-gpui` | `gpui_kit::*` | <https://docs.rs/mhr-gpui> |
+| `sitka-gpui` | `sitka_gpui` | <https://docs.rs/sitka-gpui> |
+| `sitka-gpui-component` | `sitka_gpui::component` | <https://docs.rs/sitka-gpui-component> |
+| `sitka-gpui-base` | `sitka_gpui::base` | <https://docs.rs/sitka-gpui-base> |
+| `sitka-gpui-assets` | `sitka_gpui::assets` | <https://docs.rs/sitka-gpui-assets> |
+| `sitka-gpui-writing` | `sitka_gpui::writing` | <https://docs.rs/sitka-gpui-writing> |
+| `mhr-gpui` | `sitka_gpui::*` | <https://docs.rs/mhr-gpui> |
 
 Check signatures against the version the application builds with. Cargo keeps
 its source in directories such as
-`~/.cargo/registry/src/*/mhr-gpui-kit-component-<version>/src`.
+`~/.cargo/registry/src/*/sitka-gpui-component-<version>/src`.
 
 The [repository](https://github.com/mesa-hills-research/gpui_kit) has the
 source under `crates/`, a gallery page for each component under
@@ -105,13 +105,13 @@ source under `crates/`, a gallery page for each component under
 See the [usage guide](references/usage.md) for setup and examples.
 
 ```rust
-use gpui_kit::*;
+use sitka_gpui::*;
 
-gpui_kit::application()
-    .with_assets(gpui_kit::assets::Assets)
+sitka_gpui::application()
+    .with_assets(sitka_gpui::assets::Assets)
     .run(|cx| {
-        gpui_kit::init(cx); // Call this first.
-        gpui_kit::open_window(options, cx, |window, cx| {
+        sitka_gpui::init(cx); // Call this first.
+        sitka_gpui::open_window(options, cx, |window, cx| {
             cx.new(|cx| AppView::new(window, cx))
         })
         .expect("failed to open window");
@@ -126,14 +126,14 @@ gpui_kit::application()
 - Choose `.xsmall()`, `.small()`, `.medium()` (default), or `.large()`.
 - Read colors from `cx.theme()`. Examples include `primary`, `background`,
   `foreground`, `border`, and `muted`.
-- Import `gpui_kit::component::WindowExt` to use `window.open_dialog(...)`,
+- Import `sitka_gpui::component::WindowExt` to use `window.open_dialog(...)`,
   `open_sheet(...)`, and `push_notification(...)`.
 
 ## Component Catalog
 
-Unless a path starts with `gpui_kit::`, add `gpui_kit::component::` before it.
+Unless a path starts with `sitka_gpui::`, add `sitka_gpui::component::` before it.
 For example, `input::{Input, InputState}` means
-`use gpui_kit::component::input::{Input, InputState};`. For the full API, read
+`use sitka_gpui::component::input::{Input, InputState};`. For the full API, read
 the component's module on docs.rs or its source.
 
 ### Input & Form
@@ -182,7 +182,7 @@ the component's module on docs.rs or its source.
 | `HoverCard` | `hover_card::{HoverCard, HoverCardState}` | Stateful.                             |
 | `Clipboard` | `clipboard::Clipboard`                    | Stateless. Copy button                |
 | `TextView`  | `text::TextView`                          | `TextView::markdown(id, text)`, HTML too |
-| Image       | `gpui_kit::{img, ImageSource, ObjectFit}` | GPUI's `img()` element                |
+| Image       | `sitka_gpui::{img, ImageSource, ObjectFit}` | GPUI's `img()` element                |
 
 ### Overlay & Popups
 
@@ -246,8 +246,8 @@ the component's module on docs.rs or its source.
 
 Call component interaction coverage **UI integration testing**. These tests
 render real components in headless windows, simulate input, and check state,
-focus, layout, and owner callbacks. Use `#[gpui_kit::test]` to run tests and
-`gpui_kit::test` to operate and inspect the UI. Test the production view and
+focus, layout, and owner callbacks. Use `#[sitka_gpui::test]` to run tests and
+`sitka_gpui::test` to operate and inspect the UI. Test the production view and
 check the result with ordinary Rust assertions.
 
 For unit tests, GPUI context tests, or UI integration tests, read
@@ -272,7 +272,7 @@ at the top of the file.
 | Global state                | [global.md](references/gpui/global.md)                 | `Global` trait, `cx.set_global`, app-wide config                |
 | Layout & styling            | [layout-style.md](references/gpui/layout-style.md)     | `div()`, `h_flex()`, `v_flex()`, flexbox, overflow, positioning |
 | ElementId                   | [element-id.md](references/gpui/element-id.md)         | `ElementId`, `.id()`, uniqueness rules, stateful elements       |
-| Testing                     | [test.md](references/gpui/test.md)                     | `#[gpui_kit::test]`, `TestAppContext`, `VisualTestContext`      |
+| Testing                     | [test.md](references/gpui/test.md)                     | `#[sitka_gpui::test]`, `TestAppContext`, `VisualTestContext`      |
 
 For more detail, use these references:
 

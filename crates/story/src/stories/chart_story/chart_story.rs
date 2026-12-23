@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::assets::IconName;
+use sitka_gpui::base::ElementExt as _;
+use sitka_gpui::component::{
     ActiveTheme, Icon, StyledExt,
     button::Button,
     chart::{
@@ -16,13 +17,12 @@ use gpui_kit::component::{
     separator::Separator,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     AnyElement, App, AppContext, Background, Context, Corners, ElementId, Entity, FocusHandle,
     Focusable, FontWeight, Hsla, InteractiveElement as _, IntoElement, ListAlignment, ListState,
     ParentElement, Pixels, Render, Rgba, SharedString, Styled, Window, div, linear_color_stop,
     linear_gradient, list, prelude::FluentBuilder, px,
 };
-use serde::Deserialize;
 
 use super::StackedBarChart;
 use crate::{Story, story_toolbar_group};
@@ -398,7 +398,7 @@ impl Card {
 /// Displays a swatch and label for each series. The legend shares the heading
 /// row with the title. Let it shrink so `flex_wrap` can wrap long lists onto a
 /// second line inside the card.
-fn legend(entries: Vec<(Hsla, SharedString)>, cx: &App) -> gpui_kit::Div {
+fn legend(entries: Vec<(Hsla, SharedString)>, cx: &App) -> sitka_gpui::Div {
     h_flex()
         .flex_wrap()
         .justify_end()
@@ -790,7 +790,7 @@ impl ChartCard {
                         .value(|d| d.beta)
                         .name("Beta")
                         .stroke(deep)
-                        .fill(gpui_kit::transparent_black())
+                        .fill(sitka_gpui::transparent_black())
                         .max_value(100.)
                         .grid_levels(5)
                         .id("radar-chart-lines-only"),
@@ -1512,7 +1512,7 @@ impl ChartStory {
                         growth: node.growth.parse().ok(),
                         color: Rgba::try_from(node.color.as_ref())
                             .map(Into::into)
-                            .unwrap_or(gpui_kit::black()),
+                            .unwrap_or(sitka_gpui::black()),
                     })
                     .collect();
                 // Skip links with unknown node keys or unparsable values

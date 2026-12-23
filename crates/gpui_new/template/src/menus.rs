@@ -1,10 +1,10 @@
 //! Actions, key bindings, and the menus.
 //!
 //! macOS shows the menus in the system menu bar. Windows and Linux show them
-//! in the title bar, through GPUI Kit's `AppMenuBar`.
+//! in the title bar, through Sitka's `AppMenuBar`.
 
-use gpui_kit::component::{GlobalState, input};
-use gpui_kit::*;
+use sitka_gpui::component::{GlobalState, input};
+use sitka_gpui::*;
 
 use crate::{APP_NAME, chrome};
 

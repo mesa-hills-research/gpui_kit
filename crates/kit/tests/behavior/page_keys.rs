@@ -9,7 +9,7 @@ fn rows_in_sight(driver: &mut Driver) -> usize {
 }
 
 /// One row of the last page stays in sight, and at the ends the keys stop at the last row.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_page_keys_go_a_page_less_one_row(cx: &mut TestAppContext) {
     for component in [
         Component::List,
@@ -46,7 +46,7 @@ fn the_page_keys_go_a_page_less_one_row(cx: &mut TestAppContext) {
 }
 
 /// The header of a table isn't one of its rows.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_page_keys_go_through_a_table(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::Table, Own::default());
     let row = driver.rows()[0].bounds();

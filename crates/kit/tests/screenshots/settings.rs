@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::setting::{
+use sitka_gpui::component::setting::{
     SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings,
 };
 
@@ -41,7 +41,7 @@ impl Render for SettingsPreview {
                                             "Instructions",
                                             SettingField::render(move |options, _, _| {
                                                 Input::new(&instructions).w_64().when(
-                                                    options.layout() == gpui_kit::Axis::Vertical,
+                                                    options.layout() == sitka_gpui::Axis::Vertical,
                                                     |this| this.w_full(),
                                                 )
                                             }),

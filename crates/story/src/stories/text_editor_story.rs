@@ -1,11 +1,11 @@
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Selectable as _, Sizable as _, WindowExt as _,
     button::Button,
     h_flex,
@@ -200,8 +200,8 @@ impl TextEditorStory {
     }
 }
 
-impl gpui_kit::Focusable for TextEditorStory {
-    fn focus_handle(&self, cx: &App) -> gpui_kit::FocusHandle {
+impl sitka_gpui::Focusable for TextEditorStory {
+    fn focus_handle(&self, cx: &App) -> sitka_gpui::FocusHandle {
         self.document.focus_handle(cx)
     }
 }

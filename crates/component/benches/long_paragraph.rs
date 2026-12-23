@@ -6,7 +6,7 @@
 //! One version uses plain text. The other includes bold words and inline code
 //! in every sentence.
 //!
-//! Run with `cargo bench -p mhr-gpui-kit-component --bench long_paragraph`.
+//! Run with `cargo bench -p sitka-gpui-component --bench long_paragraph`.
 
 use gpui::{
     AppContext as _, BenchAppContext, Context, Entity, IntoElement, ParentElement as _, Render,

@@ -6,13 +6,13 @@
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use gpui_kit::{
+use gpui_screenshot::{Screenshot, ScreenshotApp};
+use sitka_gpui::{
     AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window,
     assets::Assets,
     component::{IconName, Sizable as _, Size, Theme, ThemeMode, spinner::Spinner},
     div, hsla, px, size,
 };
-use gpui_screenshot::{Screenshot, ScreenshotApp};
 
 /// One turn of a spinner, in milliseconds.
 const TURN_MS: f64 = 800.;
@@ -99,7 +99,7 @@ struct Frame {
 fn turn(turn: &Turn) -> Vec<Frame> {
     let mut app = ScreenshotApp::with_assets(Assets).unwrap();
     app.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         cx.set_reduce_motion(false);
     });
@@ -109,7 +109,7 @@ fn turn(turn: &Turn) -> Vec<Frame> {
     let side = icon as f32 + 2. * at;
     let window = app
         .open_window_with(size(px(side), px(side)), turn.scale, |options, cx| {
-            gpui_kit::open_window(options, cx, |_, cx| {
+            sitka_gpui::open_window(options, cx, |_, cx| {
                 cx.new(|_| Host {
                     draws: draws.clone(),
                     icon: turn.icon.clone(),

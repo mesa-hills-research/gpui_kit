@@ -1,11 +1,11 @@
 mod common;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     accordion::Accordion,
     slider::{Slider, SliderState},
     stepper::{Stepper, StepperItem},
 };
-use gpui_kit::test::{TestSupportExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestSupportExt, TestWindowExt};
+use sitka_gpui::{
     AppContext, Context, Entity, InputEvent as _, Pixels, Point, TestAppContext, TouchDragEvent,
     TouchPhase, Window, div, point, prelude::*, px, size,
 };
@@ -72,9 +72,9 @@ impl Render for Settings {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn accordion_expands_one_panel_and_stepper_navigates(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
         cx.new(|cx| Settings {
@@ -132,9 +132,9 @@ fn accordion_expands_one_panel_and_stepper_navigates(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_disclosures_and_steps_do_not_change_content(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
         cx.new(|cx| Settings {
             open: vec![],
@@ -161,9 +161,9 @@ fn disabled_disclosures_and_steps_do_not_change_content(cx: &mut TestAppContext)
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn accordion_preserves_disabled_items_when_the_group_is_enabled(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (handle, handle_content) =
         common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
@@ -208,9 +208,9 @@ fn accordion_preserves_disabled_items_when_the_group_is_enabled(cx: &mut TestApp
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn slider_click_and_drag_move_the_actual_thumb(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
         cx.new(|cx| Settings {
             open: vec![],
@@ -242,7 +242,12 @@ fn slider_click_and_drag_move_the_actual_thumb(cx: &mut TestAppContext) {
 }
 
 /// A finger drag reaches elements as `TouchDragEvent`s, not as mouse drags.
-fn touch_drag(window: &mut Window, cx: &mut gpui_kit::App, from: Point<Pixels>, to: Point<Pixels>) {
+fn touch_drag(
+    window: &mut Window,
+    cx: &mut sitka_gpui::App,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+) {
     for (phase, position) in [
         (TouchPhase::Started, from),
         (TouchPhase::Moved, to),
@@ -261,9 +266,9 @@ fn touch_drag(window: &mut Window, cx: &mut gpui_kit::App, from: Point<Pixels>, 
     window.render_frame(cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn slider_touch_drag_moves_the_actual_thumb(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
         cx.new(|cx| Settings {
             open: vec![],
@@ -303,9 +308,9 @@ impl Render for CoveredSlider {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn slider_ignores_touch_drags_on_a_covering_layer(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
         cx.new(|cx| CoveredSlider {
             slider: cx.new(|_| SliderState::new().default_value(20.)),
@@ -326,9 +331,9 @@ fn slider_ignores_touch_drags_on_a_covering_layer(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn slider_drops_a_touch_drag_whose_end_never_arrived(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, settings) = common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
         cx.new(|cx| Settings {
             open: vec![],
@@ -338,7 +343,7 @@ fn slider_drops_a_touch_drag_whose_end_never_arrived(cx: &mut TestAppContext) {
             slider: cx.new(|_| SliderState::new().default_value(20.)),
         })
     });
-    let set_disabled = |disabled: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+    let set_disabled = |disabled: bool, window: &mut Window, cx: &mut sitka_gpui::App| {
         settings.update(cx, |settings, cx| {
             settings.disabled = disabled;
             cx.notify();
@@ -349,7 +354,7 @@ fn slider_drops_a_touch_drag_whose_end_never_arrived(cx: &mut TestAppContext) {
         window.render_frame(cx);
         let thumb = window.find(("slider-thumb", 0u32)).bounds().center();
         let track = window.find("slider-bar-container").bounds();
-        let dispatch = |phase, from, to, window: &mut Window, cx: &mut gpui_kit::App| {
+        let dispatch = |phase, from, to, window: &mut Window, cx: &mut sitka_gpui::App| {
             window.dispatch_event(
                 TouchDragEvent {
                     phase,
@@ -382,9 +387,9 @@ fn slider_drops_a_touch_drag_whose_end_never_arrived(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_slider_ignores_pointer_changes(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |_, cx| {
         cx.new(|cx| Settings {
             open: vec![],

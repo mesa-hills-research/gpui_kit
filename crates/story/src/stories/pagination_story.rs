@@ -1,5 +1,5 @@
-use gpui_kit::component::{Disableable, Sizable, Size, pagination::Pagination, v_flex};
-use gpui_kit::{
+use sitka_gpui::component::{Disableable, Sizable, Size, pagination::Pagination, v_flex};
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Window,
 };
@@ -41,7 +41,7 @@ impl PaginationStory {
 }
 
 impl Focusable for PaginationStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

@@ -162,5 +162,5 @@ export function filterCatalog(query) {
  * @property {string[]} states Examples to provide once the binding is available.
  * @property {"registered" | "infrastructure"} availability
  * @property {string} api The expected public gpui-component export.
- * @property {(cx: import("gpui-kit").Context) => import("gpui-kit").Element} render
+ * @property {(cx: import("sitka-gpui").Context) => import("sitka-gpui").Element} render
  */

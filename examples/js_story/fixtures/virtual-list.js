@@ -1,4 +1,4 @@
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import {
   createVirtualListStory,
   renderVirtualListStory,

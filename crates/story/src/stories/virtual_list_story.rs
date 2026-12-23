@@ -1,14 +1,14 @@
 use std::{ops::Range, rc::Rc};
 
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme as _, VirtualListScrollHandle,
     button::Button,
     h_flex,
     scroll::{ScrollableElement, ScrollbarAxis},
     v_flex, v_virtual_list,
 };
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::*;
 
 use crate::story_toolbar_group;
 
@@ -192,7 +192,7 @@ impl super::Story for VirtualListStory {
 }
 
 impl Focusable for VirtualListStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -200,9 +200,9 @@ impl Focusable for VirtualListStory {
 impl Render for VirtualListStory {
     fn render(
         &mut self,
-        _: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        _: &mut sitka_gpui::Window,
+        cx: &mut sitka_gpui::Context<Self>,
+    ) -> impl sitka_gpui::IntoElement {
         let columns_count = self.columns_count;
 
         fn render_item(cx: &App) -> Div {

@@ -1,4 +1,5 @@
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     AxisExt, IndexPath, Sizable, Size,
     button::Button,
     checkbox::Checkbox,
@@ -12,9 +13,8 @@ use gpui_kit::component::{
     switch::Switch,
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, story_toolbar};
 
@@ -108,7 +108,7 @@ impl FormStory {
 }
 
 impl Focusable for FormStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

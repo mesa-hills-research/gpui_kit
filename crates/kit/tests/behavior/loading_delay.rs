@@ -2,8 +2,8 @@ use super::*;
 
 use std::{cell::RefCell, rc::Rc};
 
-use gpui_kit::VisualTestContext;
-use gpui_kit::component::{
+use sitka_gpui::VisualTestContext;
+use sitka_gpui::component::{
     IconName,
     behavior::LoadingDelay,
     input::{Input, InputState},
@@ -166,8 +166,8 @@ struct Loading<'a> {
 impl Loading<'_> {
     fn open(cx: &mut TestAppContext, loader: Loader, own: Setting<LoadingDelay>) -> Self {
         cx.update(|cx| {
-            if cx.try_global::<gpui_kit::component::Theme>().is_none() {
-                gpui_kit::init(cx);
+            if cx.try_global::<sitka_gpui::component::Theme>().is_none() {
+                sitka_gpui::init(cx);
             }
         });
         let log = Rc::new(RefCell::new(Vec::new()));
@@ -244,7 +244,7 @@ const LOADERS: [Loader; 6] = [
     Loader::Table,
 ];
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn quick_work_shows_nothing(cx: &mut TestAppContext) {
     for loader in LOADERS {
         let mut page = Loading::open(cx, loader, Setting::Inherit);
@@ -258,7 +258,7 @@ fn quick_work_shows_nothing(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_spinner_that_shows_stays_for_a_moment(cx: &mut TestAppContext) {
     for loader in LOADERS {
         let mut page = Loading::open(cx, loader, Setting::Inherit);
@@ -278,7 +278,7 @@ fn a_spinner_that_shows_stays_for_a_moment(cx: &mut TestAppContext) {
 }
 
 /// With the setting off, the spinner is there exactly while the work goes on.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_show_that_it_loads_at_once(cx: &mut TestAppContext) {
     for loader in LOADERS {
         let mut page = Loading::open(cx, loader, Setting::Inherit);
@@ -292,7 +292,7 @@ fn an_application_can_show_that_it_loads_at_once(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_component_can_wait_longer_before_it_shows_that_it_loads(cx: &mut TestAppContext) {
     for loader in LOADERS {
         let own = LoadingDelay::new().show_after(Duration::from_millis(500));
@@ -307,7 +307,7 @@ fn a_component_can_wait_longer_before_it_shows_that_it_loads(cx: &mut TestAppCon
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_loading_button_ignores_presses_until_the_work_ends(cx: &mut TestAppContext) {
     let mut page = Loading::open(cx, Loader::Button, Setting::Inherit);
     let button = point(px(30.), px(15.));
@@ -326,7 +326,7 @@ fn a_loading_button_ignores_presses_until_the_work_ends(cx: &mut TestAppContext)
 }
 
 /// Until the skeleton shows, a list keeps its rows, and they do nothing.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_loading_list_keeps_its_rows_for_a_moment(cx: &mut TestAppContext) {
     let mut page = Loading::open(cx, Loader::List, Setting::Inherit);
     let row = point(px(30.), px(15.));
@@ -356,7 +356,7 @@ fn a_loading_list_keeps_its_rows_for_a_moment(cx: &mut TestAppContext) {
 
 /// Progress bars that come up loading stay out of sight at first. The ones that were there keep
 /// their place.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn progress_that_comes_up_loading_waits_out_of_sight(cx: &mut TestAppContext) {
     struct Bars {
         loading: bool,
@@ -378,7 +378,7 @@ fn progress_that_comes_up_loading_waits_out_of_sight(cx: &mut TestAppContext) {
                 })
         }
     }
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, bars) = common::open_window(cx, Some(size(px(400.), px(300.))), |_, cx| {
         cx.new(|_| Bars {
             loading: false,
@@ -403,7 +403,7 @@ fn progress_that_comes_up_loading_waits_out_of_sight(cx: &mut TestAppContext) {
 
 /// Two spinners in one place share the time they wait. One that shows at once doesn't take it from the
 /// other.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_spinner_without_a_delay_leaves_another_one_alone(cx: &mut TestAppContext) {
     struct Spinners;
     impl Render for Spinners {
@@ -413,7 +413,7 @@ fn a_spinner_without_a_delay_leaves_another_one_alone(cx: &mut TestAppContext) {
                 .child(div().child(Spinner::new()))
         }
     }
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(400.), px(300.))), |_, cx| {
         cx.new(|_| Spinners)
     });
@@ -431,7 +431,7 @@ fn a_spinner_without_a_delay_leaves_another_one_alone(cx: &mut TestAppContext) {
 }
 
 /// No number that an application gives makes a component panic.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn odd_loading_delays_do_no_harm(cx: &mut TestAppContext) {
     for (show_after, stay_for, shows, stays) in [
         (Duration::ZERO, Duration::ZERO, true, false),

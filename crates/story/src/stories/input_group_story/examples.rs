@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     StyledExt as _,
     button::Button,
     form::{Field, Form},
@@ -84,7 +84,7 @@ pub(super) fn create_textareas(
     .collect()
 }
 
-fn column() -> impl IntoElement + gpui_kit::ParentElement + gpui_kit::Styled {
+fn column() -> impl IntoElement + sitka_gpui::ParentElement + sitka_gpui::Styled {
     v_flex().w_full().max_w(rems(24.)).gap_4()
 }
 

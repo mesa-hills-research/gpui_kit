@@ -1,4 +1,4 @@
-use gpui_kit::{
+use sitka_gpui::{
     component::{
         ActiveTheme as _, Sizable as _,
         avatar::Avatar,

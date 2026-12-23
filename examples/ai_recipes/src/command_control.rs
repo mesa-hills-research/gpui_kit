@@ -1,5 +1,5 @@
-use gpui_kit::IntoElement;
-use gpui_kit::component::{
+use sitka_gpui::IntoElement;
+use sitka_gpui::component::{
     Sizable as _,
     button::{Button, ButtonVariants as _},
 };

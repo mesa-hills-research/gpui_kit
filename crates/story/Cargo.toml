@@ -5,14 +5,14 @@ publish = false
 edition.workspace = true
 
 [features]
-inspector = ["gpui-kit/inspector"]
-tree-sitter = ["gpui-kit/tree-sitter-languages"]
-test-support = ["gpui-kit/test-support"]
+inspector = ["sitka-gpui/inspector"]
+tree-sitter = ["sitka-gpui/tree-sitter-languages"]
+test-support = ["sitka-gpui/test-support"]
 default = ["tree-sitter"]
 
 [dependencies]
 anyhow.workspace = true
-gpui-kit = { workspace = true, features = ["speech", "writing"] }
+sitka-gpui = { workspace = true, features = ["speech", "writing"] }
 gpui-fps.workspace = true
 
 async-channel = "2.3.1"
@@ -52,7 +52,7 @@ getrandom = { version = "0.2", features = ["js"] }
 gtk = { version = "0.18" }
 
 [dev-dependencies]
-gpui-kit = { workspace = true, features = ["test-support"] }
+sitka-gpui = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

@@ -1,8 +1,8 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     calendar::{Calendar, CalendarState},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, Styled as _, Window,
 };

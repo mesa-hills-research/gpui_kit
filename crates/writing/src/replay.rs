@@ -2,7 +2,7 @@
 //! `replay` feature enables this module. It's outside the crate's stable API.
 //!
 //! A [`Writer`] has one person's vocabulary and shared suggestion pacing. Its clock advances only
-//! on request. Each [`Field`] handles keys like a GPUI Kit textarea.
+//! on request. Each [`Field`] handles keys like a Sitka textarea.
 //!
 //! On each edit, the field closes the ghost text and reports the change before the next request. A
 //! triggering keystroke requests a suggestion after the clock accounts for any pause in Quiet mode.

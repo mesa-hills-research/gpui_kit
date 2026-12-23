@@ -1,12 +1,12 @@
 mod common;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     Disableable,
     calendar::{Calendar, CalendarState},
     date_picker::{DatePicker, DatePickerEvent, DatePickerState, DateRangePreset, DateTime},
     time_field::{HourCycle, TimePrecision},
 };
-use gpui_kit::test::{TestAppContextExt, TestSupportExt as _, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestAppContextExt, TestSupportExt as _, TestWindowExt};
+use sitka_gpui::{
     AppContext, Context, ElementId, Entity, TestAppContext, Window, div, prelude::*, px, size,
 };
 use std::time::Duration;
@@ -27,9 +27,9 @@ impl Render for Schedule {
         )
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn date_picker_opens_selects_preset_clears_and_cancels(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut id: Option<ElementId> = None;
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |window, cx| {
         cx.new(|cx| {
@@ -84,9 +84,9 @@ async fn date_picker_opens_selects_preset_clears_and_cancels(cx: &mut TestAppCon
     })
     .unwrap();
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_date_picker_does_not_open(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut id: Option<ElementId> = None;
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |window, cx| {
         cx.new(|cx| {
@@ -110,7 +110,7 @@ fn disabled_date_picker_does_not_open(cx: &mut TestAppContext) {
 struct TimedSchedule {
     date: Entity<DatePickerState>,
     changes: Vec<DateTime>,
-    _subscription: gpui_kit::Subscription,
+    _subscription: sitka_gpui::Subscription,
 }
 impl TimedSchedule {
     fn new(date: Entity<DatePickerState>, cx: &mut Context<Self>) -> Self {
@@ -137,9 +137,9 @@ fn at(value: &str) -> chrono::NaiveDateTime {
     chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S").unwrap()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn date_time_picker_reports_each_edit_and_stays_open(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut id: Option<ElementId> = None;
     let (handle, view) = common::open_window(cx, Some(size(px(800.), px(600.))), |window, cx| {
         cx.new(|cx| {
@@ -201,9 +201,9 @@ fn date_time_picker_reports_each_edit_and_stays_open(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn twelve_hour_picker_types_the_period(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut id: Option<ElementId> = None;
     let (handle, view) = common::open_window(cx, Some(size(px(800.), px(600.))), |window, cx| {
         cx.new(|cx| {
@@ -244,9 +244,9 @@ fn twelve_hour_picker_types_the_period(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn range_picker_edits_dates_only(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut id: Option<ElementId> = None;
     let (handle, view) = common::open_window(cx, Some(size(px(800.), px(600.))), |window, cx| {
         cx.new(|cx| {
@@ -310,9 +310,9 @@ impl Render for Months {
 }
 
 /// A month takes four to six weeks. What's below a calendar stays where it is, also in its lists.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_calendar_keeps_its_height(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |window, cx| {
         let calendar = cx.new(|cx| {
             let mut calendar = CalendarState::new(window, cx);

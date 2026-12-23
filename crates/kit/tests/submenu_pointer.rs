@@ -2,13 +2,13 @@
 //! own tests in `crates/component/src/menu/menu_highlight.rs`. These check that menus follow it.
 mod common;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     GlobalState,
     behavior::{Behavior, Setting, SubmenuCone},
     button::Button,
     menu::{AppMenuBar, ContextMenuExt, DropdownMenu, PopupMenu},
 };
-use gpui_kit::{
+use sitka_gpui::{
     AnyWindowHandle, AppContext, Bounds, Context, Entity, InputEvent, Menu, MenuItem, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollDelta,
     ScrollWheelEvent, TestAppContext, TouchEvent, TouchId, TouchPhase, Window, actions,
@@ -95,7 +95,7 @@ impl Render for Menus {
     }
 }
 
-use gpui_kit::test::TestSupportExt as _;
+use sitka_gpui::test::TestSupportExt as _;
 
 /// Drives one window's pointer and clock.
 struct Driver<'a> {
@@ -113,7 +113,7 @@ impl<'a> Driver<'a> {
 
     fn open(cx: &'a mut TestAppContext, button_left: Pixels, scrollable: bool) -> Self {
         cx.update(|cx| {
-            gpui_kit::init(cx);
+            sitka_gpui::init(cx);
             let items = |labels: &[&'static str]| -> Vec<MenuItem> {
                 labels
                     .iter()
@@ -157,7 +157,7 @@ impl<'a> Driver<'a> {
         self.click(button.center());
     }
 
-    fn update<R>(&mut self, f: impl FnOnce(&mut Window, &mut gpui_kit::App) -> R) -> R {
+    fn update<R>(&mut self, f: impl FnOnce(&mut Window, &mut sitka_gpui::App) -> R) -> R {
         self.cx
             .update_window(self.window, |_, window, cx| f(window, cx))
             .unwrap()
@@ -320,7 +320,7 @@ fn assert_reaches(steps: &[Vec<String>], from: &[&str], to: &[&str]) {
 }
 
 /// The menu bar's File menu, by a diagonal move that crosses Save and Save As.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_diagonal_move_reaches_the_submenu_of_a_menu_bar_menu(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.click(point(px(16.), px(16.)));
@@ -345,7 +345,7 @@ fn a_diagonal_move_reaches_the_submenu_of_a_menu_bar_menu(cx: &mut TestAppContex
     assert_eq!(menus.try_row("Recent"), None, "a click closes the menus");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_diagonal_move_reaches_the_submenu_of_a_context_menu(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.right_press(point(px(100.), px(150.)));
@@ -358,7 +358,7 @@ fn a_diagonal_move_reaches_the_submenu_of_a_context_menu(cx: &mut TestAppContext
 
 /// In a corner of the window, a context menu moves so that it fits and ends up under the pointer. Its
 /// row there takes the highlight once the pointer moves.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_that_opens_under_the_pointer_waits_for_it_to_move(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     let position = point(px(780.), px(575.));
@@ -370,7 +370,7 @@ fn a_menu_that_opens_under_the_pointer_waits_for_it_to_move(cx: &mut TestAppCont
     assert_eq!(menus.highlighted().len(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_without_slack_highlights_the_row_it_opens_over(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus
@@ -385,7 +385,7 @@ fn a_menu_without_slack_highlights_the_row_it_opens_over(cx: &mut TestAppContext
 }
 
 /// Near the window's right edge, submenus open to the left.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_diagonal_move_reaches_a_submenu_on_the_left(cx: &mut TestAppContext) {
     let mut menus = Driver::open(cx, px(560.), false);
     menus.open_dropdown();
@@ -399,7 +399,7 @@ fn a_diagonal_move_reaches_a_submenu_on_the_left(cx: &mut TestAppContext) {
 
 /// The submenu opens a few pixels beside the menu. A hand that trembles there goes back and forth
 /// over the menu's edge.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_tremble_at_the_edge_of_the_menu_keeps_the_submenu(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -418,7 +418,7 @@ fn a_tremble_at_the_edge_of_the_menu_keeps_the_submenu(cx: &mut TestAppContext) 
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_move_straight_down_highlights_each_row_at_once(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -436,7 +436,7 @@ fn a_move_straight_down_highlights_each_row_at_once(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_pointer_that_stops_on_the_way_highlights_the_row_under_it(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -452,7 +452,7 @@ fn a_pointer_that_stops_on_the_way_highlights_the_row_under_it(cx: &mut TestAppC
 }
 
 /// A click on a row on the way to the submenu runs it, with one submenu open or two.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_click_on_the_way_to_the_submenu_picks_the_row(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     for nested in [false, true] {
@@ -478,7 +478,7 @@ fn a_click_on_the_way_to_the_submenu_picks_the_row(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_diagonal_move_reaches_a_nested_submenu(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -504,7 +504,7 @@ fn a_diagonal_move_reaches_a_nested_submenu(cx: &mut TestAppContext) {
 }
 
 /// A wheel turned under a still pointer brings another row there.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_that_scrolls_highlights_the_row_under_the_pointer(cx: &mut TestAppContext) {
     let mut menus = Driver::open(cx, px(0.), true);
     menus.open_dropdown();
@@ -525,7 +525,7 @@ fn a_menu_that_scrolls_highlights_the_row_under_the_pointer(cx: &mut TestAppCont
 }
 
 /// Up and Down scroll the menu under a pointer that doesn't move.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_scrolled_by_the_keyboard_keeps_the_chosen_row(cx: &mut TestAppContext) {
     let mut menus = Driver::open(cx, px(0.), true);
     menus.open_dropdown();
@@ -539,7 +539,7 @@ fn a_menu_scrolled_by_the_keyboard_keeps_the_chosen_row(cx: &mut TestAppContext)
 }
 
 /// A key pressed while the pointer rests on the way to the submenu decides, not the pointer.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_key_ends_the_wait_for_the_pointer(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     for (keys, expected) in [
@@ -563,7 +563,7 @@ fn a_key_ends_the_wait_for_the_pointer(cx: &mut TestAppContext) {
 }
 
 /// The keyboard moves inside the submenu while the pointer rests on another row of its parent.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_key_in_the_submenu_ends_the_wait_for_the_pointer(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -580,7 +580,7 @@ fn a_key_in_the_submenu_ends_the_wait_for_the_pointer(cx: &mut TestAppContext) {
 /// The pointer rests on the way to a submenu of File when the keyboard opens Edit. File must open
 /// afresh later.
 #[cfg(not(target_os = "macos"))]
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn another_menu_of_the_bar_ends_the_wait_for_the_pointer(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.click(point(px(16.), px(16.)));
@@ -599,7 +599,7 @@ fn another_menu_of_the_bar_ends_the_wait_for_the_pointer(cx: &mut TestAppContext
 
 /// After a key press, GPUI reports no hover until the pointer moves. The menu must still notice
 /// that the pointer went into the submenu.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_submenu_stays_open_under_the_pointer_after_a_key(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -614,7 +614,7 @@ fn a_submenu_stays_open_under_the_pointer_after_a_key(cx: &mut TestAppContext) {
 }
 
 /// The pointer leaves the window right after a key press, without a move outside the menu.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_pointer_that_leaves_the_window_after_a_key_has_left_the_menu(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -632,7 +632,7 @@ fn a_pointer_that_leaves_the_window_after_a_key_has_left_the_menu(cx: &mut TestA
 
 /// If the space beside the rows and between them belongs to none, a pointer that moves there leaves
 /// the keyboard's row alone.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_nudge_beside_the_rows_keeps_the_keyboards_row(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.cx.update(|cx| {
@@ -658,7 +658,7 @@ fn a_nudge_beside_the_rows_keeps_the_keyboards_row(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_finger_highlights_the_row_it_lands_on(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -668,7 +668,7 @@ fn a_finger_highlights_the_row_it_lands_on(cx: &mut TestAppContext) {
     assert_eq!(menus.highlighted(), ["Close"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_tap_highlights_the_row_it_lands_on(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -685,7 +685,7 @@ fn a_tap_highlights_the_row_it_lands_on(cx: &mut TestAppContext) {
 }
 
 /// Outside the menus, an open submenu stays open. Any other row loses the highlight.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_pointer_outside_the_menus_leaves_the_submenu_open(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus.open_dropdown();
@@ -718,7 +718,7 @@ fn rows_on_the_way_to_photo(menus: &mut Driver) -> Vec<String> {
     rows
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_turn_the_way_to_a_submenu_off(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     let bar = menus
@@ -753,7 +753,7 @@ fn an_application_can_turn_the_way_to_a_submenu_off(cx: &mut TestAppContext) {
 }
 
 /// The setting of the first menu holds for the menus it opens.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_submenu_treats_the_pointer_as_its_menu_does(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     menus
@@ -773,7 +773,7 @@ fn a_submenu_treats_the_pointer_as_its_menu_does(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_can_wait_longer_for_a_pointer_that_stops(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     let stop_delay = Duration::from_millis(1000);
@@ -792,7 +792,7 @@ fn a_menu_can_wait_longer_for_a_pointer_that_stops(cx: &mut TestAppContext) {
 }
 
 /// No number that an application gives makes a menu panic.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn odd_numbers_for_the_way_to_a_submenu_do_no_harm(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     for stop_delay in [Duration::ZERO, Duration::MAX] {
@@ -831,7 +831,7 @@ fn drag_and_release(menus: &mut Driver, button: MouseButton, to: Point<Pixels>) 
 }
 
 /// One press goes from the menu bar over a row with a submenu into the submenu.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn one_press_goes_through_a_submenu_to_its_row(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     let title = point(px(16.), px(16.));
@@ -855,7 +855,7 @@ fn one_press_goes_through_a_submenu_to_its_row(cx: &mut TestAppContext) {
 }
 
 /// On the way to a submenu, the pointer is over rows that aren't lit. Letting go there chooses nothing.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn letting_go_on_the_way_to_a_submenu_chooses_nothing(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     let title = point(px(16.), px(16.));
@@ -871,7 +871,7 @@ fn letting_go_on_the_way_to_a_submenu_chooses_nothing(cx: &mut TestAppContext) {
 }
 
 /// A right click opens a context menu, and so does a right press that goes on to a row.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_right_press_goes_on_to_a_row_of_a_context_menu(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     let button = MouseButton::Right;
@@ -895,7 +895,7 @@ fn a_right_press_goes_on_to_a_row_of_a_context_menu(cx: &mut TestAppContext) {
 
 /// A press that goes along the menu bar opens one menu after the other.
 #[cfg(not(target_os = "macos"))]
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_goes_along_the_menu_bar(cx: &mut TestAppContext) {
     let mut menus = Driver::new(cx);
     let title = point(px(16.), px(16.));

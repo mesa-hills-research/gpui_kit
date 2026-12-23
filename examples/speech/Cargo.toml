@@ -9,7 +9,7 @@ edition.workspace = true
 anyhow.workspace = true
 capta = "=0.2.0"
 smol.workspace = true
-gpui-kit = { workspace = true, features = ["speech"] }
+sitka-gpui = { workspace = true, features = ["speech"] }
 
 [lints]
 workspace = true

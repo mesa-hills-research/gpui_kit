@@ -1,6 +1,6 @@
 //! People, files, and messages.
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     Icon,
     attachment::{
         Attachment, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia,
@@ -34,7 +34,7 @@ impl Render for Avatars {
                     .child(named("Ada Lovelace").xsmall())
                     .child(named("Ada Lovelace").small())
                     .children([20., 32., 40., 64.].map(|side| {
-                        named("Ada Lovelace").with_size(gpui_kit::component::Size::Size(px(side)))
+                        named("Ada Lovelace").with_size(sitka_gpui::component::Size::Size(px(side)))
                     })),
             )
             .child(
@@ -121,7 +121,7 @@ fn attachments() {
         }
         if let Some(part) = pointer {
             act(&mut app, window, |window, cx| {
-                window.hover((gpui_kit::ElementId::from("notes.pdf"), part), cx)
+                window.hover((sitka_gpui::ElementId::from("notes.pdf"), part), cx)
             });
         }
         app.run_until_parked();

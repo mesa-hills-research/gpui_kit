@@ -1,6 +1,6 @@
 //! The handle between two panels.
 use super::*;
-use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
+use sitka_gpui::component::resizable::{h_resizable, resizable_panel, v_resizable};
 
 struct Panels;
 

@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { demoValue, initializeRegisteredExamples, registeredExamples } from "../stories/registered.js";
 
 export default class InputGroupInteraction extends View {

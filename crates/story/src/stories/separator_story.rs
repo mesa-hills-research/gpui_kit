@@ -1,6 +1,6 @@
 use crate::section;
-use gpui_kit::component::{ActiveTheme, h_flex, label::Label, separator::Separator, v_flex};
-use gpui_kit::{
+use sitka_gpui::component::{ActiveTheme, h_flex, label::Label, separator::Separator, v_flex};
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, Render, Styled,
     Window, px,
 };
@@ -8,7 +8,7 @@ use gpui_kit::{
 const DESCRIPTION: &str = "GPUI Component is a Rust GUI components for building fantastic cross-platform desktop application by using GPUI.";
 
 pub struct SeparatorStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
 }
 
 impl super::Story for SeparatorStory {
@@ -34,7 +34,7 @@ impl SeparatorStory {
 }
 
 impl Focusable for SeparatorStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

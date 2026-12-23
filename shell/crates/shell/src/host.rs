@@ -276,7 +276,7 @@ Arguments:
   <directory>  The application root, or the {ENTRY} inside it.
 
 Commands:
-  types        Write gpui-kit.d.ts next to the application, so an editor — or a
+  types        Write sitka-gpui.d.ts next to the application, so an editor — or a
                model writing the code — sees the whole API and catches a
                mistyped style method before it runs.
   check        Load the application, build its description, and materialize its
@@ -354,7 +354,7 @@ fn run(arguments: Arguments, components: crate::FrozenComponentRegistry, brand: 
                 grant_local_access(&root, manifest.as_ref());
             }
 
-            // Loading refreshes `gpui-kit.d.ts` on every launch, even outside
+            // Loading refreshes `sitka-gpui.d.ts` on every launch, even outside
             // development mode. It skips identical files and logs write
             // failures without stopping the application.
             let manifest_error = manifest.err();

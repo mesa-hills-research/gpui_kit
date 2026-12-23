@@ -1,10 +1,10 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Sizable as _,
     button::Button,
     resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement,
     ParentElement as _, Pixels, Render, SharedString, Styled, Window, div, px,
 };
@@ -33,7 +33,7 @@ impl super::Story for ResizableStory {
 }
 
 impl Focusable for ResizableStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

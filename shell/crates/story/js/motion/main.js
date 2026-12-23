@@ -1,8 +1,8 @@
 // Standalone ScriptView for native motion. Use numbers for animated lengths
 // so `materialize::animate_length` can sample absolute pixels on GPUI frames.
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { Button, h_flex, v_flex } from "gpui-base";
-/** @import { Context, Element } from "gpui-kit" */
+/** @import { Context, Element } from "sitka-gpui" */
 
 // The stage fills its panel, but the script can't measure the panel's width.
 // Choose fixed targets that put the card's far edge at 348 px.

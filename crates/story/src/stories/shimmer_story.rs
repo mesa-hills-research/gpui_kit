@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, StyledExt as _,
     attachment::{
         Attachment, AttachmentContent, AttachmentDescription, AttachmentStatus, AttachmentTitle,
@@ -11,7 +11,7 @@ use gpui_kit::component::{
     shimmer::{ShimmerStyle, ShimmerText},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, Styled as _, Window, px, rems,
 };

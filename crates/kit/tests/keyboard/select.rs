@@ -1,11 +1,11 @@
 use super::*;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IndexPath, WindowExt as _,
     button::Button,
     searchable_list::{SearchableListItem, SearchableVec},
     select::{Select, SelectEvent, SelectState},
 };
-use gpui_kit::{Entity, SharedString};
+use sitka_gpui::{Entity, SharedString};
 
 #[derive(Clone)]
 struct Choice(&'static str, bool);
@@ -84,7 +84,7 @@ fn click_row(cx: &mut TestAppContext, window: AnyWindowHandle, row: usize) {
     settle(cx, window);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_arrow_keys_pass_over_disabled_options(cx: &mut TestAppContext) {
     for (keys, expected) in [
         // From the first enabled option, over "High contrast".
@@ -106,7 +106,7 @@ fn the_arrow_keys_pass_over_disabled_options(cx: &mut TestAppContext) {
     assert_eq!(*log.borrow(), ["Light"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_disabled_option_cant_be_chosen(cx: &mut TestAppContext) {
     // The value was set by the application and is disabled now.
     let (window, log) = open_select(cx, false, Some(2));
@@ -124,7 +124,7 @@ fn a_disabled_option_cant_be_chosen(cx: &mut TestAppContext) {
 }
 
 /// A search highlights its first match that can be chosen.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_search_starts_at_an_enabled_option(cx: &mut TestAppContext) {
     let (window, log) = open_select(cx, true, None);
     press(cx, window, &["tab", "enter"]);
@@ -136,7 +136,7 @@ fn a_search_starts_at_an_enabled_option(cx: &mut TestAppContext) {
 }
 
 /// The key that opens a select stops there. A dialog around it stays as it is.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_key_that_opens_a_select_doesnt_reach_the_dialog(cx: &mut TestAppContext) {
     for key in ["enter", "secondary-enter", "space", "down", "up"] {
         let log = Log::default();
@@ -174,7 +174,7 @@ fn the_key_that_opens_a_select_doesnt_reach_the_dialog(cx: &mut TestAppContext) 
 }
 
 /// Space is a letter in the search field.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn space_in_the_search_field_types(cx: &mut TestAppContext) {
     let (window, log) = open_select(cx, true, None);
     press(cx, window, &["tab", "space"]);
@@ -186,7 +186,7 @@ fn space_in_the_search_field_types(cx: &mut TestAppContext) {
     assert_eq!(*log.borrow(), ["Dark blue"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_enter_opens_the_list_or_chooses_once(cx: &mut TestAppContext) {
     let (window, log) = open_select(cx, false, Some(1));
     press(cx, window, &["tab"]);
@@ -201,7 +201,7 @@ fn a_held_enter_opens_the_list_or_chooses_once(cx: &mut TestAppContext) {
 }
 
 /// The control keeps the chosen option while the arrow keys go through the others.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_control_shows_the_chosen_option_until_another_is_chosen(cx: &mut TestAppContext) {
     let shown = |cx: &mut TestAppContext, keys: &[&str]| {
         let (window, _) = open_select(cx, false, Some(1));
@@ -219,7 +219,7 @@ fn the_control_shows_the_chosen_option_until_another_is_chosen(cx: &mut TestAppC
 }
 
 /// Tab goes on from the control and closes the list.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_leaves_an_open_list(cx: &mut TestAppContext) {
     for searchable in [false, true] {
         for (key, next) in [("tab", "after"), ("shift-tab", "before")] {

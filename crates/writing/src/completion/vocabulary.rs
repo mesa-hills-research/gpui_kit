@@ -1839,7 +1839,7 @@ mod tests {
     impl Scratch {
         fn new(name: &str) -> Self {
             let folder = std::env::temp_dir().join(format!(
-                "gpui-kit-writing-vocabulary-{}-{name}",
+                "sitka-gpui-writing-vocabulary-{}-{name}",
                 std::process::id()
             ));
             let _ = std::fs::remove_dir_all(&folder);
@@ -2528,7 +2528,7 @@ mod tests {
 
     /// The environment variable that gives [`other_process`] its task. The
     /// first line contains the file path and the second contains the command.
-    const PROCESS_TASK: &str = "GPUI_KIT_WRITING_VOCABULARY_TEST_PROCESS";
+    const PROCESS_TASK: &str = "SITKA_GPUI_WRITING_VOCABULARY_TEST_PROCESS";
 
     /// What [`other_process`] prints once it holds the lock.
     const LOCKED: &str = "the other process holds the lock";

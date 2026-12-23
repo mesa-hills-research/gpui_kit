@@ -2,17 +2,17 @@ use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 
-/// The package a standalone `mhr-gpui-kit-component` consumer takes GPUI from.
+/// The package a standalone `sitka-gpui-component` consumer takes GPUI from.
 const GPUI_PACKAGE: &str = "mhr-gpui";
-const KIT_PACKAGE: &str = "mhr-gpui-kit";
-const COMPONENT_PACKAGE: &str = "mhr-gpui-kit-component";
+const KIT_PACKAGE: &str = "sitka-gpui";
+const COMPONENT_PACKAGE: &str = "sitka-gpui-component";
 
 type Lookup<'a> = &'a dyn Fn(&str) -> Result<FoundCrate, proc_macro_crate::Error>;
 
 /// Looks up a package by its name in the manifest of the crate where a macro is expanded.
 ///
 /// If the dependency has no alias, use the library name rather than the package
-/// name. For example, `mhr-gpui-kit` exports `gpui_kit`.
+/// name. For example, `sitka-gpui` exports `sitka_gpui`.
 fn find(
     lookup: Lookup,
     package: &str,
@@ -28,16 +28,16 @@ fn find(
 
 /// Resolve the GPUI API exposed to the crate where a macro is expanded.
 ///
-/// `mhr-gpui-kit` is preferred because it re-exports GPUI and is the only direct
+/// `sitka-gpui` is preferred because it re-exports GPUI and is the only direct
 /// dependency required by kit consumers. The `mhr-gpui` package fallback
-/// preserves standalone `mhr-gpui-kit-component` consumers, including dependencies
+/// preserves standalone `sitka-gpui-component` consumers, including dependencies
 /// that rename that package to `gpui` (the conventional name).
 pub(crate) fn gpui() -> syn::Result<TokenStream> {
     gpui_with(&crate_name)
 }
 
 fn gpui_with(lookup: Lookup) -> syn::Result<TokenStream> {
-    match find(lookup, KIT_PACKAGE, "gpui_kit") {
+    match find(lookup, KIT_PACKAGE, "sitka_gpui") {
         Ok(found) => Ok(found_crate_path(found)),
         Err(kit_error) => find(lookup, GPUI_PACKAGE, "gpui")
             .map(found_crate_path)
@@ -64,8 +64,8 @@ fn found_crate_path(found: FoundCrate) -> TokenStream {
     }
 }
 
-/// Resolves `mhr-gpui-kit-component` at the macro call site using the same
-/// lookup as [`gpui`]. The usual paths are `gpui_kit::component` for kit users,
+/// Resolves `sitka-gpui-component` at the macro call site using the same
+/// lookup as [`gpui`]. The usual paths are `sitka_gpui::component` for kit users,
 /// `gpui_component` for standalone users, and `crate` inside the component
 /// crate.
 pub(crate) fn component() -> syn::Result<TokenStream> {
@@ -73,7 +73,7 @@ pub(crate) fn component() -> syn::Result<TokenStream> {
 }
 
 fn component_with(lookup: Lookup) -> syn::Result<TokenStream> {
-    match find(lookup, KIT_PACKAGE, "gpui_kit") {
+    match find(lookup, KIT_PACKAGE, "sitka_gpui") {
         Ok(found) => {
             let kit = found_crate_path(found);
             Ok(quote!(#kit::component))
@@ -114,26 +114,26 @@ mod tests {
     #[test]
     fn a_kit_dependency_is_preferred() {
         let found = [
-            ("mhr-gpui-kit", FoundCrate::Name("gpui_kit".into())),
+            ("sitka-gpui", FoundCrate::Name("sitka_gpui".into())),
             ("mhr-gpui", FoundCrate::Name("gpui".into())),
         ];
         let path = gpui_with(&finds(&found)).unwrap();
-        assert_eq!(path.to_string(), ":: gpui_kit");
+        assert_eq!(path.to_string(), ":: sitka_gpui");
         let path = component_with(&finds(&found)).unwrap();
-        assert_eq!(path.to_string(), ":: gpui_kit :: component");
+        assert_eq!(path.to_string(), ":: sitka_gpui :: component");
     }
 
     #[test]
     fn a_dependency_under_its_package_name_is_reached_by_the_library_name() {
         let found = [
-            ("mhr-gpui-kit", FoundCrate::Name("mhr_gpui_kit".into())),
+            ("sitka-gpui", FoundCrate::Name("sitka_gpui".into())),
             (
-                "mhr-gpui-kit-component",
-                FoundCrate::Name("mhr_gpui_kit_component".into()),
+                "sitka-gpui-component",
+                FoundCrate::Name("sitka_gpui_component".into()),
             ),
         ];
         let path = gpui_with(&finds(&found)).unwrap();
-        assert_eq!(path.to_string(), ":: gpui_kit");
+        assert_eq!(path.to_string(), ":: sitka_gpui");
         let found = &found[1..];
         let path = component_with(&finds(found)).unwrap();
         assert_eq!(path.to_string(), ":: gpui_component");
@@ -150,6 +150,6 @@ mod tests {
     fn the_old_gpui_snapshot_package_no_longer_counts() {
         let found = [("gpui-pre", FoundCrate::Name("gpui".into()))];
         let error = gpui_with(&finds(&found)).unwrap_err().to_string();
-        assert!(error.contains("`mhr-gpui-kit` or `mhr-gpui`"), "{error}");
+        assert!(error.contains("`sitka-gpui` or `mhr-gpui`"), "{error}");
     }
 }

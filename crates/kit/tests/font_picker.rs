@@ -22,7 +22,7 @@ use gpui_component::{
     scroll::ScrollableElement as _,
     v_flex,
 };
-use gpui_kit::test::{TestAppContextExt as _, TestWindowExt as _};
+use sitka_gpui::test::{TestAppContextExt as _, TestWindowExt as _};
 use std::time::Duration;
 
 const IBM_PLEX_SANS: &[u8] =
@@ -365,7 +365,7 @@ fn wheel(dy: f32) -> ScrollDelta {
     ScrollDelta::Pixels(point(px(0.), px(dy)))
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn the_wheel_over_the_features_scrolls_them_and_not_the_page(cx: &mut TestAppContext) {
     let (window, _) = open_page(cx, false);
     cx.update_window(window, |_, window, cx| {
@@ -384,7 +384,7 @@ async fn the_wheel_over_the_features_scrolls_them_and_not_the_page(cx: &mut Test
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn arrow_keys_move_through_the_family_list(cx: &mut TestAppContext) {
     let (window, events) = open_page(cx, false);
     cx.update_window(window, |_, window, cx| {
@@ -403,7 +403,7 @@ async fn arrow_keys_move_through_the_family_list(cx: &mut TestAppContext) {
     assert_eq!(families, ["IBM Plex Sans", "Inter Variable"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn the_compact_picker_chooses_a_family_from_a_dropdown(cx: &mut TestAppContext) {
     let (window, events) = open_page(cx, true);
     cx.update_window(window, |_, window, cx| {
@@ -432,7 +432,7 @@ async fn the_compact_picker_chooses_a_family_from_a_dropdown(cx: &mut TestAppCon
     assert_eq!(events.borrow().last().unwrap().family(), "IBM Plex Sans");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn the_compact_picker_keeps_the_features_behind_a_disclosure(cx: &mut TestAppContext) {
     let (window, events) = open_page(cx, true);
     cx.update_window(window, |_, window, cx| {
@@ -488,7 +488,7 @@ impl Render for FamilyAndSize {
 
 /// Checks that both layouts hide disabled rows for weight, italic, line height,
 /// and features even when the font supports them all.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn a_picker_offers_only_the_rows_its_setting_keeps(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     for compact in [true, false] {

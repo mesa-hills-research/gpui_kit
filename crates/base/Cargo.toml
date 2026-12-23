@@ -3,7 +3,7 @@ description = "Behavior, interaction, and infrastructure foundations for GPUI ap
 keywords = ["desktop", "gpui", "ui", "foundation"]
 categories = ["gui"]
 license = "Apache-2.0"
-name = "mhr-gpui-kit-base"
+name = "sitka-gpui-base"
 # The examples are development tools that read fixtures from `crates/story`;
 # they stay out of the published package.
 exclude = ["examples/"]

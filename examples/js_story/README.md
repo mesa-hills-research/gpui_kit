@@ -14,7 +14,7 @@ the explicit imports, routes, and `coveredBy` metadata in `stories/coverage.js`:
 node examples/js_story/fixtures/verify-coverage.mjs
 ```
 
-The gallery imports only the public `gpui-kit`, `gpui-base`, and `gpui-component`
+The gallery imports only the public `sitka-gpui`, `gpui-base`, and `gpui-component`
 script modules. `catalog.js` imports each family module explicitly. Every route
 records its Rust Story source. The inventory has 81 mirrored Story entries and
 78 tracked catalog APIs. The check fails if the catalog's coverage or status
@@ -53,7 +53,7 @@ for it. The verifier permits exclusions only for inventory items marked
 
 ## Editor checking
 
-Generate `gpui-kit.d.ts` from the public component-shell declaration API instead
+Generate `sitka-gpui.d.ts` from the public component-shell declaration API instead
 of editing it by hand:
 
 ```bash

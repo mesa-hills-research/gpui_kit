@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { DockArea, dock_area, dock_content, h_flex, v_flex } from "gpui-base";
 
 const TAB_HEIGHT = 32;
@@ -27,7 +27,7 @@ class StoryDockPanel extends View {
     this.detail = props?.detail ?? "";
   }
 
-  /** @param {import("gpui-kit").Context} cx */
+  /** @param {import("sitka-gpui").Context} cx */
   render(cx) {
     const colors = cx.theme().colors;
     return v_flex()
@@ -40,7 +40,7 @@ class StoryDockPanel extends View {
   }
 }
 
-/** @param {import("gpui-kit").AsyncContext} cx */
+/** @param {import("sitka-gpui").AsyncContext} cx */
 export function createDockStory(cx) {
   DockArea.register_panel("story-files", StoryDockPanel);
   DockArea.register_panel("main.js", StoryDockPanel);
@@ -68,7 +68,7 @@ export function createDockStory(cx) {
   return dock;
 }
 
-/** @param {ReturnType<typeof createDockStory>} dock @param {import("gpui-kit").Context} cx */
+/** @param {ReturnType<typeof createDockStory>} dock @param {import("sitka-gpui").Context} cx */
 export function renderDockStory(dock, cx) {
   const colors = cx.theme().colors;
   return v_flex()

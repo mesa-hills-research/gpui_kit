@@ -1,10 +1,10 @@
 use super::*;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IndexPath,
     button::Button,
     list::{List, ListDelegate, ListItem, ListState},
 };
-use gpui_kit::{Focusable as _, Task};
+use sitka_gpui::{Focusable as _, Task};
 
 /// Folders, each with a button in its row.
 struct Folders {
@@ -49,7 +49,7 @@ impl ListDelegate for Folders {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_on_a_button_in_a_list_presses_the_button(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open_with(cx, |window, cx| {
@@ -128,7 +128,7 @@ impl ListDelegate for Fetched {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_search_highlights_a_row_of_what_it_found(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open_with(cx, |window, cx| {
@@ -149,7 +149,7 @@ fn a_search_highlights_a_row_of_what_it_found(cx: &mut TestAppContext) {
 }
 
 /// Tab goes to a list, to its search field if it has one, and to a list that says otherwise it doesn't.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_reaches_a_list(cx: &mut TestAppContext) {
     for (searchable, selectable, tab_stop, reached) in [
         (false, true, true, true),

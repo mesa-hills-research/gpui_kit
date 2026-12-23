@@ -4,9 +4,9 @@
 //
 //   cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- examples/js_todolist
 
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex, h_flex, InputState } from "gpui-base";
-/** @import { AsyncContext, Context } from "gpui-kit" */
+/** @import { AsyncContext, Context } from "sitka-gpui" */
 import { load, save } from "./storage.js";
 import confirmClear from "./confirm.js";
 import {

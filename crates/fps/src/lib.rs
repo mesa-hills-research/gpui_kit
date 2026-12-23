@@ -33,7 +33,7 @@
 //! To embed the HUD in your layout instead, use [`FpsMonitor`] directly. The
 //! palette is fixed.
 //!
-//! Any GPUI application can use this crate without the rest of GPUI Kit.
+//! Any GPUI application can use this crate without the rest of Sitka.
 
 #[cfg(not(target_family = "wasm"))]
 mod gpu;

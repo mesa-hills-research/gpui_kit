@@ -1,8 +1,8 @@
 use super::*;
-use gpui_kit::{Entity, KeyBinding, actions};
+use sitka_gpui::{Entity, KeyBinding, actions};
 
 actions!(keyboard_test, [OpenFolder]);
-use gpui_kit::component::{
+use sitka_gpui::component::{
     WindowExt as _,
     button::Button,
     checkbox::Checkbox,
@@ -33,7 +33,7 @@ fn share(log: &Log) -> Popover {
         })
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_and_space_open_a_popover_and_reach_the_controls_in_it(cx: &mut TestAppContext) {
     for key in ["enter", "space"] {
         let log = Log::default();
@@ -57,7 +57,7 @@ fn enter_and_space_open_a_popover_and_reach_the_controls_in_it(cx: &mut TestAppC
 
 /// Enter in a popover is the popover's, even when nothing in it uses the key. A dialog around
 /// the popover doesn't confirm.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_in_a_popover_leaves_the_dialog_around_it_alone(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open(cx, |_, _| div().size_full());
@@ -99,7 +99,7 @@ fn enter_in_a_popover_leaves_the_dialog_around_it_alone(cx: &mut TestAppContext)
 }
 
 /// An application's own Enter around a popover doesn't hear what's pressed inside.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_stays_inside_a_popover(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open(cx, {
@@ -118,7 +118,7 @@ fn enter_stays_inside_a_popover(cx: &mut TestAppContext) {
 }
 
 /// Holding Enter on the trigger opens the popover once, and presses nothing in it.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_enter_opens_a_popover_once(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open_with(cx, |_, cx| {
@@ -135,7 +135,7 @@ fn a_held_enter_opens_a_popover_once(cx: &mut TestAppContext) {
                 })
                 .content(move |_, _, _| {
                     let log = copy.clone();
-                    gpui_kit::base::Button::new("copy")
+                    sitka_gpui::base::Button::new("copy")
                         .track_focus(&inside)
                         .on_click(move |_, _, _| say(&log, "copy"))
                 })

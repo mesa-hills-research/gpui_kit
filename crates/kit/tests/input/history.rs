@@ -1,4 +1,4 @@
-use gpui_kit::{
+use sitka_gpui::{
     AppContext, ClipboardItem, Context, Entity, Focusable, TestAppContext, Window, WindowHandle,
     component::input::{Input, InputEvent, InputState, KeymapPlatform},
     div,
@@ -39,7 +39,9 @@ impl Render for HistoryInputs {
     }
 }
 
-fn inputs(cx: &mut TestAppContext) -> (WindowHandle<gpui_kit::base::Root>, Entity<HistoryInputs>) {
+fn inputs(
+    cx: &mut TestAppContext,
+) -> (WindowHandle<sitka_gpui::base::Root>, Entity<HistoryInputs>) {
     inputs_on(KeymapPlatform::current(), cx)
 }
 
@@ -47,7 +49,7 @@ fn inputs(cx: &mut TestAppContext) -> (WindowHandle<gpui_kit::base::Root>, Entit
 fn inputs_on(
     platform: KeymapPlatform,
     cx: &mut TestAppContext,
-) -> (WindowHandle<gpui_kit::base::Root>, Entity<HistoryInputs>) {
+) -> (WindowHandle<sitka_gpui::base::Root>, Entity<HistoryInputs>) {
     platform::init(platform, cx);
     common::open_window(cx, None, |window, cx| {
         cx.new(|cx| HistoryInputs {
@@ -57,7 +59,7 @@ fn inputs_on(
     })
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn consecutive_typing_undoes_and_redoes_as_one_group(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -79,7 +81,7 @@ fn consecutive_typing_undoes_and_redoes_as_one_group(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn moving_away_and_back_splits_typing_groups(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -103,7 +105,7 @@ fn moving_away_and_back_splits_typing_groups(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn paste_is_atomic_and_separate_from_surrounding_typing(cx: &mut TestAppContext) {
     let (handle, _) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -126,7 +128,7 @@ fn paste_is_atomic_and_separate_from_surrounding_typing(cx: &mut TestAppContext)
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn undo_selection_replacement_restores_range_and_active_end(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -153,7 +155,7 @@ fn undo_selection_replacement_restores_range_and_active_end(cx: &mut TestAppCont
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn blur_splits_typing_without_moving_the_caret(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     let blur_count = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -202,7 +204,7 @@ fn blur_splits_typing_without_moving_the_caret(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn backspace_at_start_preserves_redo(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -222,7 +224,7 @@ fn backspace_at_start_preserves_redo(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn empty_paste_at_caret_preserves_redo(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -246,7 +248,7 @@ fn empty_paste_at_caret_preserves_redo(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn new_edit_after_undo_discards_the_redo_branch(cx: &mut TestAppContext) {
     let (handle, _) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -272,7 +274,7 @@ fn new_edit_after_undo_discards_the_redo_branch(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn emoji_navigation_and_both_delete_directions_round_trip(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -303,7 +305,7 @@ fn emoji_navigation_and_both_delete_directions_round_trip(cx: &mut TestAppContex
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn unicode_selection_deletion_restores_text_and_active_end_on_undo(cx: &mut TestAppContext) {
     let (handle, content) = inputs(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -327,7 +329,7 @@ fn unicode_selection_deletion_restores_text_and_active_end_on_undo(cx: &mut Test
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn cut_then_paste_replacement_restore_each_selection_and_clipboard(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, content) = inputs_on(keys.platform(), cx);
@@ -371,7 +373,7 @@ fn cut_then_paste_replacement_restore_each_selection_and_clipboard(cx: &mut Test
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn normalized_paste_undo_restores_unicode_selection_in_both_directions(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, content) = inputs_on(keys.platform(), cx);

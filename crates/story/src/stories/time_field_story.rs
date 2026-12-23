@@ -1,10 +1,10 @@
 use chrono::NaiveTime;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, Size, StyledExt,
     time_field::{HourCycle, TimeField, TimeFieldEvent, TimeFieldState, TimePrecision},
     v_flex,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, section, story_toolbar};
 

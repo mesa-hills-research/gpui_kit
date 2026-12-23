@@ -6,7 +6,8 @@ use std::{
 };
 
 use fake::Fake;
-use gpui_kit::component::{
+use serde::{Deserialize, Serialize};
+use sitka_gpui::component::{
     ActiveTheme as _, Sizable as _, Size, StyleSized as _, StyledExt,
     button::Button,
     h_flex,
@@ -18,9 +19,8 @@ use gpui_kit::component::{
     },
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use serde::{Deserialize, Serialize};
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::story_toolbar_group;
 
@@ -914,7 +914,7 @@ impl super::Story for DataTableStory {
 }
 
 impl Focusable for DataTableStory {
-    fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, cx: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.table.focus_handle(cx)
     }
 }
@@ -1120,7 +1120,7 @@ impl DataTableStory {
     async fn write_csv(
         table: Entity<TableState<StockTableDelegate>>,
         path: PathBuf,
-        window: &mut gpui_kit::AsyncWindowContext,
+        window: &mut sitka_gpui::AsyncWindowContext,
     ) -> anyhow::Result<()> {
         let (headers, rows_count) = table.update_in(window, |table, _, cx| {
             (table.headers(cx), table.delegate().rows_count(cx))
@@ -1158,7 +1158,7 @@ impl DataTableStory {
 }
 
 impl Render for DataTableStory {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl sitka_gpui::IntoElement {
         let table = &self.table.read(cx);
         let delegate = table.delegate();
         let rows_count = delegate.rows_count(cx);

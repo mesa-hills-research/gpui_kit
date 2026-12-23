@@ -1,13 +1,13 @@
 ---
 title: Coding Guides
-description: Architecture and coding conventions for maintainable GPUI Kit applications
+description: Architecture and coding conventions for maintainable Sitka applications
 ---
 
 # Coding Guides
 
-Read the [Design Guides](../../gpui-kit-design-guides/references/design-guides.md)
+Read the [Design Guides](../../sitka-gpui-design-guides/references/design-guides.md)
 first. Use the architecture and coding rules below to preserve the design in
-GPUI Kit applications.
+Sitka applications.
 
 **Must** marks a lifecycle, correctness, or compatibility requirement. Follow
 **should** unless you have a specific reason to depart from the default.
@@ -98,7 +98,7 @@ the mutable model behind its public API:
 
 ```rust
 // Condensed workspace/src/lib.rs. Move the private model to model.rs as it grows.
-use gpui_kit::{App, Entity, SharedString};
+use sitka_gpui::{App, Entity, SharedString};
 
 struct WorkspaceModel {
     name: SharedString,
@@ -126,7 +126,7 @@ to keep dependencies acyclic:
 ```text
 app ──▶ workspace ──▶ shared contracts
  └────▶ search ─────▶ shared contracts
-workspace, search ──▶ gpui-kit
+workspace, search ──▶ sitka-gpui
 ```
 
 Features may depend on shared capabilities and UI foundations, but not on the
@@ -151,9 +151,9 @@ Initialize GPUI Component once, before creating component-backed views, and put
 
 ```rust
 app.run(move |cx| {
-    gpui_kit::init(cx);
+    sitka_gpui::init(cx);
 
-    gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+    sitka_gpui::open_window(WindowOptions::default(), cx, |window, cx| {
         cx.new(|cx| Workspace::new(window, cx))
     })
     .expect("failed to open window");
@@ -531,7 +531,7 @@ Use a `Button` or `Action` for commands and the relevant navigation component
 for an in-app destination. To reduce emphasis, choose an `outline`, `ghost`,
 or icon Button rather than a `Link`. Reserve `Link` for resources that open in
 a browser or mail client, such as a URL, web document, or email address. This
-is an application convention. `gpui_kit::base::Link` can route destinations
+is an application convention. `sitka_gpui::base::Link` can route destinations
 elsewhere through `open_with`.
 
 Only stop propagation when a nested interaction must prevent its parent from
@@ -852,7 +852,7 @@ must use current, compilable APIs and show stable IDs. Document defaults,
 platform limitations, focus behavior, callback ordering, and any requirement
 to call `notify`, `emit`, or a theme synchronization method.
 
-Follow the [interface-language rules](../../gpui-kit-design-guides/references/design-guides.md#interface-language) for
+Follow the [interface-language rules](../../sitka-gpui-design-guides/references/design-guides.md#interface-language) for
 labels, commands, confirmation dialogs, capitalization, and ellipses. Keep one
 canonical term for each domain object, command, and state.
 
@@ -956,4 +956,4 @@ Before opening a change for review, check each item:
 - Formatting, Clippy, targeted tests, and relevant examples pass.
 
 See [usage](usage.md) for application setup and the crates' pages on
-[docs.rs](https://docs.rs/mhr-gpui-kit) for current API details.
+[docs.rs](https://docs.rs/sitka-gpui) for current API details.

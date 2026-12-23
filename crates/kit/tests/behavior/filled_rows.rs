@@ -2,7 +2,7 @@
 
 use super::*;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IconName,
     tab::{Tab, TabBar},
     toolbar::{Toolbar, ToolbarGroup},
@@ -77,8 +77,8 @@ struct Pointer<'a> {
 impl<'a> Pointer<'a> {
     fn open(cx: &'a mut TestAppContext, fill_gaps: Setting<FillGaps>) -> Self {
         cx.update(|cx| {
-            if cx.try_global::<gpui_kit::component::Theme>().is_none() {
-                gpui_kit::init(cx);
+            if cx.try_global::<sitka_gpui::component::Theme>().is_none() {
+                sitka_gpui::init(cx);
             }
         });
         let pressed: Rc<Cell<Option<&'static str>>> = Rc::default();
@@ -192,7 +192,7 @@ fn beside_controls(pointer: &mut Pointer) -> Vec<(Point<Pixels>, Option<&'static
     ]
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_space_beside_a_control_presses_it(cx: &mut TestAppContext) {
     let mut pointer = Pointer::open(cx, Setting::Inherit);
     for (place, pressed) in beside_segments(&mut pointer) {
@@ -206,13 +206,13 @@ fn the_space_beside_a_control_presses_it(cx: &mut TestAppContext) {
 }
 
 /// Raised segments take the room for their shadows out of the same space.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_space_beside_a_raised_segment_presses_it(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         let config = serde_json::json!({"colors": {"control.style": "relief"}});
         let config = serde_json::from_value(config).unwrap();
-        gpui_kit::component::Theme::global_mut(cx).apply_config(&Rc::new(config));
+        sitka_gpui::component::Theme::global_mut(cx).apply_config(&Rc::new(config));
     });
     let mut pointer = Pointer::open(cx, Setting::Inherit);
     for (place, pressed) in beside_segments(&mut pointer) {
@@ -221,7 +221,7 @@ fn the_space_beside_a_raised_segment_presses_it(cx: &mut TestAppContext) {
 }
 
 /// With the setting off, the space belongs to no control.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_space_beside_a_control_can_belong_to_none(cx: &mut TestAppContext) {
     let mut pointer = Pointer::open(cx, false.into());
     let places = beside_segments(&mut pointer);

@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     ParentElement, Render, Styled, Window, div, px,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, StyledExt, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants},
     dialog::{
@@ -46,7 +46,7 @@ impl AlertDialogStory {
 }
 
 impl Focusable for AlertDialogStory {
-    fn focus_handle(&self, _cx: &gpui_kit::App) -> FocusHandle {
+    fn focus_handle(&self, _cx: &sitka_gpui::App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }

@@ -1,5 +1,5 @@
-use gpui_kit::component::{ActiveTheme as _, GlobalState, Theme, ThemeMode, menu::AppMenuBar};
-use gpui_kit::{App, Entity, Menu, MenuItem, SharedString};
+use sitka_gpui::component::{ActiveTheme as _, GlobalState, Theme, ThemeMode, menu::AppMenuBar};
+use sitka_gpui::{App, Entity, Menu, MenuItem, SharedString};
 
 use crate::{
     About, Open, OpenCommandPalette, Quit, SelectLocale,
@@ -76,26 +76,26 @@ fn build_menus(title: impl Into<SharedString>, cx: &App) -> Vec<Menu> {
         Menu {
             name: "Edit".into(),
             items: vec![
-                MenuItem::action("Undo", gpui_kit::component::input::Undo),
-                MenuItem::action("Redo", gpui_kit::component::input::Redo),
+                MenuItem::action("Undo", sitka_gpui::component::input::Undo),
+                MenuItem::action("Redo", sitka_gpui::component::input::Redo),
                 MenuItem::separator(),
-                MenuItem::action("Cut", gpui_kit::component::input::Cut),
-                MenuItem::action("Copy", gpui_kit::component::input::Copy),
-                MenuItem::action("Paste", gpui_kit::component::input::Paste),
+                MenuItem::action("Cut", sitka_gpui::component::input::Cut),
+                MenuItem::action("Copy", sitka_gpui::component::input::Copy),
+                MenuItem::action("Paste", sitka_gpui::component::input::Paste),
                 MenuItem::separator(),
-                MenuItem::action("Delete", gpui_kit::component::input::Delete),
+                MenuItem::action("Delete", sitka_gpui::component::input::Delete),
                 MenuItem::action(
                     "Delete Previous Word",
-                    gpui_kit::component::input::DeleteToPreviousWordStart,
+                    sitka_gpui::component::input::DeleteToPreviousWordStart,
                 ),
                 MenuItem::action(
                     "Delete Next Word",
-                    gpui_kit::component::input::DeleteToNextWordEnd,
+                    sitka_gpui::component::input::DeleteToNextWordEnd,
                 ),
                 MenuItem::separator(),
-                MenuItem::action("Find", gpui_kit::component::input::Search),
+                MenuItem::action("Find", sitka_gpui::component::input::Search),
                 MenuItem::separator(),
-                MenuItem::action("Select All", gpui_kit::component::input::SelectAll),
+                MenuItem::action("Select All", sitka_gpui::component::input::SelectAll),
             ],
             disabled: false,
         },
@@ -136,13 +136,13 @@ fn language_menu(_: &App) -> MenuItem {
 mod tests {
     // The glob also carries GPUI's `test` attribute; keep the built-in one for `#[test]`.
     use core::prelude::v1::test;
-    use gpui_kit::*;
+    use sitka_gpui::*;
 
     use super::*;
 
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn build_menus_puts_navigation_actions_in_go_menu(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
 
         cx.read(|cx| {
             let menus = build_menus("Story", cx);
@@ -170,9 +170,9 @@ mod tests {
         });
     }
 
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn build_menus_reflects_active_theme_and_locale_checked_states(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         cx.update(|cx| Theme::change(ThemeMode::Dark, None, cx));
         rust_i18n::set_locale("fr");
 
@@ -206,7 +206,7 @@ mod tests {
     fn assert_action(
         item: &MenuItem,
         expected_name: &str,
-        matches_action: impl FnOnce(&dyn gpui_kit::Action) -> bool,
+        matches_action: impl FnOnce(&dyn sitka_gpui::Action) -> bool,
     ) {
         match item {
             MenuItem::Action { name, action, .. } => {

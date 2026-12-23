@@ -1,10 +1,10 @@
-use gpui_kit::component::{
+use gpui_wry::WebView;
+use sitka_gpui::component::{
     ActiveTheme as _, h_flex,
     input::{Input, InputEvent, InputState},
     v_flex,
 };
-use gpui_kit::*;
-use gpui_wry::WebView;
+use sitka_gpui::*;
 
 pub struct Example {
     focus_handle: FocusHandle,
@@ -97,7 +97,7 @@ impl Example {
 }
 
 impl Focusable for Example {
-    fn focus_handle(&self, _cx: &gpui_kit::App) -> FocusHandle {
+    fn focus_handle(&self, _cx: &sitka_gpui::App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -120,7 +120,7 @@ impl Render for Example {
                 div()
                     .flex_1()
                     .border_1()
-                    .h(gpui_kit::px(400.))
+                    .h(sitka_gpui::px(400.))
                     .border_color(cx.theme().border)
                     .child(webview.clone()),
             )
@@ -134,11 +134,11 @@ fn main() {
         std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "true");
     }
 
-    gpui_kit::application().run(move |cx| {
+    sitka_gpui::application().run(move |cx| {
         // This must be called before using any GPUI Component features.
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        sitka_gpui::open_window(WindowOptions::default(), cx, |window, cx| {
             Example::new(window, cx)
         })
         .expect("Failed to open window");

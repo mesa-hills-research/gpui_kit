@@ -1,5 +1,5 @@
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, Selectable,
     button::Button,
     sidebar::{
@@ -8,8 +8,8 @@ use gpui_kit::component::{
     },
     *,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 pub struct Example {
     collapsible: SidebarCollapsible,
@@ -189,17 +189,17 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(900.), px(620.)), cx)),
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |_, cx| cx.new(|_| Example::new()))
+        sitka_gpui::open_window(window_options, cx, |_, cx| cx.new(|_| Example::new()))
             .expect("Failed to open window");
     });
 }

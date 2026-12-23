@@ -1,6 +1,6 @@
 // You can draw any chart you want by using the `Plot`.
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme,
     plot::{
         AxisText, Grid, IntoPlot, Plot, PlotAxis, axis_gutter,
@@ -10,7 +10,7 @@ use gpui_kit::component::{
         tooltip::{CrossLine, Tooltip, TooltipState},
     },
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 use super::DailyDevice;
 

@@ -45,8 +45,8 @@ impl Global for AppSmoothCaret {}
 /// changes.
 ///
 /// ```ignore
-/// gpui_kit::init(cx);
-/// gpui_kit::component::input::set_app_smooth_caret(true, cx);
+/// sitka_gpui::init(cx);
+/// sitka_gpui::component::input::set_app_smooth_caret(true, cx);
 /// ```
 pub fn set_app_smooth_caret(enabled: bool, cx: &mut App) {
     if app_smooth_caret(cx) != Some(enabled) {

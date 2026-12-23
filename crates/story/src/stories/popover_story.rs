@@ -1,4 +1,5 @@
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme, Sizable, StyledExt, WindowExt,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
@@ -10,8 +11,7 @@ use gpui_kit::component::{
     separator::Separator,
     v_flex,
 };
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::*;
 use std::time::Duration;
 
 use crate::section;
@@ -76,7 +76,7 @@ impl ListDelegate for DropdownListDelegate {
 
     fn render_item(
         &mut self,
-        ix: gpui_kit::component::IndexPath,
+        ix: sitka_gpui::component::IndexPath,
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> Option<Self::Item> {
@@ -85,9 +85,9 @@ impl ListDelegate for DropdownListDelegate {
 
     fn set_selected_index(
         &mut self,
-        _: Option<gpui_kit::component::IndexPath>,
+        _: Option<sitka_gpui::component::IndexPath>,
         _: &mut Window,
-        _: &mut Context<gpui_kit::component::list::ListState<Self>>,
+        _: &mut Context<sitka_gpui::component::list::ListState<Self>>,
     ) {
     }
 

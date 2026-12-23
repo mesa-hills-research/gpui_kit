@@ -1,7 +1,7 @@
 // These exports are public constructors from the current component-shell
 // inventory. Constructor calls intentionally use `new`, matching the generated
 // gpui-component declarations.
-import { div } from "gpui-kit";
+import { div } from "sitka-gpui";
 import { h_flex, v_flex } from "gpui-base";
 import {
   Accordion,
@@ -162,10 +162,10 @@ import {
  * method names shadow base Element methods, so bridge that structural typing
  * ambiguity only where a typed child is passed to another component.
  * @param {unknown} value
- * @returns {import("gpui-kit").Element}
+ * @returns {import("sitka-gpui").Element}
  */
 const asElement = (value) =>
-  /** @type {import("gpui-kit").Element} */ (/** @type {unknown} */ (value));
+  /** @type {import("sitka-gpui").Element} */ (/** @type {unknown} */ (value));
 
 /**
  * Per-case demo state.
@@ -209,7 +209,7 @@ const state = (key, fallback) => (demo.has(key) ? demo.get(key) : fallback);
 /** Test and diagnostic projection of the same controlled state the examples read. */
 export const demoValue = state;
 
-/** @param {string} key @param {unknown} value @param {import("gpui-kit").Context} cx */
+/** @param {string} key @param {unknown} value @param {import("sitka-gpui").Context} cx */
 const setState = (key, value, cx) => {
   demo.set(key, value);
   cx.notify();
@@ -322,7 +322,7 @@ export function initializeRegisteredExamples() {
 const accordionOpen = (key, fallback, index) =>
   /** @type {number[]} */ (state(key, fallback)).includes(index);
 
-/** @param {import("gpui-kit").Context} cx */
+/** @param {import("sitka-gpui").Context} cx */
 function expandedInputGroupExamples(cx) {
   const colors = cx.theme().colors;
   const key = id => `input-group-extra:${id}`;
@@ -526,7 +526,7 @@ function expandedInputGroupExamples(cx) {
 }
 
 
-/** @param {boolean} multiline @param {import("gpui-kit").Context} cx */
+/** @param {boolean} multiline @param {import("sitka-gpui").Context} cx */
 function tokenExample(multiline, cx) {
   const key = multiline ? "token-textarea" : "token-input";
   const input = /** @type {import("gpui-component").InputState | import("gpui-component").TextareaState} */ (demo.get(key));
@@ -571,7 +571,7 @@ function tokenExample(multiline, cx) {
  * Cases cover each component's useful compositions and interaction states.
  *
  * @param {string} surface
- * @param {import("gpui-kit").Context} cx
+ * @param {import("sitka-gpui").Context} cx
  * @returns {Array<{ label: string, description?: string, element: unknown }>}
  */
 export function registeredExamples(surface, cx) {

@@ -2,13 +2,13 @@
 /**
  * Verify that the workspaces pin every GPUI crate to an exact version.
  *
- * The published mhr-gpui-kit crates carry the workspace's requirements to
+ * The published sitka-gpui crates carry the workspace's requirements to
  * crates.io. A caret requirement lets a new release of one `mhr-gpui*` crate
- * reach an application beside the others and mhr-gpui-kit-component, none of
+ * reach an application beside the others and sitka-gpui-component, none of
  * which were built with it. Every GPUI crate has to stay on one `=x.y.z`
  * requirement, so a kit release resolves exactly the crates it was tested
  * with. The crates are released one by one, so their versions may differ.
- * The kit's own `mhr-gpui-kit*` crates release together and are pinned the
+ * The kit's own `sitka-gpui*` crates release together and are pinned the
  * same way. The `gpui-pre-reqwest` fork of reqwest that GPUI's HTTP client
  * builds on only needs to be exact too. The scripting shell has a workspace
  * of its own in `shell/` and repeats the GPUI pins, so both manifests are
@@ -23,6 +23,7 @@ import { join, relative, resolve } from "node:path";
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const MANIFESTS = ["Cargo.toml", "shell/Cargo.toml"];
 const GPUI_PREFIX = "mhr-";
+const KIT_PREFIX = "sitka-gpui";
 const EXTRA_PINNED = new Set(["gpui-pre-reqwest"]);
 const EXACT_VERSION = /^=(\d+\.\d+\.\d+)$/;
 
@@ -37,7 +38,7 @@ interface Manifest {
 }
 
 function isPinned(pkg: string): boolean {
-  return pkg.startsWith(GPUI_PREFIX) || EXTRA_PINNED.has(pkg);
+  return pkg.startsWith(GPUI_PREFIX) || pkg.startsWith(KIT_PREFIX) || EXTRA_PINNED.has(pkg);
 }
 
 function versionOf(spec: unknown): string | undefined {
@@ -87,7 +88,7 @@ for (const manifestPath of manifestPaths) {
   if (found.length > 0) {
     failed = true;
     for (const problem of found) console.error(`::error file=${name}::${problem}`);
-    console.error(`\n${name} must pin every GPUI crate to the exact release gpui-kit was built against.`);
+    console.error(`\n${name} must pin every GPUI crate to the exact release sitka-gpui was built against.`);
   } else {
     console.log(`${name} pins the GPUI crates exactly`);
   }

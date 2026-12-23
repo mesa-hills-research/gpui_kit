@@ -1,7 +1,7 @@
-use gpui_kit::component::{button::*, input::*, select::*, separator::*, *};
-use gpui_kit::*;
 use itertools::Itertools as _;
 use serde::{Deserialize, Serialize};
+use sitka_gpui::component::{button::*, input::*, select::*, separator::*, *};
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, section, story_toolbar};
 
@@ -30,7 +30,7 @@ impl SelectItem for Country {
         self.name.clone()
     }
 
-    fn display_title(&self) -> Option<gpui_kit::AnyElement> {
+    fn display_title(&self) -> Option<sitka_gpui::AnyElement> {
         Some(format!("{} ({})", self.name, self.code).into_any_element())
     }
 
@@ -41,7 +41,7 @@ impl SelectItem for Country {
 
 pub struct SelectStory {
     disabled: bool,
-    size: gpui_kit::component::Size,
+    size: sitka_gpui::component::Size,
     country_select: Entity<SelectState<SearchableVec<SelectGroup<Country>>>>,
     fruit_select: Entity<SelectState<SearchableVec<&'static str>>>,
     simple_select1: Entity<SelectState<Vec<&'static str>>>,
@@ -68,7 +68,7 @@ impl super::Story for SelectStory {
 }
 
 impl Focusable for SelectStory {
-    fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, cx: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.fruit_select.focus_handle(cx)
     }
 }
@@ -130,7 +130,7 @@ impl SelectStory {
 
             Self {
                 disabled: false,
-                size: gpui_kit::component::Size::Medium,
+                size: sitka_gpui::component::Size::Medium,
                 country_select,
                 fruit_select,
                 simple_select1: cx.new(|cx| {

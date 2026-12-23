@@ -12,7 +12,7 @@ Describe the bug briefly in English. For questions or help, use [Issues](https:/
 ## Environment
 
 - GPUI: [e.g., mhr-gpui v0.2.1]
-- GPUI Component: [e.g., mhr-gpui-kit-component v0.8.5]
+- Sitka: [e.g., sitka-gpui v0.10.0]
 - Platform: [e.g., macOS 26, Windows 11, Ubuntu 20.04]
 
 ## Steps to Reproduce

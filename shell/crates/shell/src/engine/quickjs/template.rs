@@ -480,7 +480,7 @@ mod tests {
         }
 
         const SOURCE: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 const template = globalThis.__template;
 const Row = template((value) => div().child(value));
 export default class Board extends View {

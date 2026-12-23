@@ -1,5 +1,5 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::*;
+use sitka_gpui::component::ActiveTheme as _;
+use sitka_gpui::*;
 
 #[derive(IntoElement)]
 pub struct Checkerboard {
@@ -40,7 +40,7 @@ impl RenderOnce for Checkerboard {
             .overflow_hidden()
             .size_full()
             .child(
-                gpui_kit::canvas(
+                sitka_gpui::canvas(
                     move |_, _, _| (),
                     move |bounds, _, window, _| {
                         let size = square_size;
@@ -51,18 +51,21 @@ impl RenderOnce for Checkerboard {
                             for col in 0..cols {
                                 if (row + col) % 2 == 0 {
                                     let origin = bounds.origin
-                                        + gpui_kit::point(size * (col as f32), size * (row as f32));
+                                        + sitka_gpui::point(
+                                            size * (col as f32),
+                                            size * (row as f32),
+                                        );
 
-                                    window.paint_quad(gpui_kit::PaintQuad {
-                                        bounds: gpui_kit::Bounds {
+                                    window.paint_quad(sitka_gpui::PaintQuad {
+                                        bounds: sitka_gpui::Bounds {
                                             origin,
-                                            size: gpui_kit::size(size, size),
+                                            size: sitka_gpui::size(size, size),
                                         },
-                                        corner_radii: gpui_kit::Corners::default(),
+                                        corner_radii: sitka_gpui::Corners::default(),
                                         background: c2.into(),
-                                        border_widths: gpui_kit::Edges::default(),
-                                        border_color: gpui_kit::transparent_black(),
-                                        border_style: gpui_kit::BorderStyle::default(),
+                                        border_widths: sitka_gpui::Edges::default(),
+                                        border_color: sitka_gpui::transparent_black(),
+                                        border_style: sitka_gpui::BorderStyle::default(),
                                     });
                                 }
                             }

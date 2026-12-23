@@ -4,13 +4,13 @@
 //! colors. Vary the number of curves to see how load affects the frame time
 //! trace.
 //!
-//! The example uses `gpui-kit` without its component feature and `gpui-fps`,
+//! The example uses `sitka-gpui` without its component feature and `gpui-fps`,
 //! so the HUD stands on its own without the styled component layer.
 
 use std::time::Instant;
 
 use gpui_fps::fps_monitor;
-use gpui_kit::*;
+use sitka_gpui::*;
 
 /// As in the original demo, one Hilbert iteration gives 64 control points. We
 /// resample at six points per control point.
@@ -394,8 +394,8 @@ fn lerp3(a: Vec3, b: Vec3, t: f32) -> Vec3 {
 actions!(fps_monitor, [Quit]);
 
 fn main() {
-    gpui_kit::application().run(move |cx: &mut App| {
-        gpui_kit::init(cx);
+    sitka_gpui::application().run(move |cx: &mut App| {
+        sitka_gpui::init(cx);
         cx.bind_keys([
             #[cfg(target_os = "macos")]
             KeyBinding::new("cmd-q", Quit, None),
@@ -415,7 +415,7 @@ fn main() {
 
         cx.activate(true);
 
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        sitka_gpui::open_window(WindowOptions::default(), cx, |window, cx| {
             window.activate_window();
             window.set_window_title("FPS Monitor");
             cx.new(|cx| Example::new(window, cx))

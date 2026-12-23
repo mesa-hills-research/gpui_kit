@@ -9,7 +9,7 @@ edition.workspace = true
 inspector = []
 
 [dependencies]
-gpui-kit.workspace = true
+sitka-gpui.workspace = true
 anyhow.workspace = true
 
 # WebView dependencies

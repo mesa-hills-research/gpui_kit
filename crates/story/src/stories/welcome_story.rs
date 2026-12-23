@@ -1,8 +1,8 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Render, Styled as _, Window, px,
 };
 
-use gpui_kit::component::{dock::PanelControl, text::markdown};
+use sitka_gpui::component::{dock::PanelControl, text::markdown};
 
 use crate::Story;
 
@@ -39,13 +39,13 @@ impl Story for WelcomeStory {
         None
     }
 
-    fn paddings() -> gpui_kit::Pixels {
+    fn paddings() -> sitka_gpui::Pixels {
         px(0.)
     }
 }
 
 impl Focusable for WelcomeStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -53,9 +53,9 @@ impl Focusable for WelcomeStory {
 impl Render for WelcomeStory {
     fn render(
         &mut self,
-        _: &mut gpui_kit::Window,
-        _: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        _: &mut sitka_gpui::Window,
+        _: &mut sitka_gpui::Context<Self>,
+    ) -> impl sitka_gpui::IntoElement {
         markdown(include_str!("../../../../README.md"))
             .px_4()
             .scrollable(true)

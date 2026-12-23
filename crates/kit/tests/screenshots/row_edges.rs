@@ -1,8 +1,8 @@
 //! The background of a selected or highlighted row is as far from the left edge of its list as from the
 //! right one, with the border counted. A scrollbar lies over the rows and changes nothing.
 use super::*;
-use gpui_kit::component::Side;
-use gpui_kit::component::{
+use sitka_gpui::component::Side;
+use sitka_gpui::component::{
     combobox::{Combobox, ComboboxState},
     command::{Command, CommandItem, CommandState},
     select::{SearchableVec, Select, SelectState},
@@ -190,7 +190,7 @@ impl Render for Page {
         div()
             .size_full()
             .p(px(20.))
-            .bg(gpui_kit::hsla(0.8, 1., 0.5, 1.))
+            .bg(sitka_gpui::hsla(0.8, 1., 0.5, 1.))
             .child(
                 div()
                     .w(px(WIDTH))

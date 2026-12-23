@@ -1,13 +1,13 @@
 //! The main window's root view.
 
-use gpui_kit::component::{Theme, WindowExt as _, v_flex};
-use gpui_kit::*;
+use sitka_gpui::component::{Theme, WindowExt as _, v_flex};
+use sitka_gpui::*;
 
 use crate::{chrome, menus, title_bar::AppTitleBar};
 
 /// Opens a main window.
 pub fn open(cx: &mut App) {
-    gpui_kit::open_window(chrome::window_options(cx), cx, |window, cx| {
+    sitka_gpui::open_window(chrome::window_options(cx), cx, |window, cx| {
         cx.new(|cx| Workspace::new(window, cx))
     })
     .expect("failed to open the main window");
@@ -37,7 +37,7 @@ impl Workspace {
 
         Self {
             focus_handle,
-            title_bar: (!gpui_kit::is_mobile()).then(|| cx.new(AppTitleBar::new)),
+            title_bar: (!sitka_gpui::is_mobile()).then(|| cx.new(AppTitleBar::new)),
             _appearance: appearance,
         }
     }

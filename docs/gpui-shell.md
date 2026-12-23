@@ -14,7 +14,7 @@ QuickJS with JIT support (§6.3).
 
 This reference describes the implementation in `shell/crates/shell`. For
 individual methods, use the exports in `shell/crates/shell/src/lib.rs`, the
-Rust API documentation, and the generated `gpui-kit.d.ts`. See
+Rust API documentation, and the generated `sitka-gpui.d.ts`. See
 [Architecture](ARCHITECTURE.md) for the boundary between base and the
 application and [Styling and Motion](STYLING-AND-MOTION.md) for the tokens
 available to scripts.
@@ -195,7 +195,7 @@ The runtime will keep these seven constraints:
 
 ```text
      JS application            main.js · views · styles · business logic
-              │  import ... from "gpui-kit" · "gpui-base" · "gpui-fps"
+              │  import ... from "sitka-gpui" · "gpui-base" · "gpui-fps"
               ▼
      shell/crates/shell ── gpui-shell
      ┌──────────────────────────────────────────────┐
@@ -246,7 +246,7 @@ follows the showcase's visual design.
 
 Imports identify the layer a script uses. Each name belongs to one module:
 
-- `"gpui-kit"` provides GPUI elements and runtime additions.
+- `"sitka-gpui"` provides GPUI elements and runtime additions.
 - `"gpui-base"` provides layout helpers, components, and the theme.
 - `"gpui-fps"` provides the performance overlay.
 - Hosts can register the separate `"gpui-component"` adapter without changing
@@ -299,7 +299,7 @@ expires at the end of the render pass. GPUI consumes elements by value (§8.1).
 
 **5.3 Use ordinary builder chains.** Script builders map one-to-one to the
 Rust API, so learning one teaches you the other. Follow the
-[Coding Guides](../skills/gpui-kit/references/coding-guides.md)
+[Coding Guides](../skills/sitka-gpui/references/coding-guides.md)
 and use a single chain with `when` for conditions. A DSL would require a
 parser, diagnostics, editor support, and versioning. JSX would require a
 compile step before you could see an edit.
@@ -311,7 +311,7 @@ stack frame (§9).
 
 **5.5 Generate bindings from data.** GPUI's reflection tables supply the names
 of styles that take no arguments. The same tables drive dispatch and generation
-of `gpui-kit.d.ts` (§14.4). Handwritten bindings can fall out of sync when an
+of `sitka-gpui.d.ts` (§14.4). Handwritten bindings can fall out of sync when an
 upstream signature changes.
 
 **5.6 Scripts control presentation.** The Rust layer supplies overridable color
@@ -364,7 +364,7 @@ value.
 | `view` | `ScriptView` storage for snapshots and integration with GPUI's render loop | Above |
 | `assets` | Application directory as the asset source for `svg(path)` | Above |
 | `watch` | Source watching and in-place reload | Above |
-| `typings` | Generation of `gpui-kit.d.ts` | Above |
+| `typings` | Generation of `sitka-gpui.d.ts` | Above |
 
 ### 6.2 Key Rust types
 
@@ -442,7 +442,7 @@ Import each binding from its module. Component type tables expose a single
 constructor, `.new`:
 
 ```js
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex, Button } from "gpui-base";
 
 export default class Counter extends View {
@@ -469,7 +469,7 @@ export default class Counter extends View {
 The CLI loads `main.js`. Its default export must be a class that extends
 `View`. The host creates one instance and mounts it as the window's root view.
 
-The three built-in UI modules correspond to the layers in §4.2. `"gpui-kit"`
+The three built-in UI modules correspond to the layers in §4.2. `"sitka-gpui"`
 exports GPUI elements and runtime additions. `"gpui"` is a compatibility alias.
 `"gpui-base"` exports layout helpers, components, and the theme. `"gpui-fps"`
 provides the performance overlay. The optional `"gpui-component"` adapter has
@@ -1466,7 +1466,7 @@ updating. That's easier to diagnose than too many updates.
 ### 11.3 View definition
 
 ```js
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 
 export default class Counter extends View {
@@ -1749,7 +1749,7 @@ unknown element method `items_centre` (did you mean `items_center`?)
 ```
 
 Two checks work independently of the engine. An editor can catch the same typo
-before the script runs with `gpui-kit.d.ts` and `// @ts-check` (§14.4). At
+before the script runs with `sitka-gpui.d.ts` and `// @ts-check` (§14.4). At
 runtime the dispatcher throws on any unknown name that reaches `__apply`.
 
 ### 13.3 Semantic tokens and the default palette
@@ -1896,9 +1896,9 @@ the runtime validation rules, the TypeScript signature, and the documentation.
 The style bindings also use tables for both dispatch and declarations, though
 only the no-argument methods support reflection (§13).
 
-### 14.4 `gpui-kit.d.ts`
+### 14.4 `sitka-gpui.d.ts`
 
-Run `gpui-shell types <directory>` to write `gpui-kit.d.ts` next to an
+Run `gpui-shell types <directory>` to write `sitka-gpui.d.ts` next to an
 application. `typings.rs` generates the declarations without timestamps or
 dependencies on reflection order. After a runtime upgrade, you can compare the
 files to see what changed.
@@ -1907,9 +1907,9 @@ Applications stay in plain JavaScript. The declarations need no compile step.
 Editors can check a script with `// @ts-check`, and code generation tools can
 use the same file as an API reference.
 
-The file groups declarations by module. `"gpui-kit"` exports the element and
+The file groups declarations by module. `"sitka-gpui"` exports the element and
 component factory types that `"gpui-base"` uses. `"gpui"` re-exports
-`"gpui-kit"` for compatibility. Shared signatures in `"gpui-kit"` use inline
+`"sitka-gpui"` for compatibility. Shared signatures in `"sitka-gpui"` use inline
 imports such as `import("gpui-base").Theme` for `cx.theme()`. The file also
 covers `"gpui-shell"`, `"gpui-fps"`, `"gpui-component"`, the Standard Runtime,
 and registered host modules.
@@ -1946,7 +1946,7 @@ The shell doesn't automatically compare its bindings with the public API of
 require the table in §14.3.
 
 Within the shell, tests in `typings.rs` compare the declared values with the
-runtime exports of `"gpui-kit"`, `"gpui-base"`, `"gpui-shell"`, and
+runtime exports of `"sitka-gpui"`, `"gpui-base"`, `"gpui-shell"`, and
 `"gpui-fps"`. They also check that:
 
 - Declared style methods match the runtime table and don't collide with element
@@ -1962,7 +1962,7 @@ A host can add `gpui-component` controls alongside the base bindings. Both use
 the same render protocol, call scopes, event model, and arena.
 
 ```js
-import { div } from "gpui-kit";
+import { div } from "sitka-gpui";
 import { v_flex } from "gpui-base"; // The script supplies the styles.
 import { Button } from "gpui-component"; // The button comes styled.
 ```
@@ -2000,7 +2000,7 @@ To build a registry:
 methods, and documentation with `with_constructors`, `with_methods`, and
 `with_documentation`. Private fields let the runtime add new `with_` methods
 without breaking existing adapters. The registry rejects undocumented methods
-rather than putting placeholder text in `gpui-kit.d.ts`.
+rather than putting placeholder text in `sitka-gpui.d.ts`.
 
 An `ArgumentDescriptor` pairs a name with an `ArgumentSchema`. Schemas cover
 strings, numbers, booleans, elements, entities of a named kind, callbacks with
@@ -2588,7 +2588,7 @@ name the script already imported.
 
 A lookup like `native("workspace")` could return a frozen object of functions,
 but an export typo would fail only at run time. An import catches the typo while
-linking the module graph. A lookup would also limit `gpui-kit.d.ts` to
+linking the module graph. A lookup would also limit `sitka-gpui.d.ts` to
 `Record<string, (...args) => any>` for `native(name)`. More precise types would
 need a separate handwritten `.d.ts` file with no check against the registry.
 With module specifiers the runtime can generate declarations directly from the
@@ -2946,7 +2946,7 @@ paths against the process working directory and fails to match an absolute
 application path. Both static imports and dynamic `import()` use the same
 resolvers. Dynamic imports let plugins load modules on demand (§18.2).
 
-Built-ins include `gpui-kit`, `gpui`, `gpui-base`, `gpui-shell`, `gpui-fps`, and
+Built-ins include `sitka-gpui`, `gpui`, `gpui-base`, `gpui-shell`, `gpui-fps`, and
 the Standard Runtime modules in §1.1. The host can register component and host
 modules. There are no `node:` aliases. The shell checks application files and
 declared Git dependencies last. Unknown modules fail resolution. After
@@ -3382,7 +3382,7 @@ discovers slots by calling the body once with a sentinel object for each
 argument:
 
 ```js
-import { template } from "gpui-kit";
+import { template } from "sitka-gpui";
 
 const Row = template((symbol, price, onSelect) =>
   h_flex().gap(6).py(2)
@@ -3722,7 +3722,7 @@ unknown style method it suggests a correction. The check stops short of a full
 frame. It skips layout, paint, deferred slots, nested view renders, and later
 states reached through interaction or asynchronous work.
 
-Run `gpui-shell types <directory>` to generate `gpui-kit.d.ts` (§14.4). An
+Run `gpui-shell types <directory>` to generate `sitka-gpui.d.ts` (§14.4). An
 editor can then catch some mistakes before the script runs.
 
 The proposed DevTools panel would use the script API to show VM memory use,
@@ -3984,7 +3984,7 @@ there are enough plugins to need one.
 | Cycles between Rust and JavaScript leak memory | Medium | Render callbacks expire with the snapshot and longer-lived callbacks with their owners (§7.4). Each runtime drops its `EntityStore` and releases persistent values before dropping QuickJS. Module registries belong to the `Policy`. |
 | A symlink leads outside a filesystem grant | Fatal | The resolver returns an open directory handle. Each operation uses that handle through `cap-std` (§17.1). A string comparison misses symlinks, and canonicalizing a path before use cannot protect against a later change. The test `a_symlink_planted_after_the_check_is_still_refused` covers that case. |
 | A script escapes the sandbox | High | The build omits `quickjs-libc`. By default the sandbox freezes prototypes and blocks compiler access in JavaScript. It doesn't remove the `Eval` intrinsic (§19.1). The sandbox tests cover these restrictions and the diagnostics for denied calls. |
-| Generated code expects Node.js or a browser | Medium | Stubs identify a replacement or a required capability. The declarations in `gpui-kit.d.ts` let editors flag unsupported calls. Core doesn't aim to provide a full browser or Node.js standard library (§3 and §19.1). |
+| Generated code expects Node.js or a browser | Medium | Stubs identify a replacement or a required capability. The declarations in `sitka-gpui.d.ts` let editors flag unsupported calls. Core doesn't aim to provide a full browser or Node.js standard library (§3 and §19.1). |
 | Two plugins need different permissions at the same time | High | Each call frame carries the owning plugin's `Policy`. The grant survives `await` (§18.3). |
 | Interned panel names accumulate | Low | Each distinct application and panel pair costs tens of bytes for an `&'static str`. The number of names depends on the applications loaded and panels registered. Names remain allocated after unload because a saved layout can still refer to them (§15). |
 
@@ -4039,7 +4039,7 @@ The shell checks `shell-version` before loading a script. The sandbox confines
 modules, restricts compilation, freezes prototypes by default, stubs unsupported
 globals, and limits execution time and memory (§19). Reloads invalidate source
 modules by generation. The CLI can check an application and generate
-`gpui-kit.d.ts` from the dispatch tables (§21.3).
+`sitka-gpui.d.ts` from the dispatch tables (§21.3).
 
 ### Built in Rust, with no engine binding above it
 
@@ -4146,7 +4146,7 @@ The full example also defines `composer` and `row`, assigns item ids, applies
 the filter, and saves edits.
 
 ```js
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { h_flex, v_flex, InputState } from "gpui-base";
 
 export default class TodoList extends View {
@@ -4183,7 +4183,7 @@ The submit handler is an arrow function so `this` still refers to the view
 a row.
 
 Use `when(condition, fn)` to keep conditional styles in the builder chain. This
-follows the [coding guides](../skills/gpui-kit/references/coding-guides.md)
+follows the [coding guides](../skills/sitka-gpui/references/coding-guides.md)
 without a temporary variable or a series of `if` statements:
 
 ```js
@@ -4257,7 +4257,7 @@ shell/crates/shell/           # gpui-shell uses gpui-base without gpui-component
     view.rs                   # ScriptView snapshot ownership and invalidation
     assets.rs                 # application-directory asset source
     watch.rs                  # source watching and in-place reload
-    typings.rs                # gpui-kit.d.ts generation
+    typings.rs                # sitka-gpui.d.ts generation
     bin/gpui-shell.rs         # run, check, and types
     default-tokens.json       # the CLI host's light and dark palettes
     tests/

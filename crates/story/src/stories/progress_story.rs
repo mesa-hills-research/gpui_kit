@@ -1,13 +1,13 @@
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme, IconName, Sizable, Size, StyledExt,
     button::Button,
     h_flex,
     progress::{Progress, ProgressCircle, ProgressSegment, UsageBar},
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 use std::time::Duration;
 
 use crate::{ChangeStorySize, section, story_toolbar};
@@ -20,7 +20,7 @@ enum ProgressAction {
 }
 
 pub struct ProgressStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     value: f32,
     loading: bool,
     size: Size,
@@ -92,7 +92,7 @@ impl ProgressStory {
 }
 
 impl Focusable for ProgressStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

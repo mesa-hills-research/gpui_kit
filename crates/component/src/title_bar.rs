@@ -117,9 +117,9 @@ impl TitleBar {
     /// [`crate::TitleBar`], so the title bar owns dragging and double clicking itself:
     ///
     /// ```no_run
-    /// # mod gpui_kit { pub use gpui::*; pub extern crate gpui_component as component; }
-    /// # use gpui_kit::WindowOptions;
-    /// # use gpui_kit::component::TitleBar;
+    /// # mod sitka_gpui { pub use gpui::*; pub extern crate gpui_component as component; }
+    /// # use sitka_gpui::WindowOptions;
+    /// # use sitka_gpui::component::TitleBar;
     /// let options = WindowOptions {
     ///     window_min_size: None,
     ///     ..TitleBar::window_options()

@@ -4,7 +4,7 @@ mod common;
 
 use std::{cell::RefCell, rc::Rc};
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     attachment::{
         Attachment, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup,
         AttachmentMedia, AttachmentStatus, AttachmentTitle,
@@ -13,8 +13,8 @@ use gpui_kit::component::{
     button::Button,
     message_scroller::{MessageScroller, MessageScrollerState},
 };
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
+use sitka_gpui::test::TestWindowExt as _;
+use sitka_gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, ElementId, Render, Role,
     TestAppContext, Window, div, prelude::*, px, size,
 };
@@ -31,7 +31,7 @@ fn open(
     cx: &mut TestAppContext,
     content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
 ) -> AnyWindowHandle {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (handle, _) = common::open_window(cx, Some(size(px(400.), px(300.))), |_, cx| {
         cx.new(|_| Scene(Box::new(content)))
@@ -60,7 +60,7 @@ fn act<R>(
     result
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_avatar_has_the_name_of_its_person(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| {
         let named = |name: &'static str| Avatar::new().name(name);
@@ -78,7 +78,7 @@ fn an_avatar_has_the_name_of_its_person(cx: &mut TestAppContext) {
             .into_any_element()
     });
     act(cx, window, |window, _| {
-        let told = |avatar: gpui_kit::test::ElementSnapshot| {
+        let told = |avatar: sitka_gpui::test::ElementSnapshot| {
             (avatar.role(), avatar.label().map(ToOwned::to_owned))
         };
         let image = |name: &str| (Some(Role::Image), Some(name.to_owned()));
@@ -119,7 +119,7 @@ fn part(id: &'static str, part: &'static str) -> ElementId {
     (ElementId::from(id), part).into()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn each_part_of_an_attachment_is_a_button_of_its_own(cx: &mut TestAppContext) {
     let log = Log::default();
     let window =
@@ -144,7 +144,7 @@ fn each_part_of_an_attachment_is_a_button_of_its_own(cx: &mut TestAppContext) {
     act(cx, window, |window, cx| window.click("share", cx));
     assert!(took(&log).is_empty());
     act(cx, window, |window, cx| {
-        window.click_at("notes.txt", gpui_kit::point(px(60.), px(10.)), cx)
+        window.click_at("notes.txt", sitka_gpui::point(px(60.), px(10.)), cx)
     });
     assert_eq!(took(&log), ["open"]);
 
@@ -156,7 +156,7 @@ fn each_part_of_an_attachment_is_a_button_of_its_own(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_attachment_tells_its_name(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| {
         let log = Log::default();
@@ -184,7 +184,7 @@ fn an_attachment_tells_its_name(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn trying_again_leaves_the_focus_on_the_attachment(cx: &mut TestAppContext) {
     let failed = Rc::new(RefCell::new(true));
     let window = open(cx, {
@@ -218,7 +218,7 @@ fn trying_again_leaves_the_focus_on_the_attachment(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_focus_goes_on_to_the_next_attachment_of_a_group(cx: &mut TestAppContext) {
     let names = Rc::new(RefCell::new(vec!["a.pdf", "b.pdf", "c.pdf"]));
     let window = open(cx, {
@@ -252,7 +252,7 @@ fn the_focus_goes_on_to_the_next_attachment_of_a_group(cx: &mut TestAppContext) 
 }
 
 /// Twenty messages of 60 px, each with a button.
-fn talk(state: &gpui_kit::Entity<MessageScrollerState>, log: &Log) -> MessageScroller {
+fn talk(state: &sitka_gpui::Entity<MessageScrollerState>, log: &Log) -> MessageScroller {
     let log = log.clone();
     MessageScroller::new("talk", state.clone(), move |index, _, _| {
         let log = log.clone();
@@ -266,7 +266,7 @@ fn talk(state: &gpui_kit::Entity<MessageScrollerState>, log: &Log) -> MessageScr
     .accessibility_label("Talk with Ada")
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_scroll_a_conversation(cx: &mut TestAppContext) {
     let log = Log::default();
     let state = cx.new(|cx| MessageScrollerState::new(20, cx));
@@ -275,7 +275,7 @@ fn the_keys_scroll_a_conversation(cx: &mut TestAppContext) {
         move |_, _| talk(&state, &log).into_any_element()
     });
     /// The px above the view. Each message takes 28 px, with 32 px between two.
-    fn top(state: &gpui_kit::Entity<MessageScrollerState>, cx: &TestAppContext) -> f32 {
+    fn top(state: &sitka_gpui::Entity<MessageScrollerState>, cx: &TestAppContext) -> f32 {
         let top = state.read_with(cx, |state, _| state.logical_scroll_top());
         top.item_ix as f32 * 60. + top.offset_in_item.as_f32()
     }
@@ -321,7 +321,7 @@ fn the_keys_scroll_a_conversation(cx: &mut TestAppContext) {
     assert!((top(&state, cx) - end).abs() < 1.);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_go_on_in_the_conversation_after_a_jump_to_its_end(cx: &mut TestAppContext) {
     let state = cx.new(|cx| MessageScrollerState::new(20, cx));
     let window = open(cx, {

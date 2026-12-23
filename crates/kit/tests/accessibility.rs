@@ -2,7 +2,7 @@
 
 mod common;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IconName, IndexPath, WindowExt as _,
     button::{Button, Toggle},
     combobox::{Combobox, ComboboxState},
@@ -11,8 +11,8 @@ use gpui_kit::component::{
     popover::Popover,
     select::{SearchableVec, Select, SelectState},
 };
-use gpui_kit::test::{TestSupportExt as _, TestWindowExt as _};
-use gpui_kit::{
+use sitka_gpui::test::{TestSupportExt as _, TestWindowExt as _};
+use sitka_gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, FocusHandle, Render, Role,
     SharedString, TestAppContext, Window, div, prelude::*, px, size,
 };
@@ -35,7 +35,7 @@ fn open<F: Fn(&mut Window, &mut App) -> AnyElement + 'static>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut App) -> F,
 ) -> AnyWindowHandle {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (handle, _) = common::open_window(cx, Some(size(px(600.), px(500.))), |window, cx| {
         let focus = cx.focus_handle();
@@ -61,7 +61,7 @@ fn act(cx: &mut TestAppContext, window: AnyWindowHandle, act: impl FnOnce(&mut W
     draw(cx, window);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_dialog_takes_its_name_from_its_title(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| |_, _| div().into_any_element());
     act(cx, window, |window, cx| {
@@ -92,7 +92,7 @@ fn a_dialog_takes_its_name_from_its_title(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_trigger_says_whether_its_popup_is_open(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| {
         |_, _| {
@@ -117,7 +117,7 @@ fn a_trigger_says_whether_its_popup_is_open(cx: &mut TestAppContext) {
     assert_eq!(expanded(cx, "share-button"), Some(true));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_reports_its_name_and_what_its_rows_are(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| {
         |_, _| {
@@ -180,11 +180,11 @@ fn a_menu_reports_its_name_and_what_its_rows_are(cx: &mut TestAppContext) {
 }
 
 /// A menu that opens with a right click has a name, and all its rows are there when only some are in sight.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_context_menu_and_a_menu_bar_have_names(cx: &mut TestAppContext) {
     let window =
         open(cx, |_, cx| {
-            cx.set_menus(vec![gpui_kit::Menu {
+            cx.set_menus(vec![sitka_gpui::Menu {
                 name: "File".into(),
                 items: vec![],
                 disabled: false,
@@ -215,13 +215,13 @@ fn a_context_menu_and_a_menu_bar_have_names(cx: &mut TestAppContext) {
     act(cx, window, |window, cx| window.right_click("page", cx));
     act(cx, window, |window, _| {
         assert_eq!(window.find("popup-menu").label(), Some("Context"));
-        let mut rows = gpui_kit::base::test_support::snapshots(window);
+        let mut rows = sitka_gpui::base::test_support::snapshots(window);
         rows.retain(|row| row.role() == Some(Role::MenuItem) && row.size_of_set() == Some(30));
         assert_eq!(rows.len(), 30);
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_toggle_takes_its_name_from_its_label(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| {
         |_, _| {
@@ -234,7 +234,7 @@ fn a_toggle_takes_its_name_from_its_label(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_select_says_which_option_is_chosen(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let options = SearchableVec::new(vec!["Small", "Large"]);
@@ -259,7 +259,7 @@ fn a_select_says_which_option_is_chosen(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_combobox_has_a_name_and_a_value(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let combobox = |chosen: &[usize], window: &mut Window, cx: &mut App| {
@@ -301,7 +301,7 @@ fn a_combobox_has_a_name_and_a_value(cx: &mut TestAppContext) {
         window.within("sizes").click("input", cx)
     });
     act(cx, window, |window, _| {
-        let all = gpui_kit::base::test_support::snapshots(window);
+        let all = sitka_gpui::base::test_support::snapshots(window);
         let named = |role: Role| {
             let found = all.iter().filter(|element| element.role() == Some(role));
             found.map(|element| element.label()).collect::<Vec<_>>()
@@ -314,7 +314,7 @@ fn a_combobox_has_a_name_and_a_value(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_command_says_what_its_rows_are(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let state = cx.new(|cx| CommandState::new(window, cx));
@@ -332,14 +332,14 @@ fn a_command_says_what_its_rows_are(cx: &mut TestAppContext) {
         }
     });
     act(cx, window, |window, _| {
-        let all = gpui_kit::base::test_support::snapshots(window);
+        let all = sitka_gpui::base::test_support::snapshots(window);
         let list = all.iter().find(|one| one.role() == Some(Role::ListBox));
         assert_eq!(list.unwrap().label(), Some("Commands"));
         let mut rows = (all.iter())
             .filter(|one| one.role() == Some(Role::ListBoxOption))
             .collect::<Vec<_>>();
         rows.sort_by_key(|row| row.bounds().top());
-        let says = |row: &&gpui_kit::test::ElementSnapshot| {
+        let says = |row: &&sitka_gpui::test::ElementSnapshot| {
             (row.label().map(str::to_owned), row.checked())
         };
         assert_eq!(

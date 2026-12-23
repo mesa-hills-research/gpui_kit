@@ -1,5 +1,5 @@
 use crate::{common, platform};
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, ClipboardItem, Context, Entity, IntoElement, Render, SharedString,
     Subscription, TestAppContext, Window, WindowHandle,
     base::Root,
@@ -86,7 +86,7 @@ fn assert_edit(
     assert_eq!(input.cursor(), cursor);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn shift_arrows_reverse_selection_and_typing_replaces_it(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, form) = editing_form_on(keys.platform(), cx);
@@ -114,7 +114,7 @@ fn shift_arrows_reverse_selection_and_typing_replaces_it(cx: &mut TestAppContext
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn home_end_and_shift_select_line_boundaries(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, form) = editing_form_on(keys.platform(), cx);
@@ -140,7 +140,7 @@ fn home_end_and_shift_select_line_boundaries(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn backspace_and_delete_remove_opposite_sides_and_stop_at_boundaries(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, form) = editing_form_on(keys.platform(), cx);
@@ -179,7 +179,7 @@ fn backspace_and_delete_remove_opposite_sides_and_stop_at_boundaries(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn copy_preserves_selection_and_pastes_only_selected_text_into_another_input(
     cx: &mut TestAppContext,
 ) {
@@ -207,7 +207,7 @@ fn copy_preserves_selection_and_pastes_only_selected_text_into_another_input(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn cut_removes_selection_and_paste_replaces_destination_selection(cx: &mut TestAppContext) {
     let (handle, form) = editing_form(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -234,7 +234,7 @@ fn cut_removes_selection_and_paste_replaces_destination_selection(cx: &mut TestA
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn copy_and_cut_without_selection_preserve_clipboard_and_text(cx: &mut TestAppContext) {
     let (handle, form) = editing_form(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -261,7 +261,7 @@ fn copy_and_cut_without_selection_preserve_clipboard_and_text(cx: &mut TestAppCo
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn multiline_clipboard_normalization_preserves_surrounding_text(cx: &mut TestAppContext) {
     let (handle, form) = editing_form(cx);
     for payload in ["one\ntwo", "one\r\ntwo", "one\rtwo", "\none\r\ntwo\n"] {
@@ -288,7 +288,7 @@ fn multiline_clipboard_normalization_preserves_surrounding_text(cx: &mut TestApp
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn double_click_selects_a_word_for_replacement(cx: &mut TestAppContext) {
     let (handle, form) = editing_form(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -308,7 +308,7 @@ fn double_click_selects_a_word_for_replacement(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn pointer_drag_selects_text_and_click_collapses_selection(cx: &mut TestAppContext) {
     let (handle, form) = editing_form(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -333,7 +333,7 @@ fn pointer_drag_selects_text_and_click_collapses_selection(cx: &mut TestAppConte
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_reports_modifiers_without_inserting_newlines_or_replacing_selection(
     cx: &mut TestAppContext,
 ) {
@@ -373,7 +373,7 @@ fn enter_reports_modifiers_without_inserting_newlines_or_replacing_selection(
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_moves_between_inputs_with_passive_prefix_and_suffix(cx: &mut TestAppContext) {
     let (handle, form) = editing_form(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -406,7 +406,7 @@ fn tab_moves_between_inputs_with_passive_prefix_and_suffix(cx: &mut TestAppConte
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn word_navigation_and_selection_keep_the_original_anchor(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, form) = editing_form_on(keys.platform(), cx);
@@ -452,7 +452,7 @@ fn word_navigation_and_selection_keep_the_original_anchor(cx: &mut TestAppContex
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn word_deletion_respects_selection_and_empty_boundaries(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, form) = editing_form_on(keys.platform(), cx);
@@ -497,7 +497,7 @@ fn word_deletion_respects_selection_and_empty_boundaries(cx: &mut TestAppContext
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn shift_home_and_end_cross_the_anchor_without_resetting_it(cx: &mut TestAppContext) {
     let (handle, form) = editing_form(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -524,7 +524,7 @@ fn shift_home_and_end_cross_the_anchor_without_resetting_it(cx: &mut TestAppCont
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn clipboard_normalization_preserves_tabs_and_unicode_graphemes(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, form) = editing_form_on(keys.platform(), cx);

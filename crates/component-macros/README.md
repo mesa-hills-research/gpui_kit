@@ -1,4 +1,4 @@
-# mhr-gpui-kit-component-macros
+# sitka-gpui-macros
 
-Procedural macros for [`mhr-gpui-kit-component`](https://crates.io/crates/mhr-gpui-kit-component).
+Procedural macros for [`sitka-gpui-component`](https://crates.io/crates/sitka-gpui-component).
 The component crate re-exports them, so applications don't depend on this crate directly.

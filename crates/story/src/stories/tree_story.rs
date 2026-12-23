@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use rand::seq::SliceRandom as _;
+use sitka_gpui::component::{
     ActiveTheme as _, IconName,
     button::Button,
     dock::PanelControl,
@@ -13,7 +14,6 @@ use gpui_kit::component::{
     tree::{TreeItem, TreeState, tree},
     v_flex,
 };
-use rand::seq::SliceRandom as _;
 
 #[cfg(not(target_family = "wasm"))]
 use autocorrect::ignorer::Ignorer;
@@ -154,21 +154,21 @@ impl TreeStory {
         }
     }
 
-    fn on_action_rename(&mut self, _: &Rename, _: &mut Window, cx: &mut gpui_kit::Context<Self>) {
+    fn on_action_rename(&mut self, _: &Rename, _: &mut Window, cx: &mut sitka_gpui::Context<Self>) {
         if let Some(entry) = self.tree_state.read(cx).selected_entry() {
             let item = entry.item();
             println!("Renaming item: {} ({})", item.label, item.id);
         }
     }
 
-    fn on_action_open(&mut self, _: &OpenFile, _: &mut Window, cx: &mut gpui_kit::Context<Self>) {
+    fn on_action_open(&mut self, _: &OpenFile, _: &mut Window, cx: &mut sitka_gpui::Context<Self>) {
         if let Some(entry) = self.tree_state.read(cx).selected_entry() {
             let item = entry.item();
             println!("Opening item: {} ({})", item.label, item.id);
         }
     }
 
-    fn on_action_delete(&mut self, _: &Delete, _: &mut Window, cx: &mut gpui_kit::Context<Self>) {
+    fn on_action_delete(&mut self, _: &Delete, _: &mut Window, cx: &mut sitka_gpui::Context<Self>) {
         if let Some(entry) = self.tree_state.read(cx).selected_entry() {
             let item = entry.item();
             println!("Deleting item: {} ({})", item.label, item.id);
@@ -193,9 +193,9 @@ impl Story for TreeStory {
 impl Render for TreeStory {
     fn render(
         &mut self,
-        _: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        _: &mut sitka_gpui::Window,
+        cx: &mut sitka_gpui::Context<Self>,
+    ) -> impl sitka_gpui::IntoElement {
         let view = cx.entity();
         v_flex()
             .w_full()

@@ -1,7 +1,7 @@
 use super::*;
-use gpui_kit::Keystroke;
-use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::{
+use sitka_gpui::Keystroke;
+use sitka_gpui::TestSupportExt as _;
+use sitka_gpui::component::{
     ColorName, h_flex, kbd::Kbd, label::Label, link::Link, separator::Separator, tag::Tag, v_flex,
 };
 

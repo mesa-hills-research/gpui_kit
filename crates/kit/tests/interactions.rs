@@ -1,6 +1,6 @@
 mod common;
-use gpui_kit::test::{TestAppContextExt, TestSupportExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestAppContextExt, TestSupportExt, TestWindowExt};
+use sitka_gpui::{
     AppContext, Context, MouseButton, ScrollDelta, ScrollHandle, TestAppContext, Window, div,
     point, prelude::*, px, size,
 };
@@ -26,7 +26,7 @@ impl Render for Scopes {
         }))
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scoped_queries_follow_existing_gpui_paths_without_observed_containers(cx: &mut TestAppContext) {
     let clicks = Rc::new(RefCell::new(vec![]));
     let (handle, _) = common::open_window(cx, None, |_, cx| {
@@ -47,7 +47,7 @@ fn scoped_queries_follow_existing_gpui_paths_without_observed_containers(cx: &mu
     assert_eq!(&*clicks.borrow(), &["dialog"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 #[should_panic(expected = "Registered paths:")]
 fn missing_targets_explain_the_registered_frame(cx: &mut TestAppContext) {
     let (handle, _) = common::open_window(cx, None, |_, cx| {
@@ -88,7 +88,7 @@ impl Render for Pointer {
             })
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn hover_right_click_and_double_click_dispatch_native_pointer_events(cx: &mut TestAppContext) {
     let events = Rc::new(RefCell::new(vec![]));
     let (handle, _) = common::open_window(cx, None, |_, cx| {
@@ -132,7 +132,7 @@ impl Render for Scrolling {
             }))
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scrolling_changes_clipping_and_resolved_row_positions(cx: &mut TestAppContext) {
     let scroll = ScrollHandle::new();
     let (handle, _) = common::open_window(cx, Some(size(px(200.), px(200.))), |_, cx| {
@@ -183,7 +183,7 @@ impl Render for Dropping {
             )
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn dragging_runs_gpui_drag_creation_and_drop_hit_testing(cx: &mut TestAppContext) {
     let drops = Rc::new(RefCell::new(0));
     let (handle, _) = common::open_window(cx, None, |_, cx| {
@@ -211,7 +211,7 @@ impl Render for Loading {
         })
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn wait_for_drives_test_time_and_refreshes_async_changes(cx: &mut TestAppContext) {
     let (handle, handle_content) =
         common::open_window(cx, None, |_, cx| cx.new(|_| Loading { ready: false }));
@@ -229,7 +229,7 @@ async fn wait_for_drives_test_time_and_refreshes_async_changes(cx: &mut TestAppC
     })
     .await;
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 #[should_panic(expected = "UI condition timed out")]
 async fn wait_for_has_a_bounded_failure(cx: &mut TestAppContext) {
     let (handle, _) = common::open_window(cx, None, |_, cx| cx.new(|_| Loading { ready: false }));
@@ -240,7 +240,7 @@ async fn wait_for_has_a_bounded_failure(cx: &mut TestAppContext) {
 }
 
 struct ChoiceStates {
-    checkbox: gpui_kit::base::CheckboxState,
+    checkbox: sitka_gpui::base::CheckboxState,
     radio: bool,
     pressed: bool,
 }
@@ -253,7 +253,7 @@ impl Render for ChoiceStates {
             .flex()
             .gap_4()
             .child(
-                gpui_kit::base::Checkbox::new("mixed")
+                sitka_gpui::base::Checkbox::new("mixed")
                     .state(self.checkbox)
                     .size(px(40.))
                     .on_change(move |state, _, _, cx| {
@@ -264,7 +264,7 @@ impl Render for ChoiceStates {
                     }),
             )
             .child(
-                gpui_kit::base::Radio::new("radio")
+                sitka_gpui::base::Radio::new("radio")
                     .checked(self.radio)
                     .size(px(40.))
                     .on_change(move |checked, _, _, cx| {
@@ -275,7 +275,7 @@ impl Render for ChoiceStates {
                     }),
             )
             .child(
-                gpui_kit::base::Toggle::new("toggle")
+                sitka_gpui::base::Toggle::new("toggle")
                     .pressed(self.pressed)
                     .size(px(40.))
                     .on_change(move |pressed, _, _, cx| {
@@ -287,12 +287,12 @@ impl Render for ChoiceStates {
             )
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn mixed_checkbox_radio_and_toggle_report_distinct_states(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, None, |_, cx| {
         cx.new(|_| ChoiceStates {
-            checkbox: gpui_kit::base::CheckboxState::Indeterminate,
+            checkbox: sitka_gpui::base::CheckboxState::Indeterminate,
             radio: false,
             pressed: false,
         })
@@ -319,7 +319,7 @@ fn mixed_checkbox_radio_and_toggle_report_distinct_states(cx: &mut TestAppContex
 }
 
 struct VirtualRows {
-    scroll: gpui_kit::base::VirtualListScrollHandle,
+    scroll: sitka_gpui::base::VirtualListScrollHandle,
 }
 impl Render for VirtualRows {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -329,7 +329,7 @@ impl Render for VirtualRows {
             .w(px(100.))
             .h(px(60.))
             .child(
-                gpui_kit::base::v_virtual_list(
+                sitka_gpui::base::v_virtual_list(
                     cx.entity(),
                     "rows",
                     Rc::new(vec![size(px(100.), px(20.)); 1000]),
@@ -349,11 +349,11 @@ impl Render for VirtualRows {
             )
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scrolling_a_real_virtual_list_registers_new_rows_and_releases_old_ones(cx: &mut TestAppContext) {
     let (handle, _) = common::open_window(cx, Some(size(px(200.), px(200.))), |_, cx| {
         cx.new(|_| VirtualRows {
-            scroll: gpui_kit::base::VirtualListScrollHandle::new(),
+            scroll: sitka_gpui::base::VirtualListScrollHandle::new(),
         })
     });
     cx.update_window(handle.into(), |_, window, cx| {
@@ -372,8 +372,8 @@ fn scrolling_a_real_virtual_list_registers_new_rows_and_releases_old_ones(cx: &m
 }
 
 struct Pair<T: Render> {
-    left: gpui_kit::Entity<T>,
-    right: gpui_kit::Entity<T>,
+    left: sitka_gpui::Entity<T>,
+    right: sitka_gpui::Entity<T>,
 }
 impl<T: Render> Render for Pair<T> {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -387,7 +387,7 @@ impl<T: Render> Render for Pair<T> {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scoped_pointer_events_do_not_reach_duplicate_ids_in_another_scope(cx: &mut TestAppContext) {
     let left = Rc::new(RefCell::new(vec![]));
     let right = Rc::new(RefCell::new(vec![]));
@@ -416,7 +416,7 @@ fn scoped_pointer_events_do_not_reach_duplicate_ids_in_another_scope(cx: &mut Te
     assert!(events.windows(2).any(|pair| pair == ["left:1", "left:2"]));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scoped_scroll_moves_only_the_selected_list(cx: &mut TestAppContext) {
     let left = ScrollHandle::new();
     let right = ScrollHandle::new();
@@ -443,7 +443,7 @@ fn scoped_scroll_moves_only_the_selected_list(cx: &mut TestAppContext) {
     assert!(right.offset().y < px(0.));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scoped_drag_to_resolves_both_ids_inside_the_scope(cx: &mut TestAppContext) {
     let left = Rc::new(RefCell::new(0));
     let right = Rc::new(RefCell::new(0));
@@ -466,7 +466,7 @@ fn scoped_drag_to_resolves_both_ids_inside_the_scope(cx: &mut TestAppContext) {
     assert_eq!(*right.borrow(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn drag_to_uses_native_drop_dispatch(cx: &mut TestAppContext) {
     let drops = Rc::new(RefCell::new(0));
     let (handle, _) = common::open_window(cx, None, |_, cx| {
@@ -482,8 +482,8 @@ fn drag_to_uses_native_drop_dispatch(cx: &mut TestAppContext) {
 }
 
 struct KeyboardJump {
-    left: gpui_kit::FocusHandle,
-    right: gpui_kit::FocusHandle,
+    left: sitka_gpui::FocusHandle,
+    right: sitka_gpui::FocusHandle,
     keys: Rc<RefCell<Vec<String>>>,
 }
 impl Render for KeyboardJump {
@@ -521,7 +521,7 @@ impl Render for KeyboardJump {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scoped_input_stops_when_a_handler_moves_focus_to_another_scope(cx: &mut TestAppContext) {
     let keys = Rc::new(RefCell::new(vec![]));
     let (handle, handle_content) = common::open_window(cx, None, |_, cx| {
@@ -554,14 +554,14 @@ fn scoped_input_stops_when_a_handler_moves_focus_to_another_scope(cx: &mut TestA
 }
 
 struct KeyboardFrames {
-    focus: gpui_kit::FocusHandle,
+    focus: sitka_gpui::FocusHandle,
     renders: Rc<std::cell::Cell<usize>>,
     keys: Rc<RefCell<Vec<String>>>,
 }
 
 struct KeyboardEvents {
-    focus: gpui_kit::FocusHandle,
-    events: Rc<RefCell<Vec<(bool, gpui_kit::Keystroke)>>>,
+    focus: sitka_gpui::FocusHandle,
+    events: Rc<RefCell<Vec<(bool, sitka_gpui::Keystroke)>>>,
     clicks: Rc<std::cell::Cell<usize>>,
 }
 
@@ -587,14 +587,14 @@ impl Render for KeyboardEvents {
                     }),
             )
             .child(
-                gpui_kit::base::Button::new("activate")
+                sitka_gpui::base::Button::new("activate")
                     .size(px(40.))
                     .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
             )
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn press_sends_key_down_and_up_without_synthetic_enter_or_tab_text(cx: &mut TestAppContext) {
     let events = Rc::new(RefCell::new(Vec::new()));
     let clicks = Rc::new(std::cell::Cell::new(0));
@@ -619,7 +619,7 @@ fn press_sends_key_down_and_up_without_synthetic_enter_or_tab_text(cx: &mut Test
                 assert_eq!(events.len(), 2, "{key}, scoped={scoped}");
                 assert!(events[0].0);
                 assert!(!events[1].0);
-                assert_eq!(events[0].1, gpui_kit::Keystroke::parse(key).unwrap());
+                assert_eq!(events[0].1, sitka_gpui::Keystroke::parse(key).unwrap());
                 assert_eq!(events[0].1, events[1].1);
                 assert_eq!(events[0].1.key_char, None);
             }
@@ -650,7 +650,7 @@ impl Render for KeyboardFrames {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scoped_keyboard_refreshes_without_extra_renders(cx: &mut TestAppContext) {
     let renders = Rc::new(std::cell::Cell::new(0));
     let keys = Rc::new(RefCell::new(vec![]));

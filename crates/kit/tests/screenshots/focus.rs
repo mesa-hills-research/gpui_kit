@@ -1,7 +1,7 @@
 //! When a control shows that it has the focus, or that it's pressed. These compare pictures of the
 //! same window with each other, so they have no goldens.
 use super::*;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     FocusableExt as _,
     button::Toggle,
     checkbox::Checkbox,
@@ -11,7 +11,7 @@ use gpui_kit::component::{
     slider::{Slider, SliderState},
     switch::Switch,
 };
-use gpui_kit::{AnyElement, FocusHandle, MouseMoveEvent, Pixels, Point, point};
+use sitka_gpui::{AnyElement, FocusHandle, MouseMoveEvent, Pixels, Point, point};
 
 struct Controls {
     focus: FocusHandle,
@@ -74,7 +74,7 @@ fn window(app: &mut ScreenshotApp, build: Build) -> AnyWindowHandle {
     })
 }
 
-fn send(app: &mut ScreenshotApp, window: AnyWindowHandle, event: gpui_kit::PlatformInput) {
+fn send(app: &mut ScreenshotApp, window: AnyWindowHandle, event: sitka_gpui::PlatformInput) {
     act(app, window, |window, cx| {
         window.dispatch_event(event, cx);
     });

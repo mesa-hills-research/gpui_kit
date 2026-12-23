@@ -1,8 +1,8 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, Size, avatar::Avatar, badge::Badge,
     dock::PanelControl, v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Window, px,
 };
@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::{ChangeStorySize, section, story_toolbar};
 
 pub struct BadgeStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     size: Size,
 }
 

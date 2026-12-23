@@ -1,9 +1,9 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Colorize, Sizable, Size, StyledExt,
     color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState, ColorSelect},
     h_flex, indigo_500, v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, Hsla, InteractiveElement, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
@@ -64,7 +64,7 @@ impl ColorPickerStory {
 }
 
 impl Focusable for ColorPickerStory {
-    fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, cx: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.color.read(cx).focus_handle(cx)
     }
 }

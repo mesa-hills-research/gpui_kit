@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
-use gpui_kit::component::{ActiveTheme as _, button::Button, scroll::ScrollableElement, v_flex};
-use gpui_kit::*;
 use serde::Deserialize;
+use sitka_gpui::component::{ActiveTheme as _, button::Button, scroll::ScrollableElement, v_flex};
+use sitka_gpui::*;
 
 use crate::story_toolbar_group;
 
@@ -85,7 +85,7 @@ impl super::Story for ScrollbarStory {
 }
 
 impl Focusable for ScrollbarStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -93,9 +93,9 @@ impl Focusable for ScrollbarStory {
 impl Render for ScrollbarStory {
     fn render(
         &mut self,
-        _: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        _: &mut sitka_gpui::Window,
+        cx: &mut sitka_gpui::Context<Self>,
+    ) -> impl sitka_gpui::IntoElement {
         v_flex()
             .size_full()
             .gap_4()

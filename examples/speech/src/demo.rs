@@ -6,8 +6,10 @@
 //! while the audio is loud enough to count as speech. A pause ends the
 //! sentence.
 
-use gpui_kit::App;
-use gpui_kit::component::speech::{RecognitionSession, SpeechError, SpeechRecognizer, SpeechSink};
+use sitka_gpui::App;
+use sitka_gpui::component::speech::{
+    RecognitionSession, SpeechError, SpeechRecognizer, SpeechSink,
+};
 
 /// Each token takes 0.25 s of speech at 16 kHz.
 const SAMPLES_PER_TOKEN: usize = 4_000;

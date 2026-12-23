@@ -9,14 +9,14 @@
 //!
 //! Run: `cargo run -p text_selection`
 
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     button::Button,
     input::{Input, InputState},
     text::TextView,
     *,
 };
-use gpui_kit::{prelude::FluentBuilder as _, *};
+use sitka_gpui::{prelude::FluentBuilder as _, *};
 
 struct ChatExample {
     input: Entity<InputState>,
@@ -78,18 +78,18 @@ impl Render for ChatExample {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         // This must be called before using any GPUI Component features.
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(800.), px(600.)), cx)),
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |window, cx| {
+        sitka_gpui::open_window(window_options, cx, |window, cx| {
             cx.new(|cx| ChatExample::new(window, cx))
         })
         .expect("Failed to open window");

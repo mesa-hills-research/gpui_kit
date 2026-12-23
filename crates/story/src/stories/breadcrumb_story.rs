@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render,
     Styled, Window, prelude::FluentBuilder as _, px,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     breadcrumb::{Breadcrumb, BreadcrumbItem},
     v_flex,
 };
@@ -11,7 +11,7 @@ use gpui_kit::component::{
 use crate::section;
 
 pub struct BreadcrumbStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     clicked_item: Option<String>,
 }
 

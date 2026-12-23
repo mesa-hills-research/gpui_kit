@@ -1,5 +1,5 @@
-use gpui_kit::component::{ActiveTheme as _, Placement, button::*};
-use gpui_kit::*;
+use sitka_gpui::component::{ActiveTheme as _, Placement, button::*};
+use sitka_gpui::*;
 
 struct TooltipTopEdgeExample;
 
@@ -34,17 +34,17 @@ impl Render for TooltipTopEdgeExample {
 }
 
 fn main() {
-    let app = gpui_kit::application();
+    let app = sitka_gpui::application();
 
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(520.), px(260.)), cx)),
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |_, cx| {
+        sitka_gpui::open_window(window_options, cx, |_, cx| {
             cx.new(|_| TooltipTopEdgeExample)
         })
         .expect("Failed to open window");

@@ -46,7 +46,7 @@ impl ContextMenuStyle {
     /// opens, so a new default applies the next time a field opens a menu.
     ///
     /// ```ignore
-    /// gpui_kit::init(cx);
+    /// sitka_gpui::init(cx);
     /// ContextMenuStyle::set_app_default(ContextMenuStyle::Drawn, cx);
     /// ```
     pub fn set_app_default(style: Self, cx: &mut App) {

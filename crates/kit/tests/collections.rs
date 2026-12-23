@@ -1,11 +1,11 @@
 mod common;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     list::ListItem,
     table::{Column, DataTable, TableDelegate, TableSelection, TableState},
     tree::{Tree, TreeItem, TreeState},
 };
-use gpui_kit::test::TestWindowExt;
-use gpui_kit::{
+use sitka_gpui::test::TestWindowExt;
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, TestAppContext, Window, div, prelude::*, px, size,
 };
 
@@ -21,9 +21,9 @@ impl Render for Files {
             }))
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tree_pointer_and_keyboard_expand_collapse_and_select_nodes(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(480.), px(320.))), |window, cx| {
         cx.new(|cx| {
             let tree = cx.new(|cx| {
@@ -88,9 +88,9 @@ impl Render for Records {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn table_selection_getters_follow_the_active_mode(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, handle_content) =
         common::open_window(cx, Some(size(px(640.), px(320.))), |window, cx| {
             cx.new(|cx| Records {
@@ -163,9 +163,9 @@ fn table_selection_getters_follow_the_active_mode(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn table_retains_navigation_positions_when_selection_mode_changes(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, handle_content) =
         common::open_window(cx, Some(size(px(640.), px(320.))), |window, cx| {
             cx.new(|cx| Records {
@@ -190,9 +190,9 @@ fn table_retains_navigation_positions_when_selection_mode_changes(cx: &mut TestA
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn table_selects_rows_and_keyboard_scrolls_virtualized_content(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(320.))), |window, cx| {
         cx.new(|cx| Records {
             table: cx.new(|cx| TableState::new(Rows, window, cx).row_selectable(true)),
@@ -216,7 +216,7 @@ fn table_selects_rows_and_keyboard_scrolls_virtualized_content(cx: &mut TestAppC
         assert!(window.try_find(("row", 1usize)).is_none());
         window.scroll(
             "table",
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(2000.))),
+            sitka_gpui::ScrollDelta::Pixels(sitka_gpui::point(px(0.), px(2000.))),
             cx,
         );
         assert!(window.find(("row", 1usize)).visible());
@@ -224,9 +224,9 @@ fn table_selects_rows_and_keyboard_scrolls_virtualized_content(cx: &mut TestAppC
     })
     .unwrap();
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn table_keyboard_leaves_rows_unselected_when_rows_are_not_selectable(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, handle_content) =
         common::open_window(cx, Some(size(px(640.), px(320.))), |window, cx| {
             cx.new(|cx| Records {

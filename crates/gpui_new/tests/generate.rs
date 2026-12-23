@@ -154,16 +154,8 @@ fn the_manifest_parses_and_names_the_crate() {
         assert_eq!(package["name"].as_str(), Some(crate_name));
         assert_eq!(package["edition"].as_str(), Some("2024"));
 
-        let kit = manifest["dependencies"]["gpui-kit"].as_table().unwrap();
-        let mut keys: Vec<&str> = kit.keys().map(String::as_str).collect();
-        keys.sort();
-        assert_eq!(
-            keys,
-            ["package", "version"],
-            "gpui-kit isn't from crates.io"
-        );
-        assert_eq!(kit["package"].as_str(), Some("mhr-gpui-kit"));
-        assert_eq!(kit["version"].as_str(), Some(gpui_new::KIT_VERSION));
+        let kit = &manifest["dependencies"]["sitka-gpui"];
+        assert_eq!(kit.as_str(), Some(gpui_new::KIT_VERSION));
         assert!(manifest["build-dependencies"].get("winresource").is_some());
     }
 }
@@ -189,10 +181,10 @@ fn the_manifest_takes_gpui_from_the_kit() {
     assert!(manifest.get("patch").is_none(), "the app patches crates");
 
     let dependencies = manifest["dependencies"].as_table().unwrap();
-    assert!(dependencies.contains_key("gpui-kit"));
+    assert!(dependencies.contains_key("sitka-gpui"));
     for name in dependencies.keys() {
         assert!(
-            !name.starts_with("gpui") || name == "gpui-kit",
+            !name.starts_with("gpui") || name == "sitka-gpui",
             "the app depends on {name} itself"
         );
     }

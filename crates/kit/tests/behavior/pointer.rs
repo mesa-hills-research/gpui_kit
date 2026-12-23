@@ -2,7 +2,7 @@
 
 use super::*;
 
-use gpui_kit::component::behavior::{FillGaps, PointerSlack};
+use sitka_gpui::component::behavior::{FillGaps, PointerSlack};
 
 /// The components whose list has padding around its rows. The highlight follows the pointer in them.
 const POPUPS: [Component; 4] = [
@@ -24,7 +24,7 @@ fn lit(driver: &mut Driver) -> Option<usize> {
 }
 
 /// The pointer goes from the list's edge to the rows and back.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_space_around_the_rows_belongs_to_the_nearest_one(cx: &mut TestAppContext) {
     for component in POPUPS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -55,7 +55,7 @@ fn the_space_around_the_rows_belongs_to_the_nearest_one(cx: &mut TestAppContext)
 }
 
 /// A list can be shorter than the place it's in. Below its last row, there's nothing to choose.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_place_below_a_short_list_belongs_to_no_row(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::List, Own::default());
     let list = (driver.scene).read_with(driver.cx, |scene, _| scene.list.clone());
@@ -73,7 +73,7 @@ fn the_place_below_a_short_list_belongs_to_no_row(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_space_between_two_menu_items_is_split(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::Menu, Own::default());
     let rows = driver.rows();
@@ -90,7 +90,7 @@ fn the_space_between_two_menu_items_is_split(cx: &mut TestAppContext) {
 }
 
 /// With the setting off, the space belongs to no row.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_leave_the_space_to_no_row(cx: &mut TestAppContext) {
     for component in POPUPS {
         let own = Own {
@@ -117,7 +117,7 @@ fn an_application_can_leave_the_space_to_no_row(cx: &mut TestAppContext) {
 
 /// Rows that a key scrolls under a pointer that lies still leave the keyboard's row alone, and so
 /// does a bump.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_pointer_takes_the_highlight_back_when_it_moves_away(cx: &mut TestAppContext) {
     for component in POPUPS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -148,7 +148,7 @@ fn the_pointer_takes_the_highlight_back_when_it_moves_away(cx: &mut TestAppConte
 }
 
 /// With the setting off, the smallest move takes the highlight.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_give_the_highlight_to_any_move(cx: &mut TestAppContext) {
     for component in POPUPS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -167,7 +167,7 @@ fn an_application_can_give_the_highlight_to_any_move(cx: &mut TestAppContext) {
 }
 
 /// A press counts at once, however little the pointer moved.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_after_a_key_chooses_the_row_under_it(cx: &mut TestAppContext) {
     for component in POPUPS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -180,7 +180,7 @@ fn a_press_after_a_key_chooses_the_row_under_it(cx: &mut TestAppContext) {
 }
 
 /// No number that an application gives makes a list panic.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn odd_slacks_do_no_harm(cx: &mut TestAppContext) {
     for component in COMPONENTS {
         for slack in [f32::NAN, -5., f32::INFINITY] {

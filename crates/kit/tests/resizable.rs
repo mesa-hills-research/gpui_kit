@@ -1,11 +1,11 @@
 //! The handles between resizable panels, by mouse, by key, and for screen readers.
 mod common;
 
-use gpui_kit::component::resizable::{
+use sitka_gpui::component::resizable::{
     ResizablePanelEvent, ResizableState, h_resizable, resizable_panel, v_resizable,
 };
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
+use sitka_gpui::test::TestWindowExt as _;
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Axis, Bounds, Context, Entity, InputEvent, KeyDownEvent,
     KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, Render, Role, TestAppContext, Window,
@@ -68,7 +68,7 @@ struct Hand<'a> {
 
 impl<'a> Hand<'a> {
     fn open(cx: &'a mut TestAppContext, axis: Axis) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         cx.update(|cx| cx.set_reduce_motion(true));
         let (window, view) = common::open_window(cx, Some(size(px(600.), px(600.))), |_, cx| {
             let state = cx.new(|_| ResizableState::default());
@@ -193,7 +193,7 @@ fn line(handle: &ElementSnapshot) -> Point<Pixels> {
 
 const HELD: Option<MouseButton> = Some(MouseButton::Left);
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_drag_that_comes_back_leaves_the_panels_as_they_were(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, Axis::Horizontal);
     assert_eq!(hand.sizes(), [120., 280., 200.]);
@@ -221,7 +221,7 @@ fn a_drag_that_comes_back_leaves_the_panels_as_they_were(cx: &mut TestAppContext
     assert_eq!(hand.ended(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_puts_a_handle_back(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, Axis::Horizontal);
     let from = line(&hand.handles()[1]);
@@ -245,7 +245,7 @@ fn escape_puts_a_handle_back(cx: &mut TestAppContext) {
 }
 
 /// A panel can come or go by itself while a handle is dragged. The handle then stays where it is.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_drag_ends_when_other_panels_show(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, Axis::Horizontal);
     let view = hand.view.clone();
@@ -275,7 +275,7 @@ fn a_drag_ends_when_other_panels_show(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_move_a_handle(cx: &mut TestAppContext) {
     for (axis, back, on) in [
         (Axis::Horizontal, "left", "right"),
@@ -316,7 +316,7 @@ fn the_keys_move_a_handle(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_handle_says_where_it_is(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, Axis::Horizontal);
     let names = |hand: &mut Hand| {

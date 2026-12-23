@@ -1,8 +1,8 @@
-# mhr-gpui-kit-writing
+# sitka-gpui-writing
 
-This crate adds spell checking and learned word suggestions to GPUI Kit's
-`TextareaState`. Most apps enable the `writing` feature on `mhr-gpui-kit` and
-import `gpui_kit::writing`.
+This crate adds spell checking and learned word suggestions to Sitka's
+`TextareaState`. Most apps enable the `writing` feature on `sitka-gpui` and
+import `sitka_gpui::writing`.
 
 - `DictionaryChecker` implements `SpellChecker` using a `Dictionary`. The
   dictionary can combine the bundled English list (SCOWL size 70, feature

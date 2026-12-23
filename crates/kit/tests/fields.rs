@@ -8,8 +8,8 @@ use std::{
 };
 
 use common::scene::{act, draw, open};
-use gpui_kit::base::test_support::{ElementSnapshot, snapshots};
-use gpui_kit::component::{
+use sitka_gpui::base::test_support::{ElementSnapshot, snapshots};
+use sitka_gpui::component::{
     IndexPath,
     checkbox::Checkbox,
     color_picker::{ColorPickerState, ColorSelect},
@@ -27,8 +27,8 @@ use gpui_kit::component::{
     switch::Switch,
     time_field::{TimeField, TimeFieldState},
 };
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
+use sitka_gpui::test::TestWindowExt as _;
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, ClipboardItem, Entity, Focusable as _, Role,
     TestAppContext, Window, div, prelude::*, px,
 };
@@ -42,7 +42,7 @@ fn text(value: &str, window: &mut Window, cx: &mut App) -> Entity<InputState> {
     cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()))
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_buttons_in_a_field_have_names(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let (name, password) = (text("Ada", window, cx), text("secret", window, cx));
@@ -73,7 +73,7 @@ fn the_buttons_in_a_field_have_names(cx: &mut TestAppContext) {
     assert_eq!(toggle.as_deref(), Some("Hide password"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keyboard_can_show_a_password(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let password = text("secret", window, cx);
@@ -101,7 +101,7 @@ fn the_keyboard_can_show_a_password(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_number_field_takes_the_number_out_of_a_paste(cx: &mut TestAppContext) {
     let number = Rc::new(RefCell::new(None));
     let window = open(cx, |window, cx| {
@@ -189,7 +189,7 @@ fn named(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<String> {
     })
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_label_names_its_control(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let (name, copies) = (text("Ada", window, cx), text("2", window, cx));
@@ -255,7 +255,7 @@ fn a_label_names_its_control(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_name_of_its_own_comes_before_the_label(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let states = [(); 4].map(|_| text("", window, cx));
@@ -304,7 +304,7 @@ fn a_name_of_its_own_comes_before_the_label(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_error_takes_the_place_of_the_description(cx: &mut TestAppContext) {
     let is_wrong = Rc::new(Cell::new(false));
     let window = open(cx, |window, cx| {
@@ -349,7 +349,7 @@ fn an_error_takes_the_place_of_the_description(cx: &mut TestAppContext) {
 }
 
 /// The text inside a number field is part of it and not a field of its own.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_number_field_is_one_spin_button(cx: &mut TestAppContext) {
     let window = open(cx, |window, cx| {
         let copies = text("12", window, cx);
@@ -385,7 +385,7 @@ fn a_number_field_is_one_spin_button(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_find_panel_goes_by_the_rules_of_a_field(cx: &mut TestAppContext) {
     let editor = Rc::new(RefCell::new(None));
     let window = open(cx, |window, cx| {

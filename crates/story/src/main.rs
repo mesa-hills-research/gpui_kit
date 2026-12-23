@@ -1,8 +1,8 @@
 use gpui_component_story::{Gallery, create_new_window, init};
-use gpui_kit::assets::AllAssets;
+use sitka_gpui::assets::AllAssets;
 
 fn main() {
-    let app = gpui_kit::application().with_assets(AllAssets);
+    let app = sitka_gpui::application().with_assets(AllAssets);
 
     // Parse `cargo run -- <story_name>`
     let name = std::env::args().nth(1);

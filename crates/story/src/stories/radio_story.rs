@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
     Render, Styled, Window, div, px,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Sizable, Size,
     radio::{Radio, RadioGroup},
     v_flex,
@@ -12,7 +12,7 @@ use gpui_kit::component::{
 use crate::{ChangeStorySize, section, story_toolbar};
 
 pub struct RadioStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     delivery: Option<usize>,
     billing: Option<usize>,
     size: Size,
@@ -48,7 +48,7 @@ impl RadioStory {
 }
 
 impl Focusable for RadioStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

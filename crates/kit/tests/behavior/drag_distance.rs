@@ -1,7 +1,7 @@
 use super::edge_scroll::{Hand, OwnDrag, PLACES, Place};
 use super::*;
 
-use gpui_kit::component::behavior::DragDistance;
+use sitka_gpui::component::behavior::DragDistance;
 
 /// Presses, moves by `distance`, and lets go. Returns whether that was a drag and whether it was a click.
 fn slip(hand: &mut Hand, distance: f32) -> (bool, bool) {
@@ -27,7 +27,7 @@ fn assert_becomes_a_drag_after(hand: &mut Hand, place: Place, distance: f32) {
     assert_eq!(after, (true, false), "{place:?}, after {distance} px");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_becomes_a_drag_after_4_px(cx: &mut TestAppContext) {
     for place in PLACES {
         let mut hand = Hand::open(cx, place, Setting::Inherit);
@@ -36,7 +36,7 @@ fn a_press_becomes_a_drag_after_4_px(cx: &mut TestAppContext) {
 }
 
 /// Without the setting, a drag begins after 2 px, as it did before.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_becomes_a_drag_after_2_px_with_the_setting_off(cx: &mut TestAppContext) {
     for place in PLACES {
         let own = OwnDrag {
@@ -48,7 +48,7 @@ fn a_press_becomes_a_drag_after_2_px_with_the_setting_off(cx: &mut TestAppContex
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_component_has_its_own_distance_over_the_applications(cx: &mut TestAppContext) {
     cx.update(|cx| Behavior::global_mut(cx).drag_distance = px(7.).into());
     for place in PLACES {

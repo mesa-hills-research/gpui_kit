@@ -64,7 +64,7 @@ pub fn init(cx: &mut App) {
 /// The application menu bar, for Windows and Linux.
 ///
 /// Use the pointer or the standard Windows keyboard shortcuts. Keyboard support
-/// requires the window root mounted by [`gpui_kit::open_window`].
+/// requires the window root mounted by [`sitka_gpui::open_window`].
 ///
 /// - Press F10 or tap Alt to focus the first menu title. Use Left and Right to
 ///   move between titles.

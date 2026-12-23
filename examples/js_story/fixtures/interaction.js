@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 import {
   demoValue,

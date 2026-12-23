@@ -1,7 +1,7 @@
 mod common;
 #[path = "overlays/managed_tooltip.rs"]
 mod managed_tooltip;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     Root, WindowExt,
     button::Button,
     dialog::{DialogAction, DialogClose, DialogFooter},
@@ -9,8 +9,8 @@ use gpui_kit::component::{
     input::{Input, InputState},
     notification::Notification,
 };
-use gpui_kit::test::{TestAppContextExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestAppContextExt, TestWindowExt};
+use sitka_gpui::{
     AppContext, Context, Entity, Focusable, TestAppContext, Window, div, prelude::*, px, size,
 };
 use std::time::Duration;
@@ -85,9 +85,9 @@ impl Render for Workspace {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn dialog_validates_scoped_input_saves_and_dismisses_notification(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(800.), px(700.))), |window, cx| {
         let view = cx.new(|cx| Workspace {
             saved: cx.new(|cx| InputState::new(window, cx)),
@@ -153,9 +153,9 @@ async fn dialog_validates_scoped_input_saves_and_dismisses_notification(cx: &mut
     .await;
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn escape_dismisses_dialog_and_sheet_and_restores_focus(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(800.), px(700.))), |window, cx| {
         let view = cx.new(|cx| Workspace {
             saved: cx.new(|cx| InputState::new(window, cx)),
@@ -214,9 +214,9 @@ async fn escape_dismisses_dialog_and_sheet_and_restores_focus(cx: &mut TestAppCo
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn notification_auto_dismisses_after_its_timer(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(800.), px(700.))), |window, cx| {
         let view = cx.new(|cx| Workspace {
             saved: cx.new(|cx| InputState::new(window, cx)),
@@ -296,8 +296,8 @@ impl Render for Stealer {
 async fn open_dialog_and_steal_focus(
     cx: &mut TestAppContext,
     open: &'static str,
-) -> gpui_kit::AnyWindowHandle {
-    cx.update(gpui_kit::init);
+) -> sitka_gpui::AnyWindowHandle {
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(800.), px(700.))), |window, cx| {
         let view = cx.new(|cx| Stealer {
             outside: cx.new(|cx| InputState::new(window, cx)),
@@ -330,7 +330,7 @@ async fn open_dialog_and_steal_focus(
     handle.into()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn dialog_action_confirms_its_dialog_when_focus_was_stolen(cx: &mut TestAppContext) {
     let handle = open_dialog_and_steal_focus(cx, "open").await;
     cx.update_window(handle, |_, window, cx| {
@@ -343,7 +343,7 @@ async fn dialog_action_confirms_its_dialog_when_focus_was_stolen(cx: &mut TestAp
     .await;
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn dialog_close_trigger_cancels_its_dialog_when_focus_was_stolen(cx: &mut TestAppContext) {
     let handle = open_dialog_and_steal_focus(cx, "open").await;
     cx.update_window(handle, |_, window, cx| {
@@ -359,7 +359,7 @@ async fn dialog_close_trigger_cancels_its_dialog_when_focus_was_stolen(cx: &mut 
     .await;
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn alert_dialog_default_buttons_reach_their_dialog_when_focus_was_stolen(
     cx: &mut TestAppContext,
 ) {
@@ -396,9 +396,9 @@ impl Render for SnappingSheet {
 
 /// A sheet with a zero transition is in place on the frame it opens, where
 /// the slide would start it off the window's edge.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn a_sheet_without_a_transition_opens_in_place(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(800.), px(600.))), |_, cx| {
         cx.new(|_| SnappingSheet)
     });
@@ -441,9 +441,9 @@ impl Render for Gallery {
 /// Checks that the viewer takes focus over the window and supports keyboard
 /// browsing. A double-click or Z switches to actual size. Escape closes the
 /// viewer and returns focus to the original thumbnail.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn image_viewer_browses_by_keyboard_and_returns_focus(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, gallery) = common::open_window(cx, Some(size(px(800.), px(600.))), |_, cx| {
         cx.new(|_| Gallery { viewer: None })
     });
@@ -458,7 +458,7 @@ fn image_viewer_browses_by_keyboard_and_returns_focus(cx: &mut TestAppContext) {
         window.press("enter", cx);
         window.render_frame(cx);
         let viewer = window.find("image-viewer");
-        assert_eq!(viewer.role(), Some(gpui_kit::Role::Dialog));
+        assert_eq!(viewer.role(), Some(sitka_gpui::Role::Dialog));
         assert_eq!(viewer.focused(), Some(true));
         assert_eq!(viewer.bounds().size.width, px(800.));
         assert_eq!(
@@ -511,8 +511,8 @@ fn image_viewer_browses_by_keyboard_and_returns_focus(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-fn open_gallery(cx: &mut TestAppContext) -> (gpui_kit::WindowHandle<Root>, Entity<Gallery>) {
-    cx.update(gpui_kit::init);
+fn open_gallery(cx: &mut TestAppContext) -> (sitka_gpui::WindowHandle<Root>, Entity<Gallery>) {
+    cx.update(sitka_gpui::init);
     common::open_window(cx, Some(size(px(800.), px(600.))), |_, cx| {
         cx.new(|_| Gallery { viewer: None })
     })
@@ -520,7 +520,7 @@ fn open_gallery(cx: &mut TestAppContext) -> (gpui_kit::WindowHandle<Root>, Entit
 
 /// Clicking Next twice quickly browses twice, and the second click doesn't
 /// also reach the stage as a double click that switches to actual size.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn quick_clicks_on_next_only_browse(cx: &mut TestAppContext) {
     let (handle, _) = open_gallery(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -539,13 +539,15 @@ fn quick_clicks_on_next_only_browse(cx: &mut TestAppContext) {
 /// A dialog that opens while the viewer is up shows over it and takes the
 /// keys, and Escape closes it with focus back on the viewer. A viewer opened
 /// from a dialog covers that dialog, and Escape closes the viewer first.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn the_viewer_and_dialogs_stack_in_the_order_they_open(cx: &mut TestAppContext) {
     let (handle, _) = open_gallery(cx);
     let allowed = std::rc::Rc::new(std::cell::Cell::new(0));
     let question = {
         let allowed = allowed.clone();
-        move |dialog: gpui_kit::component::dialog::Dialog, _: &mut Window, _: &mut gpui_kit::App| {
+        move |dialog: sitka_gpui::component::dialog::Dialog,
+              _: &mut Window,
+              _: &mut sitka_gpui::App| {
             let allowed = allowed.clone();
             dialog.title("A question").child(
                 Button::new("allow")
@@ -610,7 +612,7 @@ async fn the_viewer_and_dialogs_stack_in_the_order_they_open(cx: &mut TestAppCon
 
 /// At actual size, the arrows pan an image larger than the window, and
 /// Page Up and Page Down browse. Fitted, the arrows browse.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_arrows_pan_a_large_image_at_actual_size(cx: &mut TestAppContext) {
     let (handle, _) = open_gallery(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -671,7 +673,7 @@ fn the_arrows_pan_a_large_image_at_actual_size(cx: &mut TestAppContext) {
 }
 
 /// A viewer of no images says so, with no counter, and its keys do nothing.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_empty_viewer_says_it_has_no_images(cx: &mut TestAppContext) {
     let (handle, _) = open_gallery(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -690,7 +692,7 @@ fn an_empty_viewer_says_it_has_no_images(cx: &mut TestAppContext) {
 
 /// A window whose thumbnail holds focus, as a gallery's does after a click.
 struct FocusedThumbnail {
-    thumbnail: gpui_kit::FocusHandle,
+    thumbnail: sitka_gpui::FocusHandle,
 }
 
 impl Render for FocusedThumbnail {
@@ -704,14 +706,14 @@ impl Render for FocusedThumbnail {
 
 fn open_focused_thumbnail(
     cx: &mut TestAppContext,
-) -> (gpui_kit::AnyWindowHandle, gpui_kit::FocusHandle) {
-    cx.update(gpui_kit::init);
+) -> (sitka_gpui::AnyWindowHandle, sitka_gpui::FocusHandle) {
+    cx.update(sitka_gpui::init);
     let (handle, view) = common::open_window(cx, Some(size(px(800.), px(600.))), |_, cx| {
         cx.new(|cx| FocusedThumbnail {
             thumbnail: cx.focus_handle(),
         })
     });
-    let handle: gpui_kit::AnyWindowHandle = handle.into();
+    let handle: sitka_gpui::AnyWindowHandle = handle.into();
     let thumbnail = view.read_with(cx, |view, _| view.thumbnail.clone());
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
@@ -730,7 +732,7 @@ fn missing_images(count: usize) -> Vec<ImageViewerItem> {
 }
 
 /// A dialog of attachments, whose button opens them in the viewer.
-fn open_attachments(window: &mut Window, cx: &mut gpui_kit::App) {
+fn open_attachments(window: &mut Window, cx: &mut sitka_gpui::App) {
     window.open_dialog(cx, |dialog, _, _| {
         dialog
             .title("Attachments")
@@ -754,7 +756,7 @@ fn settle(cx: &mut TestAppContext) {
 /// Open a viewer from a dialog, then open another dialog. The second dialog
 /// must appear above the viewer and take pointer input. Escape closes the
 /// second dialog, the viewer, and the original dialog in turn.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn a_dialog_over_a_viewer_over_a_dialog(cx: &mut TestAppContext) {
     let (handle, _) = open_focused_thumbnail(cx);
     let answered = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -802,7 +804,7 @@ async fn a_dialog_over_a_viewer_over_a_dialog(cx: &mut TestAppContext) {
 /// Open a dialog over a viewer, then open a second viewer from the dialog.
 /// Escape closes the second viewer and returns focus to the dialog. Closing the
 /// dialog returns focus to the thumbnail that opened the first viewer.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn a_viewer_from_a_dialog_over_a_viewer_gives_focus_back_in_turn(cx: &mut TestAppContext) {
     let (handle, thumbnail) = open_focused_thumbnail(cx);
     cx.update_window(handle, |_, window, cx| {
@@ -832,7 +834,7 @@ async fn a_viewer_from_a_dialog_over_a_viewer_gives_focus_back_in_turn(cx: &mut 
 
 /// When the app closes the originating dialog, the viewer keeps focus and its
 /// keyboard shortcuts. Closing the viewer returns focus to the thumbnail.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn a_dialog_closed_under_the_viewer_leaves_it_focused(cx: &mut TestAppContext) {
     let (handle, thumbnail) = open_focused_thumbnail(cx);
     cx.update_window(handle, |_, window, cx| open_attachments(window, cx))

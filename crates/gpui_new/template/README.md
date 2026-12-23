@@ -1,7 +1,7 @@
 # {{display_name}}
 
 {{display_name}} runs on macOS, Windows, and Linux. It uses
-[GPUI](https://www.gpui.rs) and [GPUI Kit](https://github.com/mesa-hills-research/gpui_kit).
+[GPUI](https://www.gpui.rs) and [Sitka](https://github.com/mesa-hills-research/gpui_kit).
 
 ## Running it
 

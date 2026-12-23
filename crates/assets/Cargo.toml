@@ -1,6 +1,6 @@
 [package]
-name = "mhr-gpui-kit-assets"
-description = "Default bundled assets for GPUI Kit."
+name = "sitka-gpui-assets"
+description = "Default bundled assets for Sitka."
 keywords = ["desktop", "gpui", "shadcn", "ui", "uikit"]
 categories = ["gui"]
 license = "Apache-2.0"
@@ -12,14 +12,14 @@ publish = true
 version = "0.10.0"
 
 # Retain Cargo icon-directory metadata for existing build-script consumers.
-links = "gpui-kit-default-icons"
+links = "sitka-gpui-default-icons"
 
 [lib]
-name = "gpui_kit_assets"
+name = "sitka_gpui_assets"
 
 [features]
 # Embeds Work Sans and JetBrains Mono as variable fonts in
-# `gpui_kit::assets::fonts`.
+# `sitka_gpui::assets::fonts`.
 fonts = []
 
 [dependencies]

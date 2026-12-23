@@ -71,7 +71,7 @@ jobs:
       - name: Install system dependencies
         run: script/bootstrap
       - name: Check without default features (tree-sitter disabled)
-        run: cargo check -p mhr-gpui-kit-component --no-default-features --locked
+        run: cargo check -p sitka-gpui-component --no-default-features --locked
       # Control callback, legacy alias, and Form contract tests on the same
       # feature set, so they reuse the build above.
       - name: Test without default features
@@ -97,9 +97,9 @@ jobs:
       - name: Test the published crates on their own features
         run: >-
           cargo test --locked
-          -p mhr-gpui-kit -p mhr-gpui-kit-component -p mhr-gpui-kit-base
-          -p mhr-gpui-kit-writing -p mhr-gpui-kit-assets
-          -p mhr-gpui-kit-component-macros
+          -p sitka-gpui -p sitka-gpui-component -p sitka-gpui-base
+          -p sitka-gpui-writing -p sitka-gpui-assets
+          -p sitka-gpui-macros
 
   test:
     name: Test
@@ -140,10 +140,10 @@ jobs:
             ((.workspace_root | gsub("\\\\"; "/")) + "/examples/") as $examples
             | .packages[]
             | select((.manifest_path | gsub("\\\\"; "/")) | startswith($examples))
-            | select(.name != "gpui-kit-recipes")
+            | select(.name != "sitka-gpui-recipes")
             | "--exclude \(.name) "')
           echo "TEST_EXCLUDES=$excludes" >> "$GITHUB_ENV"
-      # `gpui-component-story/test-support` turns on `gpui-kit/test-support`, so
+      # `gpui-component-story/test-support` turns on `sitka-gpui/test-support`, so
       # this single run also covers the headless UI integration tests in
       # `crates/kit/tests`.
       - name: Test

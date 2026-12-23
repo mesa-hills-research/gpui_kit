@@ -1,5 +1,6 @@
 use gpui_fps::fps_monitor;
-use gpui_kit::component::{
+use serde::{Deserialize, Serialize};
+use sitka_gpui::component::{
     ActiveTheme, IconName, Root, Sizable as _, Size as ComponentSize, StyledExt as _,
     TITLE_BAR_HEIGHT, TitleBar, WindowExt,
     button::Button,
@@ -17,9 +18,8 @@ use gpui_kit::component::{
     text::markdown,
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use serde::{Deserialize, Serialize};
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 use std::{cell::Cell, rc::Rc};
 
 mod app_menus;
@@ -84,7 +84,7 @@ pub struct AppState {
     /// window title. Toggled from the title bar's settings menu, read by
     /// [`AppTitleBar`].
     ///
-    /// [`AppMenuBar`]: gpui_kit::component::menu::AppMenuBar
+    /// [`AppMenuBar`]: sitka_gpui::component::menu::AppMenuBar
     pub show_app_menu_bar: bool,
     pub(crate) previewing_theme: bool,
 }
@@ -140,7 +140,7 @@ pub fn create_new_window_with_size<F, E>(
     cx.spawn(async move |cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(window_bounds)),
-            window_min_size: Some(gpui_kit::Size {
+            window_min_size: Some(sitka_gpui::Size {
                 width: px(480.),
                 height: px(320.),
             }),
@@ -148,13 +148,13 @@ pub fn create_new_window_with_size<F, E>(
             #[cfg(target_os = "linux")]
             window_background: story_window_background(),
             #[cfg(target_os = "linux")]
-            window_decorations: Some(gpui_kit::WindowDecorations::Client),
+            window_decorations: Some(sitka_gpui::WindowDecorations::Client),
             ..TitleBar::window_options()
         };
 
         let (window, _) = cx
             .update(|cx| {
-                gpui_kit::open_window(options, cx, |window, cx| {
+                sitka_gpui::open_window(options, cx, |window, cx| {
                     let view = crate_view_fn(window, cx);
                     let story_root = cx.new(|cx| StoryRoot::new(title.clone(), view, window, cx));
 
@@ -182,11 +182,11 @@ pub fn create_new_window_with_size<F, E>(
 }
 
 #[cfg(target_os = "linux")]
-fn story_window_background() -> gpui_kit::WindowBackgroundAppearance {
+fn story_window_background() -> sitka_gpui::WindowBackgroundAppearance {
     // The component gallery is a normal application window. Advertising an
     // alpha surface lets compositors show the desktop through light themes,
     // even though every story is designed against an opaque canvas.
-    gpui_kit::WindowBackgroundAppearance::Opaque
+    sitka_gpui::WindowBackgroundAppearance::Opaque
 }
 
 impl Global for AppState {}
@@ -195,7 +195,7 @@ impl Global for AppState {}
 /// crate as an identifier and stringifies it into the namespace key, so the
 /// layer is bound under its crate name here.
 fn extend_component_translations() {
-    use gpui_kit::component as gpui_component;
+    use sitka_gpui::component as gpui_component;
     rust_i18n::extend!(gpui_component);
 }
 
@@ -227,7 +227,7 @@ pub fn init(cx: &mut App) {
     }
 
     extend_component_translations();
-    gpui_kit::init(cx);
+    sitka_gpui::init(cx);
     AppState::init(cx);
     themes::init(cx);
     stories::init(cx);
@@ -238,7 +238,7 @@ pub fn init(cx: &mut App) {
             reqwest_client::ReqwestClient::user_agent("gpui-component/story").unwrap();
         cx.set_http_client(std::sync::Arc::new(http_client));
         // The stories write their own documents.
-        gpui_kit::base::TextViewDefaults::global(cx)
+        sitka_gpui::base::TextViewDefaults::global(cx)
             .with_remote_images(true)
             .install(cx);
     }
@@ -373,7 +373,7 @@ impl ParentElement for StorySection {
 }
 
 impl Styled for StorySection {
-    fn style(&mut self) -> &mut gpui_kit::StyleRefinement {
+    fn style(&mut self) -> &mut sitka_gpui::StyleRefinement {
         self.base.style()
     }
 }
@@ -603,12 +603,12 @@ pub(crate) fn story_toolbar(size: ComponentSize) -> StoryToolbar {
 }
 
 pub struct StoryContainer {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     pub name: SharedString,
     pub title_bg: Option<Hsla>,
     pub description: SharedString,
-    width: Option<gpui_kit::Pixels>,
-    height: Option<gpui_kit::Pixels>,
+    width: Option<sitka_gpui::Pixels>,
+    height: Option<sitka_gpui::Pixels>,
     story: Option<AnyView>,
     story_klass: Option<SharedString>,
     closable: bool,
@@ -667,12 +667,12 @@ impl StoryContainer {
         view
     }
 
-    pub fn width(mut self, width: gpui_kit::Pixels) -> Self {
+    pub fn width(mut self, width: sitka_gpui::Pixels) -> Self {
         self.width = Some(width);
         self
     }
 
-    pub fn height(mut self, height: gpui_kit::Pixels) -> Self {
+    pub fn height(mut self, height: sitka_gpui::Pixels) -> Self {
         self.height = Some(height);
         self
     }
@@ -866,7 +866,7 @@ impl Panel for StoryContainer {
 
 impl EventEmitter<PanelEvent> for StoryContainer {}
 impl Focusable for StoryContainer {
-    fn focus_handle(&self, _: &App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -968,7 +968,7 @@ impl StoryRoot {
 
     fn on_component_palette_confirm(
         &mut self,
-        index: gpui_kit::component::IndexPath,
+        index: sitka_gpui::component::IndexPath,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -985,7 +985,7 @@ impl StoryRoot {
     /// Escape restores the theme in use when the palette opened.
     fn on_theme_palette_select(
         &mut self,
-        index: gpui_kit::component::IndexPath,
+        index: sitka_gpui::component::IndexPath,
         generation: u64,
         cx: &mut Context<Self>,
     ) {
@@ -1243,7 +1243,7 @@ mod tests {
     fn component_story_window_is_opaque() {
         assert_eq!(
             super::story_window_background(),
-            gpui_kit::WindowBackgroundAppearance::Opaque
+            sitka_gpui::WindowBackgroundAppearance::Opaque
         );
     }
 
@@ -1252,11 +1252,11 @@ mod tests {
         super::extend_component_translations();
 
         assert_eq!(
-            gpui_kit::component::_rust_i18n_try_translate("fr", "Calendar.month.January"),
+            sitka_gpui::component::_rust_i18n_try_translate("fr", "Calendar.month.January"),
             Some("Janvier".into())
         );
         assert_eq!(
-            gpui_kit::component::_rust_i18n_try_translate("en", "Calendar.month.January"),
+            sitka_gpui::component::_rust_i18n_try_translate("en", "Calendar.month.January"),
             Some("January".into())
         );
     }

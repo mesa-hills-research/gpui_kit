@@ -1,6 +1,6 @@
 [package]
-name = "mhr-gpui-kit-component-macros"
-description = "Procedural macros for GPUI Component, the styled layer of GPUI Kit."
+name = "sitka-gpui-macros"
+description = "Procedural macros for GPUI Component, the styled layer of Sitka."
 version = "0.10.0"
 license = "Apache-2.0"
 repository = "https://github.com/mesa-hills-research/gpui_kit"

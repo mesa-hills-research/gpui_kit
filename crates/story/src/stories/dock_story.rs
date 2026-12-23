@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _,
     button::Button,
     dock::{
@@ -9,7 +9,7 @@ use gpui_kit::component::{
     menu::PopupMenuItem,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
@@ -90,7 +90,7 @@ impl super::Story for DockStory {
         "Drag tabs between groups or towards an edge to split the workspace."
     }
 
-    fn paddings() -> gpui_kit::Pixels {
+    fn paddings() -> sitka_gpui::Pixels {
         px(0.)
     }
 

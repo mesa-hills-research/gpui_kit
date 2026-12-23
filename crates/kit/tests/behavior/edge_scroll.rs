@@ -1,13 +1,13 @@
 use super::*;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     behavior::{DragDistance, EdgeScroll},
     dock::{DockArea, DockLayout, DockSkin, Panel, PanelEvent, panel_handle},
     slider::{Slider, SliderState},
     tab::{Tab, TabBar},
     table::TableEvent,
 };
-use gpui_kit::{
+use sitka_gpui::{
     Axis, Div, EventEmitter, ExternalPaths, FileDropEvent, FocusHandle, PlatformInput,
     ScrollHandle, Stateful,
 };
@@ -170,7 +170,7 @@ impl TableDelegate for Draggable {
 
 struct TestPanel(FocusHandle, usize);
 
-impl gpui_kit::component::dock::BasePanel for TestPanel {
+impl sitka_gpui::component::dock::BasePanel for TestPanel {
     fn panel_name(&self) -> &'static str {
         "TestPanel"
     }
@@ -184,7 +184,7 @@ impl Panel for TestPanel {
 
 impl EventEmitter<PanelEvent> for TestPanel {}
 
-impl gpui_kit::Focusable for TestPanel {
+impl sitka_gpui::Focusable for TestPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.0.clone()
     }
@@ -289,8 +289,8 @@ impl<'a> Hand<'a> {
 
     pub(super) fn open_with(cx: &'a mut TestAppContext, place: Place, own: OwnDrag) -> Self {
         cx.update(|cx| {
-            if cx.try_global::<gpui_kit::component::Theme>().is_none() {
-                gpui_kit::init(cx);
+            if cx.try_global::<sitka_gpui::component::Theme>().is_none() {
+                sitka_gpui::init(cx);
             }
         });
         let (window, lists) =
@@ -487,7 +487,7 @@ fn assert_near(got: f32, expected: f32, what: impl std::fmt::Debug) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_list_scrolls_while_something_is_dragged_near_its_edge(cx: &mut TestAppContext) {
     for place in PLACES {
         let mut hand = Hand::open(cx, place, Setting::Inherit);
@@ -523,7 +523,7 @@ fn a_list_scrolls_while_something_is_dragged_near_its_edge(cx: &mut TestAppConte
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_list_keeps_still_with_the_setting_off(cx: &mut TestAppContext) {
     for place in PLACES {
         for is_own in [true, false] {
@@ -553,7 +553,7 @@ fn a_list_keeps_still_with_the_setting_off(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_component_changes_the_zone_and_the_speed(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let numbers = EdgeScroll::new().zone(px(10.)).speed(px(5000.));
@@ -579,7 +579,7 @@ fn the_component_changes_the_zone_and_the_speed(cx: &mut TestAppContext) {
 }
 
 /// The row under a pointer that lies still is another one after the list scrolled, and it takes the drop.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_drop_goes_to_the_place_that_came_into_sight(cx: &mut TestAppContext) {
     for place in PLACES {
         let mut hand = Hand::open(cx, place, Setting::Inherit);
@@ -605,7 +605,7 @@ fn a_drop_goes_to_the_place_that_came_into_sight(cx: &mut TestAppContext) {
 }
 
 /// A list can't know whether it takes a drag that began elsewhere, so the application says so.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_drag_from_elsewhere_scrolls_only_a_list_that_takes_it(cx: &mut TestAppContext) {
     for place in LISTS {
         for takes_foreign in [false, true] {
@@ -626,7 +626,7 @@ fn a_drag_from_elsewhere_scrolls_only_a_list_that_takes_it(cx: &mut TestAppConte
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn files_from_another_application_scroll_a_list(cx: &mut TestAppContext) {
     for place in LISTS {
         let mut hand = Hand::open(cx, place, Setting::Inherit);
@@ -649,7 +649,7 @@ fn files_from_another_application_scroll_a_list(cx: &mut TestAppContext) {
 }
 
 /// A slider in a row is dragged to change its value, and the row has to stay under the pointer.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_slider_in_a_row_scrolls_nothing(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, Place::List, Setting::Inherit);
     let sliders = hand.update(|window, _| snapshots(window));
@@ -666,7 +666,7 @@ fn a_slider_in_a_row_scrolls_nothing(cx: &mut TestAppContext) {
 }
 
 /// Past the end of the list the drag still scrolls it, and beside the list it doesn't.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_drag_scrolls_past_the_end_but_not_beside_the_list(cx: &mut TestAppContext) {
     for place in PLACES {
         let mut hand = Hand::open(cx, place, Setting::Inherit);
@@ -689,7 +689,7 @@ fn a_drag_scrolls_past_the_end_but_not_beside_the_list(cx: &mut TestAppContext) 
 }
 
 /// A fixed column moves only among the fixed ones.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_fixed_column_scrolls_nothing(cx: &mut TestAppContext) {
     let own = OwnDrag {
         fixed: 2,

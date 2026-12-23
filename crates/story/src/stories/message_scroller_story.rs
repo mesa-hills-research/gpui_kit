@@ -1,6 +1,6 @@
 use std::{rc::Rc, time::Duration};
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _,
     bubble::{Bubble, BubbleVariant},
     button::{Button, ButtonVariants as _},
@@ -11,7 +11,7 @@ use gpui_kit::component::{
     message_scroller::{MessageScroller, MessageScrollerState},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StyleRefinement, Styled as _, Task, Window, div, prelude::FluentBuilder as _, rems,

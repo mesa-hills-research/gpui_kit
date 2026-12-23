@@ -2,10 +2,10 @@
 mod common;
 use std::{cell::RefCell, rc::Rc};
 
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
-use gpui_kit::component::{Theme, WindowExt as _};
-use gpui_kit::test::TestWindowExt;
-use gpui_kit::{
+use sitka_gpui::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
+use sitka_gpui::component::{Theme, WindowExt as _};
+use sitka_gpui::test::TestWindowExt;
+use sitka_gpui::{
     AnyWindowHandle, AppContext, Bounds, Context, Entity, Focusable as _, InputEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, Subscription,
     TestAppContext, TouchDragEvent, TouchPhase, Window, div, point, prelude::*, px, size,
@@ -37,7 +37,7 @@ fn open(
     disabled: bool,
     state: SliderState,
 ) -> (AnyWindowHandle, Entity<SliderState>, Heard) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let heard = Heard::default();
     let (window, view) = common::open_window(cx, Some(size(px(400.), px(200.))), |_, cx| {
         let slider = cx.new(|_| state);
@@ -77,7 +77,7 @@ fn press_each(
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_reaches_a_slider_and_the_keys_move_it(cx: &mut TestAppContext) {
     let state = SliderState::new().max(200.).step(5.).default_value(100.);
     let (window, slider, heard) = open(cx, false, state);
@@ -111,7 +111,7 @@ fn tab_reaches_a_slider_and_the_keys_move_it(cx: &mut TestAppContext) {
     assert_eq!(heard[1], (true, SliderValue::Single(105.)));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_focuses_the_slider(cx: &mut TestAppContext) {
     let (window, slider, _) = open(cx, false, SliderState::new());
     cx.update_window(window, |_, window, cx| {
@@ -125,7 +125,7 @@ fn a_press_focuses_the_slider(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_disabled_slider_takes_neither_focus_nor_keys(cx: &mut TestAppContext) {
     let (window, slider, heard) = open(cx, true, SliderState::new().default_value(50.));
     cx.update_window(window, |_, window, cx| {
@@ -140,7 +140,7 @@ fn a_disabled_slider_takes_neither_focus_nor_keys(cx: &mut TestAppContext) {
     assert!(heard.borrow().is_empty());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn each_thumb_of_a_range_has_its_own_focus(cx: &mut TestAppContext) {
     let state = SliderState::new().default_value((20., 30.));
     let (window, slider, _) = open(cx, false, state);
@@ -188,7 +188,7 @@ fn click_each(
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn steps_count_from_the_minimum(cx: &mut TestAppContext) {
     let state = SliderState::new()
         .min(1.)
@@ -206,7 +206,7 @@ fn steps_count_from_the_minimum(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_fractional_step_gives_the_values_it_names(cx: &mut TestAppContext) {
     let state = SliderState::new().max(15.).step(0.1).default_value(0.7);
     let (window, slider, _) = open(cx, false, state);
@@ -221,7 +221,7 @@ fn a_fractional_step_gives_the_values_it_names(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_step_of_zero_takes_any_value(cx: &mut TestAppContext) {
     let (window, slider, _) = open(cx, false, SliderState::new().step(0.));
     let values = click_each(window, &slider, &[0.333, 0.99], cx);
@@ -233,7 +233,7 @@ fn a_step_of_zero_takes_any_value(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_range_of_a_slider_on_screen_can_change(cx: &mut TestAppContext) {
     let (window, slider, _) = open(cx, false, SliderState::new().default_value(80.));
     cx.update_window(window, |_, window, cx| {
@@ -257,7 +257,7 @@ fn the_range_of_a_slider_on_screen_can_change(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_thumb_is_centred_on_the_track_at_every_font_size(cx: &mut TestAppContext) {
     let (window, _, _) = open(cx, false, SliderState::new().default_value(50.));
     for font_size in [12., 16., 24., 32.] {
@@ -279,7 +279,7 @@ fn the_thumb_is_centred_on_the_track_at_every_font_size(cx: &mut TestAppContext)
 }
 
 /// The thumb is on the value's step and not between two of them, and only a new value is reported.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_dragged_thumb_goes_from_step_to_step(cx: &mut TestAppContext) {
     let state = SliderState::new().max(100.).step(10.);
     let (window, slider, heard) = open(cx, false, state);
@@ -367,7 +367,7 @@ const fn release(value: f32) -> (bool, SliderValue) {
     (true, SliderValue::Single(value))
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_thumb_keeps_its_distance_from_the_pointer(cx: &mut TestAppContext) {
     let state = SliderState::new().step(1.).default_value(50.);
     let (window, slider, heard) = open(cx, false, state);
@@ -385,7 +385,7 @@ fn a_thumb_keeps_its_distance_from_the_pointer(cx: &mut TestAppContext) {
     assert_eq!(heard.borrow().len(), 3);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_on_the_track_of_a_range_goes_on_as_a_drag(cx: &mut TestAppContext) {
     let state = SliderState::new().step(10.).default_value((20., 70.));
     let (window, slider, heard) = open(cx, false, state);
@@ -411,7 +411,7 @@ fn a_press_on_the_track_of_a_range_goes_on_as_a_drag(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn thumbs_in_one_place_come_apart_in_either_direction(cx: &mut TestAppContext) {
     let state = SliderState::new().step(10.).default_value((50., 50.));
     let (window, slider, _) = open(cx, false, state);
@@ -435,7 +435,7 @@ fn thumbs_in_one_place_come_apart_in_either_direction(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_puts_back_the_value_from_before_a_drag(cx: &mut TestAppContext) {
     let state = SliderState::new().step(10.).default_value(40.);
     let (window, slider, heard) = open(cx, false, state);
@@ -459,7 +459,7 @@ fn escape_puts_back_the_value_from_before_a_drag(cx: &mut TestAppContext) {
     assert!(heard.borrow().is_empty());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_during_a_drag_leaves_the_dialog_open(cx: &mut TestAppContext) {
     struct Page;
     impl Render for Page {
@@ -467,7 +467,7 @@ fn escape_during_a_drag_leaves_the_dialog_open(cx: &mut TestAppContext) {
             div()
         }
     }
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (window, _) = common::open_window(cx, None, |_, cx| cx.new(|_| Page));
     let window = window.into();
@@ -502,7 +502,7 @@ fn escape_during_a_drag_leaves_the_dialog_open(cx: &mut TestAppContext) {
     assert!(!is_open(cx));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_drag_ends_when_its_release_is_missed(cx: &mut TestAppContext) {
     let (window, slider, heard) = open(cx, false, SliderState::new().default_value(40.));
     let hand = Hand::on(window, &slider, cx);
@@ -517,7 +517,7 @@ fn a_drag_ends_when_its_release_is_missed(cx: &mut TestAppContext) {
     assert!(!cx.read(|cx| slider.read(cx).is_thumb_held(false)));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_finger_that_the_system_takes_puts_the_value_back(cx: &mut TestAppContext) {
     let state = SliderState::new().step(10.).default_value(40.);
     let (window, slider, heard) = open(cx, false, state);
@@ -540,9 +540,9 @@ fn a_finger_that_the_system_takes_puts_the_value_back(cx: &mut TestAppContext) {
 }
 
 /// A pointer that lets go after its slider was disabled tells it nothing. The value stays and is reported.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_slider_that_is_disabled_during_a_drag_stays_where_it_is(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, None, |_, cx| {
         let slider = cx.new(|_| SliderState::new().default_value(40.));
         cx.new(|cx| Price {

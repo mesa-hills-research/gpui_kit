@@ -609,7 +609,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// the Menu key.
     ///
     /// If your handler draws a menu that takes keyboard focus when it opens,
-    /// call [`crate::input::drawn_menu_took_focus`] as GPUI Kit's menu does.
+    /// call [`crate::input::drawn_menu_took_focus`] as Sitka's menu does.
     /// [`Self::is_focused`] then stays true while focus remains in the menu.
     pub fn on_context_menu(
         &mut self,
@@ -623,7 +623,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Returns whether the input has keyboard focus or its context menu holds
     /// focus for it.
     ///
-    /// A native menu leaves focus in place. GPUI Kit's drawn menu takes focus
+    /// A native menu leaves focus in place. Sitka's drawn menu takes focus
     /// when it opens and calls [`crate::input::drawn_menu_took_focus`]. Any
     /// menu that does this holds focus on the input's behalf until focus leaves
     /// the menu.

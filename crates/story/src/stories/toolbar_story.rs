@@ -1,5 +1,6 @@
-use gpui_kit::assets::IconName as AssetIconName;
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::assets::IconName as AssetIconName;
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, IconName, IndexPath, Sizable as _, Size,
     button::{Button, Toggle},
     combobox::{Combobox, ComboboxState},
@@ -11,11 +12,10 @@ use gpui_kit::component::{
     toolbar::{Toolbar, ToolbarGroup},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     Action, App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, ParentElement, Render, Styled, Window, div, px,
 };
-use serde::Deserialize;
 
 use crate::{ChangeStorySize, section, story_toolbar_group};
 

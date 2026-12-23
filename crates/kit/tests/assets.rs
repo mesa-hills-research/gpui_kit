@@ -1,10 +1,10 @@
-use gpui_kit::{AssetSource, IntoElement, ParentElement, assets::IconName};
+use sitka_gpui::{AssetSource, IntoElement, ParentElement, assets::IconName};
 
-gpui_kit::assets::icon_assets!(AppAssets, [Search, Check]);
+sitka_gpui::assets::icon_assets!(AppAssets, [Search, Check]);
 
 #[test]
 fn assets_are_usable_through_kit_without_component() {
-    let _ = gpui_kit::div().child(IconName::Search).into_any_element();
+    let _ = sitka_gpui::div().child(IconName::Search).into_any_element();
     assert!(AppAssets.load(&IconName::Search.path()).unwrap().is_some());
     assert!(
         AppAssets
@@ -17,17 +17,18 @@ fn assets_are_usable_through_kit_without_component() {
 #[cfg(feature = "component")]
 #[test]
 fn component_accepts_shared_names_and_preserves_legacy_views() {
-    use gpui_kit::component::{Icon, IconNameExt};
-    use gpui_kit::component::{IconName as LegacyIconName, IconNamed};
-    let _: fn(LegacyIconName, &mut gpui_kit::App) -> gpui_kit::Entity<Icon> = LegacyIconName::view;
+    use sitka_gpui::component::{Icon, IconNameExt};
+    use sitka_gpui::component::{IconName as LegacyIconName, IconNamed};
+    let _: fn(LegacyIconName, &mut sitka_gpui::App) -> sitka_gpui::Entity<Icon> =
+        LegacyIconName::view;
     assert_eq!(LegacyIconName::Search.path(), "icons/search.svg");
-    let _: gpui_kit::AnyElement = LegacyIconName::Search.into();
+    let _: sitka_gpui::AnyElement = LegacyIconName::Search.into();
     let shared: IconName = LegacyIconName::Search.into();
     assert_eq!(shared, IconName::Search);
     let _ = Icon::new(shared);
     let _ = Icon::new(IconName::Accessibility);
     let _ = Icon::new(LegacyIconName::Search);
-    let _: fn(IconName, &mut gpui_kit::App) -> gpui_kit::Entity<Icon> = IconNameExt::view;
+    let _: fn(IconName, &mut sitka_gpui::App) -> sitka_gpui::Entity<Icon> = IconNameExt::view;
 }
 
 /// Checks the bundled fonts example from the docs. Font overrides survive a
@@ -36,10 +37,10 @@ fn component_accepts_shared_names_and_preserves_legacy_views() {
 #[cfg(feature = "component")]
 #[gpui::test]
 fn the_documented_bundled_fonts_snippet_keeps_its_fonts(cx: &mut gpui::TestAppContext) {
-    use gpui_kit::assets::fonts;
-    use gpui_kit::component::{FontOverrides, Theme, ThemeConfig};
+    use sitka_gpui::assets::fonts;
+    use sitka_gpui::component::{FontOverrides, Theme, ThemeConfig};
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         cx.text_system()
             .add_fonts(fonts::all())
             .expect("the bundled fonts are valid");

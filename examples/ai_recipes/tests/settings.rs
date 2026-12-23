@@ -1,10 +1,10 @@
-use gpui_kit::component::Root;
-use gpui_kit::{AppContext as _, TestAppContext};
-use gpui_kit_recipes::Settings;
+use sitka_gpui::component::Root;
+use sitka_gpui::{AppContext as _, TestAppContext};
+use sitka_gpui_recipes::Settings;
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_updates_the_owner_after_unrelated_redraws(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut settings = None;
     let (_root, cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| Settings::new(window, cx));

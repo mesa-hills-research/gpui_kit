@@ -1,4 +1,4 @@
-import { div, View, type Element, type NativeElement, type Context } from 'gpui-kit';
+import { div, View, type Element, type NativeElement, type Context } from 'sitka-gpui';
 import { Spinner, Separator, Skeleton, HForm, Field, type SpinnerElement } from 'gpui-component';
 import { TextView } from 'gpui-base';
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from 'gpui-component';

@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, IconName, WindowExt,
     button::Button,
     checkbox::Checkbox,
@@ -7,7 +7,7 @@ use gpui_kit::component::{
     radio::RadioGroup,
     switch::Switch,
 };
-use gpui_kit::{
+use sitka_gpui::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div,
 };
@@ -110,7 +110,7 @@ impl Render for Settings {
                             .icon(IconName::Info)
                             .on_click(|_, window, cx| {
                                 window.open_dialog(cx, |dialog, _, _| {
-                                    dialog.title("About").child("A complete GPUI Kit window")
+                                    dialog.title("About").child("A complete Sitka window")
                                 });
                             }),
                     ),

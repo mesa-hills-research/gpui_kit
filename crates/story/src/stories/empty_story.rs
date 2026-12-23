@@ -1,5 +1,5 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{
+use sitka_gpui::assets::IconName;
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     avatar::{Avatar, AvatarGroup},
     button::Button,
@@ -12,7 +12,7 @@ use gpui_kit::component::{
     link::Link,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _,
     rems,
@@ -162,7 +162,7 @@ impl Render for EmptyStory {
                                             )
                                             .child(
                                                 Link::new("empty-learn-more")
-                                                    .href("https://docs.rs/mhr-gpui-kit")
+                                                    .href("https://docs.rs/sitka-gpui")
                                                     .text_sm()
                                                     .child("Learn more"),
                                             ),
@@ -406,7 +406,7 @@ impl Render for EmptyStory {
                                                 .child("Need help?")
                                                 .child(
                                                     Link::new("empty-documentation")
-                                                        .href("https://docs.rs/mhr-gpui-kit")
+                                                        .href("https://docs.rs/sitka-gpui")
                                                         .child("Read the documentation"),
                                                 ),
                                         ),

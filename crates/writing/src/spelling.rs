@@ -1797,7 +1797,7 @@ pub(crate) mod tests {
     impl Scratch {
         pub(crate) fn new(name: &str) -> Self {
             let folder = std::env::temp_dir()
-                .join(format!("gpui-kit-writing-{}-{name}", std::process::id()));
+                .join(format!("sitka-gpui-writing-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(&folder).unwrap();
             Self(folder)

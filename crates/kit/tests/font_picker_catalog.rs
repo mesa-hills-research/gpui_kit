@@ -1,6 +1,6 @@
 mod common;
 
-use gpui_kit::{
+use sitka_gpui::{
     AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, Window,
     component::font_picker::{FontCatalog, FontPicker, FontPickerState, FontSettings},
     px, size,
@@ -21,9 +21,9 @@ impl Render for PickerView {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn replacing_the_catalog_keeps_an_open_search_usable(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(720.), px(500.))), |window, cx| {
         let picker = cx.new(|cx| {
             FontPickerState::new(window, cx)

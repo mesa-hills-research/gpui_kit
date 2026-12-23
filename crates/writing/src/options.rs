@@ -14,7 +14,7 @@ const USER_DICTIONARY_FILE: &str = "user-dictionary.txt";
 /// Dictionary** last only for the session.
 ///
 /// ```
-/// use gpui_kit_writing::{WordList, WritingOptions};
+/// use sitka_gpui_writing::{WordList, WritingOptions};
 ///
 /// let options = WritingOptions::new()
 ///     .with_data_dir("/home/me/.config/my-app")

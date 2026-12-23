@@ -1,5 +1,5 @@
 //! A window with a few elements, for tests that need no view of their own.
-use gpui_kit::{
+use sitka_gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Render, TestAppContext, Window,
     div, prelude::*, px, size, test::TestWindowExt as _,
 };
@@ -19,7 +19,7 @@ pub fn open<F: Fn(&mut Window, &mut App) -> AnyElement + 'static>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut App) -> F,
 ) -> AnyWindowHandle {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (handle, _) = super::open_window(cx, Some(size(px(600.), px(1000.))), |window, cx| {
         window.activate_window();

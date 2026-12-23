@@ -1,6 +1,6 @@
 ---
 title: Design Guides
-description: Product and interaction design guidance for GPUI Kit applications
+description: Product and interaction design guidance for Sitka applications
 ---
 
 # Design Guides
@@ -29,7 +29,7 @@ compete with them.
    when its behavior is genuinely new.
 3. **Tokens before values.** Colors, radii, typography, and spacing should form
    a system. Avoid isolated literals that cannot respond to themes. See
-   [Style](../../gpui-kit/references/gpui/layout-style.md) for GPUI's styling API.
+   [Style](../../sitka-gpui/references/gpui/layout-style.md) for GPUI's styling API.
 4. **Desktop before web convention.** Preserve keyboard access, window chrome,
    menus, dense data views, resizable regions, and persistent navigation where
    the task benefits from them.
@@ -50,7 +50,7 @@ Borrow these practices from Shadcn:
 - Keep code and composition easy for people and AI to follow.
 - Separate behavior from styling.
 
-In GPUI Kit, applications usually compose or wrap the published components.
+In Sitka, applications usually compose or wrap the published components.
 Contributors put reusable behavior in `gpui-base` and styling in
 `gpui-component` or the application.
 
@@ -587,7 +587,7 @@ Choose a location based on how often people use the command and what it affects:
   include rename, duplicate, reveal, and remove. For essential commands, also
   provide a menu bar, toolbar, keyboard, or detail view alternative.
 - When a command has a natural shortcut, expose it through an
-  [Action and key binding](../../gpui-kit/references/gpui/action.md).
+  [Action and key binding](../../sitka-gpui/references/gpui/action.md).
 - Reveal an icon on hover only as a shortcut to a command available elsewhere.
 
 GPUI Component's menus handle arrow keys, confirmation, cancellation, disabled
@@ -901,5 +901,5 @@ Ask these questions in order:
    components, copy, and representative content. Don't rely on an ideal
    screenshot.
 
-Continue with [Coding Guides](../../gpui-kit/references/coding-guides.md) to
+Continue with [Coding Guides](../../sitka-gpui/references/coding-guides.md) to
 put these decisions into GPUI code.

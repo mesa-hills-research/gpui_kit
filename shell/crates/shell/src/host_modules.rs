@@ -23,7 +23,7 @@
 //!
 //! # Importing functions
 //!
-//! The engine resolves a host module through the same loader as `gpui-kit` or
+//! The engine resolves a host module through the same loader as `sitka-gpui` or
 //! `path`. If you misspell an export, linking fails before any application
 //! code runs. With a runtime lookup like `native("workspace")`, the script
 //! could pass type checking, load, and render before throwing on the first
@@ -718,7 +718,7 @@ impl HostModule {
 /// fails the test.
 pub const RESERVED_SPECIFIERS: &[&str] = &[
     // The runtime's own modules.
-    "gpui-kit",
+    "sitka-gpui",
     "gpui",
     "gpui-base",
     "gpui-component",

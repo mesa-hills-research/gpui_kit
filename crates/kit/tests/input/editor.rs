@@ -1,6 +1,6 @@
 //! Styled editor workflows driven through the production window and native events.
 
-use gpui_kit::{
+use sitka_gpui::{
     AppContext, ClipboardItem, Context, Entity, InputEvent, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, TestAppContext, Window, WindowHandle,
     component::input::{Editor, EditorState, FoldRange, KeymapPlatform},
@@ -33,7 +33,7 @@ fn editor(
     cx: &mut TestAppContext,
     language: &'static str,
     value: &'static str,
-) -> (WindowHandle<gpui_kit::base::Root>, Entity<EditorState>) {
+) -> (WindowHandle<sitka_gpui::base::Root>, Entity<EditorState>) {
     editor_on(KeymapPlatform::current(), cx, language, value)
 }
 
@@ -43,7 +43,7 @@ fn editor_on(
     cx: &mut TestAppContext,
     language: &'static str,
     value: &'static str,
-) -> (WindowHandle<gpui_kit::base::Root>, Entity<EditorState>) {
+) -> (WindowHandle<sitka_gpui::base::Root>, Entity<EditorState>) {
     open_editor(platform, cx, language, value, false)
 }
 
@@ -52,7 +52,7 @@ fn editor_with_readonly(
     language: &'static str,
     value: &'static str,
     readonly: bool,
-) -> (WindowHandle<gpui_kit::base::Root>, Entity<EditorState>) {
+) -> (WindowHandle<sitka_gpui::base::Root>, Entity<EditorState>) {
     open_editor(KeymapPlatform::current(), cx, language, value, readonly)
 }
 
@@ -62,7 +62,7 @@ fn open_editor(
     language: &'static str,
     value: &'static str,
     readonly: bool,
-) -> (WindowHandle<gpui_kit::base::Root>, Entity<EditorState>) {
+) -> (WindowHandle<sitka_gpui::base::Root>, Entity<EditorState>) {
     platform::init(platform, cx);
     let (handle, view) = common::open_window(cx, Some(size(px(800.), px(480.))), |window, cx| {
         cx.new(|cx| EditorFixture {
@@ -102,7 +102,7 @@ fn redo_shortcut() -> &'static str {
     Keys::host().redo()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn nested_json_pairs_skip_their_generated_closers(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "json", "");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -129,7 +129,7 @@ fn nested_json_pairs_skip_their_generated_closers(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn quoted_unicode_text_keeps_one_closer_and_a_collapsed_caret(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "json", "");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -149,7 +149,7 @@ fn quoted_unicode_text_keeps_one_closer_and_a_collapsed_caret(cx: &mut TestAppCo
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn plaintext_language_does_not_auto_close_or_split_brackets(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -167,7 +167,7 @@ fn plaintext_language_does_not_auto_close_or_split_brackets(cx: &mut TestAppCont
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn paired_backspace_and_undo_preserve_unicode_neighbors(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "json", "中 ");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -193,7 +193,7 @@ fn paired_backspace_and_undo_preserve_unicode_neighbors(cx: &mut TestAppContext)
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_between_braces_indents_the_body_and_retains_the_closing_line(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "json", "{}");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -215,7 +215,7 @@ fn enter_between_braces_indents_the_body_and_retains_the_closing_line(cx: &mut T
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn python_enter_uses_colon_indent_and_outdents_before_a_closer(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "python", "if ready:");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -234,7 +234,7 @@ fn python_enter_uses_colon_indent_and_outdents_before_a_closer(cx: &mut TestAppC
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_and_shift_tab_preserve_multiline_selection_and_undo(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "rust", "one\n  two");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -257,7 +257,7 @@ fn tab_and_shift_tab_preserve_multiline_selection_and_undo(cx: &mut TestAppConte
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_editor_rejects_indentation_and_keeps_multiline_text_copyable(cx: &mut TestAppContext) {
     let value = "  one\n    中🦀";
     let (handle, state) = editor_with_readonly(cx, "rust", value, true);
@@ -284,7 +284,7 @@ fn readonly_editor_rejects_indentation_and_keeps_multiline_text_copyable(cx: &mu
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn keyboard_multicursor_replacement_undo_and_escape_keep_the_active_cursor(
     cx: &mut TestAppContext,
 ) {
@@ -315,7 +315,7 @@ fn keyboard_multicursor_replacement_undo_and_escape_keep_the_active_cursor(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn multicursor_vertical_selection_replaces_and_undoes_each_range(cx: &mut TestAppContext) {
     let value = "abcd\nabcd\nabcd\nabcd\nabcd\nabcd";
     let (handle, state) = editor(cx, "plaintext", value);
@@ -404,7 +404,7 @@ fn multicursor_vertical_selection_replaces_and_undoes_each_range(cx: &mut TestAp
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn search_keyboard_navigation_wraps_and_escape_returns_editor_focus(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "one two one");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -454,7 +454,7 @@ fn search_keyboard_navigation_wraps_and_escape_returns_editor_focus(cx: &mut Tes
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn replace_overlay_tabs_to_replacement_and_replace_all_is_one_undo(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "cat dog cat");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -503,7 +503,7 @@ fn replace_overlay_tabs_to_replacement_and_replace_all_is_one_undo(cx: &mut Test
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn block_indent_outdent_preserves_reversed_selection_and_redo(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "one\n  two");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -535,7 +535,7 @@ fn block_indent_outdent_preserves_reversed_selection_and_redo(cx: &mut TestAppCo
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn block_indent_at_a_caret_changes_only_its_line(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "one\ntwo\nthree");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -557,7 +557,7 @@ fn block_indent_at_a_caret_changes_only_its_line(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn word_and_document_movement_select_and_replace_across_lines(cx: &mut TestAppContext) {
     let value = "alpha beta\ngamma delta";
     platform::each(cx, |keys, cx| {
@@ -606,7 +606,7 @@ fn word_and_document_movement_select_and_replace_across_lines(cx: &mut TestAppCo
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn page_movement_preserves_column_and_clamps_at_document_edges(cx: &mut TestAppContext) {
     let value = vec!["abcd"; 100].join("\n");
     platform::each(cx, |keys, cx| {
@@ -638,7 +638,7 @@ fn page_movement_preserves_column_and_clamps_at_document_edges(cx: &mut TestAppC
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn gutter_fold_and_unfold_change_vertical_navigation_without_editing(cx: &mut TestAppContext) {
     let value = "start\ninside\nend\ntail";
     let (handle, state) = editor(cx, "plaintext", value);
@@ -668,7 +668,7 @@ fn gutter_fold_and_unfold_change_vertical_navigation_without_editing(cx: &mut Te
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn multicursor_copy_cut_paste_and_redo_restore_every_selection(cx: &mut TestAppContext) {
     let value = "ab\ncd\nef";
     platform::each(cx, |keys, cx| {
@@ -711,7 +711,7 @@ fn multicursor_copy_cut_paste_and_redo_restore_every_selection(cx: &mut TestAppC
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn multicursor_paste_broadcasts_when_clipboard_line_count_differs(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "ab\ncd\nef");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -731,7 +731,7 @@ fn multicursor_paste_broadcasts_when_clipboard_line_count_differs(cx: &mut TestA
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_editor_rejects_native_mutations_and_keeps_search_available(cx: &mut TestAppContext) {
     let value = "alpha\nbeta";
     let (handle, state) = editor_with_readonly(cx, "plaintext", value, true);
@@ -797,7 +797,7 @@ fn readonly_editor_rejects_native_mutations_and_keeps_search_available(cx: &mut 
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn search_case_toggle_recomputes_matches_and_buttons_wrap(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "Cat cat CAT");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -848,7 +848,7 @@ fn search_case_toggle_recomputes_matches_and_buttons_wrap(cx: &mut TestAppContex
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn search_treats_regex_metacharacters_literally_and_handles_no_matches(cx: &mut TestAppContext) {
     let (handle, state) = editor(cx, "plaintext", "a.b axb a.b");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -904,7 +904,7 @@ fn search_treats_regex_metacharacters_literally_and_handles_no_matches(cx: &mut 
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn replace_one_updates_unicode_match_offsets_and_undoes_atomically(cx: &mut TestAppContext) {
     let value = "🦀 cat cat 中";
     let (handle, state) = editor(cx, "plaintext", value);
@@ -962,7 +962,7 @@ fn replace_one_updates_unicode_match_offsets_and_undoes_atomically(cx: &mut Test
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn replace_all_with_empty_replacement_preserves_unicode_suffix(cx: &mut TestAppContext) {
     let value = "🦀 cat cat 中";
     let (handle, state) = editor(cx, "plaintext", value);
@@ -993,7 +993,7 @@ fn replace_all_with_empty_replacement_preserves_unicode_suffix(cx: &mut TestAppC
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn multicursor_block_indent_outdent_is_one_history_entry(cx: &mut TestAppContext) {
     let value = "ab\ncd\nef";
     let (handle, state) = editor(cx, "plaintext", value);
@@ -1021,7 +1021,7 @@ fn multicursor_block_indent_outdent_is_one_history_entry(cx: &mut TestAppContext
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn word_deletion_at_multiple_cursors_restores_ranges_on_undo(cx: &mut TestAppContext) {
     let value = "one two\nred fox";
     platform::each(cx, |keys, cx| {
@@ -1052,7 +1052,7 @@ fn word_deletion_at_multiple_cursors_restores_ranges_on_undo(cx: &mut TestAppCon
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn unwrapped_editor_scrolls_horizontally_and_navigates_logical_lines(cx: &mut TestAppContext) {
     let first_line = "abcdefghij".repeat(80);
     let value = format!("{first_line}\nlast");
@@ -1091,9 +1091,9 @@ fn unwrapped_editor_scrolls_horizontally_and_navigates_logical_lines(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn open_replace_panel_tracks_live_readonly_changes(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, view) = common::open_window(cx, Some(size(px(800.), px(480.))), |window, cx| {
         cx.new(|cx| EditorFixture {
             readonly: false,
@@ -1165,7 +1165,7 @@ fn open_replace_panel_tracks_live_readonly_changes(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn shift_end_then_down_preserves_editor_visual_row_end_affinity(cx: &mut TestAppContext) {
     let value = "x".repeat(600);
     let (handle, state) = editor(cx, "plaintext", "");

@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The version of `mhr-gpui-kit` on crates.io that new apps depend on, the
+/// The version of `sitka-gpui` on crates.io that new apps depend on, the
 /// version of the kit this generator was built with.
 pub const KIT_VERSION: &str = env!("GPUI_NEW_KIT_VERSION");
 
@@ -303,7 +303,7 @@ const RESERVED: &[&str] = &[
     "aux", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "con", "lpt1",
     "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9", "nul", "prn",
     // The app's own dependencies.
-    "gpui", "gpui_kit", "gpui-kit", "tracing", "tracing_subscriber", "tracing-subscriber",
+    "gpui", "sitka_gpui", "sitka-gpui", "tracing", "tracing_subscriber", "tracing-subscriber",
     "winresource",
 ];
 
@@ -348,7 +348,16 @@ mod tests {
     #[test]
     fn unusable_crate_names_are_refused() {
         for name in [
-            "", "---", "2048", "match", "self", "std", "test", "con", "gpui-kit", "日本",
+            "",
+            "---",
+            "2048",
+            "match",
+            "self",
+            "std",
+            "test",
+            "con",
+            "sitka-gpui",
+            "日本",
         ] {
             assert!(crate_name(name).is_err(), "{name:?} was accepted");
         }

@@ -1,4 +1,4 @@
-//! Golden screenshots of GPUI Kit components, rendered by the gpui fork's mhr-gpui-screenshot
+//! Golden screenshots of Sitka components, rendered by the gpui fork's mhr-gpui-screenshot
 //! on Mesa's software Vulkan driver. The goldens live in `tests/screenshots`. On a mismatch the
 //! actual image and a diff go to `tests/screenshots/failures`, and `UPDATE_GOLDENS=1` rewrites
 //! the goldens. The gpui fork's `docs/screenshots.md` explains how to review and update them.
@@ -6,7 +6,8 @@
 
 use std::{borrow::Cow, cell::RefCell, rc::Rc, time::Duration};
 
-use gpui_kit::{
+use gpui_screenshot::{Goldens, Screenshot, ScreenshotApp, Tolerance};
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, FontWeight,
     InputEvent as _, InteractiveElement as _, IntoElement, Modifiers, MouseButton, MouseDownEvent,
     MouseUpEvent, ParentElement as _, Render, Result, SharedString, Styled as _, Task, Window,
@@ -32,7 +33,6 @@ use gpui_kit::{
     px, size,
     test::TestWindowExt as _,
 };
-use gpui_screenshot::{Goldens, Screenshot, ScreenshotApp, Tolerance};
 
 #[path = "screenshots/calendar.rs"]
 mod calendar;
@@ -90,17 +90,17 @@ fn goldens() -> Goldens {
     gpui_screenshot::goldens!().tolerance(Tolerance::channel(2))
 }
 
-/// A headless app with GPUI Kit initialized in `mode`.
+/// A headless app with Sitka initialized in `mode`.
 fn app(mode: ThemeMode) -> ScreenshotApp {
     let mut app = ScreenshotApp::with_assets(Assets).unwrap();
     app.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         Theme::change(mode, None, cx);
     });
     app
 }
 
-/// Opens `build`'s view the way an application does, inside GPUI Kit's `Root`.
+/// Opens `build`'s view the way an application does, inside Sitka's `Root`.
 fn open<V: Render + 'static>(
     app: &mut ScreenshotApp,
     (width, height): (f32, f32),
@@ -108,19 +108,19 @@ fn open<V: Render + 'static>(
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) -> AnyWindowHandle {
     app.open_window_with(size(px(width), px(height)), scale, |options, cx| {
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| build(window, cx)))
+        sitka_gpui::open_window(options, cx, |window, cx| cx.new(|cx| build(window, cx)))
             .map(|(window, _)| window)
     })
     .unwrap()
 }
 
-/// Runs `act` on the window, for the interactions in `gpui_kit::test::TestWindowExt`.
+/// Runs `act` on the window, for the interactions in `sitka_gpui::test::TestWindowExt`.
 fn act(app: &mut ScreenshotApp, window: AnyWindowHandle, act: impl FnOnce(&mut Window, &mut App)) {
     app.update_window(window, |_, window, cx| act(window, cx))
         .unwrap();
 }
 
-fn page(cx: &App) -> gpui_kit::Div {
+fn page(cx: &App) -> sitka_gpui::Div {
     div()
         .size_full()
         .bg(cx.theme().background)
@@ -137,7 +137,7 @@ impl Render for TokenTooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         page(cx).child(Input::new(&self.0).token(|context, _, _| {
             div().id("reference").child(
-                gpui_kit::component::input::InputToken::new(context)
+                sitka_gpui::component::input::InputToken::new(context)
                     .icon(IconName::File)
                     .tooltip("Project notes in docs/notes.md"),
             )
@@ -158,7 +158,7 @@ fn input_token_tooltip() {
                 let mut input = InputState::new(window, cx);
                 input
                     .replace_with_token(
-                        gpui_kit::component::input::InlineToken::new("notes", "notes.md"),
+                        sitka_gpui::component::input::InlineToken::new("notes", "notes.md"),
                         window,
                         cx,
                     )
@@ -168,8 +168,8 @@ fn input_token_tooltip() {
         });
         act(&mut app, window, |window, cx| {
             window.dispatch_event(
-                gpui_kit::MouseMoveEvent {
-                    position: gpui_kit::point(px(60.), px(30.)),
+                sitka_gpui::MouseMoveEvent {
+                    position: sitka_gpui::point(px(60.), px(30.)),
                     pressed_button: None,
                     modifiers: Modifiers::default(),
                 }
@@ -188,7 +188,7 @@ struct IconButtons;
 impl Render for IconButtons {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         page(cx).pl(px(120.)).child(
-            gpui_kit::component::h_flex()
+            sitka_gpui::component::h_flex()
                 .child(
                     Button::new("edit")
                         .ghost()
@@ -211,8 +211,8 @@ impl Render for IconButtons {
 fn hover_icon_button(app: &mut ScreenshotApp, window: AnyWindowHandle, x: f32) {
     act(app, window, |window, cx| {
         window.dispatch_event(
-            gpui_kit::MouseMoveEvent {
-                position: gpui_kit::point(px(x), px(26.)),
+            sitka_gpui::MouseMoveEvent {
+                position: sitka_gpui::point(px(x), px(26.)),
                 pressed_button: None,
                 modifiers: Modifiers::default(),
             }
@@ -272,21 +272,21 @@ struct SelectableHighlights;
 impl Render for SelectableHighlights {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         page(cx).child(
-            gpui_kit::base::SelectableText::new(
+            sitka_gpui::base::SelectableText::new(
                 "highlighted-text",
                 "Find matches. The active match stays selectable.",
             )
             .highlights([
                 (
                     5..12,
-                    gpui_kit::HighlightStyle {
+                    sitka_gpui::HighlightStyle {
                         background_color: Some(cx.theme().search_match),
                         ..Default::default()
                     },
                 ),
                 (
                     25..30,
-                    gpui_kit::HighlightStyle {
+                    sitka_gpui::HighlightStyle {
                         background_color: Some(cx.theme().search_match_active),
                         font_weight: Some(FontWeight::BOLD),
                         ..Default::default()
@@ -315,7 +315,7 @@ struct MarkdownCode;
 
 impl Render for MarkdownCode {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        page(cx).child(gpui_kit::component::text::TextView::markdown(
+        page(cx).child(sitka_gpui::component::text::TextView::markdown(
             "markdown-code",
             "Run `cargo test` and read this.\n\n```\nfn main() {\n    run();\n}\n```\n\nThen it passes.",
         ))
@@ -514,8 +514,8 @@ fn a_text_color_paints_its_range_alone_across_frames() {
 
 /// A highlight over `range` with no background and its text in magenta, a color no theme uses.
 fn magenta_text(range: std::ops::Range<usize>) -> Vec<RangeHighlight> {
-    let magenta = gpui_kit::hsla(300. / 360., 1., 0.5, 1.);
-    vec![RangeHighlight::new(range, gpui_kit::transparent_black()).with_text_color(magenta)]
+    let magenta = sitka_gpui::hsla(300. / 360., 1., 0.5, 1.);
+    vec![RangeHighlight::new(range, sitka_gpui::transparent_black()).with_text_color(magenta)]
 }
 
 /// In a code span that mixes right-to-left and left-to-right text, a text color follows the
@@ -793,7 +793,7 @@ fn menu(mode: ThemeMode) -> Screenshot {
     app.capture(window).unwrap()
 }
 
-gpui_kit::actions!(screenshots, [Undo, Redo, Save, SaveAll, Settings]);
+sitka_gpui::actions!(screenshots, [Undo, Redo, Save, SaveAll, Settings]);
 
 /// Shows menu shortcuts as keycaps for a single key, a combination with several modifiers, and two
 /// successive keystrokes. The keyboard cursor is on the second item.
@@ -801,11 +801,11 @@ fn shortcut_menu(mode: ThemeMode) -> Screenshot {
     let mut app = app(mode);
     app.update(|cx| {
         cx.bind_keys([
-            gpui_kit::KeyBinding::new("ctrl-z", Undo, None),
-            gpui_kit::KeyBinding::new("ctrl-shift-z", Redo, None),
-            gpui_kit::KeyBinding::new("ctrl-s", Save, None),
-            gpui_kit::KeyBinding::new("ctrl-k s", SaveAll, None),
-            gpui_kit::KeyBinding::new("f2", Settings, None),
+            sitka_gpui::KeyBinding::new("ctrl-z", Undo, None),
+            sitka_gpui::KeyBinding::new("ctrl-shift-z", Redo, None),
+            sitka_gpui::KeyBinding::new("ctrl-s", Save, None),
+            sitka_gpui::KeyBinding::new("ctrl-k s", SaveAll, None),
+            sitka_gpui::KeyBinding::new("f2", Settings, None),
         ])
     });
     let window = open(&mut app, (256., 196.), SCALE, |window, cx| {
@@ -998,7 +998,7 @@ fn text_editor_menu(mode: ThemeMode) -> Screenshot {
             .read(cx)
             .range_to_bounds(&(last_letter..last_letter + 1))
             .unwrap();
-        let position = gpui_kit::point(letter.right() - px(1.), letter.center().y);
+        let position = sitka_gpui::point(letter.right() - px(1.), letter.center().y);
         let modifiers = Modifiers::default();
         window.dispatch_event(
             MouseDownEvent {
@@ -1048,8 +1048,8 @@ fn pixel(screenshot: &Screenshot, (x, y): (f32, f32)) -> [u8; 3] {
 }
 
 /// `color` as the 8-bit `[r, g, b]` a window shows it in.
-fn rgb(color: gpui_kit::Hsla) -> [u8; 3] {
-    let color = gpui_kit::Rgba::from(color);
+fn rgb(color: sitka_gpui::Hsla) -> [u8; 3] {
+    let color = sitka_gpui::Rgba::from(color);
     [color.r, color.g, color.b].map(|channel| (channel * 255.).round() as u8)
 }
 
@@ -1062,7 +1062,7 @@ fn text_editor_draws_on_each_themes_editor_background() {
     app.update(|cx| {
         for entry in std::fs::read_dir(themes_dir).unwrap() {
             let content = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-            gpui_kit::component::ThemeRegistry::global_mut(cx)
+            sitka_gpui::component::ThemeRegistry::global_mut(cx)
                 .load_themes_from_str(&content)
                 .unwrap();
         }
@@ -1076,7 +1076,7 @@ fn text_editor_draws_on_each_themes_editor_background() {
         note: cx.new(|cx| TextareaState::new(window, cx).default_value("Hi")),
     });
     let themes = app.update(|cx| {
-        gpui_kit::component::ThemeRegistry::global(cx)
+        sitka_gpui::component::ThemeRegistry::global(cx)
             .sorted_themes()
             .into_iter()
             .cloned()
@@ -1549,7 +1549,7 @@ impl Render for Meters {
                     .child(
                         ProgressCircle::new("ring-segments")
                             .size_10()
-                            .stroke_width(gpui_kit::rems(0.375))
+                            .stroke_width(sitka_gpui::rems(0.375))
                             .tick(95.)
                             .segments([
                                 ProgressSegment::new(10., theme.chart_1),
@@ -1619,12 +1619,12 @@ const SPECIMEN_WEIGHTS: [FontWeight; 4] = [
     FontWeight::BOLD,
 ];
 
-/// An app with GPUI Kit's bundled Work Sans and JetBrains Mono registered.
+/// An app with Sitka's bundled Work Sans and JetBrains Mono registered.
 fn app_with_bundled_fonts() -> ScreenshotApp {
     let mut app = app(ThemeMode::Light);
     app.update(|cx| {
         cx.text_system()
-            .add_fonts(gpui_kit_assets::fonts::all())
+            .add_fonts(sitka_gpui_assets::fonts::all())
             .unwrap()
     });
     app
@@ -1634,7 +1634,7 @@ struct FontSpecimens;
 
 impl Render for FontSpecimens {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit_assets::fonts::{JETBRAINS_MONO_FAMILY, WORK_SANS_FAMILY};
+        use sitka_gpui_assets::fonts::{JETBRAINS_MONO_FAMILY, WORK_SANS_FAMILY};
         let row = |family: &'static str, weight: FontWeight, italic: bool| {
             div()
                 .font_family(family)
@@ -1693,7 +1693,7 @@ fn ink(screenshot: &Screenshot) -> u64 {
 /// synthetic bold.
 #[test]
 fn bundled_fonts_draw_each_weight() {
-    use gpui_kit_assets::fonts::{JETBRAINS_MONO_FAMILY, WORK_SANS_FAMILY};
+    use sitka_gpui_assets::fonts::{JETBRAINS_MONO_FAMILY, WORK_SANS_FAMILY};
     let mut app = app_with_bundled_fonts();
     for family in [WORK_SANS_FAMILY, JETBRAINS_MONO_FAMILY] {
         let inks = SPECIMEN_WEIGHTS.map(|weight| {
@@ -1709,7 +1709,7 @@ fn bundled_fonts_draw_each_weight() {
 }
 
 /// Builds a single-color window mockup in memory with a frame and no text.
-fn picture(width: u32, height: u32, hue: u32) -> std::sync::Arc<gpui_kit::Image> {
+fn picture(width: u32, height: u32, hue: u32) -> std::sync::Arc<sitka_gpui::Image> {
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
 <rect width="100%" height="100%" fill="hsl({hue}, 45%, 62%)"/>
@@ -1718,8 +1718,8 @@ fn picture(width: u32, height: u32, hue: u32) -> std::sync::Arc<gpui_kit::Image>
 <rect x="48%" y="22%" width="47%" height="68%" rx="6" fill="hsl({hue}, 40%, 88%)"/>
 </svg>"#
     );
-    std::sync::Arc::new(gpui_kit::Image::from_bytes(
-        gpui_kit::ImageFormat::Svg,
+    std::sync::Arc::new(sitka_gpui::Image::from_bytes(
+        sitka_gpui::ImageFormat::Svg,
         svg.into_bytes(),
     ))
 }
@@ -1734,13 +1734,13 @@ impl Render for Behind {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(gpui_kit::component::TitleBar::new())
+            .child(sitka_gpui::component::TitleBar::new())
             .child(div().p_4().child("The window under the viewer"))
     }
 }
 
 fn image_viewer(mode: ThemeMode) -> Screenshot {
-    use gpui_kit::component::{WindowExt as _, image_viewer::ImageViewerItem};
+    use sitka_gpui::component::{WindowExt as _, image_viewer::ImageViewerItem};
     let mut app = app(mode);
     let window = open(&mut app, (520., 360.), SCALE, |_, _| Behind);
     act(&mut app, window, |window, cx| {
@@ -1768,19 +1768,19 @@ fn image_viewer_dark() {
     goldens().assert("image-viewer-dark", &image_viewer(ThemeMode::Dark));
 }
 
-struct Changes(Entity<gpui_kit::component::diff_view::DiffViewState>);
+struct Changes(Entity<sitka_gpui::component::diff_view::DiffViewState>);
 
 impl Render for Changes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .bg(cx.theme().background)
-            .child(gpui_kit::component::diff_view::DiffView::new(&self.0))
+            .child(sitka_gpui::component::diff_view::DiffView::new(&self.0))
     }
 }
 
 fn diff_view(mode: ThemeMode) -> Screenshot {
-    use gpui_kit::component::diff_view::{Diff, DiffViewState};
+    use sitka_gpui::component::diff_view::{Diff, DiffViewState};
     let old = "fn timeout() -> u64 {\n    30\n}\n\nfn retries() -> u32 {\n    3\n}\n\n\n\n\n\nfn log(message: &str) {\n    eprintln!(\"{message}\");\n}\n";
     let new = "fn timeout() -> u64 {\n    10\n}\n\nfn retries() -> u32 {\n    3\n}\n\n\n\n\n\nfn log(message: &str) {\n    tracing::info!(\"{message}\");\n    flush();\n}\n";
     let mut app = app(mode);
@@ -1804,7 +1804,7 @@ fn diff_view_dark() {
 }
 
 fn diff_view_notes(mode: ThemeMode) -> Screenshot {
-    use gpui_kit::component::diff_view::{Diff, DiffViewState};
+    use sitka_gpui::component::diff_view::{Diff, DiffViewState};
     let text = "diff --git a/src/old.rs b/src/new.rs\nsimilarity index 100%\n\
                 rename from src/old.rs\nrename to src/new.rs\n\
                 diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n\
@@ -1840,7 +1840,7 @@ impl Render for Bar {
             .flex()
             .flex_col()
             .bg(cx.theme().background)
-            .child(gpui_kit::component::TitleBar::new())
+            .child(sitka_gpui::component::TitleBar::new())
     }
 }
 
@@ -1853,8 +1853,8 @@ fn title_bar_is_one_flat_color() {
     // The jot theme macOS Classic Dark, whose window background is darker than its title bar.
     app.update(|cx| {
         Theme::update(cx, |theme| {
-            theme.title_bar = gpui_kit::rgb(0x1c1c1e).into();
-            theme.background = gpui_kit::rgb(0x131313).into();
+            theme.title_bar = sitka_gpui::rgb(0x1c1c1e).into();
+            theme.background = sitka_gpui::rgb(0x131313).into();
         })
     });
     let window = open(&mut app, (400., 60.), SCALE, |_, _| Bar);
@@ -1862,7 +1862,7 @@ fn title_bar_is_one_flat_color() {
 
     // Down the middle of the empty bar, every device row above the 1 px bottom border.
     let x = image.width() / 2;
-    let height = gpui_kit::component::TITLE_BAR_HEIGHT.as_f32();
+    let height = sitka_gpui::component::TITLE_BAR_HEIGHT.as_f32();
     for y in 0..((height - 1.) * SCALE) as u32 {
         let [r, g, b, _] = image.get_pixel(x, y).0;
         assert!(
@@ -1889,7 +1889,7 @@ impl Render for Titled {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(
-                gpui_kit::component::TitleBar::new()
+                sitka_gpui::component::TitleBar::new()
                     .child(
                         div()
                             .flex()
@@ -2066,14 +2066,14 @@ fn smooth_caret_settles_to_the_plain_drawing() {
 #[test]
 fn smooth_caret_draws_nothing_right_of_the_caret() {
     let mut app = app(ThemeMode::Light);
-    app.update(|cx| Theme::update(cx, |theme| theme.caret = gpui_kit::red()));
+    app.update(|cx| Theme::update(cx, |theme| theme.caret = sitka_gpui::red()));
     let (mut app, window, document) = smooth_caret_window(app, "Hello", 5, true);
     act(&mut app, window, |window, cx| window.input("W", cx));
     let (caret, input) = app.update(|cx| {
         let document = document.read(cx);
         (document.cursor_layout().unwrap().0, document.input_bounds())
     });
-    let device = |x: gpui_kit::Pixels| (x.as_f32() * SCALE) as u32;
+    let device = |x: sitka_gpui::Pixels| (x.as_f32() * SCALE) as u32;
     let (top, bottom) = (device(caret.top()), device(caret.bottom()));
     let middle = (top + bottom) / 2;
     let right = device(input.right()) - 8;
@@ -2146,7 +2146,7 @@ struct KeyboardFocus;
 
 impl Render for KeyboardFocus {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::component::{
+        use sitka_gpui::component::{
             sidebar::{SidebarItem as _, SidebarMenu, SidebarMenuItem},
             tab::{Tab, TabBar},
         };
@@ -2192,7 +2192,7 @@ fn keyboard_focus(mode: ThemeMode, stops: usize, arrow: &str) -> Screenshot {
         act(&mut app, window, |window, cx| window.focus_next(cx));
     }
     act(&mut app, window, |window, cx| {
-        window.dispatch_keystroke(gpui_kit::Keystroke::parse(arrow).unwrap(), cx);
+        window.dispatch_keystroke(sitka_gpui::Keystroke::parse(arrow).unwrap(), cx);
     });
     app.advance_clock(Duration::from_secs(1));
     app.capture(window).unwrap()

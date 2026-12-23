@@ -1,8 +1,8 @@
 //! The Input and Textarea stories share this chat composer. It inserts
 //! commands, images, skills, and people as atomic inline tokens. The
 //! application maps each token ID back to the resource it names.
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{
+use sitka_gpui::assets::IconName;
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
@@ -15,7 +15,7 @@ use gpui_kit::component::{
     },
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled, Window, div, prelude::FluentBuilder as _, rems,
 };
@@ -73,7 +73,9 @@ impl Reference {
         match self {
             Self::Command => InlineToken::new("command:commit-pr", "/commit-pr"),
             Self::Image => InlineToken::new("image:1", "[Image 1]").with_label("Image 1"),
-            Self::Skill => InlineToken::new("skill:gpui-kit", "$gpui-kit").with_label("gpui-kit"),
+            Self::Skill => {
+                InlineToken::new("skill:sitka-gpui", "$sitka-gpui").with_label("sitka-gpui")
+            }
             Self::Person => InlineToken::new("person:alice", "@alice").with_label("Alice"),
         }
     }
@@ -110,7 +112,7 @@ pub(super) struct TokenExample {
     readonly: bool,
     disabled: bool,
     status: SharedString,
-    _subscription: gpui_kit::Subscription,
+    _subscription: sitka_gpui::Subscription,
 }
 
 #[derive(Clone)]
@@ -135,7 +137,7 @@ impl TokenExample {
                 let state = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
                 let saved = content(
                     "/commit-pr for the token composer, then ask @alice to review [Image 1] \
-                     against $gpui-kit 🙂\nSelect part of a reference, delete it, and undo.",
+                     against $sitka-gpui 🙂\nSelect part of a reference, delete it, and undo.",
                     &Reference::ALL,
                 );
                 (State::Textarea(state), saved)
@@ -222,7 +224,7 @@ impl TokenExample {
             element.icon(reference.icon()).tooltip(match reference {
                 Reference::Command => "Commit changes and open a pull request",
                 Reference::Image => "Open the attached image",
-                Reference::Skill => "GPUI Kit component guidance",
+                Reference::Skill => "Sitka component guidance",
                 Reference::Person => "Alice from the design team",
             })
         })
@@ -380,7 +382,7 @@ impl Render for TokenExample {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{Modifiers, TestAppContext, VisualTestContext};
+    use sitka_gpui::{Modifiers, TestAppContext, VisualTestContext};
     use std::{cell::RefCell, ops::Deref as _, rc::Rc};
 
     fn draw(cx: &mut VisualTestContext) {
@@ -390,7 +392,7 @@ mod tests {
 
     fn click(id: &'static str, cx: &mut VisualTestContext) {
         let bounds = cx.update(|window, _| {
-            gpui_kit::base::test_support::find(window, &[], &id.into())
+            sitka_gpui::base::test_support::find(window, &[], &id.into())
                 .expect("story control is laid out")
                 .bounds()
         });
@@ -402,16 +404,16 @@ mod tests {
         story.read_with(cx, |story, cx| story.content(cx))
     }
 
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn token_story_insert_delete_undo_restore_and_permissions(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         for multiline in [false, true] {
             let mounted = Rc::new(RefCell::new(None));
             let capture = mounted.clone();
             let window = cx.add_window(move |window, cx| {
                 let story = TokenExample::new(multiline, window, cx);
                 *capture.borrow_mut() = Some(story.clone());
-                gpui_kit::component::Root::new(story, window, cx)
+                sitka_gpui::component::Root::new(story, window, cx)
             });
             let story = mounted.borrow().clone().unwrap();
             let mut visual = VisualTestContext::from_window(*window.deref(), cx);

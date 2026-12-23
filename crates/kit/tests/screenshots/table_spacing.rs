@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::{
+use sitka_gpui::{
     Overflow, StyleRefinement,
     component::text::{TextView, TextViewStyle},
 };

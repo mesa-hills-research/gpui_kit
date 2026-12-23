@@ -1,8 +1,8 @@
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
 use serde::Deserialize;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable, Size,
     button::{Button, ButtonGroup, ButtonVariants},
     h_flex,
@@ -102,7 +102,7 @@ impl TabsStory {
 }
 
 impl Focusable for TabsStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

@@ -1,5 +1,5 @@
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable, Size, spinner::Spinner, v_flex};
-use gpui_kit::{
+use sitka_gpui::component::{ActiveTheme as _, IconName, Sizable, Size, spinner::Spinner, v_flex};
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
     Render, Styled, Window, bounce, ease_in_out, ease_out_quint, linear, px,
 };
@@ -7,7 +7,7 @@ use gpui_kit::{
 use crate::{ChangeStorySize, section, story_toolbar};
 
 pub struct SpinnerStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     value: f32,
     size: Size,
 }
@@ -45,7 +45,7 @@ impl SpinnerStory {
 }
 
 impl Focusable for SpinnerStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

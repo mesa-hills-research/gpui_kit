@@ -1,12 +1,12 @@
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     ActiveTheme, Selectable, Sizable, WindowExt,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{self, Input, InputEvent, InputState, TabSize, Textarea, TextareaState},
     v_flex,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 pub struct Example {
     editor: Entity<TextareaState>,
@@ -147,7 +147,7 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         gpui_component_story::init(cx);

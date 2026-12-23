@@ -1,17 +1,17 @@
 ---
-name: gpui-kit-design-guides
-description: Design rules for GPUI Kit (gpui-kit / gpui-component) desktop applications. Read the full guide before designing or changing a screen, layout, spacing, visual hierarchy, color, density, component choice, interaction state, overlay, motion, data-heavy view, or interface copy. Also read it before reviewing a UI for design quality, explaining the rules, or judging whether a decision follows them.
+name: sitka-gpui-design-guides
+description: Design rules for Sitka (sitka-gpui / gpui-component) desktop applications. Read the full guide before designing or changing a screen, layout, spacing, visual hierarchy, color, density, component choice, interaction state, overlay, motion, data-heavy view, or interface copy. Also read it before reviewing a UI for design quality, explaining the rules, or judging whether a decision follows them.
 ---
 
-# GPUI Kit Design Guides
+# Sitka Design Guides
 
 Follow the [Design Guides](references/design-guides.md) for all UI work. Read
 the guide itself before you start. Don't rely on this summary, an existing
 screen, or training data.
 
 If the file is missing, read
-[the guide in the repository](https://github.com/mesa-hills-research/gpui_kit/blob/main/skills/gpui-kit-design-guides/references/design-guides.md).
-Its links to the Coding Guides and to GPUI concepts go to the `gpui-kit`
+[the guide in the repository](https://github.com/mesa-hills-research/gpui_kit/blob/main/skills/sitka-gpui-design-guides/references/design-guides.md).
+Its links to the Coding Guides and to GPUI concepts go to the `sitka-gpui`
 skill.
 
 ## How to read it

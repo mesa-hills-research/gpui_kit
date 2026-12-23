@@ -1,6 +1,6 @@
-use gpui_kit::component::button::*;
-use gpui_kit::component::*;
-use gpui_kit::*;
+use sitka_gpui::component::button::*;
+use sitka_gpui::component::*;
+use sitka_gpui::*;
 
 pub struct Example;
 impl Render for Example {
@@ -22,13 +22,13 @@ impl Render for Example {
 }
 
 fn main() {
-    gpui_kit::application().run(move |cx| {
+    sitka_gpui::application().run(move |cx| {
         // This must be called before using any GPUI Component features.
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         // Opens a window with a `Root` wrapping the view, so dialogs, sheets,
         // notifications, and menus work in it.
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example))
+        sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example))
             .expect("Failed to open window");
     });
 }

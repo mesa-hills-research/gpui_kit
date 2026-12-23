@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Sizable as _, Size, StyledExt as _,
     button::Button,
     carousel::{
@@ -7,8 +7,8 @@ use gpui_kit::component::{
     },
     h_flex, v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, section, story_toolbar};
 

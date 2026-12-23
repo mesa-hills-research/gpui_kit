@@ -1,6 +1,6 @@
 use super::*;
-use gpui_kit::base::Link;
-use gpui_kit::component::{
+use sitka_gpui::base::Link;
+use sitka_gpui::component::{
     WindowExt as _,
     button::Button,
     checkbox::Checkbox,
@@ -12,7 +12,7 @@ use gpui_kit::component::{
     text::TextView,
     time_field::{TimeField, TimeFieldState},
 };
-use gpui_kit::test::TestSupportExt as _;
+use sitka_gpui::test::TestSupportExt as _;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -55,7 +55,7 @@ fn is_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
         .unwrap()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_or_space_on_cancel_cancels(cx: &mut TestAppContext) {
     for key in ["enter", "space"] {
         let (window, log) = open_dialog(cx, ask_to_delete);
@@ -72,7 +72,7 @@ fn enter_or_space_on_cancel_cancels(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_confirms_from_the_dialog_and_from_its_ok_button(cx: &mut TestAppContext) {
     for keys in [&["enter"][..], &["tab", "tab", "enter"][..]] {
         let (window, log) = open_dialog(cx, ask_to_delete);
@@ -84,7 +84,7 @@ fn enter_confirms_from_the_dialog_and_from_its_ok_button(cx: &mut TestAppContext
 }
 
 /// The button inside a dialog's part has no click handler, so its key presses the part.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_key_on_a_button_inside_a_dialog_part_presses_the_part(cx: &mut TestAppContext) {
     for (keys, expected) in [
         (&["tab", "enter"][..], "cancel"),
@@ -122,7 +122,7 @@ fn a_key_on_a_button_inside_a_dialog_part_presses_the_part(cx: &mut TestAppConte
 }
 
 /// Enter does what the focused control says, and the dialog stays open.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_on_a_control_in_a_dialog_presses_the_control(cx: &mut TestAppContext) {
     let (window, log) = open_dialog(cx, |window, cx, log| {
         let log = log.clone();
@@ -153,7 +153,7 @@ fn enter_on_a_control_in_a_dialog_presses_the_control(cx: &mut TestAppContext) {
     assert!(is_open(cx, window));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_dialogs_trigger_opens_it_from_the_keyboard(cx: &mut TestAppContext) {
     for key in ["enter", "space"] {
         let window = open(cx, |_, cx| {
@@ -190,7 +190,7 @@ fn a_dialogs_trigger_opens_it_from_the_keyboard(cx: &mut TestAppContext) {
 }
 
 /// Enter in any field of a form confirms the dialog. A click on its text doesn't change that.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_in_a_form_confirms_the_dialog(cx: &mut TestAppContext) {
     // The time field takes two, one for its hour and one for its minute.
     for tabs in 1..=8 {
@@ -252,7 +252,7 @@ fn enter_in_a_form_confirms_the_dialog(cx: &mut TestAppContext) {
 }
 
 /// An application's own handler for the dialog's action, around a field and a button.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_applications_confirm_handler_hears_only_the_field(cx: &mut TestAppContext) {
     for (keys, expected) in [
         (&["tab", "enter"][..], "save"),
@@ -282,7 +282,7 @@ fn an_applications_confirm_handler_hears_only_the_field(cx: &mut TestAppContext)
 }
 
 /// What the user types right after they answer a dialog goes where they were typing before.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn answering_a_dialog_gives_the_focus_back_at_once(cx: &mut TestAppContext) {
     for keys in [
         &["enter"][..],
@@ -311,7 +311,7 @@ fn answering_a_dialog_gives_the_focus_back_at_once(cx: &mut TestAppContext) {
 }
 
 /// A checkbox's label can hold a link, and text can hold a code block with a Copy button.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_button_inside_a_field_keeps_enter(cx: &mut TestAppContext) {
     for field in ["checkbox", "radio", "text"] {
         let pressed = Arc::new(AtomicUsize::new(0));
@@ -357,7 +357,7 @@ fn a_button_inside_a_field_keeps_enter(cx: &mut TestAppContext) {
 }
 
 /// A server took longer to answer than the kit waits for.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_dialog_that_opens_late_can_say_that_a_key_opened_it(cx: &mut TestAppContext) {
     for by_key in [false, true] {
         let log = Log::default();

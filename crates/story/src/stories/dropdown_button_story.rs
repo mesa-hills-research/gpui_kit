@@ -1,9 +1,9 @@
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
 use serde::Deserialize;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, section, story_toolbar};
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Disableable, Selectable as _, Sizable as _, Size, Theme,
     button::{Button, ButtonVariants as _, DropdownButton},
     h_flex, v_flex,
@@ -26,7 +26,7 @@ enum ButtonAction {
 }
 
 pub struct DropdownButtonStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     disabled: bool,
     loading: bool,
     selected: bool,
@@ -68,7 +68,7 @@ impl super::Story for DropdownButtonStory {
 }
 
 impl Focusable for DropdownButtonStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

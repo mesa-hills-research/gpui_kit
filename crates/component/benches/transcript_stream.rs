@@ -11,7 +11,7 @@
 //!   continue until the fade ends.
 //!
 //! Run with
-//! `cargo bench -p mhr-gpui-kit-component --features tree-sitter-languages --bench transcript_stream`.
+//! `cargo bench -p sitka-gpui-component --features tree-sitter-languages --bench transcript_stream`.
 
 use std::{cell::RefCell, fmt::Write as _, rc::Rc};
 

@@ -986,7 +986,7 @@ mod tests {
     /// A minimal panel view for testing what survives a save and reload.
     #[cfg(feature = "quickjs")]
     const PANEL_SOURCE: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 
 export default class Inbox extends View {
   render() {
@@ -996,7 +996,7 @@ export default class Inbox extends View {
 "#;
     #[cfg(not(feature = "quickjs"))]
     const PANEL_SOURCE: &str = r#"
-local gpui = require("gpui-kit")
+local gpui = require("sitka-gpui")
 local Inbox = gpui.view("Inbox")
 
 function Inbox:render(cx)

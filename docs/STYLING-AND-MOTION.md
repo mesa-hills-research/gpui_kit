@@ -422,7 +422,7 @@ limit of 0.10 ms per batch for scalar timing and easing on the reference
 machine. Run it with:
 
 ```bash
-cargo bench -p mhr-gpui-kit-base --bench motion
+cargo bench -p sitka-gpui-base --bench motion
 ```
 
 At 120 Hz the application has about 8.33 ms per frame. Keeping sampling well

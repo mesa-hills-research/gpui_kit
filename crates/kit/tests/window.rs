@@ -1,6 +1,6 @@
 mod common;
 use gpui::{AppContext, Context, TestAppContext, Window, div, prelude::*, px, size};
-use gpui_kit::test::{TestSupportExt, TestWindowExt};
+use sitka_gpui::test::{TestSupportExt, TestWindowExt};
 
 struct Example {
     open: bool,
@@ -447,7 +447,7 @@ impl Render for RepeatedObservation {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn repeated_observation_preserves_native_properties_and_identity(cx: &mut TestAppContext) {
     let (handle, _) = common::open_window(cx, None, |_, cx| cx.new(|_| RepeatedObservation));
     cx.update_window(handle.into(), |_, window, cx| {
@@ -487,7 +487,7 @@ impl Render for NativeProperties {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn native_properties_follow_rendered_changes(cx: &mut TestAppContext) {
     let (handle, _) = common::open_window(cx, None, |_, cx| {
         cx.new(|_| NativeProperties { checked: false })
@@ -525,7 +525,7 @@ impl Render for UnknownProperties {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn missing_native_properties_stay_unknown(cx: &mut TestAppContext) {
     let (handle, _) = common::open_window(cx, None, |_, cx| cx.new(|_| UnknownProperties));
     cx.update_window(handle.into(), |_, window, cx| {
@@ -565,7 +565,7 @@ impl Render for LateObservation {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 #[should_panic(expected = "focus binding was not observed")]
 fn focus_query_diagnoses_observation_after_track_focus(cx: &mut TestAppContext) {
     let (handle, _) = common::open_window(cx, None, |_, cx| {
@@ -591,28 +591,28 @@ impl Render for FocusParts {
             .flex()
             .flex_col()
             .child(
-                gpui_kit::base::AccordionTrigger::new("disclosure")
+                sitka_gpui::base::AccordionTrigger::new("disclosure")
                     .track_focus(&self.handles[0])
                     .size_8(),
             )
             .child(
-                gpui_kit::base::TableRow::new("row", 1)
+                sitka_gpui::base::TableRow::new("row", 1)
                     .track_focus(&self.handles[1])
                     .size_8(),
             )
             .child(
-                gpui_kit::base::TableCell::new("cell", 1)
+                sitka_gpui::base::TableCell::new("cell", 1)
                     .track_focus(&self.handles[2])
                     .size_8(),
             )
             .child(
-                gpui_kit::base::TableHeader::new("header")
+                sitka_gpui::base::TableHeader::new("header")
                     .track_focus(&self.handles[3])
                     .size_8(),
             )
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn native_parts_forward_their_public_focus_binding(cx: &mut TestAppContext) {
     let (handle, handle_content) = common::open_window(cx, None, |_, cx| {
         cx.new(|cx| FocusParts {
@@ -652,7 +652,7 @@ impl Render for RenamedFocus {
             .size(px(100.))
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn renaming_observed_elements_preserves_focus_binding(cx: &mut TestAppContext) {
     let (handle, handle_content) = common::open_window(cx, None, |_, cx| {
         cx.new(|cx| RenamedFocus {

@@ -1,11 +1,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme as _, ElementExt, Icon, IconName, button::Button, native_menu::NativeMenu, v_flex,
 };
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::*;
 
 use crate::section;
 
@@ -170,17 +170,22 @@ impl Render for NativeMenuStory {
                                 y: ev.position.y,
                             };
                             // Reuse a GPUI menu definition (incl. a submenu) directly.
-                            NativeMenu::from(gpui_kit::Menu::new("Edit").items([
-                                gpui_kit::MenuItem::action("Copy", MenuClick("Copy".into())),
-                                gpui_kit::MenuItem::action("Paste", MenuClick("Paste".into())),
-                                gpui_kit::MenuItem::separator(),
-                                gpui_kit::MenuItem::submenu(gpui_kit::Menu::new("Share").items([
-                                    gpui_kit::MenuItem::action("Email", MenuClick("Email".into())),
-                                    gpui_kit::MenuItem::action(
-                                        "Message",
-                                        MenuClick("Message".into()),
-                                    ),
-                                ])),
+                            NativeMenu::from(sitka_gpui::Menu::new("Edit").items([
+                                sitka_gpui::MenuItem::action("Copy", MenuClick("Copy".into())),
+                                sitka_gpui::MenuItem::action("Paste", MenuClick("Paste".into())),
+                                sitka_gpui::MenuItem::separator(),
+                                sitka_gpui::MenuItem::submenu(
+                                    sitka_gpui::Menu::new("Share").items([
+                                        sitka_gpui::MenuItem::action(
+                                            "Email",
+                                            MenuClick("Email".into()),
+                                        ),
+                                        sitka_gpui::MenuItem::action(
+                                            "Message",
+                                            MenuClick("Message".into()),
+                                        ),
+                                    ]),
+                                ),
                             ]))
                             .show(position, window, cx);
                         }),

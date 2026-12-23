@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 pub mod scene;
 
-use gpui_kit::{
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext, Bounds, Context, Entity, Pixels, Point, Render, Size,
     TestAppContext, Window, WindowBounds, WindowHandle, WindowOptions, base::Root,
 };
@@ -19,7 +19,7 @@ pub fn open_window<V: Render>(
                 size,
             })
             .unwrap_or_else(|| Bounds::maximized(None, cx));
-        let (window, content) = gpui_kit::open_window(
+        let (window, content) = sitka_gpui::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
@@ -37,7 +37,7 @@ pub fn update_content<V: Render, R>(
     content: &Entity<V>,
     cx: &mut TestAppContext,
     update: impl FnOnce(&mut V, &mut Window, &mut Context<V>) -> R,
-) -> gpui_kit::Result<R> {
+) -> sitka_gpui::Result<R> {
     cx.update_window(window.into(), |_, window, cx| {
         content.update(cx, |view, cx| update(view, window, cx))
     })

@@ -2,9 +2,9 @@
 //! view doesn't refer to those layers and GPUI reuses its cached content.
 
 mod common;
-use gpui_kit::component::{Root, WindowExt as _, notification::Notification};
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
+use sitka_gpui::component::{Root, WindowExt as _, notification::Notification};
+use sitka_gpui::test::TestWindowExt as _;
+use sitka_gpui::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
     TestAppContext, Window, WindowOptions, div, px, size,
 };
@@ -30,9 +30,9 @@ fn let_the_dialog_fade_in(cx: &mut TestAppContext) {
         .advance_clock(Duration::from_millis(300));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_root_renders_the_layers_a_plain_view_leaves_out(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(800.), px(600.))), |_window, cx| {
         let view = cx.new(|_| PlainView);
         view
@@ -55,12 +55,12 @@ fn a_root_renders_the_layers_a_plain_view_leaves_out(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn open_window_wraps_the_view_in_a_root_and_returns_the_view(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, view) = cx
         .update(|cx| {
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| PlainView))
+            sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| PlainView))
         })
         .expect("open_window");
     let root = handle.downcast::<Root>().expect("the root view is a Root");
@@ -80,10 +80,10 @@ fn open_window_wraps_the_view_in_a_root_and_returns_the_view(cx: &mut TestAppCon
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn automatic_notifications_are_positioned_inside_the_window(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         cx.set_reduce_motion(true);
     });
     let (handle, _) = common::open_window(cx, Some(size(px(800.), px(600.))), |_window, cx| {
@@ -102,12 +102,12 @@ fn automatic_notifications_are_positioned_inside_the_window(cx: &mut TestAppCont
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn initialization_leaves_quit_and_close_shortcuts_to_the_application(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         for shortcut in ["cmd-q", "cmd-w", "alt-f4"] {
-            let keystroke = gpui_kit::Keystroke::parse(shortcut).unwrap();
+            let keystroke = sitka_gpui::Keystroke::parse(shortcut).unwrap();
             assert!(
                 cx.all_bindings_for_input(&[keystroke]).is_empty(),
                 "{shortcut} must remain an application-owned binding"
@@ -117,7 +117,7 @@ fn initialization_leaves_quit_and_close_shortcuts_to_the_application(cx: &mut Te
 }
 
 struct CachedContentHost {
-    content: gpui_kit::Entity<CachedContent>,
+    content: sitka_gpui::Entity<CachedContent>,
 }
 
 struct CachedContent {
@@ -136,15 +136,15 @@ impl Render for CachedContentHost {
         div().size_full().child(
             self.content
                 .clone()
-                .cached(gpui_kit::StyleRefinement::default().size_full()),
+                .cached(sitka_gpui::StyleRefinement::default().size_full()),
         )
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn cached_content_does_not_duplicate_automatic_layers(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         cx.set_reduce_motion(true);
     });
     let renders = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -181,16 +181,16 @@ fn cached_content_does_not_duplicate_automatic_layers(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn base_startup_keeps_the_same_root_even_when_component_is_compiled(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::base::init);
+    cx.update(sitka_gpui::base::init);
     let (window, content) = cx
         .update(|cx| {
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| PlainView))
+            sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| PlainView))
         })
         .unwrap();
     window
-        .downcast::<gpui_kit::base::Root>()
+        .downcast::<sitka_gpui::base::Root>()
         .unwrap()
         .read_with(cx, |root, _| {
             assert_eq!(root.view().entity_id(), content.entity_id());

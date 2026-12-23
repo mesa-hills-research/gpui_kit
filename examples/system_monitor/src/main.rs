@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use gpui_kit::component::ThemeMode;
-use gpui_kit::component::{
+use sitka_gpui::component::ThemeMode;
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, Sizable, Theme, TitleBar,
     chart::AreaChart,
     h_flex,
@@ -11,7 +11,7 @@ use gpui_kit::component::{
     table::{Column, ColumnSort, DataTable, TableDelegate, TableState},
     v_flex,
 };
-use gpui_kit::{actions, prelude::FluentBuilder as _, *};
+use sitka_gpui::{actions, prelude::FluentBuilder as _, *};
 use smol::Timer;
 use sysinfo::{Disks, Pid, System};
 
@@ -599,10 +599,10 @@ impl Render for SystemMonitor {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = sitka_gpui::application().with_assets(sitka_gpui::assets::Assets);
 
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         cx.bind_keys([
             #[cfg(target_os = "macos")]
@@ -621,7 +621,7 @@ fn main() {
             ..TitleBar::window_options()
         };
 
-        gpui_kit::open_window(window_options, cx, |window, cx| {
+        sitka_gpui::open_window(window_options, cx, |window, cx| {
             window.activate_window();
             window.set_window_title("System Monitor");
 

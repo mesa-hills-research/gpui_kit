@@ -10,7 +10,7 @@
 //! events to the content. It returns focus to the trigger on dismissal.
 //!
 //! The shell supports pointer interaction and keyboard opening and dismissal.
-//! As described in `gpui-kit.d.ts`, a script must supply keyboard navigation
+//! As described in `sitka-gpui.d.ts`, a script must supply keyboard navigation
 //! within the open list. Use `on_key_down` on the content or bind Up and Down
 //! to actions under its `key_context` (§10.5 and §10.6). A script can use
 //! `handle.is_focused()` to draw a highlight.

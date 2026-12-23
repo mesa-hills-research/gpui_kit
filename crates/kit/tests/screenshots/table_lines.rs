@@ -1,6 +1,6 @@
 //! The lines and rows of a DataTable at different scales and font sizes.
 use super::*;
-use gpui_kit::component::table::{Column, ColumnFixed, DataTable, TableDelegate, TableState};
+use sitka_gpui::component::table::{Column, ColumnFixed, DataTable, TableDelegate, TableState};
 
 struct Files;
 

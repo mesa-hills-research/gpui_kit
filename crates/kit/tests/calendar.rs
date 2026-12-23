@@ -1,15 +1,15 @@
 //! A Calendar and a DatePicker by mouse, by key, and for screen readers.
 mod common;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     Disableable as _,
     button::Button,
     calendar::{Calendar, CalendarEvent, CalendarState, Date},
     date_picker::{DatePicker, DatePickerEvent, DatePickerState},
     input::{Input, InputState},
 };
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
+use sitka_gpui::test::TestWindowExt as _;
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Context, ElementId, Entity, InputEvent, KeyDownEvent,
     KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, Role,
     TestAppContext, Window,
@@ -64,7 +64,7 @@ impl<'a> Hand<'a> {
         cx: &'a mut TestAppContext,
         build: impl FnOnce(Log, &mut Window, &mut App) -> Entity<V>,
     ) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         cx.update(|cx| cx.set_reduce_motion(true));
         let log = Log::default();
         let (window, _) = common::open_window(cx, Some(size(px(800.), px(700.))), |window, cx| {
@@ -201,7 +201,7 @@ impl<'a> Hand<'a> {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_arrows_go_from_day_to_day(cx: &mut TestAppContext) {
     let (mut hand, calendar) = Hand::open(cx, 1, day("2026-09-15").into());
     hand.keys("tab");
@@ -247,7 +247,7 @@ fn the_arrows_go_from_day_to_day(cx: &mut TestAppContext) {
     assert_eq!(hand.focused(), "Thursday, September 4, 2025");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_choose_a_month_and_a_year(cx: &mut TestAppContext) {
     let (mut hand, calendar) = Hand::open(cx, 1, day("2031-11-30").into());
     let shown = |hand: &mut Hand| {
@@ -301,7 +301,7 @@ fn the_keys_choose_a_month_and_a_year(cx: &mut TestAppContext) {
     assert_eq!(shown(&mut hand), (year.parse().unwrap(), 2));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_moves_the_months_no_more_than_it_has_to(cx: &mut TestAppContext) {
     let (mut hand, calendar) = Hand::open(cx, 2, day("2026-10-15").into());
     let first = |hand: &mut Hand| calendar.read_with(hand.cx, |it, _| it.current_month());
@@ -324,7 +324,7 @@ fn a_press_moves_the_months_no_more_than_it_has_to(cx: &mut TestAppContext) {
     assert_eq!(first(&mut hand), 9);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_range_without_its_last_day_is_given_up(cx: &mut TestAppContext) {
     let (mut hand, calendar) = Hand::open(cx, 1, range("2026-09-08", "2026-09-10"));
     let date = |hand: &mut Hand| calendar.read_with(hand.cx, |it, _| it.date());
@@ -357,7 +357,7 @@ fn a_range_without_its_last_day_is_given_up(cx: &mut TestAppContext) {
 }
 
 /// The first click shows October, and its 30th is then where the 2nd was.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_double_click_chooses_one_day(cx: &mut TestAppContext) {
     let (mut hand, calendar) = Hand::open(cx, 1, day("2026-09-15").into());
     hand.double_click("calendar-2026-10-02-0-4");
@@ -448,7 +448,7 @@ impl<'a> Hand<'a> {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_date_picker_gives_its_calendar_the_keys(cx: &mut TestAppContext) {
     let (mut hand, _, state) = Hand::open_picker(cx, day("2026-09-15").into());
     hand.keys("tab");
@@ -493,7 +493,7 @@ fn a_date_picker_gives_its_calendar_the_keys(cx: &mut TestAppContext) {
     assert_eq!(date, day("2026-10-16").into());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_gives_up_a_range_before_it_closes_the_picker(cx: &mut TestAppContext) {
     let chosen = range("2026-09-08", "2026-09-10");
     let (mut hand, _, state) = Hand::open_picker(cx, chosen);
@@ -507,7 +507,7 @@ fn escape_gives_up_a_range_before_it_closes_the_picker(cx: &mut TestAppContext) 
     assert_eq!(hand.heard(), ["changed to 2026-09-08 - 2026-09-09"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn delete_clears_a_date_picker_that_can_be_cleared(cx: &mut TestAppContext) {
     let (mut hand, form, state) = Hand::open_picker(cx, day("2026-09-15").into());
     let date = |hand: &mut Hand| state.read_with(hand.cx, |state, _| state.date());
@@ -527,7 +527,7 @@ fn delete_clears_a_date_picker_that_can_be_cleared(cx: &mut TestAppContext) {
     assert_eq!(hand.heard(), ["changed to nil"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_double_click_on_a_day_goes_no_further(cx: &mut TestAppContext) {
     let (mut hand, _, _) = Hand::open_picker(cx, day("2026-09-15").into());
     hand.keys("tab enter");
@@ -539,7 +539,7 @@ fn a_double_click_on_a_day_goes_no_further(cx: &mut TestAppContext) {
     assert_eq!(hand.heard(), ["three"]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_date_picker_that_was_disabled_stays_closed(cx: &mut TestAppContext) {
     let (mut hand, form, _) = Hand::open_picker(cx, day("2026-09-15").into());
     hand.keys("tab enter");

@@ -1,12 +1,12 @@
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     Disableable as _, Sizable, Size, StyledExt,
     button::Button,
     input::{OtpEvent, OtpInput, OtpState},
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, section, story_toolbar};
 
@@ -117,7 +117,7 @@ impl OtpInputStory {
 }
 
 impl Focusable for OtpInputStory {
-    fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, cx: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.otp_state.focus_handle(cx)
     }
 }

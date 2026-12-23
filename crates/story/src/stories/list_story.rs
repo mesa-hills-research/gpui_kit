@@ -1,10 +1,10 @@
 use std::{rc::Rc, time::Duration};
 
 use fake::Fake;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, IndexPath, Selectable, ThemeStyled as _,
     button::Button,
     h_flex,
@@ -697,7 +697,7 @@ fn random_company() -> Company {
 }
 
 impl Focusable for ListStory {
-    fn focus_handle(&self, _cx: &gpui_kit::App) -> FocusHandle {
+    fn focus_handle(&self, _cx: &sitka_gpui::App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }

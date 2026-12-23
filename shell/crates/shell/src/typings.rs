@@ -1,12 +1,12 @@
 //! TypeScript declarations for the script API (`docs/gpui-shell.md` §14.4).
 //!
-//! Editors use `gpui-kit.d.ts` for JavaScript completion and type checking.
+//! Editors use `sitka-gpui.d.ts` for JavaScript completion and type checking.
 //! With `// @ts-check`, a misspelled style name or `.p("auto")` produces an
 //! error at the call site.
 //!
 //! # Modules
 //!
-//! - `gpui-kit` declares native elements and runtime APIs. `gpui` re-exports
+//! - `sitka-gpui` declares native elements and runtime APIs. `gpui` re-exports
 //!   it for compatibility.
 //! - `gpui-base` provides layout helpers, components, and theme types.
 //! - `gpui-component` describes registered builders and state factories.
@@ -15,7 +15,7 @@
 //!
 //! The file also declares Standard Runtime modules. Imports identify the layer
 //! a script depends on. For example, `gpui-base` imports shared types from
-//! `gpui-kit`. The native builders refer to Base types with inline imports
+//! `sitka-gpui`. The native builders refer to Base types with inline imports
 //! such as `import("gpui-base").InlineTokenContext`.
 //!
 //! # How the declarations follow the runtime
@@ -47,7 +47,7 @@
 //! # Host modules
 //!
 //! Each registered module gets a `declare module` block. Editors check `import
-//! { quotes } from "market"` the same way as `import { div } from "gpui-kit"`.
+//! { quotes } from "market"` the same way as `import { div } from "sitka-gpui"`.
 //! The host can supply TypeScript signatures through
 //! [`crate::HostModule::declarations`]. Otherwise functions take `HostValue`
 //! arguments and return a `HostValue` or `Promise<HostValue>`. The editor
@@ -68,7 +68,7 @@ use crate::theme_tokens::color_token_names;
 use crate::value::Bridged;
 
 /// Editors discover this file alongside the application's scripts.
-pub const FILE_NAME: &str = "gpui-kit.d.ts";
+pub const FILE_NAME: &str = "sitka-gpui.d.ts";
 
 /// The default configuration file for JavaScript projects.
 pub const CONFIG_FILE_NAME: &str = "jsconfig.json";
@@ -77,7 +77,7 @@ pub const CONFIG_FILE_NAME: &str = "jsconfig.json";
 const TYPESCRIPT_CONFIG_FILE_NAME: &str = "tsconfig.json";
 
 /// Enables JavaScript type checking and tells editors how to find
-/// `gpui-kit.d.ts` and linked packages. The generated configuration explains
+/// `sitka-gpui.d.ts` and linked packages. The generated configuration explains
 /// the settings in `"// why"`.
 const EDITOR_CONFIG: &str = r#"{
   "// why": [
@@ -91,7 +91,7 @@ const EDITOR_CONFIG: &str = r#"{
     "",
     "`lib` decides which globals exist. The default hands a script the",
     "browser's — a `console`, a `localStorage`, a `Window` this runtime does",
-    "not have — and their declarations collide with the ones gpui-kit.d.ts makes,",
+    "not have — and their declarations collide with the ones sitka-gpui.d.ts makes,",
     "so the file describing the API is itself reported as the error.",
     "",
     "`strictNullChecks` is off, and this one is the runtime's shape rather than",
@@ -143,7 +143,7 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
 
     let mut out = String::with_capacity(160 * 1024);
     out.push_str(&PREAMBLE.replace("{version}", crate::plugin::SHELL_VERSION));
-    out.push_str("declare module \"gpui-kit\" {\n");
+    out.push_str("declare module \"sitka-gpui\" {\n");
     out.push_str(VALUE_TYPES);
     out.push_str(&color_types());
     out.push_str(&role_type());
@@ -180,7 +180,7 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
     out.push_str(CAPABILITIES);
     out.push_str(SCHEDULING);
     out.push_str("}\n\n");
-    out.push_str("declare module \"gpui\" {\n  export * from \"gpui-kit\";\n}\n\n");
+    out.push_str("declare module \"gpui\" {\n  export * from \"sitka-gpui\";\n}\n\n");
     out.push_str("declare module \"gpui-base\" {\n");
     out.push_str(BASE_IMPORTS);
     out.push_str(&base_color_token_type());
@@ -189,7 +189,7 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
     out.push_str(BASE);
     out.push_str("}\n\n");
     out.push_str("declare module \"gpui-component\" {\n");
-    out.push_str("  import { ClickEvent, Context, Element, NativeElement } from \"gpui-kit\";\n");
+    out.push_str("  import { ClickEvent, Context, Element, NativeElement } from \"sitka-gpui\";\n");
     out.push_str(INLINE_TOKEN_TYPES);
     for state in components.states() {
         push_jsdoc(&mut out, state.documentation(), None, "  ");
@@ -410,7 +410,7 @@ fn host_modules() -> String {
             None => {
                 // Use `HostValue` rather than `any` so the editor rejects
                 // functions and symbols the host can't accept.
-                out.push_str("  import { NativeElement, HostValue } from \"gpui-kit\";\n\n");
+                out.push_str("  import { NativeElement, HostValue } from \"sitka-gpui\";\n\n");
                 for function in module.function_names() {
                     // Keep asynchronous results distinct even without a custom
                     // signature.
@@ -548,7 +548,7 @@ fn directories_importing_builtins(root: &Path) -> Vec<PathBuf> {
 
 /// The module names that trigger a local copy of the declarations.
 const BUILTIN_SPECIFIERS: [&str; 6] = [
-    "gpui-kit",
+    "sitka-gpui",
     "gpui",
     "gpui-base",
     crate::DEFAULT_COMPONENT_MODULE,
@@ -790,7 +790,7 @@ fn doc_comment(documentation: Option<&str>, indent: usize) -> String {
 }
 
 const PREAMBLE: &str = "\
-// Auto-generated — add `gpui-kit.d.ts` to your .gitignore.
+// Auto-generated — add `sitka-gpui.d.ts` to your .gitignore.
 //
 // The built-in modules, as TypeScript declarations, for gpui-shell {version}.
 // Do not edit: gpui-shell rewrites this on every run, in every directory that
@@ -798,11 +798,11 @@ const PREAMBLE: &str = "\
 // committed copy could only ever be the stale one.
 //
 // Each built-in module names the public Rust layer it exposes, so an import
-// says which layer a script depends on. \"gpui-kit\" also carries the shell bridge:
+// says which layer a script depends on. \"sitka-gpui\" also carries the shell bridge:
 //
-//   \"gpui-kit\"   GPUI's own elements, plus what this runtime adds: views,
+//   \"sitka-gpui\"   GPUI's own elements, plus what this runtime adds: views,
 //                the style surface, the window, storage, scheduling.
-//   \"gpui\"       Compatibility alias for \"gpui-kit\".
+//   \"gpui\"       Compatibility alias for \"sitka-gpui\".
 //   \"gpui-base\"  gpui-base's layout helpers, components and theme.
 //   \"gpui-fps\"   gpui-fps's performance overlay.
 //
@@ -1879,7 +1879,7 @@ const SHELL_TYPES: &str = r#"  /** A path coordinate in pixels or as a percentag
   export type Props = Record<string, any>;
 
   /** Element-local event bounds assembled by the shell. */
-  export interface ElementBounds extends import("gpui-kit").Point {
+  export interface ElementBounds extends import("sitka-gpui").Point {
     width: number;
     height: number;
   }
@@ -1899,7 +1899,7 @@ const SHELL_TYPES: &str = r#"  /** A path coordinate in pixels or as a percentag
 
   export interface TaskOptions {
     /** Defaults to the running view; `null` outlives every view. */
-    owner?: import("gpui-kit").View | null;
+    owner?: import("sitka-gpui").View | null;
   }
 
   export type MotionProperty = "opacity" | "width" | "height" | "left" | "top";
@@ -2789,7 +2789,7 @@ const BASE: &str = r#"  /** A row. */
   };
 
   /** The visible items, as a half-open `[start, end)` interval. */
-  export type ItemRange = import("gpui-kit").ItemRange;
+  export type ItemRange = import("sitka-gpui").ItemRange;
 
   /**
    * A list that describes only what is on screen.
@@ -3284,7 +3284,7 @@ const BASE: &str = r#"  /** A row. */
    */
   export interface DockArea {
     /** Docks `view` — a view from `cx.new(Class)`, not an element. */
-    add_panel(view: import("gpui-kit").Entity, options: DockPanelOptions): void;
+    add_panel(view: import("sitka-gpui").Entity, options: DockPanelOptions): void;
     /** Removes the panel with this id, wherever it sits. */
     remove_panel(id: number): void;
     /** Every panel in the area, in tree order. */
@@ -3342,7 +3342,7 @@ const BASE: &str = r#"  /** A row. */
      * Registering the same name twice replaces the class, which is what a hot
      * reload does.
      */
-    register_panel: (name: string, Class: import("gpui-kit").ViewClass) => string;
+    register_panel: (name: string, Class: import("sitka-gpui").ViewClass) => string;
   };
 
   /**
@@ -3461,14 +3461,14 @@ const BASE: &str = r#"  /** A row. */
 
 "#;
 
-/// Shared `gpui-kit` types used by the `gpui-base` declarations.
+/// Shared `sitka-gpui` types used by the `gpui-base` declarations.
 const BASE_IMPORTS: &str = r#"  import {
     Color,
     Context,
     Element,
     NativeElement,
     FocusHandle,
-  } from "gpui-kit";
+  } from "sitka-gpui";
 
 "#;
 
@@ -3505,8 +3505,8 @@ const FPS: &str = r#"  /**
   export function fps_monitor_visible(): boolean;
 "#;
 
-/// What `gpui-fps`'s declarations borrow from `"gpui-kit"`.
-const FPS_IMPORTS: &str = r#"  import { Anchor, Element, NativeElement } from "gpui-kit";
+/// What `gpui-fps`'s declarations borrow from `"sitka-gpui"`.
+const FPS_IMPORTS: &str = r#"  import { Anchor, Element, NativeElement } from "sitka-gpui";
 
 "#;
 
@@ -3707,7 +3707,7 @@ const WINDOW_GLOBAL: &str = r#"
  * `cx.notify()` re-renders this view, `window.open_dialog()` changes what the
  * user is looking at — which is why these are here and not on `Context`.
  */
-type GpuiShellWindow = import("gpui-kit").Window;
+type GpuiShellWindow = import("sitka-gpui").Window;
 interface Window extends GpuiShellWindow {}
 declare var window: Window & typeof globalThis;
 
@@ -3716,9 +3716,9 @@ declare var window: Window & typeof globalThis;
  * *is* the global object. Here `window` is an ordinary object, so both
  * spellings are installed rather than one falling out of the other.
  */
-declare const localStorage: import("gpui-kit").Storage;
+declare const localStorage: import("sitka-gpui").Storage;
 /** `window.sessionStorage`, bare, for the same reason. */
-declare const sessionStorage: import("gpui-kit").Storage;
+declare const sessionStorage: import("sitka-gpui").Storage;
 "#;
 
 const SCHEDULING: &str = r#"
@@ -4030,7 +4030,7 @@ mod tests {
                     .expect("unterminated module");
             &declarations[start..end]
         };
-        let gpui = module("gpui-kit");
+        let gpui = module("sitka-gpui");
         let base = module("gpui-base");
         let shell = module("gpui-shell");
 
@@ -4108,9 +4108,9 @@ mod tests {
         for method in element_methods(&declarations) {
             assert!(!method.is_empty(), "a method line has no name");
         }
-        assert!(declarations.contains("declare module \"gpui-kit\" {"));
+        assert!(declarations.contains("declare module \"sitka-gpui\" {"));
         assert!(
-            declarations.contains("declare module \"gpui\" {\n  export * from \"gpui-kit\";\n}")
+            declarations.contains("declare module \"gpui\" {\n  export * from \"sitka-gpui\";\n}")
         );
         // Keep globals outside `declare module` blocks. TypeScript treats this
         // file as a script because it has no top-level imports or exports.
@@ -4166,7 +4166,7 @@ mod tests {
         );
         // `any` would admit arguments the Rust `HostValue` can't represent.
         assert!(
-            declarations.contains("  import { NativeElement, HostValue } from \"gpui-kit\";"),
+            declarations.contains("  import { NativeElement, HostValue } from \"sitka-gpui\";"),
             "the permissive signatures below need this import to resolve"
         );
         assert!(
@@ -4202,8 +4202,8 @@ mod tests {
         };
 
         // Declare each component in the module that provides it. For example,
-        // `Button` belongs to `gpui-base`, not `gpui-kit`.
-        let gpui = module("gpui-kit");
+        // `Button` belongs to `gpui-base`, not `sitka-gpui`.
+        let gpui = module("sitka-gpui");
         let base = module("gpui-base");
         for name in [
             "export const Button",
@@ -4222,8 +4222,8 @@ mod tests {
         }
         assert!(module("gpui-fps").contains("export function fps_monitor(): NativeElement;"));
 
-        // `gpui-base` imports from `gpui-kit`, not the other way around.
-        assert!(base.contains("} from \"gpui-kit\";"));
+        // `gpui-base` imports from `sitka-gpui`, not the other way around.
+        assert!(base.contains("} from \"sitka-gpui\";"));
         assert!(!gpui.contains("} from \"gpui-base\";"));
     }
 
@@ -4237,7 +4237,7 @@ mod tests {
 
         let declarations = base_declarations();
         for (specifier, names) in [
-            ("gpui-kit", exports::GPUI),
+            ("sitka-gpui", exports::GPUI),
             ("gpui-base", exports::GPUI_BASE),
             ("gpui-shell", exports::GPUI_SHELL),
             ("gpui-fps", exports::GPUI_FPS),
@@ -4781,7 +4781,7 @@ mod tests {
         std::fs::create_dir_all(&outside).expect("outside directory");
         std::fs::write(
             outside.join("escape.js"),
-            "import { View } from 'gpui-kit';",
+            "import { View } from 'sitka-gpui';",
         )
         .expect("outside script");
         symlink(&outside, root.join("escape")).expect("directory symlink");

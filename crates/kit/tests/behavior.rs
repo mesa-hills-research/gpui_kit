@@ -28,7 +28,7 @@ mod type_ahead;
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IndexPath,
     behavior::{Behavior, ContextRows, DragToChoose, FillGaps, PointerSlack, Setting, TypeAhead},
     button::Button,
@@ -41,7 +41,7 @@ use gpui_kit::component::{
     table::{Column, DataTable, TableDelegate, TableState},
     tree::{Tree, TreeItem, TreeState},
 };
-use gpui_kit::{
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Focusable as _, InputEvent,
     KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, Role, ScrollDelta, ScrollWheelEvent, SharedString, TestAppContext, Window,
@@ -316,8 +316,8 @@ impl<'a> Driver<'a> {
     /// Opens a window with `component` in it. A list in a popup is closed.
     fn closed(cx: &'a mut TestAppContext, component: Component, own: Own) -> Self {
         cx.update(|cx| {
-            if cx.try_global::<gpui_kit::component::Theme>().is_none() {
-                gpui_kit::init(cx);
+            if cx.try_global::<sitka_gpui::component::Theme>().is_none() {
+                sitka_gpui::init(cx);
             }
         });
         let size = size(px(600.), px(700.));

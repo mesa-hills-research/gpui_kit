@@ -1,12 +1,12 @@
-# UI integration testing in GPUI Kit
+# UI integration testing in Sitka
 
 UI integration tests render real components in a headless window. They simulate
 clicks, keyboard input, and scrolling and check state, focus, layout, and owner
-callbacks. Use `#[gpui_kit::test]` to run a test and `gpui_kit::test` to operate
+callbacks. Use `#[sitka_gpui::test]` to run a test and `sitka_gpui::test` to operate
 and inspect the UI.
 
-Enable `test-support` on `mhr-gpui-kit` under `[dev-dependencies]` and import
-`gpui_kit::test::{TestWindowExt, TestAppContextExt, TestSupportExt, ElementSnapshot}`.
+Enable `test-support` on `sitka-gpui` under `[dev-dependencies]` and import
+`sitka_gpui::test::{TestWindowExt, TestAppContextExt, TestSupportExt, ElementSnapshot}`.
 The helpers use public GPUI APIs. You don't need your own fork, a Cargo patch,
 or a separate crate.
 
@@ -18,7 +18,7 @@ Tab/Shift-Tab traversal, addon button focus and activation, and Textarea/Editor
 body clicks. Run both from the repository root:
 
 ```sh
-cargo test -p mhr-gpui-kit --features test-support --test input --test input_focus --locked
+cargo test -p sitka-gpui --features test-support --test input --test input_focus --locked
 ```
 
 To run one module, use a filter like `--test input --locked -- history::`. The
@@ -91,8 +91,8 @@ before checking bounds. Keep real hit testing for close controls shown only on h
 ## Verification
 
 ```sh
-cargo test -p mhr-gpui-kit --features test-support --locked
-cargo test -p mhr-gpui-kit --no-default-features --features test-support --locked
+cargo test -p sitka-gpui --features test-support --locked
+cargo test -p sitka-gpui --no-default-features --features test-support --locked
 ```
 
 The regression suites cover:
@@ -114,7 +114,7 @@ not rendering speed. On macOS, the `rendering` target also checks Metal images o
 the main thread. It catches missing checkbox marks and invisible input text even
 when native state is correct. The target is opt-in (`test = false`). On a runner
 with Metal support, use
-`cargo test -p mhr-gpui-kit --features test-support --test rendering --locked`.
+`cargo test -p sitka-gpui --features test-support --test rendering --locked`.
 
 The macOS CI job requires this command. The `rendering` target checks specific
 drawing errors rather than a full set of golden images. It needs GPUI's headless
@@ -140,7 +140,7 @@ software Vulkan driver (`mesa-vulkan-drivers` on Debian and Ubuntu). You don't n
 a display or GPU. The suite runs with the other Linux kit tests. To run it alone:
 
 ```sh
-cargo test -p mhr-gpui-kit --features test-support --test screenshots --locked
+cargo test -p sitka-gpui --features test-support --test screenshots --locked
 ```
 
 Each pixel channel can differ by up to 2 levels because Mesa and LLVM releases

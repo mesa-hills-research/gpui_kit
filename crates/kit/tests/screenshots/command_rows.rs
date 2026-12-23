@@ -1,7 +1,7 @@
 //! The rows of a Command on screens of different scales.
 use super::*;
-use gpui_kit::component::command::{Command, CommandItem, CommandState};
-use gpui_kit::{Role, base::test_support::snapshots};
+use sitka_gpui::component::command::{Command, CommandItem, CommandState};
+use sitka_gpui::{Role, base::test_support::snapshots};
 
 struct Palette(Entity<CommandState>);
 

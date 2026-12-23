@@ -19,8 +19,8 @@ fn hovered_link(name: &str, mode: ThemeMode, target: &str) {
     app.run_until_parked();
     act(&mut app, window, |window, cx| {
         window.dispatch_event(
-            gpui_kit::MouseMoveEvent {
-                position: gpui_kit::point(px(120.), px(26.)),
+            sitka_gpui::MouseMoveEvent {
+                position: sitka_gpui::point(px(120.), px(26.)),
                 pressed_button: None,
                 modifiers: Modifiers::default(),
             }

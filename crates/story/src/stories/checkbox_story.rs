@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
     Render, Styled, Window, div, px,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Disableable as _, Sizable, Size, StyledExt, checkbox::Checkbox, h_flex,
     text::markdown, v_flex,
 };
@@ -11,7 +11,7 @@ use gpui_kit::component::{
 use crate::{ChangeStorySize, section, story_toolbar};
 
 pub struct CheckboxStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     check1: bool,
     check2: bool,
     check3: bool,
@@ -55,7 +55,7 @@ impl CheckboxStory {
 }
 
 impl Focusable for CheckboxStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

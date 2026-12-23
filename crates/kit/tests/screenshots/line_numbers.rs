@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::{Pixels, point, relative};
+use sitka_gpui::{Pixels, point, relative};
 
 /// The line counts of each row of editors.
 const LINE_COUNTS: [usize; 5] = [9, 10, 99, 100, 1_000];
@@ -338,7 +338,7 @@ fn every_editor_follows_one_gutter() {
                     .style
                     .editor_active_line
                     .expect("the default themes mark the current line");
-                let font = gpui_kit::font(theme.mono_font_family.clone());
+                let font = sitka_gpui::font(theme.mono_font_family.clone());
                 let text_system = cx.text_system();
                 let digit = text_system
                     .advance(text_system.resolve_font(&font), text_size.size(), '0')

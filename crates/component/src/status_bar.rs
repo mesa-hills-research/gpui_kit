@@ -25,8 +25,8 @@ use crate::{ActiveTheme, StyledExt, h_flex};
 ///   start as in a plain container.
 ///
 /// ```
-/// # mod gpui_kit { pub extern crate gpui_component as component; }
-/// use gpui_kit::component::status_bar::StatusBar;
+/// # mod sitka_gpui { pub extern crate gpui_component as component; }
+/// use sitka_gpui::component::status_bar::StatusBar;
 ///
 /// let _ = StatusBar::new().left("Ln 1, Col 1").right("UTF-8");
 /// ```

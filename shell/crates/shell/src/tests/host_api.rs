@@ -1,4 +1,4 @@
-//! Tests for the host APIs that scripts call through `gpui-kit` and imported
+//! Tests for the host APIs that scripts call through `sitka-gpui` and imported
 //! host modules. Each test uses a `ScriptView` to run the call in the script's
 //! host scope and reads the result from the rendered snapshot.
 
@@ -9,7 +9,7 @@ use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
 use crate::{Capabilities, HostError, HostModule, HostValue, ScriptView, ShellRuntime};
 
 const CLIPBOARD_PROBE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 
 export default class Probe extends View {
@@ -22,7 +22,7 @@ export default class Probe extends View {
 "#;
 
 const CANCELLED_TIMER_PROBE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 
 export default class Probe extends View {
@@ -38,7 +38,7 @@ export default class Probe extends View {
 "#;
 
 const WITHDRAWN_MODULE_PROBE: &str = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 import { increment } from "calculator";
 
@@ -54,7 +54,7 @@ export default class Probe extends View {
 "#;
 
 const ASYNC_MODULE_PROBE: &str = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 import { double, refuse } from "slow";
 
@@ -81,7 +81,7 @@ export default class Probe extends View {
 "#;
 
 const HOST_MODULE_PROBE: &str = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 import { increment } from "calculator";
 

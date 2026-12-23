@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 include!(concat!(env!("OUT_DIR"), "/default_assets.rs"));
 
-/// Explicitly embed the complete Lucide and GPUI Kit icon catalog.
+/// Explicitly embed the complete Lucide and Sitka icon catalog.
 #[derive(rust_embed::RustEmbed)]
 #[folder = "assets"]
 #[include = "icons/**/*.svg"]

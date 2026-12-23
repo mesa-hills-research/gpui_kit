@@ -9,7 +9,7 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use gpui_kit::{
+    use sitka_gpui::{
         App, AppContext, AssetSource, Bounds, Context, Entity, Focusable as _, HeadlessAppContext,
         Pixels, Render, Result, Rgba, SharedString, Window,
         assets::Assets,
@@ -50,11 +50,11 @@ mod macos {
 
     fn context(assets: Arc<dyn AssetSource>) -> HeadlessAppContext {
         let mut cx = HeadlessAppContext::with_platform(
-            gpui_kit::platform::current_platform(true).text_system(),
+            sitka_gpui::platform::current_platform(true).text_system(),
             assets,
-            gpui_kit::platform::current_headless_renderer,
+            sitka_gpui::platform::current_headless_renderer,
         );
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         cx
     }
 
@@ -74,12 +74,14 @@ mod macos {
         let mut cx = context(assets);
         let (handle, _) = cx
             .update(|cx| {
-                gpui_kit::open_window(
-                    gpui_kit::WindowOptions {
-                        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
-                            origin: Default::default(),
-                            size: size(px(80.), px(60.)),
-                        })),
+                sitka_gpui::open_window(
+                    sitka_gpui::WindowOptions {
+                        window_bounds: Some(sitka_gpui::WindowBounds::Windowed(
+                            sitka_gpui::Bounds {
+                                origin: Default::default(),
+                                size: size(px(80.), px(60.)),
+                            },
+                        )),
                         focus: false,
                         show: false,
                         ..Default::default()
@@ -131,12 +133,14 @@ mod macos {
         let mut cx = context(Arc::new(Assets));
         let (handle, _) = cx
             .update(|cx| {
-                gpui_kit::open_window(
-                    gpui_kit::WindowOptions {
-                        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
-                            origin: Default::default(),
-                            size: size(px(240.), px(70.)),
-                        })),
+                sitka_gpui::open_window(
+                    sitka_gpui::WindowOptions {
+                        window_bounds: Some(sitka_gpui::WindowBounds::Windowed(
+                            sitka_gpui::Bounds {
+                                origin: Default::default(),
+                                size: size(px(240.), px(70.)),
+                            },
+                        )),
                         focus: false,
                         show: false,
                         ..Default::default()
@@ -212,12 +216,14 @@ mod macos {
         let window_width = width + WRAP_PAD * 2. + 60.;
         let (handle, _) = cx
             .update(|cx| {
-                gpui_kit::open_window(
-                    gpui_kit::WindowOptions {
-                        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
-                            origin: Default::default(),
-                            size: size(px(window_width), px(260.)),
-                        })),
+                sitka_gpui::open_window(
+                    sitka_gpui::WindowOptions {
+                        window_bounds: Some(sitka_gpui::WindowBounds::Windowed(
+                            sitka_gpui::Bounds {
+                                origin: Default::default(),
+                                size: size(px(window_width), px(260.)),
+                            },
+                        )),
                         focus: false,
                         show: false,
                         ..Default::default()
@@ -288,19 +294,21 @@ mod macos {
 
     const BUTTONS_SIZE: (f32, f32) = (320., 64.);
 
-    fn buttons_window(cx: &mut HeadlessAppContext, mode: ThemeMode) -> gpui_kit::AnyWindowHandle {
+    fn buttons_window(cx: &mut HeadlessAppContext, mode: ThemeMode) -> sitka_gpui::AnyWindowHandle {
         cx.update(|cx| {
             Theme::change(mode, None, cx);
             Theme::update(cx, |theme| theme.focus_ring = false);
         });
         let (handle, _) = cx
             .update(|cx| {
-                gpui_kit::open_window(
-                    gpui_kit::WindowOptions {
-                        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
-                            origin: Default::default(),
-                            size: size(px(BUTTONS_SIZE.0), px(BUTTONS_SIZE.1)),
-                        })),
+                sitka_gpui::open_window(
+                    sitka_gpui::WindowOptions {
+                        window_bounds: Some(sitka_gpui::WindowBounds::Windowed(
+                            sitka_gpui::Bounds {
+                                origin: Default::default(),
+                                size: size(px(BUTTONS_SIZE.0), px(BUTTONS_SIZE.1)),
+                            },
+                        )),
                         focus: false,
                         show: false,
                         ..Default::default()
@@ -323,7 +331,7 @@ mod macos {
         raw: Vec<u8>,
     }
     impl Capture {
-        fn take(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) -> Self {
+        fn take(cx: &mut HeadlessAppContext, handle: sitka_gpui::AnyWindowHandle) -> Self {
             let scale = cx
                 .update_window(handle, |_, window, _| window.scale_factor())
                 .unwrap();
@@ -499,15 +507,17 @@ mod macos {
         cx: &mut HeadlessAppContext,
         window_size: (f32, f32),
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
-    ) -> gpui_kit::AnyWindowHandle {
+    ) -> sitka_gpui::AnyWindowHandle {
         let (handle, _) = cx
             .update(|cx| {
-                gpui_kit::open_window(
-                    gpui_kit::WindowOptions {
-                        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
-                            origin: Default::default(),
-                            size: size(px(window_size.0), px(window_size.1)),
-                        })),
+                sitka_gpui::open_window(
+                    sitka_gpui::WindowOptions {
+                        window_bounds: Some(sitka_gpui::WindowBounds::Windowed(
+                            sitka_gpui::Bounds {
+                                origin: Default::default(),
+                                size: size(px(window_size.0), px(window_size.1)),
+                            },
+                        )),
                         focus: false,
                         show: false,
                         ..Default::default()
@@ -749,7 +759,7 @@ mod macos {
         }
     }
 
-    fn table_window(cx: &mut HeadlessAppContext, focus_ring: bool) -> gpui_kit::AnyWindowHandle {
+    fn table_window(cx: &mut HeadlessAppContext, focus_ring: bool) -> sitka_gpui::AnyWindowHandle {
         cx.update(|cx| {
             Theme::change(ThemeMode::Light, None, cx);
             Theme::update(cx, |theme| theme.focus_ring = focus_ring);
@@ -761,7 +771,7 @@ mod macos {
 
     fn table_bounds(
         cx: &mut HeadlessAppContext,
-        handle: gpui_kit::AnyWindowHandle,
+        handle: sitka_gpui::AnyWindowHandle,
     ) -> Bounds<Pixels> {
         cx.update_window(handle, |_, window, _| window.find("table").bounds())
             .unwrap()
@@ -806,7 +816,7 @@ mod macos {
         let mut cx = context(Arc::new(Assets));
         let handle = table_window(&mut cx, focus_ring);
         let bounds = table_bounds(&mut cx, handle);
-        let offset = gpui_kit::point(px(40.), bounds.size.height - px(20.));
+        let offset = sitka_gpui::point(px(40.), bounds.size.height - px(20.));
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.hover("table", cx);

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, Sizable, StyledExt,
     avatar::Avatar,
     button::{Button, ButtonVariants},
@@ -12,7 +12,7 @@ use gpui_kit::component::{
     tag::Tag,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Div, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Stateful, StatefulInteractiveElement, Styled, Window, div,
     prelude::FluentBuilder as _, px,

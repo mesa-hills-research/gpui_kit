@@ -23,7 +23,7 @@ A component takes a setting through a method with the setting's name. `Behavior`
 the whole application.
 
 ```rust
-use gpui_kit::component::behavior::{Behavior, SubmenuCone};
+use sitka_gpui::component::behavior::{Behavior, SubmenuCone};
 
 // One component.
 Button::new("share").label("Share").dropdown_menu(|menu, _, _| {
@@ -31,7 +31,7 @@ Button::new("share").label("Share").dropdown_menu(|menu, _, _| {
         .menu("Copy link", Box::new(CopyLink))
 });
 
-// The whole application, usually right after `gpui_kit::init`.
+// The whole application, usually right after `sitka_gpui::init`.
 let behavior = Behavior::global_mut(cx);
 behavior.press_guard = Duration::from_millis(300).into();
 behavior.submenu_cone = false.into();

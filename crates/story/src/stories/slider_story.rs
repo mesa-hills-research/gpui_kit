@@ -1,4 +1,5 @@
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme, Colorize as _, StyledExt, WindowExt,
     button::Button,
     clipboard::Clipboard,
@@ -6,9 +7,8 @@ use gpui_kit::component::{
     slider::{Slider, SliderEvent, SliderScale, SliderState, SliderValue},
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::{section, story_toolbar_group};
 
@@ -17,7 +17,7 @@ use crate::{section, story_toolbar_group};
 struct ToggleDisabled;
 
 pub struct SliderStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     slider1: Entity<SliderState>,
     slider1_value: f32,
     slider1_released_value: f32,
@@ -205,7 +205,7 @@ impl SliderStory {
             slider3_released_value: (12.0, 45.0).into(),
             slider3,
             slider_hsl,
-            slider_hsl_value: gpui_kit::red(),
+            slider_hsl_value: sitka_gpui::red(),
             slider_logarithmic,
             slider_reverse,
             slider_duration,
@@ -219,7 +219,7 @@ impl SliderStory {
 }
 
 impl Focusable for SliderStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

@@ -7,9 +7,9 @@
 //
 //   cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- examples/js_dock
 
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { DockArea, dock_area, dock_content, v_flex } from "gpui-base";
-/** @import { AsyncContext, Context } from "gpui-kit" */
+/** @import { AsyncContext, Context } from "sitka-gpui" */
 import {
   BAR,
   dockBar,

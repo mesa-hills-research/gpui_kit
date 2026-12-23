@@ -3,7 +3,7 @@
 //! `Window::handle_a11y_action` private to the crate.
 
 use crate::{common, platform};
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable, Subscription,
     TestAppContext, Window, WindowHandle,
     base::Root,
@@ -195,17 +195,17 @@ fn protected_after_focus(cx: &mut TestAppContext, disabled: bool) {
     assert_owner(handle, &view, cx, "R", 3);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_after_focus_rejects_edits_without_consuming_history(cx: &mut TestAppContext) {
     protected_after_focus(cx, false);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_after_focus_rejects_edits_without_consuming_history(cx: &mut TestAppContext) {
     protected_after_focus(cx, true);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_allows_selection_copy_and_silent_owner_replacement(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.default_value("initial"));
     ui(handle, cx, |window, cx| window.click("constrained", cx));
@@ -242,7 +242,7 @@ fn readonly_allows_selection_copy_and_silent_owner_replacement(cx: &mut TestAppC
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn masking_blocks_clipboard_until_revealed_and_preserves_the_value(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.masked(true));
     common::update_content(handle, &view, cx, |view, _, cx| {
@@ -273,7 +273,7 @@ fn masking_blocks_clipboard_until_revealed_and_preserves_the_value(cx: &mut Test
     assert_owner(handle, &view, cx, "sëcret🦀", 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn password_content_types_hide_accessibility_values_even_when_revealed(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.default_value("secret").masked(true));
     for kind in [InputContentType::Password, InputContentType::NewPassword] {
@@ -286,7 +286,7 @@ fn password_content_types_hide_accessibility_values_even_when_revealed(cx: &mut 
         ui(handle, cx, |window, cx| {
             assert_eq!(
                 window.find("constrained").role(),
-                Some(gpui_kit::Role::PasswordInput)
+                Some(sitka_gpui::Role::PasswordInput)
             );
             assert_eq!(window.find("constrained").value(), None);
             window.within("constrained").click("toggle-mask", cx);
@@ -308,7 +308,7 @@ fn password_content_types_hide_accessibility_values_even_when_revealed(cx: &mut 
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn validation_rejects_typing_without_moving_the_selection_or_notifying_owner(
     cx: &mut TestAppContext,
 ) {
@@ -335,7 +335,7 @@ fn validation_rejects_typing_without_moving_the_selection_or_notifying_owner(
     assert_owner(handle, &view, cx, "7", 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn invalid_paste_is_atomic_and_does_not_add_an_undo_entry(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| {
         input.validate(|value, _| value.len() <= 3 && value.bytes().all(|c| c.is_ascii_digit()))
@@ -363,7 +363,7 @@ fn invalid_paste_is_atomic_and_does_not_add_an_undo_entry(cx: &mut TestAppContex
     assert_owner(handle, &view, cx, "", 2);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn mask_formats_paste_rejects_overflow_and_round_trips_history(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.mask_pattern("99-99"));
     ui(handle, cx, |window, cx| {
@@ -403,7 +403,7 @@ fn mask_formats_paste_rejects_overflow_and_round_trips_history(cx: &mut TestAppC
     assert_owner(handle, &view, cx, "12-34", 3);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn invalid_initial_value_can_be_repaired_then_validation_applies(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| {
         input
@@ -427,7 +427,7 @@ fn invalid_initial_value_can_be_repaired_then_validation_applies(cx: &mut TestAp
     assert_owner(handle, &view, cx, "", 2);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn clear_affordance_tracks_editability_and_emits_one_change(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.default_value("clear me"));
     common::update_content(handle, &view, cx, |view, _, cx| {
@@ -473,7 +473,7 @@ fn clear_affordance_tracks_editability_and_emits_one_change(cx: &mut TestAppCont
     assert_owner(handle, &view, cx, "A", 2);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_mouse_selection_copies_and_becomes_editable_again(cx: &mut TestAppContext) {
     // Keep the center of the field over a word regardless of font metrics.
     let word = "word".repeat(24);
@@ -501,7 +501,7 @@ fn readonly_mouse_selection_copies_and_becomes_editable_again(cx: &mut TestAppCo
     assert_owner(handle, &view, cx, "replacement", 11);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_single_and_double_click_do_not_focus_the_editor(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.default_value("fixed"));
     ui(handle, cx, |window, cx| {
@@ -561,7 +561,7 @@ fn disabled_single_and_double_click_do_not_focus_the_editor(cx: &mut TestAppCont
     assert_owner(handle, &view, cx, "fixed", 0);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enabling_a_disabled_input_allows_mouse_focus_and_replacement(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.default_value("fixed"));
     common::update_content(handle, &view, cx, |view, _, cx| {
@@ -591,7 +591,7 @@ fn enabling_a_disabled_input_allows_mouse_focus_and_replacement(cx: &mut TestApp
     assert_owner(handle, &view, cx, "enabled", 7);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn masked_mouse_selection_replaces_whole_secret_and_reveal_keeps_history(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| {
         input.default_value("first second third").masked(true)
@@ -623,7 +623,7 @@ fn masked_mouse_selection_replaces_whole_secret_and_reveal_keeps_history(cx: &mu
     assert_owner(handle, &view, cx, "first second third", 2);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn validation_rejects_partial_deletion_but_allows_clear_and_reentry(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| {
         input
@@ -664,7 +664,7 @@ fn validation_rejects_partial_deletion_but_allows_clear_and_reentry(cx: &mut Tes
     assert_owner(handle, &view, cx, "34", 2);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn validation_policy_changes_apply_to_the_existing_selection(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| {
         input
@@ -717,7 +717,7 @@ fn validation_policy_changes_apply_to_the_existing_selection(cx: &mut TestAppCon
     assert_owner(handle, &view, cx, "34", 9);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn paste_hook_consumption_preserves_selection_and_redo_then_fallback_normalizes(
     cx: &mut TestAppContext,
 ) {
@@ -780,7 +780,7 @@ fn paste_hook_consumption_preserves_selection_and_redo_then_fallback_normalizes(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn protected_input_does_not_invoke_paste_hook_and_reenable_restores_it(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| input.default_value("keep"));
     common::update_content(handle, &view, cx, |view, _, cx| {
@@ -826,7 +826,7 @@ fn protected_input_does_not_invoke_paste_hook_and_reenable_restores_it(cx: &mut 
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn masked_word_delete_takes_the_secret_and_undo_preserves_privacy(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, view) = fixture_on(keys.platform(), cx, |input| {
@@ -858,7 +858,7 @@ fn masked_word_delete_takes_the_secret_and_undo_preserves_privacy(cx: &mut TestA
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn validation_rejection_preserves_redo_and_replacement_selection(cx: &mut TestAppContext) {
     let (handle, view) = fixture(cx, |input| {
         input

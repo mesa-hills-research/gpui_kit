@@ -1,12 +1,12 @@
 use super::*;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IndexPath,
     button::Button,
     combobox::{Combobox, ComboboxEvent, ComboboxState},
     input::{Input, InputState},
     searchable_list::SearchableVec,
 };
-use gpui_kit::{Entity, SharedString, test::TestSupportExt as _};
+use sitka_gpui::{Entity, SharedString, test::TestSupportExt as _};
 
 type Themes = ComboboxState<SearchableVec<&'static str>>;
 
@@ -66,7 +66,7 @@ fn is_open(cx: &mut TestAppContext, window: AnyWindowHandle, state: &Entity<Them
 }
 
 /// Choosing the option that's chosen already closes the list, as in a Select. Nothing changes.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn choosing_the_chosen_option_closes_the_list(cx: &mut TestAppContext) {
     let (window, state, log) = open_combobox(cx, &[1], false);
     press(cx, window, &["tab", "tab", "enter", "enter"]);
@@ -75,7 +75,7 @@ fn choosing_the_chosen_option_closes_the_list(cx: &mut TestAppContext) {
 }
 
 /// The first option of a search can stand where the chosen one stood.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_search_result_in_the_chosen_ones_place_is_chosen(cx: &mut TestAppContext) {
     let (window, state, log) = open_combobox(cx, &[0], false);
     press(cx, window, &["tab", "tab", "enter"]);
@@ -88,12 +88,12 @@ fn a_search_result_in_the_chosen_ones_place_is_chosen(cx: &mut TestAppContext) {
 fn options(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<String> {
     let mut rows = cx
         .update_window(window, |_, window, _| {
-            gpui_kit::base::test_support::snapshots(window)
+            sitka_gpui::base::test_support::snapshots(window)
         })
         .unwrap();
-    rows.retain(|row| row.role() == Some(gpui_kit::Role::ListItem));
+    rows.retain(|row| row.role() == Some(sitka_gpui::Role::ListItem));
     rows.sort_by_key(|row| row.bounds().top());
-    let name = |row: &gpui_kit::test::ElementSnapshot| {
+    let name = |row: &sitka_gpui::test::ElementSnapshot| {
         let mark = if row.selected() == Some(true) {
             "> "
         } else {
@@ -105,7 +105,7 @@ fn options(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<String> {
 }
 
 /// However the list closes, it shows every option when it opens again.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_list_opens_without_the_last_search(cx: &mut TestAppContext) {
     for (multiple, closes) in [(false, "enter"), (false, "escape"), (true, "escape")] {
         let (window, state, _) = open_combobox(cx, &[1], multiple);
@@ -130,7 +130,7 @@ fn the_list_opens_without_the_last_search(cx: &mut TestAppContext) {
 }
 
 /// A search that the application sets before the list opens is there.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_open_the_list_with_a_search(cx: &mut TestAppContext) {
     let (window, state, _) = open_combobox(cx, &[1], false);
     cx.update_window(window, |_, window, cx| {
@@ -142,7 +142,7 @@ fn an_application_can_open_the_list_with_a_search(cx: &mut TestAppContext) {
     assert_eq!(options(cx, window), ["> Dark"]);
 }
 /// The list opens at the first chosen option in it, in whatever order they were chosen.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_list_opens_at_the_first_chosen_option(cx: &mut TestAppContext) {
     let (window, state, log) = open_combobox(cx, &[2, 1], true);
     press(cx, window, &["tab", "tab", "enter"]);
@@ -179,7 +179,7 @@ fn the_list_opens_at_the_first_chosen_option(cx: &mut TestAppContext) {
 }
 
 /// Options chosen in a search stay chosen, and the list finds them again among all of them.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_option_chosen_in_a_search_is_found_again(cx: &mut TestAppContext) {
     let (window, state, log) = open_combobox(cx, &[], true);
     press(cx, window, &["tab", "tab", "enter"]);
@@ -201,7 +201,7 @@ fn an_option_chosen_in_a_search_is_found_again(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_combobox_without_a_placeholder_says_please_select(cx: &mut TestAppContext) {
     let (window, _, _) = open_combobox(cx, &[], false);
     let shown = cx
@@ -211,7 +211,7 @@ fn a_combobox_without_a_placeholder_says_please_select(cx: &mut TestAppContext) 
 }
 
 /// Tab goes on from the control and closes the list, as in the lists of browsers and desktops.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_leaves_an_open_list(cx: &mut TestAppContext) {
     for multiple in [false, true] {
         for (key, next) in [("tab", "after"), ("shift-tab", "before")] {
@@ -228,7 +228,7 @@ fn tab_leaves_an_open_list(cx: &mut TestAppContext) {
 }
 
 /// Tab goes through what the application put below the list before it leaves, and Enter presses it.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_reach_what_is_below_the_list(cx: &mut TestAppContext) {
     for searchable in [false, true] {
         let log = Log::default();
@@ -289,7 +289,7 @@ fn the_keys_reach_what_is_below_the_list(cx: &mut TestAppContext) {
 }
 
 /// Tab selects the text of a field below the list, as it does anywhere else.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_selects_the_text_of_a_field_below_the_list(cx: &mut TestAppContext) {
     let mut made = None;
     let window = open_with(cx, |window, cx| {
@@ -310,7 +310,7 @@ fn tab_selects_the_text_of_a_field_below_the_list(cx: &mut TestAppContext) {
 }
 
 /// A click on an option leaves the focus in the search field, so the next letters go there.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_click_on_an_option_leaves_the_search_field_the_focus(cx: &mut TestAppContext) {
     let (window, state, log) = open_combobox(cx, &[], true);
     press(cx, window, &["tab", "tab", "enter"]);
@@ -327,9 +327,9 @@ fn a_click_on_an_option_leaves_the_search_field_the_focus(cx: &mut TestAppContex
 }
 
 /// The list is drawn above the rest of the window, so Tab from it would go around to the first field.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_from_the_list_leaves_other_fields_alone(cx: &mut TestAppContext) {
-    use gpui_kit::component::select::{Select, SelectState};
+    use sitka_gpui::component::select::{Select, SelectState};
 
     for (is_combobox, key) in [
         (true, "tab"),

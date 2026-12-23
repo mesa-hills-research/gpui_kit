@@ -1,9 +1,9 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     TitleBar,
     button::{Button, ButtonVariants},
     h_flex, v_flex,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 pub struct Example;
 impl Render for Example {
@@ -40,15 +40,15 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = sitka_gpui::application().with_assets(sitka_gpui::assets::Assets);
 
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         // Setup GPUI to use custom title bar
         let window_options = TitleBar::window_options();
 
-        gpui_kit::open_window(window_options, cx, |_, cx| cx.new(|_| Example))
+        sitka_gpui::open_window(window_options, cx, |_, cx| cx.new(|_| Example))
             .expect("Failed to open window");
     });
 }

@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Axis, Context, Element, Entity, FocusHandle, Focusable, Global, IntoElement,
     ParentElement as _, Render, SharedString, Styled, Window, prelude::FluentBuilder, px,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, Disableable, Icon, IconName, Sizable, Size, Theme, ThemeMode,
     button::{Button, ButtonVariants},
     group_box::GroupBoxVariant,
@@ -108,7 +108,7 @@ impl super::Story for SettingsStory {
         Self::view(window, cx)
     }
 
-    fn paddings() -> gpui_kit::Pixels {
+    fn paddings() -> sitka_gpui::Pixels {
         px(0.)
     }
 }
@@ -144,7 +144,7 @@ impl SettingsStory {
                         .icon(IconName::Info)
                         .ghost()
                         .xsmall()
-                        .on_click(|_, _, cx| cx.open_url("https://docs.rs/mhr-gpui-kit"))
+                        .on_click(|_, _, cx| cx.open_url("https://docs.rs/sitka-gpui"))
                 })
                 .groups(vec![
                     SettingGroup::new().title("Appearance").items(vec![
@@ -488,10 +488,10 @@ impl SettingsStory {
                             "Documentation",
                             SettingField::element(OpenURLSettingField::new(
                                 "Rust Docs...",
-                                "https://docs.rs/mhr-gpui-kit-component",
+                                "https://docs.rs/sitka-gpui-component",
                             )),
                         )
-                        .description(markdown("Rust doc for the `mhr-gpui-kit-component` crate.")),
+                        .description(markdown("Rust doc for the `sitka-gpui-component` crate.")),
                         SettingItem::new(
                             "Website",
                             SettingField::render(|options, _window, _cx| {
@@ -500,7 +500,7 @@ impl SettingsStory {
                                     .label("Website...")
                                     .with_size(options.size())
                                     .on_click(|_, _window, cx| {
-                                        cx.open_url("https://docs.rs/mhr-gpui-kit");
+                                        cx.open_url("https://docs.rs/sitka-gpui");
                                     })
                             }),
                         )
@@ -511,7 +511,7 @@ impl SettingsStory {
 }
 
 impl Focusable for SettingsStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

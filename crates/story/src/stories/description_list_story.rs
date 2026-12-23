@@ -1,5 +1,6 @@
-use gpui_kit::component::AxisExt;
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::AxisExt;
+use sitka_gpui::component::{
     Sizable as _, Size,
     button::Button,
     description_list::{DescriptionItem, DescriptionList},
@@ -7,12 +8,11 @@ use gpui_kit::component::{
     text::TextView,
     v_flex,
 };
-use gpui_kit::*;
-use gpui_kit::{
+use sitka_gpui::*;
+use sitka_gpui::{
     Action, App, AppContext, Axis, Context, Entity, FocusHandle, Focusable, IntoElement,
     ParentElement, Render, Styled, Window,
 };
-use serde::Deserialize;
 
 #[derive(Action, Clone, PartialEq, Eq, Deserialize)]
 #[action(namespace = description_list_story, no_json)]

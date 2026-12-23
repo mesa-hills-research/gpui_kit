@@ -78,7 +78,7 @@ impl Drop for CheckChild {
 fn check_materializes_valid_typed_children_and_preserves_print_spec() {
     let app = CheckApp::new(
         r#"
-        import { View, div } from "gpui-kit";
+        import { View, div } from "sitka-gpui";
         import { HForm, Field } from "gpui-component";
         export default class App extends View {
             render() {
@@ -100,7 +100,7 @@ fn check_materializes_valid_typed_children_and_preserves_print_spec() {
 fn check_rejects_an_ordinary_child_in_a_typed_form() {
     let app = CheckApp::new(
         r#"
-        import { View, div } from "gpui-kit";
+        import { View, div } from "sitka-gpui";
         import { HForm } from "gpui-component";
         export default class App extends View {
             render() { return div().child(new HForm().child(div())); }
@@ -121,7 +121,7 @@ fn check_rejects_an_ordinary_child_in_a_typed_form() {
 fn check_rejects_style_on_a_data_only_component() {
     let app = CheckApp::new(
         r#"
-        import { View, div } from "gpui-kit";
+        import { View, div } from "sitka-gpui";
         import { MenuItem } from "gpui-component";
         export default class App extends View {
             render() { return div().child(new MenuItem("Open", "open").p(2)); }
@@ -143,14 +143,14 @@ fn check_reports_load_and_render_failures_without_hanging() {
     for (source, expected) in [
         ("this is not javascript", "main.js"),
         (
-            r#"import { View } from "gpui-kit";
+            r#"import { View } from "sitka-gpui";
             export default class App extends View {
                 render() { throw new Error("render failed deliberately"); }
             }"#,
             "render failed deliberately",
         ),
         (
-            r#"import { View } from "gpui-kit";
+            r#"import { View } from "sitka-gpui";
             export default class App extends View {
                 render() { while (true) {} }
             }"#,
@@ -189,7 +189,7 @@ fn runtime_check_preserves_errors_and_clears_them_before_the_next_check(
     });
     let mut context = gpui::VisualTestContext::from_window(*window.deref(), cx);
     let invalid = CheckApp::new(
-        r#"import { View, div } from "gpui-kit";
+        r#"import { View, div } from "sitka-gpui";
         import { HForm } from "gpui-component";
         export default class App extends View {
             render() { return new HForm().child(div()); }
@@ -201,7 +201,7 @@ fn runtime_check_preserves_errors_and_clears_them_before_the_next_check(
     assert!(format!("{error:#}").contains("Form accepts only registered Field children"));
 
     let valid = CheckApp::new(
-        r#"import { View } from "gpui-kit";
+        r#"import { View } from "sitka-gpui";
         import { HForm, Field } from "gpui-component";
         export default class App extends View {
             render() {

@@ -51,7 +51,7 @@ fn main() {
     }
     assert!(!icons.is_empty(), "bundled icons must not be empty");
     let mut code = String::from(
-        "/// Names of all bundled Lucide and GPUI Kit icons.\n#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, gpui::IntoElement)]\npub enum IconName {\n",
+        "/// Names of all bundled Lucide and Sitka icons.\n#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, gpui::IntoElement)]\npub enum IconName {\n",
     );
     for variant in icons.keys() {
         writeln!(code, "    {variant},").unwrap();
@@ -99,7 +99,7 @@ fn main() {
         "///\n",
         "/// This is not a supported public API and may change or be removed\n",
         "/// without notice. Crates other than `gpui-component` must not use it.\n",
-        "/// Use the public `gpui_kit_assets::IconName` API instead.\n",
+        "/// Use the public `sitka_gpui_assets::IconName` API instead.\n",
     ));
     code.push_str("#[doc(hidden)]\n#[macro_export]\nmacro_rules! __component_icon_names {\n    ($callback:ident) => { $callback! {\n");
     for (variant, path) in &defaults {

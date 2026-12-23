@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, InputEvent as _, Modifiers, MouseButton, MouseDownEvent,
     MouseUpEvent, Result, SharedString, Task, TestAppContext, Window, WindowHandle,
     component::input::{SpellCheck, SpellCheckRequest, SpellChecker, TextEditor, TextareaState},
@@ -71,8 +71,8 @@ impl Render for Writer {
 fn writer(
     cx: &mut TestAppContext,
     text: &'static str,
-) -> (WindowHandle<gpui_kit::base::Root>, Entity<TextareaState>) {
-    cx.update(gpui_kit::init);
+) -> (WindowHandle<sitka_gpui::base::Root>, Entity<TextareaState>) {
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(480.), px(480.))), |window, cx| {
         cx.new(|cx| {
             let document = cx.new(|cx| {
@@ -127,7 +127,7 @@ fn value(document: &Entity<TextareaState>, cx: &mut TestAppContext) -> String {
     cx.update(|cx| document.read(cx).value().to_string())
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn right_click_a_misspelling_and_choose_a_suggestion(cx: &mut TestAppContext) {
     let (window, document) = writer(cx, "I saw teh cat");
     cx.update_window(window.into(), |_, window, cx| {
@@ -153,7 +153,7 @@ async fn right_click_a_misspelling_and_choose_a_suggestion(cx: &mut TestAppConte
     assert_eq!(value(&document, cx), "I saw teh cat");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn shift_f10_opens_the_fixes_and_add_to_dictionary_unmarks_the_word(cx: &mut TestAppContext) {
     let (window, document) = writer(cx, "teh end, teh start");
     let marked = |cx: &mut TestAppContext| cx.update(|cx| document.read(cx).misspellings());
@@ -184,7 +184,7 @@ async fn shift_f10_opens_the_fixes_and_add_to_dictionary_unmarks_the_word(cx: &m
 
 /// Shift-F10 opens the menu at the caret. Arrow keys move between items and
 /// Enter chooses the highlighted one.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn the_keyboard_opens_the_menu_and_chooses_a_fix(cx: &mut TestAppContext) {
     let (window, document) = writer(cx, "I saw teh cat");
     cx.update(|cx| document.update(cx, |document, cx| document.set_selected_range(7..7, cx)));

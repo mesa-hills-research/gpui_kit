@@ -2,7 +2,8 @@
 //! just appeared, and the ones it mustn't.
 mod common;
 
-use gpui_kit::component::{
+use serde_json::Value;
+use sitka_gpui::component::{
     WindowExt as _,
     behavior::{Behavior, Setting},
     button::Button,
@@ -10,13 +11,12 @@ use gpui_kit::component::{
     input::{Input, InputState},
     notification::Notification,
 };
-use gpui_kit::test::{TestSupportExt as _, TestWindowExt as _};
-use gpui_kit::{
+use sitka_gpui::test::{TestSupportExt as _, TestWindowExt as _};
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, InputEvent as _,
     KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, Render, TestAppContext, Window, div, point, prelude::*, px, size,
 };
-use serde_json::Value;
 use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
 type Log = Rc<RefCell<Vec<String>>>;
@@ -79,7 +79,7 @@ struct Player<'a> {
 
 impl<'a> Player<'a> {
     fn new(cx: &'a mut TestAppContext) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let opens = Rc::default();
         let (window, _) = common::open_window(cx, Some(size(px(600.), px(500.))), {
             let opens = Rc::clone(&opens);
@@ -236,7 +236,7 @@ impl<'a> Player<'a> {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_new_dialog_ignores_presses_meant_for_something_else(cx: &mut TestAppContext) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../component/tests/dialog-presses");
     let mut files: Vec<_> = std::fs::read_dir(folder)
@@ -257,7 +257,7 @@ fn a_new_dialog_ignores_presses_meant_for_something_else(cx: &mut TestAppContext
 }
 
 /// Both clicks of a double click are in the same place, on the page and on what appears there.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_double_click_neither_confirms_nor_dismisses(cx: &mut TestAppContext) {
     let corner = point(px(20.), px(400.));
     for (own, application, at, stays_open) in [
@@ -304,10 +304,10 @@ fn a_double_click_neither_confirms_nor_dismisses(cx: &mut TestAppContext) {
 
 /// Enter confirms the dialog and is still down when the focus is back on the button that opened it.
 /// Its repeats and its release don't press the button.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_enter_doesnt_open_the_dialog_again(cx: &mut TestAppContext) {
     let log = Log::default();
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, _) = common::open_window(cx, Some(size(px(600.), px(500.))), {
         let log = log.clone();
         |window, cx| {
@@ -382,10 +382,10 @@ impl Render for Empty {
 }
 
 /// A sheet and a notification can come up under the second click of a double click too.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_new_sheet_or_notification_ignores_presses(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         cx.set_reduce_motion(true);
     });
     for (guard, waits) in [(None, true), (Some(false), false)] {
@@ -455,12 +455,12 @@ fn a_new_sheet_or_notification_ignores_presses(cx: &mut TestAppContext) {
 }
 
 /// A notification that's pushed again, such as for progress, has been on the screen all the while.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_updated_notification_takes_presses(cx: &mut TestAppContext) {
     struct Copying;
 
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         cx.set_reduce_motion(true);
     });
     let (window, _) = common::open_window(cx, Some(size(px(800.), px(600.))), |_, cx| {

@@ -6,33 +6,33 @@
 // Spacing follows the semantic scale (2/4/8/12/16/24/32) and type stays on
 // 12/13/16/20.
 
-import { div, svg } from "gpui-kit";
+import { div, svg } from "sitka-gpui";
 import { h_flex, v_flex, Button, Checkbox, Input } from "gpui-base";
-/** @import { ClickEvent, Color, Context, Element } from "gpui-kit" */
+/** @import { ClickEvent, Color, Context, Element } from "sitka-gpui" */
 /** @import { InputState } from "gpui-base" */
 
 export const SPACE = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
 
 /// Body text. 12px is the showcase's `text_xs`, and at this density it is the
 /// size that keeps a row scannable.
-/** @param {string} value @param {import("gpui-kit").Context} cx */
+/** @param {string} value @param {import("sitka-gpui").Context} cx */
 export const label = (value, cx) =>
   div().text_size(12).line_height(1).text_color(cx.theme().colors.foreground).child(value);
 
-/** @param {string} value @param {import("gpui-kit").Context} cx */
+/** @param {string} value @param {import("sitka-gpui").Context} cx */
 export const muted = (value, cx) =>
   div().text_size(12).line_height(1).text_color(cx.theme().colors.muted_foreground).child(value);
 
-/** @param {string} value @param {import("gpui-kit").Context} cx */
+/** @param {string} value @param {import("sitka-gpui").Context} cx */
 export const title = (value, cx) =>
   div().text_size(16).line_height(1).font_semibold().text_color(cx.theme().colors.foreground).child(value);
 
-/** @param {import("gpui-kit").Context} cx */
+/** @param {import("sitka-gpui").Context} cx */
 export const rule = (cx) => div().h(1).w_full().bg(cx.theme().colors.border);
 
 /// A square panel with a hairline border. The border and spacing separate the
 /// content from its surroundings without a shadow.
-/** @param {import("gpui-kit").Context} cx */
+/** @param {import("sitka-gpui").Context} cx */
 export const surface = (cx) =>
   v_flex().flex_1().bg(cx.theme().colors.surface).border(1).border_color(cx.theme().colors.border).overflow_hidden();
 
@@ -48,7 +48,7 @@ export const icon = (name, size = 14) =>
 // Two variants, not five. The showcase has exactly this pair — a filled
 // primary and an outlined secondary — and a third would be a decision nobody
 // asked for.
-/** @param {import("gpui-kit").Context} cx @returns {Record<Variant, { bg: Color, fg: Color, border: Color, hover: Color }>} */
+/** @param {import("sitka-gpui").Context} cx @returns {Record<Variant, { bg: Color, fg: Color, border: Color, hover: Color }>} */
 const variants = (cx) => ({
   primary: { bg: cx.theme().colors.foreground, fg: cx.theme().colors.surface, border: cx.theme().colors.foreground, hover: cx.theme().colors.muted_foreground },
   secondary: { bg: cx.theme().colors.surface, fg: cx.theme().colors.foreground, border: cx.theme().colors.border, hover: cx.theme().colors.muted },
@@ -60,7 +60,7 @@ const variants = (cx) => ({
  * @param {string} id
  * @param {string} caption
  * @param {(event: ClickEvent, cx: Context) => void} onClick
- * @param {import("gpui-kit").Context} cx
+ * @param {import("sitka-gpui").Context} cx
  * @param {ButtonOptions} [options]
  */
 export const button = (id, caption, onClick, cx, options = {}) => {
@@ -96,7 +96,7 @@ export const button = (id, caption, onClick, cx, options = {}) => {
  * @param {string} name
  * @param {string} description
  * @param {(event: ClickEvent, cx: Context) => void} onClick
- * @param {import("gpui-kit").Context} cx
+ * @param {import("sitka-gpui").Context} cx
  * @param {{ disabled?: boolean }} [options]
  */
 export const iconButton = (id, name, description, onClick, cx, options = {}) => {
@@ -123,7 +123,7 @@ export const iconButton = (id, name, description, onClick, cx, options = {}) => 
 
 /// The runtime provides a centered row that focuses the input on click. We set
 /// the height, padding, and color.
-/** @param {InputState} state @param {import("gpui-kit").Context} cx */
+/** @param {InputState} state @param {import("sitka-gpui").Context} cx */
 export const field = (state, cx) =>
   Input.new(state)
     .flex_1()
@@ -140,7 +140,7 @@ export const field = (state, cx) =>
  * @param {boolean} checked
  * @param {(checked: boolean, cx: Context) => void} onChange
  * @param {Element} content
- * @param {import("gpui-kit").Context} cx
+ * @param {import("sitka-gpui").Context} cx
  */
 export const checkbox = (id, checked, onChange, content, cx) =>
   Checkbox.new(id)
@@ -167,7 +167,7 @@ export const checkbox = (id, checked, onChange, content, cx) =>
     )
     .child(content);
 
-/** @param {string} heading @param {string} hint @param {import("gpui-kit").Context} cx */
+/** @param {string} heading @param {string} hint @param {import("sitka-gpui").Context} cx */
 export const emptyState = (heading, hint, cx) =>
   v_flex()
     .flex_1()

@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     link::Link,
@@ -9,7 +9,7 @@ use gpui_kit::component::{
     spinner::Spinner,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, StyleRefinement, Styled as _, Window, rems,
 };
@@ -323,7 +323,7 @@ impl Render for MarkerStory {
                             .content(
                                 MarkerContent::new().child(
                                     Link::new("marker-documentation-link")
-                                        .href("https://docs.rs/mhr-gpui-kit")
+                                        .href("https://docs.rs/sitka-gpui")
                                         .child("Open the component documentation"),
                                 ),
                             ),

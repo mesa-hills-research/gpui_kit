@@ -1,12 +1,12 @@
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme as _, IconName, Side, StyledExt,
     button::Button,
     h_flex,
     menu::{ContextMenuExt, DropdownMenu as _, PopupMenuItem},
     v_flex,
 };
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::*;
 
 use crate::section;
 
@@ -212,7 +212,7 @@ impl Render for MenuStory {
                                             "https://github.com/longbridge/gpui-kit",
                                         )
                                         .separator()
-                                        .link("GPUI Kit", "https://github.com/mesa-hills-research/gpui_kit")
+                                        .link("Sitka", "https://github.com/mesa-hills-research/gpui_kit")
                                         .link("Zed", "https://zed.dev")
                                     })
                                     .separator()
@@ -225,7 +225,7 @@ impl Render for MenuStory {
                                                     .separator()
                                                     .submenu("Deeper", window, cx, |menu, _, _| {
                                                         menu.link(
-                                                            "GPUI Kit",
+                                                            "Sitka",
                                                             "https://github.com/mesa-hills-research/gpui_kit",
                                                         )
                                                     })

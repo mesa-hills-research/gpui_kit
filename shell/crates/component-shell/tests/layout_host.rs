@@ -144,7 +144,7 @@ fn layout_catalog_has_closed_real_state_and_typed_layout_contracts() {
 #[gpui::test]
 fn textarea_state_survives_two_native_draws_with_methods_and_style(cx: &mut TestAppContext) {
     let source = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { Textarea, TextareaState } from "gpui-component";
 export default class App extends View {
   init() { this.editor = TextareaState(); }
@@ -174,7 +174,7 @@ export default class App extends View {
 #[gpui::test]
 fn text_editor_draws_its_state_with_methods_and_style(cx: &mut TestAppContext) {
     let source = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { TextEditor, TextareaState } from "gpui-component";
 export default class App extends View {
   init() { this.document = TextareaState("A short note", true); }
@@ -207,7 +207,7 @@ fn resizable_consumes_two_real_typed_panels_with_methods_style_and_children(
     cx: &mut TestAppContext,
 ) {
     let source = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { Resizable, ResizablePanel } from "gpui-component";
 export default class App extends View { render() { return new Resizable("workspace").axis("horizontal").cross_size(240)
   .child(new ResizablePanel().size(180).size_range(100,260).p(2).child(div().child("Navigation")))

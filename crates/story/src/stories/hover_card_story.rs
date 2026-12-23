@@ -1,8 +1,8 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, StyledExt, avatar::Avatar, button::Button, h_flex, hover_card::HoverCard,
     link::Link, v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     Anchor, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div, px, relative,
 };

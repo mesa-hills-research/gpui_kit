@@ -201,7 +201,7 @@ impl GitDependencyStore {
     /// "omarchy-ui"`. Editors search ancestor `node_modules` directories
     /// instead. Link each checkout under its manifest name so the editor gets
     /// signatures and JSDoc from the files the runtime loads. Keep
-    /// machine-specific cache paths out of `gpui-kit.d.ts` and
+    /// machine-specific cache paths out of `sitka-gpui.d.ts` and
     /// `tsconfig.json`.
     ///
     /// Replace or remove only symlinks into this store's cache and directories

@@ -20,7 +20,7 @@ pub const COPYRIGHT: &str = "Copyright © {{year}} The {{display_name}} Authors"
 fn main() {
     init_logging();
 
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = sitka_gpui::application().with_assets(sitka_gpui::assets::Assets);
     // macOS keeps the app running when its last window closes. Clicking the
     // Dock icon then opens a new one.
     app.on_reopen(|cx| {
@@ -29,7 +29,7 @@ fn main() {
         }
     });
     app.run(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         cx.set_app_identity(APP_ID, APP_NAME);
         menus::init(cx); // before any title bar builds its menu bar
         workspace::open(cx);

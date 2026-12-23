@@ -1,5 +1,5 @@
-use gpui_kit::component::{button::*, h_flex, v_flex, *};
-use gpui_kit::*;
+use sitka_gpui::component::{button::*, h_flex, v_flex, *};
+use sitka_gpui::*;
 
 pub struct Example {
     trap1_handle: FocusHandle,
@@ -133,17 +133,17 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application();
+    let app = sitka_gpui::application();
 
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(800.), px(600.)), cx)),
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |_, cx| cx.new(|cx| Example::new(cx)))
+        sitka_gpui::open_window(window_options, cx, |_, cx| cx.new(|cx| Example::new(cx)))
             .expect("Failed to open window");
     });
 }

@@ -35,13 +35,13 @@ impl MyComponent {
 
 ```rust
 fn main() {
-    gpui_kit::application().run(|cx: &mut App| {
-        gpui_kit::init(cx);
+    sitka_gpui::application().run(|cx: &mut App| {
+        sitka_gpui::init(cx);
 
         let entity = cx.new(|cx| MyState::default());
 
         // open_window wraps the view in a Root.
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| MyView))
+        sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| MyView))
             .expect("failed to open window");
     });
 }

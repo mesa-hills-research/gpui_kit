@@ -1701,7 +1701,7 @@ impl ComponentDescriptor {
         self
     }
 
-    /// Sets the documentation in `gpui-kit.d.ts` for the component's element
+    /// Sets the documentation in `sitka-gpui.d.ts` for the component's element
     /// interface and all its exported constructors.
     pub fn with_documentation(mut self, documentation: &'static str) -> Self {
         self.documentation = Some(documentation);
@@ -1804,7 +1804,7 @@ pub enum RegistryError {
 /// The runtime resolves these names first, so a component catalog can't
 /// register them.
 const RUNTIME_MODULE_SPECIFIERS: &[&str] =
-    &["gpui-kit", "gpui", "gpui-base", "gpui-shell", "gpui-fps"];
+    &["sitka-gpui", "gpui", "gpui-base", "gpui-shell", "gpui-fps"];
 
 /// A function that opens a window for a component catalog.
 ///
@@ -2059,7 +2059,7 @@ impl ComponentRegistry {
                     literal,
                 });
             }
-            // Editors display this documentation from `gpui-kit.d.ts`. Reject
+            // Editors display this documentation from `sitka-gpui.d.ts`. Reject
             // missing descriptions rather than inserting a placeholder.
             if method.documentation.is_none() {
                 return Err(RegistryError::UndocumentedMethod {

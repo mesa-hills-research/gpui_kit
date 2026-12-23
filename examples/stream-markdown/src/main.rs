@@ -1,7 +1,7 @@
 use std::{cell::RefCell, rc::Rc};
 
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     button::Button,
     h_flex,
     message_scroller::{MessageScroller, MessageScrollerState},
@@ -9,8 +9,8 @@ use gpui_kit::component::{
     text::{TextBlockId, TextView, TextViewState},
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 pub struct Example {
     markdown_state: Entity<TextViewState>,
@@ -224,7 +224,7 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         gpui_component_story::init(cx);

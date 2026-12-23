@@ -1,16 +1,16 @@
 //! Tests native input, filtering, selection, and callbacks in searchable
 //! controls.
 mod common;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     Disableable, IndexPath, Root,
     command::{Command, CommandGroup, CommandItem, CommandState},
 };
-use gpui_kit::test::{TestSupportExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestSupportExt, TestWindowExt};
+use sitka_gpui::{
     App, AppContext, Context, Entity, TestAppContext, Window, div, prelude::*, px, size,
 };
 
-gpui_kit::actions!(search_test, [Save]);
+sitka_gpui::actions!(search_test, [Save]);
 
 struct Palette {
     state: Entity<CommandState>,
@@ -65,8 +65,8 @@ impl Render for Palette {
             )
     }
 }
-fn palette(cx: &mut TestAppContext) -> (gpui_kit::WindowHandle<Root>, Entity<Palette>) {
-    cx.update(gpui_kit::init);
+fn palette(cx: &mut TestAppContext) -> (sitka_gpui::WindowHandle<Root>, Entity<Palette>) {
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         let entity = cx.new(|cx| Palette {
             state: cx.new(|cx| CommandState::new(window, cx)),
@@ -111,7 +111,7 @@ impl Render for ChangingPalette {
 }
 
 /// Commands with the same label are told apart by their IDs.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_id_tells_commands_with_the_same_label_apart(cx: &mut TestAppContext) {
     struct Files(Entity<CommandState>, Vec<&'static str>, Vec<&'static str>);
 
@@ -127,7 +127,7 @@ fn an_id_tells_commands_with_the_same_label_apart(cx: &mut TestAppContext) {
         }
     }
 
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         let state = cx.new(|cx| CommandState::new(window, cx));
         cx.new(|_| Files(state, vec!["src", "tests"], vec![]))
@@ -158,9 +158,9 @@ fn an_id_tells_commands_with_the_same_label_apart(cx: &mut TestAppContext) {
 }
 
 /// Enter runs the command that was highlighted, also when others have arrived above it.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_command_keeps_the_highlight_when_others_arrive_above_it(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         cx.new(|cx| ChangingPalette {
             state: cx.new(|cx| CommandState::new(window, cx)),
@@ -218,7 +218,7 @@ fn a_command_keeps_the_highlight_when_others_arrive_above_it(cx: &mut TestAppCon
     assert_eq!(confirmed(cx), Some("Print"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn command_skips_disabled_rows_wraps_and_confirms_original_index(cx: &mut TestAppContext) {
     let (handle, view) = palette(cx);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -251,7 +251,7 @@ fn command_skips_disabled_rows_wraps_and_confirms_original_index(cx: &mut TestAp
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn command_searches_unicode_keywords_and_escape_clears_before_cancel(cx: &mut TestAppContext) {
     let (handle, view) = palette(cx);
     cx.update_window(handle.into(), |_, window, cx| window.input("保存", cx))
@@ -288,7 +288,7 @@ fn command_searches_unicode_keywords_and_escape_clears_before_cancel(cx: &mut Te
 }
 
 /// Home and End belong to the text of the search field. A palette without one goes to its ends.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn home_and_end_go_to_the_ends_of_a_command_without_a_search_field(cx: &mut TestAppContext) {
     struct Actions(Entity<CommandState>, bool);
     impl Render for Actions {
@@ -301,7 +301,7 @@ fn home_and_end_go_to_the_ends_of_a_command_without_a_search_field(cx: &mut Test
         }
     }
 
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     for (searchable, end, home) in [(false, 3, 1), (true, 1, 1)] {
         let (handle, view) = common::open_window(cx, None, |window, cx| {
             cx.new(|cx| Actions(cx.new(|cx| CommandState::new(window, cx)), searchable))
@@ -326,9 +326,9 @@ fn home_and_end_go_to_the_ends_of_a_command_without_a_search_field(cx: &mut Test
 }
 
 /// A person without the letters of a language on the keyboard finds its names too.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_command_is_found_without_its_accents(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, view) = common::open_window(cx, None, |window, cx| {
         cx.new(|cx| ChangingPalette {
             state: cx.new(|cx| CommandState::new(window, cx)),
@@ -357,7 +357,7 @@ fn a_command_is_found_without_its_accents(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn command_empty_and_disabled_only_results_cannot_confirm(cx: &mut TestAppContext) {
     let (handle, view) = palette(cx);
     for query in ["missing", "Delete"] {
@@ -384,11 +384,11 @@ fn command_empty_and_disabled_only_results_cannot_confirm(cx: &mut TestAppContex
     }
 }
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     combobox::{Combobox, ComboboxEvent, ComboboxState},
     searchable_list::SearchableVec,
 };
-use gpui_kit::test::TestAppContextExt;
+use sitka_gpui::test::TestAppContextExt;
 use std::time::Duration;
 
 type LanguageState = ComboboxState<SearchableVec<&'static str>>;
@@ -397,7 +397,7 @@ struct Languages {
     disabled: bool,
     changes: Vec<Vec<&'static str>>,
     confirmations: Vec<Vec<&'static str>>,
-    _subscription: gpui_kit::Subscription,
+    _subscription: sitka_gpui::Subscription,
 }
 impl Render for Languages {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -425,8 +425,8 @@ fn languages(
     cx: &mut TestAppContext,
     multiple: bool,
     disabled: bool,
-) -> (gpui_kit::WindowHandle<Root>, Entity<Languages>) {
-    cx.update(gpui_kit::init);
+) -> (sitka_gpui::WindowHandle<Root>, Entity<Languages>) {
+    cx.update(sitka_gpui::init);
     let (handle, view) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         let entity = cx.new(|cx| {
             let state = cx.new(|cx| {
@@ -457,7 +457,7 @@ fn languages(
     (handle, view)
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn combobox_filters_and_commits_single_selection(cx: &mut TestAppContext) {
     let (handle, view) = languages(cx, false, false);
     let id = cx.update(|cx| ("multi-combo-box", view.read(cx).state.entity_id()));
@@ -492,7 +492,7 @@ async fn combobox_filters_and_commits_single_selection(cx: &mut TestAppContext) 
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn combobox_multiple_selection_toggles_and_confirms_on_escape(cx: &mut TestAppContext) {
     let (handle, view) = languages(cx, true, false);
     let id = cx.update(|cx| ("multi-combo-box", view.read(cx).state.entity_id()));
@@ -542,7 +542,7 @@ async fn combobox_multiple_selection_toggles_and_confirms_on_escape(cx: &mut Tes
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_combobox_rejects_opening_and_emits_no_selection(cx: &mut TestAppContext) {
     let (handle, view) = languages(cx, false, true);
     let id = cx.update(|cx| ("multi-combo-box", view.read(cx).state.entity_id()));
@@ -562,7 +562,7 @@ fn disabled_combobox_rejects_opening_and_emits_no_selection(cx: &mut TestAppCont
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn combobox_empty_search_cannot_select_and_can_recover(cx: &mut TestAppContext) {
     let (handle, view) = languages(cx, false, false);
     let id = cx.update(|cx| ("multi-combo-box", view.read(cx).state.entity_id()));
@@ -610,7 +610,7 @@ async fn combobox_empty_search_cannot_select_and_can_recover(cx: &mut TestAppCon
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn combobox_clear_button_updates_selection_without_reopening(cx: &mut TestAppContext) {
     let (handle, view) = languages(cx, false, false);
     let id = cx.update(|cx| ("multi-combo-box", view.read(cx).state.entity_id()));

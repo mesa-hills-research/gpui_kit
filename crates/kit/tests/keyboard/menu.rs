@@ -1,10 +1,10 @@
 use super::*;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     button::Button,
     input::{Input, InputState},
     menu::{AppMenuBar, DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
-use gpui_kit::{Entity, KeyBinding, Menu, MenuItem, SharedString, actions};
+use sitka_gpui::{Entity, KeyBinding, Menu, MenuItem, SharedString, actions};
 
 actions!(keyboard_test, [New, Copy]);
 
@@ -86,7 +86,7 @@ fn point_at(cx: &mut TestAppContext, window: AnyWindowHandle, row: usize) {
     settle(cx, window);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_key_never_lands_on_a_disabled_row(cx: &mut TestAppContext) {
     let items = |menu: PopupMenu, log: &Log, _: &mut Window, _: &mut Context<PopupMenu>| {
         menu.label("Edit")
@@ -131,7 +131,7 @@ fn a_key_never_lands_on_a_disabled_row(cx: &mut TestAppContext) {
     assert!(log.borrow().is_empty(), "{:?}", log.borrow());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn space_runs_a_row_and_letters_find_one(cx: &mut TestAppContext) {
     let items = |menu: PopupMenu, log: &Log, _: &mut Window, _: &mut Context<PopupMenu>| {
         ["Save", "Select all", "Sort by name", "Sort by date"]
@@ -172,7 +172,7 @@ fn space_runs_a_row_and_letters_find_one(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn left_closes_a_submenu_and_right_enters_it(cx: &mut TestAppContext) {
     let (window, _) = open_menu(cx, share_menu);
     press(cx, window, &["down", "down"]);
@@ -200,7 +200,7 @@ fn left_closes_a_submenu_and_right_enters_it(cx: &mut TestAppContext) {
     assert!(is_shown(cx, window, "submenu"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_disabled_submenu_stays_closed(cx: &mut TestAppContext) {
     let (window, _) = open_menu(cx, |menu, log, window, cx| {
         let inner = log.clone();
@@ -217,7 +217,7 @@ fn a_disabled_submenu_stays_closed(cx: &mut TestAppContext) {
     assert!(is_shown(cx, window, "popup-menu"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_key_goes_one_step(cx: &mut TestAppContext) {
     for key in ["enter", "space"] {
         let log = Log::default();
@@ -252,7 +252,7 @@ fn a_held_key_goes_one_step(cx: &mut TestAppContext) {
 }
 
 /// The application binds Space and a letter around the menu, and a field is one of its items.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_in_a_menu_stays_in_the_menu(cx: &mut TestAppContext) {
     let log = Log::default();
     let window = open_with(cx, |window, cx| {
@@ -306,7 +306,7 @@ fn typing_in_a_menu_stays_in_the_menu(cx: &mut TestAppContext) {
 }
 
 /// Rows keep their height when a long menu scrolls.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn rows_keep_their_height_in_a_menu_that_scrolls(cx: &mut TestAppContext) {
     let height = |cx: &mut TestAppContext, scrolls: bool| {
         let (window, _) = open_menu(cx, move |menu, log, _, _| {
@@ -328,7 +328,7 @@ fn rows_keep_their_height_in_a_menu_that_scrolls(cx: &mut TestAppContext) {
     assert_eq!(height(cx, true), height(cx, false));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_row_of_a_submenu_gives_the_focus_back(cx: &mut TestAppContext) {
     let (window, log) = open_menu(cx, share_menu);
     press(cx, window, &["down", "down", "right", "down", "enter"]);
@@ -338,9 +338,9 @@ fn a_row_of_a_submenu_gives_the_focus_back(cx: &mut TestAppContext) {
 }
 
 fn open_menu_bar(cx: &mut TestAppContext) -> AnyWindowHandle {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| {
-        gpui_kit::component::GlobalState::global_mut(cx).set_app_menus(vec![
+        sitka_gpui::component::GlobalState::global_mut(cx).set_app_menus(vec![
             Menu::new("File")
                 .items([MenuItem::action("New", New)])
                 .owned(),
@@ -356,7 +356,7 @@ fn open_menu_bar(cx: &mut TestAppContext) -> AnyWindowHandle {
 }
 
 /// Tab reaches a title as it reaches any button.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_bar_title_opens_its_menu_from_the_keyboard(cx: &mut TestAppContext) {
     for (keys, expected) in [
         (&["tab", "enter"][..], "New"),

@@ -1,7 +1,7 @@
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IconName, Placement,
     button::{Button, ButtonVariant, ButtonVariants, Toggle},
     checkbox::Checkbox,
@@ -23,7 +23,7 @@ pub fn init(cx: &mut App) {
 }
 
 pub struct TooltipStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     removable_button_visible: bool,
 }
 
@@ -59,7 +59,7 @@ impl Story for TooltipStory {
 }
 
 impl Focusable for TooltipStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -67,9 +67,9 @@ impl Focusable for TooltipStory {
 impl Render for TooltipStory {
     fn render(
         &mut self,
-        _: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        _: &mut sitka_gpui::Window,
+        cx: &mut sitka_gpui::Context<Self>,
+    ) -> impl sitka_gpui::IntoElement {
         v_flex()
             .w_full()
             .gap_3()

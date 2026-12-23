@@ -1,5 +1,5 @@
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     ActiveTheme as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     highlighter::Language,
@@ -9,7 +9,7 @@ use gpui_kit::component::{
     text::{SelectionFormat, html},
     v_flex,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 pub struct Example {
     input_state: Entity<EditorState>,
@@ -35,7 +35,7 @@ impl Example {
 
         let _subscribe = cx.subscribe(
             &input_state,
-            |_, _, _: &gpui_kit::component::input::InputEvent, cx| {
+            |_, _, _: &sitka_gpui::component::input::InputEvent, cx| {
                 cx.notify();
             },
         );
@@ -105,7 +105,7 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         gpui_component_story::init(cx);

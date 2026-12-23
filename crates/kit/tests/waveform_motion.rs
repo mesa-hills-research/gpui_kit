@@ -6,7 +6,8 @@
 
 use std::{cell::Cell, cell::RefCell, rc::Rc, time::Duration};
 
-use gpui_kit::{
+use gpui_screenshot::{Screenshot, ScreenshotApp};
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
     Render, Styled as _, Subscription, Window,
     assets::Assets,
@@ -19,7 +20,6 @@ use gpui_kit::{
     },
     div, hsla, px, size,
 };
-use gpui_screenshot::{Screenshot, ScreenshotApp};
 
 /// Where the waveforms sit in the window, in logical pixels.
 const LEFT: f32 = 16.;
@@ -168,7 +168,7 @@ fn open(
         .collect();
     let window = app
         .open_window_with(size(px(128.), px(96.)), 1., |options, cx| {
-            gpui_kit::open_window(options, cx, |_, cx| {
+            sitka_gpui::open_window(options, cx, |_, cx| {
                 cx.new(|cx| Host {
                     _observe: states
                         .iter()
@@ -188,7 +188,7 @@ fn open(
 fn app() -> ScreenshotApp {
     let mut app = ScreenshotApp::with_assets(Assets).unwrap();
     app.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         cx.set_reduce_motion(false);
     });

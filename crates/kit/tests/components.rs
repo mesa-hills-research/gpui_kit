@@ -7,7 +7,7 @@ use gpui_component::{
     input::{Input, InputState},
     popover::Popover,
 };
-use gpui_kit::test::{TestSupportExt, TestWindowExt};
+use sitka_gpui::test::{TestSupportExt, TestWindowExt};
 
 struct Controls {
     input: Entity<InputState>,
@@ -145,7 +145,7 @@ impl Render for ScrollFocus {
             .track_focus(&self.focus)
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn scrollable_elements_forward_observed_focus_binding(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let (handle, handle_content) = common::open_window(cx, None, |_, cx| {

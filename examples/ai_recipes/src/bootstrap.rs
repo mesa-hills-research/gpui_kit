@@ -1,16 +1,16 @@
-use gpui_kit::{
+use sitka_gpui::{
     AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window,
     WindowOptions, div,
 };
 
 pub fn run() {
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+    sitka_gpui::application()
+        .with_assets(sitka_gpui::assets::Assets)
         .run(|cx| {
-            gpui_kit::init(cx);
+            sitka_gpui::init(cx);
             // The window's root view is a `Root` wrapping the view, which
             // renders dialogs, sheets, and notifications above it.
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| {
                 cx.new(|_| BootstrapView)
             })
             .expect("failed to open window");

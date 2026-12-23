@@ -1,6 +1,6 @@
 //! A DataTable where several rows can be chosen.
 use super::*;
-use gpui_kit::component::table::{Column, ColumnFixed, DataTable, TableDelegate, TableState};
+use sitka_gpui::component::table::{Column, ColumnFixed, DataTable, TableDelegate, TableState};
 
 struct Files {
     has_fixed: bool,

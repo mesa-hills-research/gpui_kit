@@ -1,6 +1,6 @@
 use super::*;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     behavior::HoldToRepeat,
     calendar::{Calendar, CalendarState},
     carousel::{
@@ -9,7 +9,7 @@ use gpui_kit::component::{
     input::{InputState, NumberInput},
     pagination::Pagination,
 };
-use gpui_kit::{TouchEvent, TouchId, TouchPhase, VisualTestContext};
+use sitka_gpui::{TouchEvent, TouchId, TouchPhase, VisualTestContext};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stepper {
@@ -76,8 +76,8 @@ struct Holder<'a> {
 impl<'a> Holder<'a> {
     fn open(cx: &'a mut TestAppContext, stepper: Stepper, own: Setting<HoldToRepeat>) -> Self {
         cx.update(|cx| {
-            if cx.try_global::<gpui_kit::component::Theme>().is_none() {
-                gpui_kit::init(cx);
+            if cx.try_global::<sitka_gpui::component::Theme>().is_none() {
+                sitka_gpui::init(cx);
             }
             cx.set_reduce_motion(true);
         });
@@ -200,7 +200,7 @@ impl<'a> Holder<'a> {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_button_goes_on(cx: &mut TestAppContext) {
     for stepper in STEPPERS {
         let mut holder = Holder::open(cx, stepper, Setting::Inherit);
@@ -221,7 +221,7 @@ fn a_held_button_goes_on(cx: &mut TestAppContext) {
 }
 
 /// Numbers and pages go faster after 2 s. Months and slides don't.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_button_held_for_long_takes_bigger_steps(cx: &mut TestAppContext) {
     for stepper in STEPPERS {
         let mut holder = Holder::open(cx, stepper, Setting::Inherit);
@@ -241,7 +241,7 @@ fn a_button_held_for_long_takes_bigger_steps(cx: &mut TestAppContext) {
 }
 
 /// With the setting off, a click takes one step, when it's let go.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_ask_for_one_step_per_click(cx: &mut TestAppContext) {
     for stepper in STEPPERS {
         let mut holder = Holder::open(cx, stepper, false.into());
@@ -255,7 +255,7 @@ fn an_application_can_ask_for_one_step_per_click(cx: &mut TestAppContext) {
 }
 
 /// A pointer that slides off the button holds it still. Back on it, the button goes on.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_button_waits_while_the_pointer_is_off_it(cx: &mut TestAppContext) {
     for stepper in STEPPERS {
         let mut holder = Holder::open(cx, stepper, Setting::Inherit);
@@ -277,7 +277,7 @@ fn a_held_button_waits_while_the_pointer_is_off_it(cx: &mut TestAppContext) {
 }
 
 /// The release of a press may go to another window, and nobody moves the pointer in one they've left.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_button_stops_when_the_window_is_left(cx: &mut TestAppContext) {
     for stepper in STEPPERS {
         let mut holder = Holder::open(cx, stepper, Setting::Inherit);
@@ -301,7 +301,7 @@ fn a_held_button_stops_when_the_window_is_left(cx: &mut TestAppContext) {
 }
 
 /// A tap takes one step. A finger that stays goes on after 600 ms, and one that scrolls takes none.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_finger_steps_when_it_lifts_or_stays(cx: &mut TestAppContext) {
     for stepper in STEPPERS {
         let mut holder = Holder::open(cx, stepper, Setting::Inherit);
@@ -344,7 +344,7 @@ fn a_finger_steps_when_it_lifts_or_stays(cx: &mut TestAppContext) {
 }
 
 /// Steps of 0.1 add up to round numbers, and the largest one is the end.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn bigger_steps_of_a_fraction_are_round(cx: &mut TestAppContext) {
     let mut holder = Holder::open(cx, Stepper::Number, Setting::Inherit);
     let number = holder

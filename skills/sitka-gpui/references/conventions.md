@@ -76,4 +76,4 @@ The [complete application recipe](recipes.md) shows imports, retained state, ini
 
 When applying a pattern to another member of the family, check that the code compiles, the handler receives the requested value, the controlled state survives a redraw, and the disabled control behaves correctly. For `Form`, check label orientation separately from the column count. Keep the footer outside individual grid cells.
 
-In this repository, `cargo test -p gpui-kit-recipes` compiles the example as an external application and runs its interaction tests. `script/check-ai rust` tests events and compatibility across the control family and checks Form geometry. These deterministic checks don't measure how often AI gets the code right on the first try.
+In this repository, `cargo test -p sitka-gpui-recipes` compiles the example as an external application and runs its interaction tests. `script/check-ai rust` tests events and compatibility across the control family and checks Form geometry. These deterministic checks don't measure how often AI gets the code right on the first try.

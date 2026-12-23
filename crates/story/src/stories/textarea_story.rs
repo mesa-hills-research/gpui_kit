@@ -1,14 +1,14 @@
 use std::rc::Rc;
 
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::{
     App, AppContext as _, ClickEvent, ClipboardEntry, Context, Entity, Focusable,
     InteractiveElement, IntoElement, KeyBinding, ParentElement as _, Render, SharedString, Styled,
     Subscription, Task, Window, div, px,
 };
 
 use crate::{ChangeStorySize, section, story_toolbar};
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Sizable, Size,
     attachment::{
         Attachment, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup,
@@ -376,7 +376,7 @@ impl TextareaStory {
 }
 
 impl Focusable for TextareaStory {
-    fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, cx: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.textarea.focus_handle(cx)
     }
 }

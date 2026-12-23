@@ -1,10 +1,10 @@
-use gpui_kit::component::Root;
-use gpui_kit::{AppContext as _, Modifiers, TestAppContext, point, px};
-use gpui_kit_recipes::controlled_value::ControlledCheckbox;
+use sitka_gpui::component::Root;
+use sitka_gpui::{AppContext as _, Modifiers, TestAppContext, point, px};
+use sitka_gpui_recipes::controlled_value::ControlledCheckbox;
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn requested_checkbox_value_updates_its_owner(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut controlled = None;
     let (_root, cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| ControlledCheckbox::new());

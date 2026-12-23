@@ -1,7 +1,8 @@
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme, Icon, IconName, StyledExt, WindowExt as _,
     button::{Button, ButtonVariants as _},
     date_picker::{DatePicker, DatePickerState},
@@ -16,7 +17,6 @@ use gpui_kit::component::{
     text::{TextView, markdown},
     v_flex,
 };
-use serde::Deserialize;
 
 use crate::{TestAction, section, story_toolbar_group};
 
@@ -604,7 +604,7 @@ impl DialogStory {
 }
 
 impl Focusable for DialogStory {
-    fn focus_handle(&self, _cx: &gpui_kit::App) -> FocusHandle {
+    fn focus_handle(&self, _cx: &sitka_gpui::App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }

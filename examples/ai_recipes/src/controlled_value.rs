@@ -1,5 +1,5 @@
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::{Context, IntoElement, Render, Window};
+use sitka_gpui::component::checkbox::Checkbox;
+use sitka_gpui::{Context, IntoElement, Render, Window};
 
 pub struct ControlledCheckbox {
     checked: bool,

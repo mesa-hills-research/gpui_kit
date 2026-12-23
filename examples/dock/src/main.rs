@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Result};
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IconName, Root, Sizable,
     button::{Button, ButtonVariants as _},
     dock::{
@@ -9,7 +9,7 @@ use gpui_kit::component::{
     menu::DropdownMenu,
     status_bar::StatusBar,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 use gpui_component_story::{
     AccordionStory, AppState, AppTitleBar, ButtonStory, CalendarStory, DataTableStory, DialogStory,
@@ -17,8 +17,8 @@ use gpui_component_story::{
     PopoverStory, ProgressStory, ResizableStory, ScrollbarStory, SelectStory, SidebarStory,
     StoryContainer, SwitchStory, TooltipStory,
 };
-use gpui_kit::assets::Assets;
 use serde::Deserialize;
+use sitka_gpui::assets::Assets;
 use std::{rc::Rc, time::Duration};
 
 #[derive(Action, Clone, PartialEq, Eq, Deserialize)]
@@ -426,20 +426,20 @@ impl StoryWorkspace {
         cx.spawn(async move |cx| {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(window_bounds)),
-                window_min_size: Some(gpui_kit::Size {
+                window_min_size: Some(sitka_gpui::Size {
                     width: px(640.),
                     height: px(480.),
                 }),
                 #[cfg(target_os = "linux")]
-                window_background: gpui_kit::WindowBackgroundAppearance::Transparent,
+                window_background: sitka_gpui::WindowBackgroundAppearance::Transparent,
                 #[cfg(target_os = "linux")]
-                window_decorations: Some(gpui_kit::WindowDecorations::Client),
+                window_decorations: Some(sitka_gpui::WindowDecorations::Client),
                 kind: WindowKind::Normal,
-                ..gpui_kit::component::TitleBar::window_options()
+                ..sitka_gpui::component::TitleBar::window_options()
             };
 
             let (window, _) = cx.update(|cx| {
-                gpui_kit::open_window(options, cx, |window, cx| {
+                sitka_gpui::open_window(options, cx, |window, cx| {
                     cx.new(|cx| StoryWorkspace::new(window, cx))
                 })
             })?;
@@ -595,7 +595,7 @@ impl Render for StoryWorkspace {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         init(cx);

@@ -212,7 +212,7 @@ fn source(format: &str, document: &str, scrollable: bool) -> String {
     let document = serde_json::to_string(document).unwrap();
     format!(
         r#"
-import {{ View }} from "gpui-kit";
+import {{ View }} from "sitka-gpui";
 import {{ TextView }} from "gpui-base";
 export default class Document extends View {{
   render() {{ return TextView.{format}("document", {document}).scrollable({scrollable}); }}

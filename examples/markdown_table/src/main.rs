@@ -12,13 +12,13 @@
 //!
 //! Run: `cargo run -p markdown_table`
 
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     button::Button,
     text::{TextView, TextViewStyle},
     *,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 const SOURCE: &str = include_str!("report.md");
 
@@ -119,11 +119,11 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         // This must be called before using any GPUI Component features.
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         // `WIN_W=<px>` overrides the window width, to check how the table
         // adapts at different frame widths.
@@ -136,7 +136,7 @@ fn main() {
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |_, cx| {
+        sitka_gpui::open_window(window_options, cx, |_, cx| {
             cx.new(|_| Example {
                 mode: TableMode::initial(),
             })

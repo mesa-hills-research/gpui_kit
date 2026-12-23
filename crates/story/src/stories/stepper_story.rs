@@ -1,11 +1,11 @@
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     IconName, Sizable, Size, StyledExt,
     button::Button,
     stepper::{Stepper, StepperItem},
     v_flex,
 };
-use gpui_kit::*;
-use serde::Deserialize;
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, section, story_toolbar};
 
@@ -14,7 +14,7 @@ use crate::{ChangeStorySize, section, story_toolbar};
 struct ToggleDisabled;
 
 pub struct StepperStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     size: Size,
     stepper0_step: usize,
     stepper1_step: usize,
@@ -58,7 +58,7 @@ impl StepperStory {
 }
 
 impl Focusable for StepperStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

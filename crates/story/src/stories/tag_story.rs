@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Window, px,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ColorName, Sizable, Size, h_flex, indigo_50, indigo_500, tag::Tag, v_flex,
 };
 

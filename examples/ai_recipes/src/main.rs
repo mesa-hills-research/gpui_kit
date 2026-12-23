@@ -1,3 +1,3 @@
 fn main() {
-    gpui_kit_recipes::bootstrap::run();
+    sitka_gpui_recipes::bootstrap::run();
 }

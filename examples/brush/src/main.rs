@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     ActiveTheme, Colorize as _, ElementExt, IconName, Sizable,
     button::Button,
     checkbox::Checkbox,
@@ -10,10 +10,10 @@ use gpui_kit::component::{
     slider::{Slider, SliderState},
     v_flex,
 };
-use gpui_kit::{StyleRefinement, prelude::FluentBuilder, *};
+use sitka_gpui::{StyleRefinement, prelude::FluentBuilder, *};
 
 pub struct BrushStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     brush_size: Entity<SliderState>,
     brush_opacity: Entity<SliderState>,
     brush_color: Hsla,
@@ -448,7 +448,7 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         gpui_component_story::init(cx);

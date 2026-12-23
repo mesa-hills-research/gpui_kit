@@ -16,14 +16,14 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     button::Button,
     input::{Input, InputState, Textarea, TextareaState},
     text::TextView,
     *,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 struct TouchSelectionExample {
     input: Entity<InputState>,
@@ -178,18 +178,18 @@ impl Render for TouchSelectionExample {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         // This must be called before using any GPUI Component features.
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(520.), px(640.)), cx)),
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |window, cx| {
+        sitka_gpui::open_window(window_options, cx, |window, cx| {
             cx.new(|cx| TouchSelectionExample::new(window, cx))
         })
         .expect("Failed to open window");

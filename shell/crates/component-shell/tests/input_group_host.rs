@@ -36,7 +36,7 @@ fn input_group_retains_text_callbacks_and_routes_addon_actions(cx: &mut TestAppC
     let runtime = gpui_component_shell::new_isolated_runtime().expect("runtime");
     let app = TempApp::new(
         r##"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputGroup, InputGroupInput, InputGroupTextarea, InputGroupAddon,
   InputGroupButton, InputGroupText, InputState, TextareaState, Button } from "gpui-component";
 export default class InputGroupHost extends View {
@@ -178,7 +178,7 @@ fn input_group_rejects_wrong_part_types_and_invalid_layout_options(cx: &mut Test
         ),
     ] {
         let app = TempApp::new(&format!(
-            "import {{ View, div }} from 'gpui-kit';
+            "import {{ View, div }} from 'sitka-gpui';
              import {{ InputGroup, InputGroupInput, InputGroupTextarea, InputGroupAddon,
                InputGroupButton, InputGroupText, InputState, TextareaState, Button }} from 'gpui-component';
              export default class Invalid extends View {{

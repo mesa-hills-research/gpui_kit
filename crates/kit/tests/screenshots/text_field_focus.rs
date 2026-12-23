@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     input::{ContextMenuStyle, InputGroup, InputGroupInput, NumberInput, OtpInput, OtpState},
     time_field::{TimeField, TimeFieldState},
 };
@@ -153,7 +153,7 @@ fn a_text_field_looks_focused_under_its_drawn_menu() {
                 .read(cx)
                 .range_to_bounds(&(selected.end - 1..selected.end))
                 .unwrap());
-            gpui_kit::point(letter.center().x, letter.bottom() - px(2.))
+            sitka_gpui::point(letter.center().x, letter.bottom() - px(2.))
         });
         act(&mut app, window, |window, cx| {
             let modifiers = Modifiers::default();

@@ -1,7 +1,7 @@
 use anyhow::anyhow;
-use gpui_kit::component::{IconName, v_flex};
-use gpui_kit::*;
 use rust_embed::RustEmbed;
+use sitka_gpui::component::{IconName, v_flex};
+use sitka_gpui::*;
 use std::borrow::Cow;
 
 /// An asset source that loads assets from the `./assets` folder.
@@ -44,13 +44,13 @@ impl Render for Example {
 
 fn main() {
     // Register Assets to GPUI application.
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         // We must initialize gpui_component before using it.
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example))
+        sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example))
             .expect("Failed to open window");
     });
 }

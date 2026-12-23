@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::Size;
+use sitka_gpui::component::Size;
 
 /// What shows that something is loading, in a window without motion.
 struct Loading;

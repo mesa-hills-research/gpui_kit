@@ -9,7 +9,7 @@
 //! Rust items have nested bodies. The Python code is flat, with one node per
 //! line under the root.
 //!
-//! Run with `cargo bench -p mhr-gpui-kit-component --features
+//! Run with `cargo bench -p sitka-gpui-component --features
 //! tree-sitter-rust,tree-sitter-python --bench code_block_stream`.
 
 use gpui::{

@@ -5,12 +5,12 @@
 //! The outer page scrolls when the table reaches its top or bottom edge or the
 //! pointer moves outside it.
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     scroll::ScrollableElement as _,
     table::{Column, DataTable, TableDelegate, TableState},
     *,
 };
-use gpui_kit::*;
+use sitka_gpui::*;
 
 struct MyTable {
     columns: Vec<Column>,
@@ -106,16 +106,16 @@ impl Render for Example {
 }
 
 fn main() {
-    gpui_kit::application().run(move |cx| {
+    sitka_gpui::application().run(move |cx| {
         // This must be called before using any GPUI Component features.
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(700.), px(700.)), cx)),
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |window, cx| {
+        sitka_gpui::open_window(window_options, cx, |window, cx| {
             window.set_window_title("Table in Scrollable");
             cx.new(|cx| Example::new(window, cx))
         })

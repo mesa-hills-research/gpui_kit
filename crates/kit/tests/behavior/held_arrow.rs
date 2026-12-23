@@ -8,7 +8,7 @@ fn hold(driver: &mut Driver, key: &str, times: usize, marks_repeats: bool) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_held_arrow_stops_at_the_end_and_a_new_press_goes_around(cx: &mut TestAppContext) {
     for component in COMPONENTS {
         for marks_repeats in [false, true] {
@@ -33,7 +33,7 @@ fn a_held_arrow_stops_at_the_end_and_a_new_press_goes_around(cx: &mut TestAppCon
 }
 
 /// Letting go of the key can go to another window. After a while the key counts as pressed anew.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_long_after_the_last_one_is_a_new_one(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::List, Own::default());
     hold(&mut driver, "down", ROWS + 5, false);

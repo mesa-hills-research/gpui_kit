@@ -1,5 +1,5 @@
 mod common;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IndexPath, Selectable as _,
     button::Button,
     combobox::{Combobox, ComboboxState},
@@ -7,8 +7,8 @@ use gpui_kit::component::{
     popover::Popover,
     select::{SearchableVec, Select, SelectState},
 };
-use gpui_kit::test::{TestAppContextExt, TestSupportExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestAppContextExt, TestSupportExt, TestWindowExt};
+use sitka_gpui::{
     AppContext, Context, Entity, Pixels, SharedString, TestAppContext, Window, actions, div,
     prelude::*, px, size,
 };
@@ -17,7 +17,7 @@ use std::time::Duration;
 actions!(menu_test, [Save, Unavailable]);
 struct Commands {
     saved: bool,
-    focus: gpui_kit::FocusHandle,
+    focus: sitka_gpui::FocusHandle,
 }
 impl Render for Commands {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -50,9 +50,9 @@ impl Render for Commands {
             }))
     }
 }
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn menu_skips_disabled_commands_confirms_and_restores_focus(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         let view = cx.new(|cx| Commands {
             saved: false,
@@ -88,9 +88,9 @@ async fn menu_skips_disabled_commands_confirms_and_restores_focus(cx: &mut TestA
     .await;
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn hovering_submenu_opens_and_clicking_item_dismisses_the_chain(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         let view = cx.new(|cx| Commands {
             saved: false,
@@ -134,7 +134,7 @@ async fn hovering_submenu_opens_and_clicking_item_dismisses_the_chain(cx: &mut T
 /// A scrollable menu whose only submenu item is the last of 31 rows, so it
 /// starts scrolled out of the 160px viewport.
 struct ScrollableCommands {
-    focus: gpui_kit::FocusHandle,
+    focus: sitka_gpui::FocusHandle,
 }
 impl Render for ScrollableCommands {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -163,9 +163,9 @@ impl Render for ScrollableCommands {
 /// The submenu is painted as a deferred draw outside the items container, so
 /// the container's `overflow_y_scroll` clip must not hide it and its items
 /// must still be hit-testable.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn submenu_opens_unclipped_from_a_scrollable_menu(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         let view = cx.new(|cx| ScrollableCommands {
             focus: cx.focus_handle(),
@@ -191,7 +191,7 @@ async fn submenu_opens_unclipped_from_a_scrollable_menu(cx: &mut TestAppContext)
     .await;
     cx.update_window(handle.into(), |_, window, cx| {
         let submenu = window.find("submenu");
-        let viewport = gpui_kit::Bounds::new(Default::default(), window.viewport_size());
+        let viewport = sitka_gpui::Bounds::new(Default::default(), window.viewport_size());
         assert!(submenu.visible(), "submenu is clipped: {submenu:?}");
         assert!(
             viewport.contains(&submenu.bounds().origin)
@@ -215,7 +215,7 @@ mod menu_bar_keys {
     use super::*;
     use std::{cell::RefCell, rc::Rc, time::Duration};
 
-    use gpui_kit::{
+    use sitka_gpui::{
         AnyWindowHandle, Capslock, Entity, Modifiers, ModifiersChangedEvent, MouseButton,
         MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, VisualTestContext,
         component::{GlobalState, WindowExt as _, menu::AppMenuBar},
@@ -226,9 +226,9 @@ mod menu_bar_keys {
     /// A window with a menu bar in its title bar, a focusable document, and a
     /// text field.
     struct MenuBarWindow {
-        menu_bar: gpui_kit::Entity<gpui_kit::component::menu::AppMenuBar>,
-        doc: gpui_kit::FocusHandle,
-        notes: gpui_kit::Entity<gpui_kit::component::input::InputState>,
+        menu_bar: sitka_gpui::Entity<sitka_gpui::component::menu::AppMenuBar>,
+        doc: sitka_gpui::FocusHandle,
+        notes: sitka_gpui::Entity<sitka_gpui::component::input::InputState>,
         /// Whether Alt was down, at each modifier change the content saw.
         alt_seen: std::rc::Rc<std::cell::RefCell<Vec<bool>>>,
     }
@@ -242,7 +242,7 @@ mod menu_bar_keys {
                     alt_seen.borrow_mut().push(event.modifiers.alt)
                 })
                 .child(div().h(px(32.)).child(self.menu_bar.clone()))
-                .child(gpui_kit::component::input::Input::new(&self.notes).id("notes"))
+                .child(sitka_gpui::component::input::Input::new(&self.notes).id("notes"))
                 .child(
                     div()
                         .id("doc")
@@ -279,13 +279,13 @@ mod menu_bar_keys {
         focus_doc: bool,
     ) -> (AnyWindowHandle, Entity<AppMenuBar>, Rc<RefCell<Vec<bool>>>) {
         cx.update(|cx| {
-            gpui_kit::init(cx);
+            sitka_gpui::init(cx);
             GlobalState::global_mut(cx).set_app_menus(vec![
-                gpui_kit::Menu::new("File")
-                    .items([gpui_kit::MenuItem::action("New", NewFile)])
+                sitka_gpui::Menu::new("File")
+                    .items([sitka_gpui::MenuItem::action("New", NewFile)])
                     .owned(),
-                gpui_kit::Menu::new("Edit")
-                    .items([gpui_kit::MenuItem::action("Undo", Undo)])
+                sitka_gpui::Menu::new("Edit")
+                    .items([sitka_gpui::MenuItem::action("Undo", Undo)])
                     .owned(),
             ]);
         });
@@ -299,7 +299,8 @@ mod menu_bar_keys {
                     MenuBarWindow {
                         menu_bar: AppMenuBar::new(cx),
                         doc,
-                        notes: cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx)),
+                        notes: cx
+                            .new(|cx| sitka_gpui::component::input::InputState::new(window, cx)),
                         alt_seen: Rc::default(),
                     }
                 })
@@ -332,7 +333,7 @@ mod menu_bar_keys {
     fn act(
         cx: &mut TestAppContext,
         handle: AnyWindowHandle,
-        f: impl FnOnce(&mut Window, &mut gpui_kit::App),
+        f: impl FnOnce(&mut Window, &mut sitka_gpui::App),
     ) {
         cx.update_window(handle, |_, window, cx| {
             f(window, cx);
@@ -345,7 +346,7 @@ mod menu_bar_keys {
         act(cx, handle, |window, cx| window.press(key, cx));
     }
 
-    fn modifiers(window: &mut Window, cx: &mut gpui_kit::App, modifiers: Modifiers) {
+    fn modifiers(window: &mut Window, cx: &mut sitka_gpui::App, modifiers: Modifiers) {
         window.dispatch_event(
             PlatformInput::ModifiersChanged(ModifiersChangedEvent {
                 modifiers,
@@ -372,7 +373,7 @@ mod menu_bar_keys {
     /// F10 or a tap of Alt focuses the first menu title. Left and Right move
     /// between titles, Down opens the menu, and Escape returns to the document.
     /// Alt plus a menu's letter opens it directly.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn the_menu_bar_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
 
@@ -415,7 +416,7 @@ mod menu_bar_keys {
     /// Checks that F10, a tap of Alt, and Alt plus a letter reach the menu bar
     /// before anything has focus. Leaving the bar restores that unfocused
     /// state.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn the_menu_bar_is_reachable_with_nothing_focused(cx: &mut TestAppContext) {
         let (handle, bar) = open_unfocused(cx);
         assert!(nothing_focused(cx, handle));
@@ -442,7 +443,7 @@ mod menu_bar_keys {
 
     /// With nothing focused, Alt+wheel is no tap, nor is Alt held when the
     /// window gains focus. A tap a moment later is one.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn alt_with_nothing_focused_is_a_tap_only_alone(cx: &mut TestAppContext) {
         let (handle, bar) = open_unfocused(cx);
         let position = cx
@@ -451,7 +452,7 @@ mod menu_bar_keys {
         act(cx, handle, |window, cx| {
             modifiers(window, cx, Modifiers::alt());
             window.dispatch_event(
-                PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+                PlatformInput::ScrollWheel(sitka_gpui::ScrollWheelEvent {
                     position,
                     modifiers: Modifiers::alt(),
                     ..Default::default()
@@ -477,7 +478,7 @@ mod menu_bar_keys {
 
     /// Alt+click to add a caret or select a column and Alt+wheel must not count
     /// as Alt taps. Releasing Alt leaves focus unchanged.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn alt_with_the_pointer_is_no_tap(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
         let position = cx
@@ -517,7 +518,7 @@ mod menu_bar_keys {
         act(cx, handle, |window, cx| {
             modifiers(window, cx, Modifiers::alt());
             window.dispatch_event(
-                PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+                PlatformInput::ScrollWheel(sitka_gpui::ScrollWheelEvent {
                     position,
                     modifiers: Modifiers::alt(),
                     ..Default::default()
@@ -532,7 +533,7 @@ mod menu_bar_keys {
 
     /// Pressing Alt, switching away with Alt+Tab, and releasing Alt after
     /// returning must not count as a tap.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn alt_across_a_focus_change_is_no_tap(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
         act(cx, handle, |window, cx| {
@@ -550,7 +551,7 @@ mod menu_bar_keys {
 
     /// While a dialog is open, F10, Alt, and Alt with a letter don't reach the
     /// menu bar behind it.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn the_menu_bar_keys_stop_at_a_dialog(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
         act(cx, handle, |window, cx| {
@@ -569,7 +570,7 @@ mod menu_bar_keys {
 
     /// Clicking another control ends keyboard mode. The next Alt tap starts it
     /// again and the following tap returns focus to that control.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn a_click_away_ends_keyboard_mode(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
         press(cx, handle, "f10");
@@ -587,7 +588,7 @@ mod menu_bar_keys {
     /// A tap of Alt, and Alt let go after Alt+click, both reach the window's
     /// modifier listeners as Alt let go, so access keys stop being
     /// underlined and nothing is left thinking Alt is down.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn alt_let_go_reaches_the_window_after_a_tap_or_not(cx: &mut TestAppContext) {
         let (handle, bar, alt_seen) = open_watching_alt(cx);
         tap_alt(cx, handle);
@@ -635,7 +636,7 @@ mod menu_bar_keys {
     /// If the window gains focus with Alt held, releasing it must not count as
     /// a tap. This can happen after Alt+Tab or a tiling compositor shortcut. A
     /// new tap immediately afterward still counts.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn alt_held_when_the_window_gains_focus_is_no_tap(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
         let mut visual = VisualTestContext::from_window(handle, cx);
@@ -653,7 +654,7 @@ mod menu_bar_keys {
 
     /// A drag begun before Alt went down and let go with Alt held (Alt pressed
     /// mid-drag for a column selection) makes Alt's release no tap.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn a_drag_finished_with_alt_is_no_tap(cx: &mut TestAppContext) {
         let (handle, bar) = open(cx);
         let bounds = cx
@@ -663,7 +664,7 @@ mod menu_bar_keys {
             })
             .unwrap();
         let (start, end) = (
-            bounds.origin + gpui_kit::point(px(4.), px(4.)),
+            bounds.origin + sitka_gpui::point(px(4.), px(4.)),
             bounds.center(),
         );
         act(cx, handle, |window, cx| {
@@ -704,8 +705,8 @@ mod menu_bar_keys {
 
 /// A menu button somewhere in a small window. Its menu has a submenu.
 struct Placed {
-    left: gpui_kit::Pixels,
-    top: gpui_kit::Pixels,
+    left: sitka_gpui::Pixels,
+    top: sitka_gpui::Pixels,
     wide: bool,
 }
 impl Render for Placed {
@@ -727,12 +728,12 @@ impl Render for Placed {
     }
 }
 
-type Rects = [gpui_kit::Bounds<gpui_kit::Pixels>; 3];
+type Rects = [sitka_gpui::Bounds<sitka_gpui::Pixels>; 3];
 
 /// Opens the menu in a window of 420 by 260, and returns the bounds of the button, the menu, and the
 /// submenu.
 fn place_menu(cx: &mut TestAppContext, left: f32, top: f32, wide: bool) -> Rects {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(420.), px(260.))), |_, cx| {
         cx.new(|_| Placed {
             left: px(left),
@@ -757,7 +758,7 @@ fn place_menu(cx: &mut TestAppContext, left: f32, top: f32, wide: bool) -> Rects
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_menu_opens_above_its_button_without_room_below(cx: &mut TestAppContext) {
     let [button, menu, _] = place_menu(cx, 10., 20., false);
     assert_eq!(menu.top(), button.bottom() + px(4.));
@@ -766,7 +767,7 @@ fn a_menu_opens_above_its_button_without_room_below(cx: &mut TestAppContext) {
 }
 
 /// The first row of the submenu is beside its item on either side.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_submenu_opens_where_it_fits(cx: &mut TestAppContext) {
     let [_, menu, submenu] = place_menu(cx, 10., 20., false);
     assert_eq!(submenu.left(), menu.right() + px(4.));
@@ -782,7 +783,7 @@ fn a_submenu_opens_where_it_fits(cx: &mut TestAppContext) {
     assert_eq!(submenu.right(), px(416.));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn long_text_in_a_popover_wraps_inside_the_window(cx: &mut TestAppContext) {
     struct Help;
     impl Render for Help {
@@ -797,7 +798,7 @@ fn long_text_in_a_popover_wraps_inside_the_window(cx: &mut TestAppContext) {
             )
         }
     }
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) =
         common::open_window(cx, Some(size(px(480.), px(300.))), |_, cx| cx.new(|_| Help));
     cx.run_until_parked();
@@ -815,7 +816,7 @@ fn long_text_in_a_popover_wraps_inside_the_window(cx: &mut TestAppContext) {
 }
 
 /// The list keeps clear of its control, and the arrow keys still show every option.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_long_list_fits_in_a_short_window(cx: &mut TestAppContext) {
     type Cities = SearchableVec<SharedString>;
     enum Field {
@@ -840,7 +841,7 @@ fn a_long_list_fits_in_a_short_window(cx: &mut TestAppContext) {
                 })
         }
     }
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     for kind in ["plain", "searchable", "combobox"] {
         // There's more room below the control, and then above it.
@@ -895,7 +896,7 @@ fn a_long_list_fits_in_a_short_window(cx: &mut TestAppContext) {
 }
 
 /// There's no room for the list, its search field, and its footer on either side of the control.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_combobox_shows_a_row_in_a_very_short_window(cx: &mut TestAppContext) {
     struct City(Entity<ComboboxState<SearchableVec<&'static str>>>);
     impl Render for City {
@@ -906,7 +907,7 @@ fn a_combobox_shows_a_row_in_a_very_short_window(cx: &mut TestAppContext) {
                 .child(Combobox::new(&self.0).footer(|_, _| div().h(px(24.)).child("Add a city")))
         }
     }
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (handle, _) = common::open_window(cx, Some(size(px(260.), px(120.))), |window, cx| {
         let cities = SearchableVec::new(vec!["Oslo", "Lima", "Quito"]);
@@ -929,7 +930,7 @@ fn a_combobox_shows_a_row_in_a_very_short_window(cx: &mut TestAppContext) {
 }
 
 /// GPUI allows one hover style for each element, and the kit has its own for an open button.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_button_that_stays_open_takes_a_hover_style(cx: &mut TestAppContext) {
     struct Panel;
     impl Render for Panel {
@@ -942,7 +943,7 @@ fn a_button_that_stays_open_takes_a_hover_style(cx: &mut TestAppContext) {
             )
         }
     }
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, None, |_, cx| cx.new(|_| Panel));
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);

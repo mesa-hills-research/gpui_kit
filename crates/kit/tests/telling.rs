@@ -5,10 +5,12 @@ mod common;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use common::scene::{act, draw, open};
-use gpui_kit::base::test_support::snapshots;
-use gpui_kit::component::{Placement, WindowExt as _, button::Button, notification::Notification};
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, Bounds, Pixels, TestAppContext, div, prelude::*};
+use sitka_gpui::base::test_support::snapshots;
+use sitka_gpui::component::{
+    Placement, WindowExt as _, button::Button, notification::Notification,
+};
+use sitka_gpui::test::TestWindowExt as _;
+use sitka_gpui::{AnyWindowHandle, Bounds, Pixels, TestAppContext, div, prelude::*};
 
 /// The names, focus, and places of the close buttons.
 fn close_buttons(
@@ -35,13 +37,13 @@ fn open_page(cx: &mut TestAppContext) -> AnyWindowHandle {
         }
     });
     cx.update(|cx| {
-        let behavior = gpui_kit::base::behavior::Behavior::global_mut(cx);
+        let behavior = sitka_gpui::base::behavior::Behavior::global_mut(cx);
         behavior.press_guard = false.into();
     });
     window
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_sheet_and_a_notification_can_always_be_closed_by_name(cx: &mut TestAppContext) {
     let window = open_page(cx);
     act(cx, window, |window, cx| {
@@ -64,7 +66,7 @@ fn a_sheet_and_a_notification_can_always_be_closed_by_name(cx: &mut TestAppConte
     assert_eq!(*focused, Some(false));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_notification_is_one_text_for_screen_readers(cx: &mut TestAppContext) {
     let window = open_page(cx);
     act(cx, window, |window, cx| {
@@ -79,7 +81,7 @@ fn a_notification_is_one_text_for_screen_readers(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_focus_goes_back_when_its_notification_closes(cx: &mut TestAppContext) {
     let window = open_page(cx);
     let closed = Rc::new(Cell::new(0));

@@ -4,7 +4,7 @@ mod common;
 
 use std::time::Duration;
 
-use gpui_kit::{
+use sitka_gpui::{
     AppContext as _, Context, Entity, IntoElement, Modifiers, MouseButton, MouseDownEvent, Pixels,
     Point, Render, TestAppContext, VisualTestContext, Window, WindowHandle,
     base::Root,
@@ -47,7 +47,7 @@ struct Page {
 impl Page {
     fn open(markdown: &str, cx: &mut TestAppContext) -> Self {
         cx.update(|cx| {
-            gpui_kit::init(cx);
+            sitka_gpui::init(cx);
             cx.set_reduce_motion(true);
         });
         let (window, document) =
@@ -112,7 +112,7 @@ const START: Point<Pixels> = point(px(22.), px(26.));
 /// A place without text.
 const EMPTY: Point<Pixels> = point(px(390.), px(290.));
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_link_shows_where_it_leads(cx: &mut TestAppContext) {
     let mut page = Page::open("[Release notes](https://example.com/notes) for 2.0", cx);
     page.move_to(START);
@@ -135,7 +135,7 @@ fn a_link_shows_where_it_leads(cx: &mut TestAppContext) {
     assert!(!page.has_tooltip(), "outside the text");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_link_with_its_own_address_as_text_shows_nothing(cx: &mut TestAppContext) {
     for markdown in [
         "<https://example.com/notes>",
@@ -153,7 +153,7 @@ fn a_link_with_its_own_address_as_text_shows_nothing(cx: &mut TestAppContext) {
 }
 
 /// Code, an image, and a definition elsewhere in the document each take another way to the screen.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn every_kind_of_link_shows_where_it_leads(cx: &mut TestAppContext) {
     let image = format!("[![](data:image/png;base64,{RED_PNG})](https://example.com)");
     for markdown in [
@@ -176,7 +176,7 @@ fn every_kind_of_link_shows_where_it_leads(cx: &mut TestAppContext) {
 }
 
 /// An image that isn't loaded is a link to it, or the link around it, named by what the document says about it.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_image_that_is_not_loaded_is_a_link(cx: &mut TestAppContext) {
     for (markdown, opened, copied) in [
         // Nothing can load it, and nothing opens it.
@@ -225,7 +225,7 @@ fn an_image_that_is_not_loaded_is_a_link(cx: &mut TestAppContext) {
 }
 
 /// The first definition of a name counts, wherever it is, and an unfinished one is read again.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_link_opens_its_definition(cx: &mut TestAppContext) {
     let opened = |page: &mut Page| {
         page.cx.simulate_click(START, Modifiers::default());
@@ -257,7 +257,7 @@ fn a_link_opens_its_definition(cx: &mut TestAppContext) {
 }
 
 /// The whole of a link has one tooltip, also where a part of it is bold.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_tooltip_stays_on_all_of_a_link(cx: &mut TestAppContext) {
     let mut page = Page::open("[**Bold** and plain](https://example.com)", cx);
     page.rest_on(START);
@@ -266,7 +266,7 @@ fn a_tooltip_stays_on_all_of_a_link(cx: &mut TestAppContext) {
     assert_eq!(page.cx.debug_bounds("tooltip"), Some(first));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_or_another_text_ends_the_tooltip(cx: &mut TestAppContext) {
     let markdown = "[Release notes](https://example.com/notes)";
     let mut page = Page::open(markdown, cx);
@@ -298,7 +298,7 @@ fn a_press_or_another_text_ends_the_tooltip(cx: &mut TestAppContext) {
 }
 
 /// A reply that's still written is parsed again and again.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_tooltip_stays_while_the_text_grows(cx: &mut TestAppContext) {
     let mut page = Page::open("See [Release notes](https://example.com)", cx);
     let link = START + point(px(40.), px(0.));
@@ -309,7 +309,7 @@ fn a_tooltip_stays_while_the_text_grows(cx: &mut TestAppContext) {
     assert!(page.has_tooltip());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_says_where_its_own_links_lead(cx: &mut TestAppContext) {
     let mut page = Page::open("[a](message:7) and [b](other:7)", cx);
     page.document

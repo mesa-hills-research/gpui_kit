@@ -1,6 +1,6 @@
 //! Shapes nested in a rounded one follow its corners.
 use super::*;
-use gpui_kit::{
+use sitka_gpui::{
     Axis, Pixels, Point,
     component::{
         WindowExt as _,
@@ -62,11 +62,11 @@ fn select_rows_follow_the_popup_corner() {
     goldens().assert("select-popup", &app.capture(window).unwrap());
 }
 
-fn chip(size: gpui_kit::component::Size, axis: Axis) -> Attachment {
+fn chip(size: sitka_gpui::component::Size, axis: Axis) -> Attachment {
     Attachment::new()
         .with_size(size)
         .axis(axis)
-        .media(AttachmentMedia::new().child(gpui_kit::component::Icon::new(IconName::File)))
+        .media(AttachmentMedia::new().child(sitka_gpui::component::Icon::new(IconName::File)))
         .content(
             AttachmentContent::new()
                 .title(AttachmentTitle::new("report.pdf"))
@@ -78,7 +78,7 @@ struct AttachmentTiles;
 
 impl Render for AttachmentTiles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::component::Size;
+        use sitka_gpui::component::Size;
         page(cx)
             .child(chip(Size::XSmall, Axis::Horizontal))
             .child(chip(Size::Small, Axis::Horizontal))
@@ -127,7 +127,7 @@ fn notification_close_button_follows_the_card_corner() {
         let close = window.try_find("close").expect("the close button");
         let position = close.bounds().center();
         window.dispatch_event(
-            gpui_kit::MouseMoveEvent {
+            sitka_gpui::MouseMoveEvent {
                 position,
                 pressed_button: None,
                 modifiers: Modifiers::default(),
@@ -288,7 +288,7 @@ fn what_is_inside_a_frame_follows_its_corner() {
                 input
             }),
             color: cx.new(|cx| {
-                ColorPickerState::new(window, cx).default_value(gpui_kit::hsla(0.6, 0.7, 0.5, 1.))
+                ColorPickerState::new(window, cx).default_value(sitka_gpui::hsla(0.6, 0.7, 0.5, 1.))
             }),
             time: cx.new(|cx| TimeFieldState::new(window, cx)),
             calendar: cx.new(|cx| {
@@ -311,7 +311,7 @@ fn what_is_inside_a_frame_follows_its_corner() {
 }
 
 fn hover(window: &mut Window, position: Point<Pixels>, cx: &mut App) {
-    let moved = gpui_kit::MouseMoveEvent {
+    let moved = sitka_gpui::MouseMoveEvent {
         position,
         pressed_button: None,
         modifiers: Modifiers::default(),

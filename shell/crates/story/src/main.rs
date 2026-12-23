@@ -2,12 +2,12 @@
 //! keeps Git dependencies out of the gallery's workspace.
 
 use gpui_component_story::{StoryContainer, create_new_window, init};
-use gpui_kit::assets::AllAssets;
+use sitka_gpui::assets::AllAssets;
 
 mod shell_story;
 
 fn main() {
-    gpui_kit::application().with_assets(AllAssets).run(|cx| {
+    sitka_gpui::application().with_assets(AllAssets).run(|cx| {
         init(cx);
         cx.activate(true);
         create_new_window(

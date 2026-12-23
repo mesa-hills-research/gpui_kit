@@ -10,23 +10,23 @@ keystrokes, and scroll events, then checks state, focus, layout, and the owner's
 callbacks. For example, test that clicking a `Checkbox` toggles the owner's
 value and that a disabled checkbox ignores the click.
 
-Use `#[gpui_kit::test]` to run the test and `gpui_kit::test` to interact with
+Use `#[sitka_gpui::test]` to run the test and `sitka_gpui::test` to interact with
 and inspect the UI.
 
 ## Choose the test level
 
 - Use Rust's built-in `#[test]` for pure logic.
-- Use `#[gpui_kit::test]` and `TestAppContext` for entities, subscriptions,
+- Use `#[sitka_gpui::test]` and `TestAppContext` for entities, subscriptions,
   actions, and async tasks. `TestAppContext` can also open headless windows.
   Use `VisualTestContext` with existing GPUI window helpers.
-- To test an application through its UI, use `gpui_kit::test::TestWindowExt`
+- To test an application through its UI, use `sitka_gpui::test::TestWindowExt`
   on the real `Window` and assert the results of native events.
 
-In test modules, import the Kit types explicitly and write `#[gpui_kit::test]`.
-Avoid `use gpui_kit::*;` because it imports GPUI's `test` macro and can shadow
+In test modules, import the Kit types explicitly and write `#[sitka_gpui::test]`.
+Avoid `use sitka_gpui::*;` because it imports GPUI's `test` macro and can shadow
 Rust's built-in `#[test]`.
 
-Enable `test-support` on the application's `mhr-gpui-kit` dev-dependency. Use
+Enable `test-support` on the application's `sitka-gpui` dev-dependency. Use
 exactly the same source and version as the regular dependency. If you use an
 older release, check that the installed API includes the helpers. You don't
 need a separate testing crate or a GPUI patch.
@@ -41,20 +41,20 @@ edition = "2024"
 publish = false
 
 [dev-dependencies]
-mhr-gpui-kit = { path = "../gpui-kit/crates/kit", features = ["test-support"] }
+sitka-gpui = { path = "../gpui_kit/crates/kit", features = ["test-support"] }
 ```
 
 Headless tests still need the platform's native build dependencies. Run
 `cargo generate-lockfile` once for the new package, then
 `cargo test --test ui --locked`. In the Kit repository the equivalent command
-is `cargo test -p mhr-gpui-kit --features test-support --test ui --locked`.
+is `cargo test -p sitka-gpui --features test-support --test ui --locked`.
 
 ## UI integration workflow
 
 1. Import the production view and constructor from the application library.
    The view should own its state entities and subscriptions. Define a view
    inside a test only for a self-contained example or a test fixture.
-2. Call `cx.update(gpui_kit::init)` and open a headless window of an explicit
+2. Call `cx.update(sitka_gpui::init)` and open a headless window of an explicit
    size. Wrap a Component application in `Root`. It draws dialogs, sheets, and
    notifications above the view, so don't mount overlays in the view itself.
 3. Render a frame and find the controls by their existing IDs. To register a
@@ -77,8 +77,8 @@ It defines the view inline so you can run it without checking out the Kit
 repository. In an application, import your production view instead.
 
 ```rust
-use gpui_kit::test::{TestSupportExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestSupportExt, TestWindowExt};
+use sitka_gpui::{
     AppContext, Context, Entity, SharedString, TestAppContext, Window,
     component::{
         Root,
@@ -119,7 +119,7 @@ impl Render for Profile {
             .child(
                 div()
                     .id("status")
-                    .role(gpui_kit::Role::Status)
+                    .role(sitka_gpui::Role::Status)
                     .test_support()
                     .aria_label(status.clone())
                     .child(status),
@@ -127,9 +127,9 @@ impl Render for Profile {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn saves_a_profile_through_the_ui(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut profile = None;
     let handle = cx.open_window(size(px(640.), px(480.)), |window, cx| {
         let view = cx.new(|cx| Profile {
@@ -172,7 +172,7 @@ fn saves_a_profile_through_the_ui(cx: &mut TestAppContext) {
 
 ## Queries and interactions
 
-Import `TestWindowExt` from `gpui_kit::test`. To register custom elements, also
+Import `TestWindowExt` from `sitka_gpui::test`. To register custom elements, also
 import `TestSupportExt` from the same module. Check snapshots with Rust's
 `assert!` and `assert_eq!`.
 
@@ -246,7 +246,7 @@ finish before checking the final geometry. Set a timeout that fits the animation
 - These tests run in-process. Test the packaged app and full OS IME composition
   separately. Pixel comparisons require GPUI's separate renderer. On macOS,
   run the Kit's rendering tests with
-  `cargo test -p mhr-gpui-kit --features test-support --test rendering --locked`.
+  `cargo test -p sitka-gpui --features test-support --test rendering --locked`.
 
 ## Additional resources
 

@@ -19,21 +19,21 @@ keyboard helpers. CI runs these targets on Linux, macOS, and Windows.
 For a quicker check of editing and focus:
 
 ```sh
-cargo test -p mhr-gpui-kit --features test-support --test input --test input_focus --locked
+cargo test -p sitka-gpui --features test-support --test input --test input_focus --locked
 ```
 
 To investigate one area, add its module name after `--`, for example:
 
 ```sh
-cargo test -p mhr-gpui-kit --features test-support --test input --locked -- history::
+cargo test -p sitka-gpui --features test-support --test input --locked -- history::
 ```
 
 To list the selected cases without executing them, append `-- --list` to the
 combined command above. To rerun one workflow with an exact name:
 
 ```sh
-cargo test -p mhr-gpui-kit --features test-support --test input --locked -- history::paste_is_atomic_and_separate_from_surrounding_typing --exact
-cargo test -p mhr-gpui-kit --features test-support --test input_focus --locked -- reverse_tab_cycles_three_inputs_with_passive_addons --exact
+cargo test -p sitka-gpui --features test-support --test input --locked -- history::paste_is_atomic_and_separate_from_surrounding_typing --exact
+cargo test -p sitka-gpui --features test-support --test input_focus --locked -- reverse_tab_cycles_three_inputs_with_passive_addons --exact
 ```
 
 Report the revision, platform, command, and actual outcome of each run.
@@ -59,8 +59,8 @@ keymap in any failure.
 Run either case from the repository root:
 
 ```sh
-cargo test -p mhr-gpui-kit --features test-support --test input --locked -- constraints::disabled_single_and_double_click_do_not_focus_the_editor --exact
-cargo test -p mhr-gpui-kit --features test-support --test input --locked -- textarea::selection_across_soft_wraps_copies_and_replaces_buffer_text --exact
+cargo test -p sitka-gpui --features test-support --test input --locked -- constraints::disabled_single_and_double_click_do_not_focus_the_editor --exact
+cargo test -p sitka-gpui --features test-support --test input --locked -- textarea::selection_across_soft_wraps_copies_and_replaces_buffer_text --exact
 ```
 
 The full `input` target runs these cases without ignoring any. It also checks:
@@ -163,7 +163,7 @@ and clicks in the body of a Textarea or Editor before editing. Run it alongside
 ## Writing a regression case
 
 Start with the shortest sequence of user actions that reproduces the bug.
-Call `gpui_kit::init` and mount the real component with `gpui_kit::open_window`.
+Call `sitka_gpui::init` and mount the real component with `sitka_gpui::open_window`.
 Retain its state and give it a stable ID. Click the component, send keyboard or
 pointer events, and check the result after each meaningful step. See
 [`lifecycle.rs`](lifecycle.rs) for an example covering all three controls.

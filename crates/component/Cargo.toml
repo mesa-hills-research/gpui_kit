@@ -1,9 +1,9 @@
 [package]
-description = "GPUI Component: the styled component library of GPUI Kit, with 60+ desktop UI components for GPUI."
+description = "GPUI Component: the styled component library of Sitka, with 60+ desktop UI components for GPUI."
 keywords = ["desktop", "gpui", "shadcn", "ui", "uikit"]
 categories = ["gui"]
 license = "Apache-2.0"
-name = "mhr-gpui-kit-component"
+name = "sitka-gpui-component"
 homepage = "https://github.com/mesa-hills-research/gpui_kit"
 repository = "https://github.com/mesa-hills-research/gpui_kit"
 readme = "../../README.md"
@@ -146,7 +146,7 @@ gpui = { workspace = true }
 gpui_macros.workspace = true
 gpui-base.workspace = true
 gpui-component-macros = { workspace = true }
-gpui-kit-assets = { workspace = true }
+sitka-gpui-assets = { workspace = true }
 notify.workspace = true
 ropey.workspace = true
 rust-i18n.workspace = true

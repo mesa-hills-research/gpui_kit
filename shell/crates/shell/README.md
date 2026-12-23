@@ -70,7 +70,7 @@ instance of the default export and mounts it as the window's root view:
 
 ```js
 // main.js
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { v_flex, Button, InputState } from "gpui-base";
 
 export default class Notes extends View {
@@ -113,7 +113,7 @@ virtualized watchlist, and retained nested views.
 ```bash
 cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- check examples/js_todolist    # exit 0 or 1
 cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- check examples/js_todolist --print-spec
-cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- types examples/js_todolist    # writes gpui-kit.d.ts
+cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- types examples/js_todolist    # writes sitka-gpui.d.ts
 ```
 
 `check` loads the application, builds its UI description, and creates the native
@@ -153,7 +153,7 @@ in JavaScript. That way you can distinguish script calls from host calls.
 Each script module exposes the API of the corresponding crate:
 
 ```js
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg, image } from "sitka-gpui";
 import { h_flex, v_flex, Button, Link, Checkbox, Switch } from "gpui-base";
 import { fps_monitor } from "gpui-fps";
 ```
@@ -466,7 +466,7 @@ delegate, LSP, or WebView feature.
 
 ## TypeScript declarations
 
-Running an application, `check`, or `types` updates `gpui-kit.d.ts` in each
+Running an application, `check`, or `types` updates `sitka-gpui.d.ts` in each
 directory that imports a built-in module. Use `types` to generate declarations
 without running or checking the application:
 
@@ -478,7 +478,7 @@ cargo run --manifest-path shell/Cargo.toml -p gpui-shell -- types path/to/app
 
 One file declares all the built-in modules:
 
-- `gpui-kit` provides GPUI elements and runtime extensions. `gpui` is a
+- `sitka-gpui` provides GPUI elements and runtime extensions. `gpui` is a
   compatibility alias, so `import { div } from "gpui"` uses the same binding.
 - `gpui-base` provides layout helpers, components, and the theme.
 - `gpui-fps` provides the performance overlay.
@@ -532,7 +532,7 @@ and each export name. For a configuration that enables checking, see
 
 ### Keeping declarations current
 
-Add `gpui-kit.d.ts` and `node_modules` to `.gitignore`. Stale declarations can
+Add `sitka-gpui.d.ts` and `node_modules` to `.gitignore`. Stale declarations can
 suggest removed methods and flag valid calls. The CLI refreshes the declarations
 on every invocation. In an embedded application, `ShellRuntime::load` refreshes
 them as it loads the application. Matching files stay untouched so editors don't
@@ -544,7 +544,7 @@ Commit `jsconfig.json` to enable checking. If the directory contains neither
 [the one in the example](../../../examples/js_todolist/jsconfig.json).
 It leaves existing configurations alone.
 
-The header of `gpui-kit.d.ts` names the `gpui-shell` version that generated it.
+The header of `sitka-gpui.d.ts` names the `gpui-shell` version that generated it.
 Set `shell-version` in `gpui-shell.json` to the oldest compatible runtime version.
 The runtime checks compatibility before executing the entry module.
 

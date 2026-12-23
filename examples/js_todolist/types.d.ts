@@ -1,4 +1,4 @@
-// The runtime generates `gpui-kit.d.ts` for its own APIs, such as `div()`. The
+// The runtime generates `sitka-gpui.d.ts` for its own APIs, such as `div()`. The
 // app defines its types here by hand. Call sites can use a type name instead of
 // repeating `@typedef` blocks.
 

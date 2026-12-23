@@ -187,8 +187,8 @@ fn gap_filler(
 /// across frames.
 ///
 /// ```
-/// # mod gpui_kit { pub extern crate gpui_component as component; }
-/// use gpui_kit::component::toolbar::Toolbar;
+/// # mod sitka_gpui { pub extern crate gpui_component as component; }
+/// use sitka_gpui::component::toolbar::Toolbar;
 ///
 /// let _ = Toolbar::new("document-toolbar").content("Document");
 /// ```

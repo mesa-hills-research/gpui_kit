@@ -1,6 +1,6 @@
-//! Spell checking and word suggestions for GPUI Kit's textareas.
+//! Spell checking and word suggestions for Sitka's textareas.
 //!
-//! GPUI Kit's `TextareaState` asks a `SpellChecker` to find misspellings and a
+//! Sitka's `TextareaState` asks a `SpellChecker` to find misspellings and a
 //! `SuggestionProvider` to complete the text at the caret. The textarea draws
 //! the underlines, corrections, and ghost text. This crate supplies both
 //! services:

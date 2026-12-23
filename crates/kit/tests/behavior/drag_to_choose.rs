@@ -26,7 +26,7 @@ fn press_trigger(driver: &mut Driver) -> Point<Pixels> {
     trigger
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn letting_go_over_a_row_chooses_it(cx: &mut TestAppContext) {
     for component in DRAGGED {
         let mut driver = Driver::closed(cx, component, Own::default());
@@ -42,7 +42,7 @@ fn letting_go_over_a_row_chooses_it(cx: &mut TestAppContext) {
 }
 
 /// A click that slips a few pixels is a click, and so is a long press.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_click_leaves_the_list_open(cx: &mut TestAppContext) {
     for component in DRAGGED {
         for (slip, hold) in [(0., 0), (0., 2000), (8., 0)] {
@@ -58,7 +58,7 @@ fn a_click_leaves_the_list_open(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn letting_go_outside_closes_the_list(cx: &mut TestAppContext) {
     for component in DRAGGED {
         let mut driver = Driver::closed(cx, component, Own::default());
@@ -80,7 +80,7 @@ fn letting_go_outside_closes_the_list(cx: &mut TestAppContext) {
 
 /// A press that begins in the open list chooses the row it's let go on. The first press that slips
 /// across the border between two rows runs the one that's lit.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_in_the_list_chooses_the_row_it_is_let_go_on(cx: &mut TestAppContext) {
     for component in DRAGGED {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -108,7 +108,7 @@ fn a_press_in_the_list_chooses_the_row_it_is_let_go_on(cx: &mut TestAppContext) 
 }
 
 /// The scrollbar scrolls. A press on it that ends beside it chooses nothing.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_on_the_scrollbar_chooses_nothing(cx: &mut TestAppContext) {
     for component in DRAGGED {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -126,7 +126,7 @@ fn a_press_on_the_scrollbar_chooses_nothing(cx: &mut TestAppContext) {
 
 /// With the setting off, a list needs a click to open and a click to choose, and a Select or Combobox
 /// opens when the press is let go.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_ask_for_two_clicks(cx: &mut TestAppContext) {
     for component in DRAGGED {
         let mut driver = Driver::closed(cx, component, off());
@@ -163,7 +163,7 @@ fn an_application_can_ask_for_two_clicks(cx: &mut TestAppContext) {
 }
 
 /// With several options to choose, letting go over one leaves the list open for the next.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_drag_adds_an_option_where_there_can_be_several(cx: &mut TestAppContext) {
     let mut driver = Driver::closed(cx, Component::Combobox, Own::default());
     let combobox = (driver.scene).read_with(driver.cx, |scene, _| scene.combobox.clone());
@@ -187,7 +187,7 @@ fn a_drag_adds_an_option_where_there_can_be_several(cx: &mut TestAppContext) {
     assert!(is_open(&mut driver));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_control_closes_the_list_it_opened(cx: &mut TestAppContext) {
     for component in DRAGGED {
         let mut driver = Driver::closed(cx, component, Own::default());

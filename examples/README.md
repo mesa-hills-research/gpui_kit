@@ -21,7 +21,7 @@ Shared sample documents live in `fixtures/`.
 
 ## Opening windows
 
-Call `gpui_kit::init(cx)` before `gpui_kit::open_window(options, cx, build)`.
+Call `sitka_gpui::init(cx)` before `sitka_gpui::open_window(options, cx, build)`.
 The latter mounts the Base `Root` and returns the window handle and content
 entity. The native Story gallery uses the same helper.
 

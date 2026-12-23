@@ -1,4 +1,4 @@
-# Using GPUI Kit
+# Using Sitka
 
 [Setup](#setup) · [Component types](#component-types) · [Common components](#common-components) · [Theming](#theming) · [Layout helpers](#layout-helpers) · [Overlay layers](#overlay-layers-dialogs-sheets-notifications) · [Shared traits](#shared-traits)
 
@@ -12,26 +12,26 @@ See the [tested application recipe](recipes.md) for a complete example and the c
 [dependencies]
 # Includes GPUI, platform support, Base, Component, and the default icons.
 # Shell is a separate host dependency.
-mhr-gpui-kit = "0.8"
+sitka-gpui = "0.10"
 ```
 
 ### 2. Initialization
 
 ```rust
 fn main() {
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+    sitka_gpui::application()
+        .with_assets(sitka_gpui::assets::Assets)
         .run(move |cx| {
-            gpui_kit::init(cx); // Call this first.
+            sitka_gpui::init(cx); // Call this first.
 
             // Root enables dialogs, sheets, notifications, tooltips, and menus.
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| MyApp))
+            sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| MyApp))
                 .expect("Failed to open window");
         });
 }
 ```
 
-Use `gpui_kit::open_window` for application windows. It mounts `Root` as the window's root view.
+Use `sitka_gpui::open_window` for application windows. It mounts `Root` as the window's root view.
 
 ---
 
@@ -42,7 +42,7 @@ Use `gpui_kit::open_window` for application windows. It mounts `Root` as the win
 Build these components directly in `render` without storing state:
 
 ```rust
-use gpui_kit::component::button::{Button, ButtonVariants};
+use sitka_gpui::component::button::{Button, ButtonVariants};
 
 impl Render for MyView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -57,7 +57,7 @@ impl Render for MyView {
 Store an `Entity<State>` in the view:
 
 ```rust
-use gpui_kit::component::input::{Input, InputState};
+use sitka_gpui::component::input::{Input, InputState};
 
 struct MyView {
     name: Entity<InputState>,
@@ -85,7 +85,7 @@ impl Render for MyView {
 ### Button
 
 ```rust
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants};
+use sitka_gpui::component::button::{Button, ButtonGroup, ButtonVariants};
 
 // Variants
 Button::new("btn").label("Default")
@@ -119,7 +119,7 @@ ButtonGroup::new("group")
 ### Input
 
 ```rust
-use gpui_kit::component::input::{Input, InputState};
+use sitka_gpui::component::input::{Input, InputState};
 
 // Create the state once in the constructor or initializer.
 let input = cx.new(|cx| InputState::new(window, cx)
@@ -152,7 +152,7 @@ self._subscriptions.push(cx.subscribe_in(&input, window, |view, state, event, wi
 ### Select
 
 ```rust
-use gpui_kit::component::select::{Select, SelectState};
+use sitka_gpui::component::select::{Select, SelectState};
 
 // Simple string list
 let state = cx.new(|cx| {
@@ -169,7 +169,7 @@ let selected = state.read(cx).selected_value();
 ### Checkbox / Switch / Radio
 
 ```rust
-use gpui_kit::component::{checkbox::Checkbox, switch::Switch};
+use sitka_gpui::component::{checkbox::Checkbox, switch::Switch};
 
 // Stateless (controlled)
 Checkbox::new("cb").checked(self.checked)
@@ -188,7 +188,7 @@ Switch::new("sw").checked(self.enabled)
 ### Icon
 
 ```rust
-use gpui_kit::component::{Icon, IconName};
+use sitka_gpui::component::{Icon, IconName};
 
 Icon::new(IconName::Check)
 Icon::new(IconName::Search).small()
@@ -198,7 +198,7 @@ Icon::new(IconName::Plus).large().text_color(cx.theme().primary)
 ### Dialog
 
 ```rust
-use gpui_kit::component::dialog::{Dialog, DialogAction, DialogClose, DialogFooter};
+use sitka_gpui::component::dialog::{Dialog, DialogAction, DialogClose, DialogFooter};
 
 // Pass an element to footer, not a closure. DialogClose dismisses the dialog.
 window.open_dialog(cx, |dialog, _, _| {
@@ -226,7 +226,7 @@ object in the title and the result on the confirmation button. Follow the
 Design Guides for wording.
 
 ```rust
-use gpui_kit::component::button::ButtonVariant;
+use sitka_gpui::component::button::ButtonVariant;
 
 window.open_alert_dialog(cx, |alert, _, _| {
     alert
@@ -259,7 +259,7 @@ window.push_notification(
 ### Tabs
 
 ```rust
-use gpui_kit::component::tab::{Tab, TabBar};
+use sitka_gpui::component::tab::{Tab, TabBar};
 
 TabBar::new("tabs")
     .child(Tab::new().child("Overview"))
@@ -283,7 +283,7 @@ Button::new("btn").icon(IconName::Delete).tooltip("Delete")
 ### Form
 
 ```rust
-use gpui_kit::component::form::{v_form, h_form, field};
+use sitka_gpui::component::form::{v_form, h_form, field};
 
 // Vertical form
 v_form()
@@ -299,7 +299,7 @@ h_form()
 ### List (searchable, virtualized)
 
 ```rust
-use gpui_kit::component::list::{List, ListState, ListDelegate, ListItem, ListEvent};
+use sitka_gpui::component::list::{List, ListState, ListDelegate, ListItem, ListEvent};
 
 // Implement ListDelegate for your data type before creating the state.
 let list_state = cx.new(|cx| ListState::new(MyDelegate::new(), window, cx));
@@ -319,7 +319,7 @@ self._subscriptions.push(cx.subscribe(&list_state, |this, _, event, cx| {
 ## Theming
 
 ```rust
-use gpui_kit::component::ActiveTheme as _;
+use sitka_gpui::component::ActiveTheme as _;
 
 // Access colors
 cx.theme().primary
@@ -340,7 +340,7 @@ div()
 ### Switch Theme
 
 ```rust
-use gpui_kit::component::{Theme, ThemeMode};
+use sitka_gpui::component::{Theme, ThemeMode};
 
 // Load the theme registered for dark mode.
 Theme::change(ThemeMode::Dark, None, cx);
@@ -358,7 +358,7 @@ Theme::update(cx, |theme| theme.radius = px(8.));
 
 ## Layout Helpers
 
-`gpui_kit::component` adds layout helpers to GPUI:
+`sitka_gpui::component` adds layout helpers to GPUI:
 
 ```rust
 h_flex()    // div().flex().flex_row().items_center()
@@ -367,7 +367,7 @@ v_flex()    // div().flex().flex_col()
 // Common patterns
 h_flex().gap_2().items_center()
     .child(Icon::new(IconName::User))
-    .child(gpui_kit::component::label::Label::new("Username"))
+    .child(sitka_gpui::component::label::Label::new("Username"))
 
 v_flex().gap_4().p_4()
     .child(Input::new(&self.name))
@@ -379,7 +379,7 @@ v_flex().gap_4().p_4()
 
 ## Overlay Layers (Dialogs, Sheets, Notifications)
 
-`gpui_kit::open_window` returns `Result<(AnyWindowHandle, Entity<V>)>`. The window's `Root` always renders dialogs, sheets, and notifications above the view. You can call `window.open_dialog(..)` without mounting a layer yourself. When upgrading to 0.7.0, delete calls to the removed `Root::render_*_layer` methods.
+`sitka_gpui::open_window` returns `Result<(AnyWindowHandle, Entity<V>)>`. The window's `Root` always renders dialogs, sheets, and notifications above the view. You can call `window.open_dialog(..)` without mounting a layer yourself. When upgrading to 0.7.0, delete calls to the removed `Root::render_*_layer` methods.
 
 The application defines quit and close-window actions, key bindings, and confirmation flows. For a complete tested example, see [`examples/ai_recipes/src/bootstrap.rs`](../../../examples/ai_recipes/src/bootstrap.rs).
 
@@ -395,6 +395,6 @@ Builder methods return the component so you can chain calls. Constructors vary b
 - `Styled`: any GPUI style methods (`.w()`, `.bg()`, `.p_2()`, etc.)
 
 For other components, read the module in the
-[`mhr-gpui-kit-component` docs](https://docs.rs/mhr-gpui-kit-component) or its
+[`sitka-gpui-component` docs](https://docs.rs/sitka-gpui-component) or its
 source. Also read the gallery page under `crates/story/src/stories/` in the
 [repository](https://github.com/mesa-hills-research/gpui_kit).

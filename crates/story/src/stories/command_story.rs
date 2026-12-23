@@ -1,6 +1,6 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _,
     button::Button,
     command::{Command, CommandEntry, CommandGroup, CommandItem, CommandState},
@@ -8,8 +8,8 @@ use gpui_kit::component::{
     kbd::Kbd,
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::section;
 
@@ -44,7 +44,7 @@ pub struct CommandStory {
     /// Held so that a query that arrives while the last one is still in flight
     /// cancels it, instead of racing it.
     _search_task: Option<Task<()>>,
-    last_command: Option<gpui_kit::SharedString>,
+    last_command: Option<sitka_gpui::SharedString>,
 }
 
 impl super::Story for CommandStory {
@@ -323,7 +323,7 @@ impl CommandStory {
 
     fn on_command_confirm(
         &mut self,
-        index: gpui_kit::component::IndexPath,
+        index: sitka_gpui::component::IndexPath,
         cx: &mut Context<Self>,
     ) {
         self.last_command = Some(format!("section {}, row {}", index.section, index.row).into());
@@ -332,7 +332,7 @@ impl CommandStory {
 
     fn on_dialog_confirm(
         &mut self,
-        index: gpui_kit::component::IndexPath,
+        index: sitka_gpui::component::IndexPath,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -477,7 +477,7 @@ impl CommandStory {
 
     fn on_stock_confirm(
         &mut self,
-        index: gpui_kit::component::IndexPath,
+        index: sitka_gpui::component::IndexPath,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

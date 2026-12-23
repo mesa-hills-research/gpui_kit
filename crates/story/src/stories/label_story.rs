@@ -1,6 +1,7 @@
-use gpui_kit::*;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme, IconName, StyledExt,
     button::{Button, ButtonVariants as _, Toggle},
     h_flex,
@@ -8,7 +9,6 @@ use gpui_kit::component::{
     label::{HighlightsMatch, Label},
     v_flex,
 };
-use serde::Deserialize;
 
 use crate::{section, story_toolbar_group};
 
@@ -17,7 +17,7 @@ use crate::{section, story_toolbar_group};
 struct TogglePrefix;
 
 pub struct LabelStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     masked: bool,
     highlights_text: SharedString,
     highlights_input: Entity<InputState>,
@@ -85,7 +85,7 @@ impl LabelStory {
     }
 }
 impl Focusable for LabelStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -179,7 +179,7 @@ impl Render for LabelStory {
                     .description("Drag across highlighted text to select and copy it.")
                     .w_full()
                     .child(
-                        gpui_kit::base::SelectableText::new(
+                        sitka_gpui::base::SelectableText::new(
                             "selectable-highlights",
                             "Find matches. The active match stays selectable.",
                         )

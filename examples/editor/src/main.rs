@@ -9,8 +9,13 @@ use std::{
 
 use autocorrect::ignorer::Ignorer;
 use gpui_component_story::Open;
-use gpui_kit::assets::Assets;
-use gpui_kit::component::{
+use lsp_types::{
+    CodeAction, CodeActionKind, CompletionContext, CompletionItem, CompletionResponse,
+    CompletionTextEdit, InlineCompletionContext, InlineCompletionItem, InlineCompletionResponse,
+    InsertReplaceEdit, InsertTextFormat, TextEdit, WorkspaceEdit,
+};
+use sitka_gpui::assets::Assets;
+use sitka_gpui::component::{
     ActiveTheme, IconName, Sizable, WindowExt,
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -26,12 +31,7 @@ use gpui_kit::component::{
     tree::{TreeItem, TreeState, tree},
     v_flex,
 };
-use gpui_kit::{prelude::FluentBuilder, *};
-use lsp_types::{
-    CodeAction, CodeActionKind, CompletionContext, CompletionItem, CompletionResponse,
-    CompletionTextEdit, InlineCompletionContext, InlineCompletionItem, InlineCompletionResponse,
-    InsertReplaceEdit, InsertTextFormat, TextEdit, WorkspaceEdit,
-};
+use sitka_gpui::{prelude::FluentBuilder, *};
 
 enum Lang {
     BuiltIn(Language),
@@ -627,7 +627,7 @@ impl DocumentColorProvider for ExampleLspStore {
         text: &Rope,
         _window: &mut Window,
         _cx: &mut App,
-    ) -> Task<gpui_kit::Result<Vec<lsp_types::ColorInformation>>> {
+    ) -> Task<sitka_gpui::Result<Vec<lsp_types::ColorInformation>>> {
         let nodes = color_lsp::parse(&text.to_string());
         let colors = nodes
             .into_iter()
@@ -1192,7 +1192,7 @@ impl Render for Example {
 }
 
 fn main() {
-    let app = gpui_kit::application().with_assets(Assets);
+    let app = sitka_gpui::application().with_assets(Assets);
 
     app.run(move |cx| {
         gpui_component_story::init(cx);

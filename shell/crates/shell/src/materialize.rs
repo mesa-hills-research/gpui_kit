@@ -2522,7 +2522,7 @@ fn checked_milliseconds(ms: f64) -> Option<Duration> {
 }
 
 /// The names `anchor(...)` accepts in `gpui::Anchor` declaration order. GPUI
-/// provides no name table. The prelude and `gpui-kit.d.ts` use these names,
+/// provides no name table. The prelude and `sitka-gpui.d.ts` use these names,
 /// and `anchor_from_name` must recognize each one.
 pub(crate) const ANCHOR_NAMES: [&str; 8] = [
     "top_left",

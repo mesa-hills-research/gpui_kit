@@ -1082,7 +1082,7 @@ mod window_api;
 
 /// The names exported by each built-in module. Scripts import components from
 /// `"gpui-base"`, the overlay from `"gpui-fps"`, and core APIs from
-/// `"gpui-kit"`. `"gpui"` is a compatibility alias for `"gpui-kit"`.
+/// `"sitka-gpui"`. `"gpui"` is a compatibility alias for `"sitka-gpui"`.
 ///
 /// List each value installed on `globalThis.__gpui` here to make it available
 /// through `import { … }`.
@@ -1261,7 +1261,7 @@ macro_rules! builtin_modules {
 }
 
 builtin_modules![
-    (GpuiModule, "gpui-kit", exports::GPUI),
+    (GpuiModule, "sitka-gpui", exports::GPUI),
     (GpuiAliasModule, "gpui", exports::GPUI),
     (GpuiBaseModule, "gpui-base", exports::GPUI_BASE),
     (GpuiShellModule, "gpui-shell", exports::GPUI_SHELL),
@@ -1613,7 +1613,7 @@ impl ShellRuntime {
         };
         // Resolve runtime modules before host modules and application files
         // last. Files can't shadow host modules, and `host_modules` rejects
-        // reserved names such as `gpui-kit` and `path` at registration.
+        // reserved names such as `sitka-gpui` and `path` at registration.
         js_runtime.set_loader(
             (
                 component_module.clone(),
@@ -5615,7 +5615,7 @@ globalThis.__gpui = (() => {
 
   // Which corner of an anchored surface is pinned to its trigger. The names
   // come from the host so that the check here, the parser behind it and the
-  // union in gpui-kit.d.ts cannot disagree. Checked at the call site because an
+  // union in sitka-gpui.d.ts cannot disagree. Checked at the call site because an
   // unrecognized anchor would otherwise open the surface in the component's
   // default corner, which looks like a positioning bug rather than a typo.
   methods.anchor = function (value) {
@@ -8050,7 +8050,7 @@ impl ShellRuntime {
                     let Some(named) = bridged.first().and_then(|value| value.as_str().ok()) else {
                         return Err(Exception::throw_type(
                             ctx,
-                            "role(name) expects a string; see the Role type in gpui-kit.d.ts",
+                            "role(name) expects a string; see the Role type in sitka-gpui.d.ts",
                         ));
                     };
                     if named == crate::a11y::FILTERED_ROLE {
@@ -8066,7 +8066,7 @@ impl ShellRuntime {
                             ctx,
                             &format!(
                                 "unknown accessibility role `{named}`; the names mirror \
-                                 gpui::Role in snake_case — see the Role type in gpui-kit.d.ts"
+                                 gpui::Role in snake_case — see the Role type in sitka-gpui.d.ts"
                             ),
                         ));
                     }
@@ -10201,7 +10201,7 @@ mod nested_view_lifecycle_tests {
         let mut view_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 export default class Child extends View { render(cx) { return "child"; } }
 "#,
         );
@@ -10275,7 +10275,7 @@ export default class Child extends View { render(cx) { return "child"; } }
         let mut view_type = child_type(
             &runtime,
             r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 export default class Child extends View { render(cx) { return "child"; } }
 "#,
         );
@@ -10340,7 +10340,7 @@ export default class Child extends View { render(cx) { return "child"; } }
         let view_type = child_type(
             &runtime,
             r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 globalThis.child_hits = 0;
 
 export default class Child extends View {
@@ -10416,7 +10416,7 @@ export default class Child extends View {
         let view_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 
 export default class Child extends View {
@@ -10504,7 +10504,7 @@ export default class Child extends View {
         let parent_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 globalThis.parent_continuations = 0;
 // Takes a context, because module scope has none: the caller is a live host
@@ -10523,7 +10523,7 @@ export default class Parent extends View {
         let child_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 globalThis.child_continuations = 0;
 export default class Child extends View {
@@ -10625,7 +10625,7 @@ export default class Child extends View {
         let parent_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 globalThis.parent_continuations = 0;
 // Takes a context, because module scope has none: the caller is a live host
@@ -10644,7 +10644,7 @@ export default class Parent extends View {
         let child_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 globalThis.child_continuations = 0;
 export default class BrokenChild extends View {
@@ -10744,7 +10744,7 @@ export default class BrokenChild extends View {
         let parent_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 export default class Parent extends View {
   render() { return "parent"; }
 }
@@ -10753,7 +10753,7 @@ export default class Parent extends View {
         let child_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 globalThis.successor_runs = 0;
 export default class BrokenChild extends View {
@@ -10847,7 +10847,7 @@ export default class BrokenChild extends View {
         std::fs::write(
             root.join("main.js"),
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 export default class Child extends View {
   render(cx) { return "loaded child"; }
 }
@@ -10907,7 +10907,7 @@ export default class Child extends View {
         let view_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 
 export default class Child extends View {
@@ -10984,7 +10984,7 @@ export default class Child extends View {
         let view_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 
 export default class Child extends View {
   init(_props, cx) { this.tick = cx.timer.every(60_000, () => {}); }
@@ -11055,7 +11055,7 @@ export default class Child extends View {
         let view_type_a = child_type(
             &runtime_a,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 export default class Child extends View {
   init(_props, cx) { this.tick = cx.timer.every(60_000, () => {}); }
   render() { return "a"; }
@@ -11065,7 +11065,7 @@ export default class Child extends View {
         let view_type_b = child_type(
             &runtime_b,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 export default class Child extends View {
   init(_props, cx) { this.tick = cx.timer.every(60_000, () => {}); }
   render(cx) { return "b"; }
@@ -11134,7 +11134,7 @@ export default class Child extends View {
         let view_type = child_type(
             &runtime,
             r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { InputState } from "gpui-base";
 globalThis.failed_child_continuations = 0;
 

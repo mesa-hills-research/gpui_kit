@@ -17,4 +17,4 @@ docs/research/
 # it from the runtime that is about to run the script, so a committed copy could
 # only ever be the stale one. The hand-written jsconfig.json and the per-app
 # native-module declarations beside it are sources and stay tracked.
-gpui-kit.d.ts
+sitka-gpui.d.ts

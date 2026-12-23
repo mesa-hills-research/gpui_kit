@@ -235,7 +235,7 @@ fn main() { println!("fenced"); }
 "#;
 
 const JSON: &str = r#"{
-  "name": "gpui-kit",
+  "name": "sitka-gpui",
   "version": "0.7.1",
   "nested": { "list": [1, 2.5, -3e10, true, false, null], "escaped": "a \"quote\" \n" },
   "empty": {}
@@ -367,7 +367,7 @@ GROUP BY u.id ORDER BY orders DESC LIMIT 10;
 
 #[cfg(feature = "tree-sitter-languages")]
 const TOML: &str = r#"[package]
-name = "gpui-kit" # name
+name = "sitka-gpui" # name
 version = "0.7.1"
 features = ["a", "b"]
 [dependencies.serde]

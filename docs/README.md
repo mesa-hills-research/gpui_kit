@@ -17,4 +17,4 @@ work in progress.
   model and the measurements behind it.
 
 For component-level APIs and runnable examples, see the
-[`gpui_base` API documentation](https://docs.rs/mhr-gpui-kit-base/latest/gpui_base/).
+[`gpui_base` API documentation](https://docs.rs/sitka-gpui-base/latest/gpui_base/).

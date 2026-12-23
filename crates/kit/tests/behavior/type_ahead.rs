@@ -1,6 +1,6 @@
 use super::*;
 
-use gpui_kit::{KeyBinding, actions};
+use sitka_gpui::{KeyBinding, actions};
 
 actions!(type_ahead_test, [Archive]);
 
@@ -25,7 +25,7 @@ fn type_text(driver: &mut Driver, text: &str) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn letters_find_a_row(cx: &mut TestAppContext) {
     for component in LISTS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -44,7 +44,7 @@ fn letters_find_a_row(cx: &mut TestAppContext) {
 }
 
 /// A letter opens a closed Select at the first option that starts with it.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_letter_opens_a_select(cx: &mut TestAppContext) {
     for (own, opens) in [(Setting::Inherit, true), (false.into(), false)] {
         let own = Own {
@@ -65,7 +65,7 @@ fn a_letter_opens_a_select(cx: &mut TestAppContext) {
 }
 
 /// A row that letters find has the rows around it in sight, as after an arrow key.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_row_found_by_letters_shows_with_its_neighbors(cx: &mut TestAppContext) {
     for component in LISTS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -74,7 +74,7 @@ fn a_row_found_by_letters_shows_with_its_neighbors(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_pause_starts_a_new_search(cx: &mut TestAppContext) {
     for component in LISTS {
         for (pause, own, row) in [
@@ -102,7 +102,7 @@ fn a_pause_starts_a_new_search(cx: &mut TestAppContext) {
 }
 
 /// With the setting off, letters go on to the application.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_keep_the_letters(cx: &mut TestAppContext) {
     for component in LISTS {
         for is_off in [false, true] {

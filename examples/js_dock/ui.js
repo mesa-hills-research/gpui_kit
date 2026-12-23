@@ -2,9 +2,9 @@
 // define the dock controls once for `main.js`. Each takes the current `cx` and
 // calls `cx.theme()` for the tokens as it builds a fresh element description.
 
-import { div } from "gpui-kit";
+import { div } from "sitka-gpui";
 import { h_flex, v_flex } from "gpui-base";
-/** @import { Context, Element } from "gpui-kit" */
+/** @import { Context, Element } from "sitka-gpui" */
 
 /** The tab bar's height, and the height a dock's title strip matches. */
 export const BAR = 30;

@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, Render,
     StyleRefinement, Styled, Window, relative,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, StyledExt,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
@@ -18,7 +18,7 @@ use gpui_kit::component::{
 use crate::section;
 
 pub struct GroupBoxStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     email_options: [bool; 3],
     profile_private: bool,
     private_contributions: bool,
@@ -59,7 +59,7 @@ impl GroupBoxStory {
 }
 
 impl Focusable for GroupBoxStory {
-    fn focus_handle(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+    fn focus_handle(&self, _: &sitka_gpui::App) -> sitka_gpui::FocusHandle {
         self.focus_handle.clone()
     }
 }

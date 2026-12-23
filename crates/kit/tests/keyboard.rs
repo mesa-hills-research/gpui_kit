@@ -18,8 +18,8 @@ mod select;
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
+use sitka_gpui::test::TestWindowExt as _;
+use sitka_gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, FocusHandle, KeyDownEvent,
     KeyUpEvent, Keystroke, PlatformInput, Render, TestAppContext, Window, div, prelude::*, px,
     size,
@@ -60,7 +60,7 @@ fn open_with<E: IntoElement, F: Fn(&mut Window, &mut App) -> E + 'static>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut App) -> F,
 ) -> AnyWindowHandle {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     cx.update(|cx| cx.set_reduce_motion(true));
     let (handle, _) = common::open_window(cx, Some(size(px(600.), px(500.))), |window, cx| {
         let focus = cx.focus_handle();

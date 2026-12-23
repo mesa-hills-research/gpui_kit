@@ -142,7 +142,7 @@ const LOCAL_COUNT_ON_UI_BYTES: usize = 64 * 1024;
 /// Returns the VS Code shortcuts for accepting the next word of a suggestion in
 /// any text input. Use Cmd+Right on macOS and Ctrl+Right elsewhere.
 ///
-/// Register these bindings after `gpui_kit::init` so they run first. When there
+/// Register these bindings after `sitka_gpui::init` so they run first. When there
 /// is no suggestion, [`AcceptSuggestionWord`] passes the key to the next
 /// binding. The keymap then controls how the caret moves (for example, to the
 /// end of the word).

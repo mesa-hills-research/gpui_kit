@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::{Size, checkbox::Checkbox};
+use sitka_gpui::component::{Size, checkbox::Checkbox};
 
 struct Marks;
 

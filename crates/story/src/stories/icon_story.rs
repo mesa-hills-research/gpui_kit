@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Sizable,
     button::{Button, ButtonVariant, ButtonVariants},
     dock::PanelControl,
@@ -6,7 +6,7 @@ use gpui_kit::component::{
     menu::{DropdownMenu as _, PopupMenuItem},
     neutral_500, v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render,
     Styled, Window, px, radians,
 };
@@ -26,7 +26,7 @@ impl From<Search> for Icon {
 }
 
 pub struct IconStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
     arrow: Icon,
     arrow_view: Entity<Icon>,
     message: &'static str,
@@ -86,7 +86,7 @@ impl Render for IconStory {
                     .description(
                         "Embedded icons share the same sizing, colors, and loading behavior.",
                     )
-                    .w(gpui_kit::rems(30.))
+                    .w(sitka_gpui::rems(30.))
                     .child(
                         v_flex()
                             .gap_3()
@@ -136,7 +136,7 @@ impl Render for IconStory {
                                     ),
                             )
                             .child(
-                                gpui_kit::div()
+                                sitka_gpui::div()
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(self.message),
@@ -146,7 +146,7 @@ impl Render for IconStory {
             .child(
                 section("Cloning and views")
                     .description("Both arrows retain their SVG bytes and 90° rotation.")
-                    .w(gpui_kit::rems(30.))
+                    .w(sitka_gpui::rems(30.))
                     .child(h_flex().gap_4().child("Clone").child(self.arrow.clone()))
                     .child(
                         h_flex()

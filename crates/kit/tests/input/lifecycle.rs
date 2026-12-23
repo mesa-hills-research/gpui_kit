@@ -1,5 +1,5 @@
 //! Shared contracts at the styled Input, Textarea, and Editor boundaries.
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, ClipboardItem, Context, ElementId, ElementInputHandler, Entity, InputHandler,
     Render, Subscription, TestAppContext, Window, WindowHandle,
     base::Root,
@@ -95,7 +95,7 @@ impl Render for Fields {
 pub(super) fn mount(
     cx: &mut TestAppContext,
 ) -> (WindowHandle<Root>, Entity<Fields>, [ElementId; 3]) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     // Fixed window bounds are the test's viewport, not production control styling.
     let (window, fields) =
         crate::common::open_window(cx, Some(size(px(480.), px(480.))), |window, cx| {
@@ -139,7 +139,7 @@ fn select_all(window: &mut Window, cx: &mut App) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn switching_between_input_textarea_and_editor_routes_text_to_current_focus(
     cx: &mut TestAppContext,
 ) {
@@ -160,7 +160,7 @@ fn switching_between_input_textarea_and_editor_routes_text_to_current_focus(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn parent_rerender_preserves_each_controls_focus_and_unicode_selection(cx: &mut TestAppContext) {
     let (handle, fields, ids) = mount(cx);
     for id in ids {
@@ -184,7 +184,7 @@ fn parent_rerender_preserves_each_controls_focus_and_unicode_selection(cx: &mut 
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_transition_keeps_selection_copyable_and_reenable_restores_editing(
     cx: &mut TestAppContext,
 ) {
@@ -228,7 +228,7 @@ fn readonly_transition_keeps_selection_copyable_and_reenable_restores_editing(
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn focus_and_blur_events_fire_once_per_transition_across_all_controls(cx: &mut TestAppContext) {
     let (handle, fields, ids) = mount(cx);
     // GPUI delivers focus/blur subscriptions only for an active platform window.
@@ -285,7 +285,7 @@ fn focus_and_blur_events_fire_once_per_transition_across_all_controls(cx: &mut T
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabling_focused_controls_blocks_edits_and_click_focus_until_reenabled(
     cx: &mut TestAppContext,
 ) {
@@ -341,7 +341,7 @@ fn disabling_focused_controls_blocks_edits_and_click_focus_until_reenabled(
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn unmounting_focused_controls_removes_targets_and_remount_keeps_retained_values(
     cx: &mut TestAppContext,
 ) {
@@ -380,7 +380,7 @@ fn unmounting_focused_controls_removes_targets_and_remount_keeps_retained_values
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn closing_window_releases_input_textarea_and_editor_states(cx: &mut TestAppContext) {
     let (handle, fields, ids) = mount(cx);
     let (input, textarea, editor) = fields.read_with(cx, |fields, _| {

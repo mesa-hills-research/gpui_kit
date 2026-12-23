@@ -9,7 +9,7 @@
 Test entity creation, updates, and reads:
 
 ```rust
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_counter_entity(cx: &mut TestAppContext) {
     let counter = cx.new(|cx| Counter::new(cx));
 
@@ -38,7 +38,7 @@ struct ValueChanged {
 
 impl EventEmitter<ValueChanged> for MyComponent {}
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_event_emission(cx: &mut TestAppContext) {
     let component = cx.new(|cx| {
         let mut comp = MyComponent::default();
@@ -67,7 +67,7 @@ Dispatch an action through the focus handle and check the updated state:
 ```rust
 actions!(my_app, [Increment, Decrement]);
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_action_dispatch(cx: &mut TestAppContext) {
     let window = cx.update(|cx| {
         cx.open_window(Default::default(), |_, cx| {
@@ -111,7 +111,7 @@ impl MyComponent {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn test_async_operations(cx: &mut TestAppContext) {
     let component = cx.new(|cx| MyComponent::new(cx));
 
@@ -153,7 +153,7 @@ impl MyComponent {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn test_timers(cx: &mut TestAppContext) {
     let component = cx.new(|cx| MyComponent::new(cx));
 
@@ -176,7 +176,7 @@ async fn test_timers(cx: &mut TestAppContext) {
 For tests involving external systems, use `allow_parking()`:
 
 ```rust
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn test_external_io(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
 
@@ -198,13 +198,13 @@ Reading or updating an entity through its handle while GPUI is rendering or upda
 
 Exercise the component through the UI. The test must pass without panicking. `#[should_panic]` would only confirm the bug.
 
-`SelectState` keeps its list state `pub(crate)`. In tests outside `mhr-gpui-kit-component`, open the menu and press keys. Check `selected_value()`, the element snapshot, and the delegate's hooks. `Select` commits through `defer_in` after the key or click handler returns, so use `cx.wait_for` before checking the result.
+`SelectState` keeps its list state `pub(crate)`. In tests outside `sitka-gpui-component`, open the menu and press keys. Check `selected_value()`, the element snapshot, and the delegate's hooks. `Select` commits through `defer_in` after the key or click handler returns, so use `cx.wait_for` before checking the result.
 
 ### Confirm Through the UI
 
 ```rust
-use gpui_kit::test::{TestAppContextExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestAppContextExt, TestWindowExt};
+use sitka_gpui::{
     AnyWindowHandle, AppContext, Context, Entity, TestAppContext, Window,
     component::{
         IndexPath, Root,
@@ -229,9 +229,9 @@ impl Render for Form {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn confirming_from_the_keyboard_commits_the_value(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let mut language = None;
     let handle = cx.open_window(size(px(640.), px(480.)), |window, cx| {
         let state = cx.new(|cx| {
@@ -352,7 +352,7 @@ fn open_picker(
     cx: &mut TestAppContext,
     accept: bool,
 ) -> (AnyWindowHandle, Entity<SelectState<Recording>>, Log) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut language = None;
     let handle = cx.open_window(size(px(640.), px(480.)), |window, cx| {
@@ -379,7 +379,7 @@ fn confirm_next(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn hooks_fire_in_order_with_the_final_selection(cx: &mut TestAppContext) {
     let (handle, language, log) = open_picker(cx, true);
     confirm_next(cx, handle);
@@ -398,7 +398,7 @@ async fn hooks_fire_in_order_with_the_final_selection(cx: &mut TestAppContext) {
 Set `accept: false` on the same delegate to reject every proposed change:
 
 ```rust
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn a_vetoing_delegate_keeps_the_selection(cx: &mut TestAppContext) {
     let (handle, language, log) = open_picker(cx, false);
     confirm_next(cx, handle);
@@ -431,7 +431,7 @@ async fn a_vetoing_delegate_keeps_the_selection(cx: &mut TestAppContext) {
 Use random data to test edge cases:
 
 ```rust
-#[gpui_kit::test(iterations = 10)]
+#[sitka_gpui::test(iterations = 10)]
 fn test_counter_random_operations(cx: &mut TestAppContext, mut rng: StdRng) {
     let counter = cx.new(|cx| Counter::new(cx));
 
@@ -463,7 +463,7 @@ struct NetworkMessage {
     data: i32,
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_distributed_apps(cx_a: &mut TestAppContext, cx_b: &mut TestAppContext) {
     let comp_a = cx_a.new(|_| MyComponent::new("A".to_string()));
     let comp_b = cx_b.new(|_| MyComponent::new("B".to_string()));
@@ -489,7 +489,7 @@ fn test_distributed_apps(cx_a: &mut TestAppContext, cx_b: &mut TestAppContext) {
 Randomize the order of concurrent operations and check both contexts for consistency:
 
 ```rust
-#[gpui_kit::test(iterations = 10)]
+#[sitka_gpui::test(iterations = 10)]
 fn test_concurrent_operations(
     cx_a: &mut TestAppContext,
     cx_b: &mut TestAppContext,
@@ -547,7 +547,7 @@ impl MockNetwork {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_networked_components(cx: &mut TestAppContext) {
     let network = Arc::new(MockNetwork::new());
 

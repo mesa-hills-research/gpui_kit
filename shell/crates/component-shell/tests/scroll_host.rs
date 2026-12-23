@@ -107,7 +107,7 @@ fn catalog_exposes_state_and_two_closed_surfaces_only() {
 #[gpui::test]
 fn shared_native_handle_scrolls_and_preserves_offset_across_refresh(cx: &mut TestAppContext) {
     let source = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { ScrollbarHandle, Scroll, Scrollbar } from "gpui-component";
 export default class App extends View {
   init() { this.scroll = ScrollbarHandle(); }
@@ -148,7 +148,7 @@ export default class App extends View {
 
 fn invalid_errors(cx: &mut TestAppContext, expression: &str) -> Vec<String> {
     let source = format!(
-        r#"import {{ View, div }} from "gpui-kit";
+        r#"import {{ View, div }} from "sitka-gpui";
 import {{ ScrollbarHandle, Scrollbar }} from "gpui-component";
 export default class App extends View {{ init() {{ this.h = ScrollbarHandle(); }} render() {{ return {expression}; }} }}"#
     );

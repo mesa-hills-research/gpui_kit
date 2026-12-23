@@ -5,7 +5,7 @@ publish = false
 edition.workspace = true
 
 [dependencies]
-gpui-kit.workspace = true
+sitka-gpui.workspace = true
 gpui-component-story = { path = "../../crates/story" }
 
 [lints]

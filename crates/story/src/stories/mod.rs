@@ -1,5 +1,5 @@
-use gpui_kit::component::dock::PanelControl;
-use gpui_kit::{AnyView, App, AppContext as _, Entity, Hsla, Pixels, Render, Window, px};
+use sitka_gpui::component::dock::PanelControl;
+use sitka_gpui::{AnyView, App, AppContext as _, Entity, Hsla, Pixels, Render, Window, px};
 
 mod accordion_story;
 mod alert_dialog_story;

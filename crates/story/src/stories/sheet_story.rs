@@ -1,10 +1,11 @@
 use std::{sync::Arc, time::Duration};
 
 use fake::Fake;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
-use gpui_kit::component::{
+use serde::Deserialize;
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, IndexPath, Placement, WindowExt,
     button::{Button, ButtonVariant, ButtonVariants as _},
     date_picker::{DatePicker, DatePickerState},
@@ -13,7 +14,6 @@ use gpui_kit::component::{
     list::{List, ListDelegate, ListItem, ListState},
     v_flex,
 };
-use serde::Deserialize;
 
 use crate::TestAction;
 use crate::{Story, section, story_toolbar_group};
@@ -367,7 +367,7 @@ impl SheetStory {
 }
 
 impl Focusable for SheetStory {
-    fn focus_handle(&self, _cx: &gpui_kit::App) -> FocusHandle {
+    fn focus_handle(&self, _cx: &sitka_gpui::App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }
@@ -487,7 +487,7 @@ impl Render for SheetStory {
                             h_flex().gap_1().child("You have selected:").child(
                                 div()
                                     .child(selected_value.to_string())
-                                    .text_color(gpui_kit::red()),
+                                    .text_color(sitka_gpui::red()),
                             ),
                         )
                     }),

@@ -11,7 +11,7 @@ Declare an action with `actions!` or `#[derive(Action)]`. Bind a key to it with 
 ### Simple Actions
 
 ```rust
-use gpui_kit::actions;
+use sitka_gpui::actions;
 
 actions!(editor, [MoveUp, MoveDown, Save, Quit]);
 

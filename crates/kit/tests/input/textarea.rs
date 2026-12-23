@@ -1,5 +1,5 @@
 //! Application-facing multiline editing and viewport regressions.
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, ClipboardItem, Context, ElementId, Entity, EntityInputHandler as _,
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, ScrollDelta, Subscription, TestAppContext, Window, WindowHandle,
@@ -49,7 +49,7 @@ fn composer(
     cx: &mut TestAppContext,
     configure: impl FnOnce(TextareaState) -> TextareaState,
 ) -> (
-    WindowHandle<gpui_kit::base::Root>,
+    WindowHandle<sitka_gpui::base::Root>,
     Entity<Composer>,
     Entity<TextareaState>,
 ) {
@@ -62,7 +62,7 @@ fn composer_on(
     cx: &mut TestAppContext,
     configure: impl FnOnce(TextareaState) -> TextareaState,
 ) -> (
-    WindowHandle<gpui_kit::base::Root>,
+    WindowHandle<sitka_gpui::base::Root>,
     Entity<Composer>,
     Entity<TextareaState>,
 ) {
@@ -160,7 +160,7 @@ fn assert_caret_visible(state: &TextareaState) {
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_and_shift_enter_insert_plain_newlines(cx: &mut TestAppContext) {
     let (handle, owner, text) = composer(cx, |state| state.rows(4));
     for (key, typed, expected) in [
@@ -194,7 +194,7 @@ fn enter_and_shift_enter_insert_plain_newlines(cx: &mut TestAppContext) {
 /// Each submit key submits and inserts nothing, and the other Enter chords
 /// break lines, for sets of one, two, and three keys on each platform's keys.
 /// Without submit keys, every chord breaks a line.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn submit_keys_submit_and_the_other_enters_break_lines(cx: &mut TestAppContext) {
     use SubmitKey::{Enter, SecondaryEnter, ShiftEnter};
     platform::each(cx, |keys, cx| {
@@ -247,7 +247,7 @@ fn submit_keys_submit_and_the_other_enters_break_lines(cx: &mut TestAppContext) 
 
 /// Emacs's Ctrl+J breaks a line whatever the submit keys, Shift+Enter
 /// among them, and is no Enter chord to the application.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn emacs_ctrl_j_breaks_a_line_whatever_submits(cx: &mut TestAppContext) {
     use SubmitKey::{Enter, SecondaryEnter, ShiftEnter};
     platform::each(cx, |keys, cx| {
@@ -296,7 +296,7 @@ fn emacs_ctrl_j_breaks_a_line_whatever_submits(cx: &mut TestAppContext) {
 /// Enter commits an input method composition without submitting or adding a
 /// newline, regardless of the submit setting. The next Enter follows that
 /// setting.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn enter_commits_a_composition_without_submitting_or_breaking_the_line(cx: &mut TestAppContext) {
     for set in [vec![SubmitKey::Enter], vec![]] {
         let submits = !set.is_empty();
@@ -333,7 +333,7 @@ fn enter_commits_a_composition_without_submitting_or_breaking_the_line(cx: &mut 
 
 /// The compatibility setting `submit_on_enter(true)` submits on Enter,
 /// Cmd+Enter, or Ctrl+Enter. Shift+Enter inserts a newline.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 #[allow(deprecated)]
 fn submit_on_enter_submits_with_enter_and_the_secondary_enter(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
@@ -370,7 +370,7 @@ fn submit_on_enter_submits_with_enter_and_the_secondary_enter(cx: &mut TestAppCo
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn keyboard_selection_cuts_and_pastes_across_unicode_lines(cx: &mut TestAppContext) {
     let (handle, _, text) = composer(cx, |state| state.default_value("a🦀\n中b"));
     cx.update_window(handle.into(), |_, window, cx| {
@@ -399,7 +399,7 @@ fn keyboard_selection_cuts_and_pastes_across_unicode_lines(cx: &mut TestAppConte
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn pasted_crlf_is_one_navigation_and_deletion_boundary(cx: &mut TestAppContext) {
     let (handle, _, text) = composer(cx, |state| state);
     cx.update_window(handle.into(), |_, window, cx| {
@@ -419,7 +419,7 @@ fn pasted_crlf_is_one_navigation_and_deletion_boundary(cx: &mut TestAppContext) 
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn vertical_arrows_follow_soft_wrapped_rows(cx: &mut TestAppContext) {
     let value = "word ".repeat(80);
     let (handle, _, text) = composer(cx, |state| state.rows(6).default_value(value.clone()));
@@ -445,7 +445,7 @@ fn vertical_arrows_follow_soft_wrapped_rows(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn selection_across_soft_wraps_copies_and_replaces_buffer_text(cx: &mut TestAppContext) {
     let value = "中🦀 word ".repeat(80);
     let (handle, _, text) = composer(cx, |state| state.rows(6).default_value(value.clone()));
@@ -488,7 +488,7 @@ fn selection_across_soft_wraps_copies_and_replaces_buffer_text(cx: &mut TestAppC
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn wrapped_selection_repeats_and_reverses_across_its_anchor(cx: &mut TestAppContext) {
     let value = "中🦀 word ".repeat(80);
     let (handle, _, text) = composer(cx, |state| state.rows(6).default_value(value.clone()));
@@ -539,7 +539,7 @@ fn wrapped_selection_repeats_and_reverses_across_its_anchor(cx: &mut TestAppCont
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn vertical_selection_preserves_column_across_short_and_empty_lines(cx: &mut TestAppContext) {
     let value = "abcdefghij\nx\n\nabcdefghij";
     let (handle, _, text) = composer(cx, |state| state.rows(4).default_value(value));
@@ -576,7 +576,7 @@ fn vertical_selection_preserves_column_across_short_and_empty_lines(cx: &mut Tes
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn document_navigation_reveals_both_ends_of_a_fixed_viewport(cx: &mut TestAppContext) {
     let value = (0..40).map(|n| format!("line {n}\n")).collect::<String>();
     let (handle, _, text) = composer(cx, |state| state.rows(3).default_value(value.clone()));
@@ -600,7 +600,7 @@ fn document_navigation_reveals_both_ends_of_a_fixed_viewport(cx: &mut TestAppCon
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_reveals_caret_after_user_scrolls_away(cx: &mut TestAppContext) {
     let value = (0..40).map(|n| format!("line {n}\n")).collect::<String>();
     let (handle, _, text) = composer(cx, |state| {
@@ -629,7 +629,7 @@ fn typing_reveals_caret_after_user_scrolls_away(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn auto_grow_obeys_minimum_and_maximum_then_shrinks_after_delete(cx: &mut TestAppContext) {
     let (handle, _, text) = composer(cx, |state| state.auto_grow(2, 4));
     cx.update_window(handle.into(), |_, window, cx| {
@@ -658,7 +658,7 @@ fn auto_grow_obeys_minimum_and_maximum_then_shrinks_after_delete(cx: &mut TestAp
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn resizing_reflows_auto_grow_without_changing_text_or_caret(cx: &mut TestAppContext) {
     let value = "word ".repeat(32);
     let (handle, _, text) = composer(cx, |state| {
@@ -691,7 +691,7 @@ fn resizing_reflows_auto_grow_without_changing_text_or_caret(cx: &mut TestAppCon
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn vertical_selection_reaches_document_edges_from_inside_the_only_row(cx: &mut TestAppContext) {
     let (handle, _, text) = composer(cx, |state| state.rows(4).default_value("abcdef"));
     cx.update_window(handle.into(), |_, window, cx| {
@@ -717,7 +717,7 @@ fn vertical_selection_reaches_document_edges_from_inside_the_only_row(cx: &mut T
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn horizontal_selection_sets_the_column_for_vertical_extension(cx: &mut TestAppContext) {
     let (handle, _, text) = composer(cx, |state| state.rows(4).default_value("abcdef\nabcdef"));
     cx.update_window(handle.into(), |_, window, cx| {
@@ -743,7 +743,7 @@ fn horizontal_selection_sets_the_column_for_vertical_extension(cx: &mut TestAppC
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn arrows_recover_preferred_column_after_short_rows_and_reset_it_after_horizontal_motion(
     cx: &mut TestAppContext,
 ) {
@@ -785,7 +785,7 @@ fn arrows_recover_preferred_column_after_short_rows_and_reset_it_after_horizonta
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn document_selection_reverses_across_anchor_and_deletes_only_selected_text(
     cx: &mut TestAppContext,
 ) {
@@ -818,7 +818,7 @@ fn document_selection_reverses_across_anchor_and_deletes_only_selected_text(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn word_navigation_selection_and_deletion_preserve_adjacent_lines(cx: &mut TestAppContext) {
     platform::each(cx, |keys, cx| {
         let (handle, _, text) = composer_on(keys.platform(), cx, |state| {
@@ -861,7 +861,7 @@ fn word_navigation_selection_and_deletion_preserve_adjacent_lines(cx: &mut TestA
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn pointer_drag_across_unicode_rows_preserves_direction_and_replaces_selection(
     cx: &mut TestAppContext,
 ) {
@@ -900,7 +900,7 @@ fn pointer_drag_across_unicode_rows_preserves_direction_and_replaces_selection(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn page_navigation_preserves_column_and_clamps_at_document_boundaries(cx: &mut TestAppContext) {
     let value = vec!["abcdef"; 30].join("\n");
     platform::each(cx, |keys, cx| {
@@ -943,7 +943,7 @@ fn page_navigation_preserves_column_and_clamps_at_document_boundaries(cx: &mut T
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn empty_document_navigation_and_forward_crlf_deletion_respect_scalar_boundaries(
     cx: &mut TestAppContext,
 ) {
@@ -995,7 +995,7 @@ fn empty_document_navigation_and_forward_crlf_deletion_respect_scalar_boundaries
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn wrapped_logical_line_end_and_last_row_selection_reach_document_end(cx: &mut TestAppContext) {
     let value = "word ".repeat(80);
     let (handle, _, text) = composer(cx, |state| state.rows(6).default_value(value.clone()));
@@ -1022,7 +1022,7 @@ fn wrapped_logical_line_end_and_last_row_selection_reach_document_end(cx: &mut T
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn line_boundary_selection_reverses_without_consuming_crlf(cx: &mut TestAppContext) {
     let value = "first\r\na中🦀z\r\nlast";
     let (handle, _, text) = composer(cx, |state| state.rows(4).default_value(value));
@@ -1057,7 +1057,7 @@ fn line_boundary_selection_reverses_without_consuming_crlf(cx: &mut TestAppConte
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn shift_click_extends_and_reverses_multiline_selection_from_the_original_anchor(
     cx: &mut TestAppContext,
 ) {
@@ -1087,7 +1087,7 @@ fn shift_click_extends_and_reverses_multiline_selection_from_the_original_anchor
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn double_click_selects_a_word_and_triple_click_selects_the_whole_wrapped_paragraph(
     cx: &mut TestAppContext,
 ) {
@@ -1128,7 +1128,7 @@ fn double_click_selects_a_word_and_triple_click_selects_the_whole_wrapped_paragr
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn dragging_beyond_viewport_autoscrolls_selection_and_release_stops_it(cx: &mut TestAppContext) {
     let value = vec!["abcdef"; 80].join("\n");
     let (handle, _, text) = composer(cx, |state| {
@@ -1233,7 +1233,7 @@ fn dragging_beyond_viewport_autoscrolls_selection_and_release_stops_it(cx: &mut 
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn shift_line_end_then_down_retains_wrapped_textarea_selection_and_caret(cx: &mut TestAppContext) {
     let value = "x".repeat(600);
     let (handle, _, text) = composer(cx, |state| {
@@ -1287,9 +1287,9 @@ impl Render for RowCounts {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn rows_set_the_minimum_height_of_a_plain_textarea(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(480.), px(480.))), |window, cx| {
         let one = cx.new(|cx| TextareaState::new(window, cx).rows(1));
         let two = cx.new(|cx| TextareaState::new(window, cx).rows(2));

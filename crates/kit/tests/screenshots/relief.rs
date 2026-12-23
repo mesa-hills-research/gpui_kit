@@ -1,6 +1,6 @@
 use super::*;
-use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::{
+use sitka_gpui::TestSupportExt as _;
+use sitka_gpui::component::{
     input::NumberInput,
     tab::{Tab, TabBar},
 };

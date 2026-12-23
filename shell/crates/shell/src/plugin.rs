@@ -1683,7 +1683,7 @@ mod tests {
         std::fs::write(
             application.path().join("main.js"),
             r#"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 export default class App extends View {
                   render(cx) { return "loaded"; }
                 }
@@ -1758,7 +1758,7 @@ mod tests {
         std::fs::write(
             application.path().join("main.js"),
             r#"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 import { Button } from "gpui-base";
                 export default class App extends View {
                   render(cx) {
@@ -1789,7 +1789,7 @@ mod tests {
         std::fs::write(
             application.path().join("main.js"),
             r##"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 import { TextView } from "gpui-base";
                 export default class App extends View {
                   render() {
@@ -1835,7 +1835,7 @@ mod tests {
         std::fs::write(
             application.path().join("application.js"),
             r#"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 export default class App extends View {
                   render() { return "manifest entry loaded"; }
                 }
@@ -1879,7 +1879,7 @@ mod tests {
         std::fs::write(
             application.path().join("main.js"),
             r#"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 export default class Broken extends View {
                   init(_props, cx) {
                     cx.timer.every(1_000, () => {});
@@ -1935,7 +1935,7 @@ mod tests {
         std::fs::write(
             root.join("main.js"),
             r#"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 import { v_flex } from "gpui-base";
                 import * as fs from "fs/promises";
                 export default class Panel extends View {
@@ -2018,7 +2018,7 @@ mod tests {
         std::fs::write(
             root.join("main.js"),
             r#"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 import { Input, InputState } from "gpui-base";
                 export default class Panel extends View {
                   init() {
@@ -2067,7 +2067,7 @@ mod tests {
         std::fs::write(
             root.join("main.js"),
             r#"
-                import { div, View } from "gpui-kit";
+                import { div, View } from "sitka-gpui";
                 import { Input, InputState } from "gpui-base";
                 export default class Panel extends View {
                   init(_props, cx) {
@@ -2378,7 +2378,7 @@ mod tests {
             "name": "Shadow",
             "entry": "main.js",
             "dependencies": {
-                "gpui-kit": {
+                "sitka-gpui": {
                     "git": "https://github.com/example/not-gpui.git",
                     "branch": "main"
                 }

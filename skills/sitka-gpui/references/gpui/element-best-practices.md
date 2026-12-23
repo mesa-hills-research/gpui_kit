@@ -347,9 +347,9 @@ Draw the element in a test window and check the calculated size. Here the elemen
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::TestAppContext;
+    use sitka_gpui::TestAppContext;
 
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn test_element_layout(cx: &mut TestAppContext) {
         let cx = cx.add_empty_window();
         let (_, paint_state) = cx.draw(
@@ -369,7 +369,7 @@ mod tests {
 Simulate a click and check the result. In this example, the test view renders the element and records the click:
 
 ```rust
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_element_click(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| MyTestView::new(cx));
     cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());

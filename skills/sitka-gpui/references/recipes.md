@@ -1,14 +1,14 @@
 # Tested application recipe
 
-This view comes from `examples/ai_recipes/src/settings.rs`. Its crate depends only on `mhr-gpui-kit`. Pair it with `src/bootstrap.rs` in the same example to install assets, initialize the library, and wrap the view in `Root`.
+This view comes from `examples/ai_recipes/src/settings.rs`. Its crate depends only on `sitka-gpui`. Pair it with `src/bootstrap.rs` in the same example to install assets, initialize the library, and wrap the view in `Root`.
 
 The view owns the input state and subscriptions. Rendering creates only elements. `Root` renders dialogs, sheets, and notifications above the view.
 
-`cargo test -p gpui-kit-recipes` compiles and tests the example. `script/check-ai-recipes` checks that the code below matches the source.
+`cargo test -p sitka-gpui-recipes` compiles and tests the example. `script/check-ai-recipes` checks that the code below matches the source.
 
 <!-- recipe:settings:start -->
 ```rust
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme, IconName, WindowExt,
     button::Button,
     checkbox::Checkbox,
@@ -17,7 +17,7 @@ use gpui_kit::component::{
     radio::RadioGroup,
     switch::Switch,
 };
-use gpui_kit::{
+use sitka_gpui::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div,
 };
@@ -120,7 +120,7 @@ impl Render for Settings {
                             .icon(IconName::Info)
                             .on_click(|_, window, cx| {
                                 window.open_dialog(cx, |dialog, _, _| {
-                                    dialog.title("About").child("A complete GPUI Kit window")
+                                    dialog.title("About").child("A complete Sitka window")
                                 });
                             }),
                     ),
@@ -130,6 +130,6 @@ impl Render for Settings {
 ```
 <!-- recipe:settings:end -->
 
-In this repository, run `script/check-ai docs`, `script/check-ai rust`, or `script/check-ai shell` for the area you changed. Use `script/check-ai all` for all three. If you change recipe source, also run `cargo test -p gpui-kit-recipes`. These tests don't measure model success rates.
+In this repository, run `script/check-ai docs`, `script/check-ai rust`, or `script/check-ai shell` for the area you changed. Use `script/check-ai all` for all three. If you change recipe source, also run `cargo test -p sitka-gpui-recipes`. These tests don't measure model success rates.
 
 For a downstream application, compile and test the application itself. Then check the keyboard controls, focus, and appearance in a real window.

@@ -8,7 +8,8 @@
 //! JetBrains Mono.
 #![cfg(target_os = "linux")]
 
-use gpui_kit::{
+use gpui_screenshot::{Screenshot, ScreenshotApp};
+use sitka_gpui::{
     AnyElement, App, AppContext as _, Context, FontWeight, IntoElement, ParentElement as _, Render,
     Rgba, Styled, Visibility, Window,
     assets::Assets,
@@ -22,7 +23,6 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, size,
 };
-use gpui_screenshot::{Screenshot, ScreenshotApp};
 
 /// How far apart two inks that should line up may measure, in logical pixels.
 const TOLERANCE: f32 = 0.5;
@@ -31,12 +31,12 @@ const SCALES: [f32; 2] = [1., 2.];
 const MODES: [ThemeMode; 2] = [ThemeMode::Light, ThemeMode::Dark];
 const FONTS: [&str; 3] = ["Roboto", "Work Sans", "JetBrains Mono"];
 
-/// A headless app with GPUI Kit and its bundled fonts, in `mode`.
+/// A headless app with Sitka and its bundled fonts, in `mode`.
 fn app(mode: ThemeMode) -> ScreenshotApp {
     let mut app = ScreenshotApp::with_assets(Assets).unwrap();
-    app.add_fonts(gpui_kit::assets::fonts::all()).unwrap();
+    app.add_fonts(sitka_gpui::assets::fonts::all()).unwrap();
     app.update(|cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         Theme::change(mode, None, cx);
     });
     app
@@ -65,7 +65,7 @@ impl Ink {
 /// in `color`. It is the renderer's contrast and gamma correction, with its default gamma of 1.8
 /// and enhanced contrast of 1.
 fn painted_alpha(alpha: f32, color: [f32; 3]) -> f32 {
-    let ratios = gpui_kit::get_gamma_correction_ratios(1.8);
+    let ratios = sitka_gpui::get_gamma_correction_ratios(1.8);
     let brightness = 0.30 * color[0] + 0.59 * color[1] + 0.11 * color[2];
     let k = (4. * (0.75 - brightness)).clamp(0., 1.);
     let contrasted = alpha * (k + 1.) / (alpha * k + 1.);
@@ -413,7 +413,7 @@ fn a_button_pads_from_its_label_ink() {
                                 .label("HIH")
                                 .trim_to_ink()
                                 .when(!label_shown, |this| {
-                                    this.text_color(gpui_kit::transparent_black())
+                                    this.text_color(sitka_gpui::transparent_black())
                                 }),
                             0,
                             shown,
@@ -574,7 +574,7 @@ fn a_turning_icon_moves_nothing_beside_it() {
                             .text_color(foreground)
                             .icon(
                                 Icon::new(IconName::ChevronRight)
-                                    .rotate(gpui_kit::percentage(if turned { 0.25 } else { 0. })),
+                                    .rotate(sitka_gpui::percentage(if turned { 0.25 } else { 0. })),
                             )
                             .label("Font features")
                             .trim_to_ink(),
@@ -617,7 +617,7 @@ fn an_icon_centres_horizontally_in_a_column() {
     each_case(|app, scale, _, case| {
         let foreground = app.update(|cx| cx.theme().foreground);
         let scene: Scene = Box::new(move |shown, _, _| {
-            gpui_kit::component::v_flex()
+            sitka_gpui::component::v_flex()
                 .items_center()
                 .mt(px(TOP))
                 .w(px(120.))

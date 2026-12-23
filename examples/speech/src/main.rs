@@ -12,8 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui_kit::assets::{Assets, IconName as ExtraIcon, icon_assets};
-use gpui_kit::component::{
+use sitka_gpui::assets::{Assets, IconName as ExtraIcon, icon_assets};
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, Icon, IndexPath, Selectable as _, Sizable as _,
     StyledExt as _, TitleBar, WindowExt as _,
     button::{Button, ButtonGroup, ButtonVariants as _},
@@ -29,8 +29,8 @@ use gpui_kit::component::{
     tag::Tag,
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use demo::DemoRecognizer;
 
@@ -817,7 +817,7 @@ fn print_checks(input: Option<SharedString>, cx: &mut App) {
     for language in languages() {
         let recognizer = SystemRecognizer::new().locale(language.tag.clone());
         let available =
-            gpui_kit::component::speech::SpeechRecognizer::is_available(&recognizer, cx);
+            sitka_gpui::component::speech::SpeechRecognizer::is_available(&recognizer, cx);
         println!(
             "  {:<7} {:<12} {}",
             language.tag.as_ref(),
@@ -835,10 +835,10 @@ fn main() {
     let check = std::env::args()
         .any(|arg| arg == "--check")
         .then(input_device_name);
-    let app = gpui_kit::application().with_assets(AppAssets);
+    let app = sitka_gpui::application().with_assets(AppAssets);
 
     app.run(move |cx| {
-        gpui_kit::init(cx);
+        sitka_gpui::init(cx);
         if let Some(input) = check {
             print_checks(input, cx);
             cx.quit();
@@ -853,7 +853,7 @@ fn main() {
             window_min_size: Some(size(px(760.), px(520.))),
             ..TitleBar::window_options()
         };
-        gpui_kit::open_window(window_options, cx, |window, cx| {
+        sitka_gpui::open_window(window_options, cx, |window, cx| {
             cx.new(|cx| SpeechApp::new(window, cx))
         })
         .expect("Failed to open window");

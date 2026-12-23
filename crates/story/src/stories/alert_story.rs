@@ -1,7 +1,7 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IconName, Sizable as _, Size, alert::Alert, dock::PanelControl, text::markdown, v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Window,
 };
@@ -11,7 +11,7 @@ use crate::{ChangeStorySize, section, story_toolbar};
 pub struct AlertStory {
     size: Size,
     banner_visible: bool,
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
 }
 
 impl AlertStory {

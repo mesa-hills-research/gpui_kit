@@ -1,7 +1,7 @@
 [package]
-name = "mhr-gpui-kit"
+name = "sitka-gpui"
 version = "0.10.0"
-description = "GPUI Kit: one dependency for building desktop applications with GPUI, GPUI Base, GPUI Component and default assets."
+description = "Components for desktop applications with GPUI. This crate has GPUI, all of Sitka, and its icons in one dependency."
 keywords = ["desktop", "gpui", "shadcn", "ui", "uikit"]
 categories = ["gui"]
 license = "Apache-2.0"
@@ -12,27 +12,27 @@ publish = true
 edition.workspace = true
 
 [lib]
-name = "gpui_kit"
+name = "sitka_gpui"
 
 [lints]
 workspace = true
 
 [features]
 default = ["component", "assets"]
-# The styled component library, `gpui_kit::component`. Initializes `gpui-base` too.
+# The styled component library, `sitka_gpui::component`. Initializes `gpui-base` too.
 component = ["dep:gpui-component"]
-# The default icon set for `gpui-component`, `gpui_kit::assets`.
-assets = ["dep:gpui-kit-assets"]
-# Work Sans and JetBrains Mono as variable fonts, `gpui_kit::assets::fonts`.
-fonts = ["assets", "gpui-kit-assets/fonts"]
+# The default icon set for `gpui-component`, `sitka_gpui::assets`.
+assets = ["dep:sitka-gpui-assets"]
+# Work Sans and JetBrains Mono as variable fonts, `sitka_gpui::assets::fonts`.
+fonts = ["assets", "sitka-gpui-assets/fonts"]
 # GPUI's test harness, native-platform rendering, and Kit UI test helpers.
-test-support = ["gpui/test-support", "gpui_platform/test-support", "gpui-base/test-support", "gpui-component?/test-support", "gpui-kit-writing?/test-support"]
+test-support = ["gpui/test-support", "gpui_platform/test-support", "gpui-base/test-support", "gpui-component?/test-support", "sitka-gpui-writing?/test-support"]
 # Frame-event instrumentation remains opt-in for performance builds.
 profiler = ["gpui/profiler"]
 inspector = ["gpui/inspector", "gpui-base/inspector", "gpui-component?/inspector"]
 decimal = ["component", "gpui-component/decimal"]
-# Spell checking and learned word suggestions for textareas, `gpui_kit::writing`.
-writing = ["dep:gpui-kit-writing"]
+# Spell checking and learned word suggestions for textareas, `sitka_gpui::writing`.
+writing = ["dep:sitka-gpui-writing"]
 # Speech input: microphone capture and the system speech recognizer.
 speech = ["component", "gpui-component/speech"]
 tree-sitter = ["component", "gpui-component/tree-sitter"]
@@ -92,8 +92,8 @@ tree-sitter-zig = ["component", "gpui-component/tree-sitter-zig"]
 gpui.workspace = true
 gpui-base.workspace = true
 gpui-component = { workspace = true, optional = true }
-gpui-kit-assets = { workspace = true, optional = true }
-gpui-kit-writing = { workspace = true, optional = true }
+sitka-gpui-assets = { workspace = true, optional = true }
+sitka-gpui-writing = { workspace = true, optional = true }
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 gpui_platform.workspace = true
@@ -105,7 +105,7 @@ gpui_web.workspace = true
 chrono = "0.4.38"
 gpui = { workspace = true, features = ["test-support"] }
 # The bundled fonts, for the golden that checks their weights render.
-gpui-kit-assets = { workspace = true, features = ["fonts"] }
+sitka-gpui-assets = { workspace = true, features = ["fonts"] }
 lsp-types.workspace = true
 serde_json.workspace = true
 

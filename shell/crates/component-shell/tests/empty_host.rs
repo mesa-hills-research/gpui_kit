@@ -48,7 +48,7 @@ fn empty_slots_replace_previous_parts_and_preserve_child_actions(cx: &mut TestAp
     let runtime = gpui_component_shell::new_isolated_runtime().expect("runtime");
     let app = TempApp::new(
         r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import {
   Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent, Button, Icon,
 } from "gpui-component";
@@ -163,7 +163,7 @@ fn empty_rejects_wrong_slot_types_and_ordinary_header_children(cx: &mut TestAppC
         ("new EmptyMedia().variant('avatar')", "variant"),
     ] {
         let app = TempApp::new(&format!(
-            "import {{ View, div }} from 'gpui-kit';
+            "import {{ View, div }} from 'sitka-gpui';
              import {{ Empty, EmptyHeader, EmptyTitle, EmptyContent, EmptyMedia }} from 'gpui-component';
              export default class Invalid extends View {{ render() {{ return {expression}; }} }}"
         ));

@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Sizable, Size, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::{Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle},
@@ -17,8 +17,8 @@ use gpui_kit::component::{
     },
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::{ChangeStorySize, section, story_toolbar};
 

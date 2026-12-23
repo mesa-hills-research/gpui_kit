@@ -1,4 +1,4 @@
-import { div } from 'gpui-kit';
+import { div } from 'sitka-gpui';
 import { Spinner, Empty, EmptyHeader, EmptyMedia } from 'gpui-component';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, TextareaState } from 'gpui-component';
 

@@ -1,7 +1,7 @@
 // The gallery imports only public script modules. It renders registered
 // components through gpui-component and shows status panels for infrastructure
 // entries.
-import { div } from "gpui-kit";
+import { div } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 import { coveredSurfaces } from "./coverage.js";
 import { registeredExamples } from "./registered.js";
@@ -31,7 +31,7 @@ export function pendingStory(story) {
   };
 }
 
-/** @param {StoryDefinition} story @param {string[]} surfaces @param {import("gpui-kit").Context} cx */
+/** @param {StoryDefinition} story @param {string[]} surfaces @param {import("sitka-gpui").Context} cx */
 function registeredPanel(story, surfaces, cx) {
   return v_flex()
     .id(`story-${story.id}`)
@@ -50,7 +50,7 @@ function registeredPanel(story, surfaces, cx) {
  * boundary, a title/description header, and a presentation area that lets the
  * component remain the focal point.
  * @param {{ label: string, description?: string, element: unknown }} example
- * @param {import("gpui-kit").Context} cx
+ * @param {import("sitka-gpui").Context} cx
  */
 function storySection(example, cx) {
   const colors = cx.theme().colors;
@@ -93,14 +93,14 @@ function storySection(example, cx) {
         .justify_center()
         .bg(colors.background)
         .child(
-          /** @type {import("gpui-kit").Element} */ (
+          /** @type {import("sitka-gpui").Element} */ (
             /** @type {unknown} */ (example.element)
           ),
         ),
     );
 }
 
-/** @param {StoryDefinition} story @param {import("gpui-kit").Context} cx */
+/** @param {StoryDefinition} story @param {import("sitka-gpui").Context} cx */
 function availabilityPanel(story, cx) {
   const colors = cx.theme().colors;
 

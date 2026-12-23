@@ -1,12 +1,12 @@
 use crate::section;
-use gpui_kit::component::{ActiveTheme as _, dock::PanelControl, v_flex};
-use gpui_kit::{
+use sitka_gpui::component::{ActiveTheme as _, dock::PanelControl, v_flex};
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement as _,
     Render, Styled, Window, div, img, px,
 };
 
 pub struct ImageStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
 }
 
 impl super::Story for ImageStory {

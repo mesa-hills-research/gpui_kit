@@ -1,26 +1,26 @@
-//! GPUI Kit provides a single dependency for building desktop apps with GPUI.
+//! Sitka provides a single dependency for building desktop apps with GPUI.
 //!
 //! Mesa Hills Research publishes its fork of Zed's GPUI as `mhr-gpui` and the
-//! `mhr-gpui-*` crates. GPUI Kit depends on matching versions, so your
-//! application needs only `mhr-gpui-kit`. Import GPUI with `use gpui_kit::*;`
+//! `mhr-gpui-*` crates. Sitka depends on matching versions, so your
+//! application needs only `sitka-gpui`. Import GPUI with `use sitka_gpui::*;`
 //! or use the paths below to access individual layers:
 //!
 //! | Path            | Dependency key     | Feature          |
 //! | --------------- | ------------------ | ---------------- |
-//! | `gpui_kit::*`   | `gpui`             | always           |
+//! | `sitka_gpui::*`   | `gpui`             | always           |
 //! | `platform`      | `gpui_platform`    | desktop / web    |
 //! | [`base`]        | `gpui-base`        | always           |
 //! | [`component`]   | `gpui-component`   | `component` (on) |
-//! | [`assets`]      | `gpui-kit-assets`  | `assets` (on)    |
-//! | `assets::fonts` | `gpui-kit-assets`  | `fonts` (off)    |
-//! | `writing`       | `gpui-kit-writing` | `writing` (off)  |
+//! | [`assets`]      | `sitka-gpui-assets`  | `assets` (on)    |
+//! | `assets::fonts` | `sitka-gpui-assets`  | `fonts` (off)    |
+//! | `writing`       | `sitka-gpui-writing` | `writing` (off)  |
 //!
 //! On desktop and web, `application` opens the platform. Mobile apps pass their
 //! backend to `Application::with_platform`. Call [`init`] to initialize the
 //! enabled layers:
 //!
 //! ```no_run
-//! use gpui_kit::*;
+//! use sitka_gpui::*;
 //!
 //! actions!(hello, [Quit]);
 //!
@@ -33,9 +33,9 @@
 //! }
 //!
 //! fn main() {
-//!     gpui_kit::application().run(|cx| {
-//!         gpui_kit::init(cx);
-//!         gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Hello))
+//!     sitka_gpui::application().run(|cx| {
+//!         sitka_gpui::init(cx);
+//!         sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Hello))
 //!             .expect("failed to open window");
 //!     });
 //! }
@@ -46,7 +46,7 @@
 /// Defines unit actions without a direct dependency named `gpui`.
 ///
 /// The original GPUI macro uses `gpui::Action` for the derive. That path
-/// doesn't resolve if you use GPUI only through GPUI Kit.
+/// doesn't resolve if you use GPUI only through Sitka.
 #[macro_export]
 macro_rules! actions {
     ($namespace:path, [ $( $(#[$attr:meta])* $name:ident),* $(,)? ]) => {
@@ -79,16 +79,16 @@ macro_rules! actions {
 }
 
 // Keep the GPUI API at the Kit root so applications can depend on
-// `mhr-gpui-kit` alone. Changing the underlying GPUI crates must not require
+// `sitka-gpui` alone. Changing the underlying GPUI crates must not require
 // applications to change imports.
 //
 // Keep the hidden `gpui` alias for compatibility. It names the Kit itself, so
-// `gpui_kit::gpui::Window` resolves to GPUI's `Window` through the glob below.
-// Applications can use `extern crate gpui_kit as gpui;` to resolve paths in
+// `sitka_gpui::gpui::Window` resolves to GPUI's `Window` through the glob below.
+// Applications can use `extern crate sitka_gpui as gpui;` to resolve paths in
 // GPUI macro output. Aliasing the underlying GPUI crate here would make that
-// name ambiguous (E0659) after `use gpui_kit::*;`.
+// name ambiguous (E0659) after `use sitka_gpui::*;`.
 //
-// With `test-support`, preserve the re-export of GPUI's `#[gpui_kit::test]`
+// With `test-support`, preserve the re-export of GPUI's `#[sitka_gpui::test]`
 // macro. Rust's built-in `#[test]` can't replace it. Import Kit types
 // explicitly in test modules to avoid shadowing `#[test]`.
 pub use ::gpui::*;
@@ -97,7 +97,7 @@ pub use ::gpui::*;
 pub use crate as gpui;
 
 /// UI integration tests for real components in headless windows. Run the tests
-/// with `#[gpui_kit::test]`. Use this module to dispatch pointer and keyboard
+/// with `#[sitka_gpui::test]`. Use this module to dispatch pointer and keyboard
 /// events and check state, focus, layout, and callbacks.
 #[cfg(feature = "test-support")]
 pub mod test;
@@ -112,8 +112,8 @@ pub use gpui_base::is_mobile;
 /// The styled component library.
 ///
 /// ```no_run
-/// use gpui_kit::component::button::*;
-/// use gpui_kit::*;
+/// use sitka_gpui::component::button::*;
+/// use sitka_gpui::*;
 ///
 /// struct Hello;
 ///
@@ -124,9 +124,9 @@ pub use gpui_base::is_mobile;
 /// }
 ///
 /// fn main() {
-///     gpui_kit::application().run(|cx| {
-///         gpui_kit::init(cx);
-///         gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Hello))
+///     sitka_gpui::application().run(|cx| {
+///         sitka_gpui::init(cx);
+///         sitka_gpui::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Hello))
 ///             .expect("failed to open window");
 ///     });
 /// }
@@ -135,14 +135,14 @@ pub use gpui_base::is_mobile;
 pub use ::gpui_component as component;
 
 #[cfg(feature = "assets")]
-pub use ::gpui_kit_assets as assets;
+pub use ::sitka_gpui_assets as assets;
 
 /// Spell checking and learned word suggestions for textareas. `TextareaState`
 /// uses the dictionary and spell checker to underline misspellings and displays
 /// word suggestions as ghost text.
 ///
 /// ```ignore
-/// use gpui_kit::writing::{Writing, WritingOptions};
+/// use sitka_gpui::writing::{Writing, WritingOptions};
 ///
 /// let writing = Writing::load(WritingOptions::new().with_data_dir(data_dir), cx);
 /// let textarea = cx.new(|cx| {
@@ -152,7 +152,7 @@ pub use ::gpui_kit_assets as assets;
 /// });
 /// ```
 #[cfg(feature = "writing")]
-pub use ::gpui_kit_writing as writing;
+pub use ::sitka_gpui_writing as writing;
 
 /// Opens a window with a Base `Root` and returns the window handle and
 /// application content. The builder should return the content rather than

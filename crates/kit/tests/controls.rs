@@ -1,5 +1,5 @@
 mod common;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable, IndexPath,
     button::Button,
     checkbox::Checkbox,
@@ -9,8 +9,8 @@ use gpui_kit::component::{
     switch::Switch,
     tab::{Tab, TabBar},
 };
-use gpui_kit::test::{TestAppContextExt, TestWindowExt};
-use gpui_kit::{
+use sitka_gpui::test::{TestAppContextExt, TestWindowExt};
+use sitka_gpui::{
     AnyWindowHandle, AppContext, Context, Entity, InputEvent as _, KeyDownEvent, KeyUpEvent,
     Keystroke, TestAppContext, Window, base::test_support::snapshots, div, prelude::*, px, size,
 };
@@ -70,9 +70,9 @@ impl Render for Form {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn checkbox_switch_and_tabs_report_controlled_state(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |window, cx| {
         cx.new(|cx| Form {
             agreed: false,
@@ -123,9 +123,9 @@ fn checkbox_switch_and_tabs_report_controlled_state(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn select_reports_value_and_keyboard_open_state(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |window, cx| {
         cx.new(|cx| Form {
             agreed: false,
@@ -162,9 +162,9 @@ async fn select_reports_value_and_keyboard_open_state(cx: &mut TestAppContext) {
     .await;
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn select_emits_one_dismiss_event_for_each_open_to_closed_transition(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     for searchable in [false, true] {
         let (handle, handle_content) =
             common::open_window(cx, Some(size(px(640.), px(600.))), |window, cx| {
@@ -195,7 +195,7 @@ fn select_emits_one_dismiss_event_for_each_open_to_closed_transition(cx: &mut Te
             let dismissed = events.clone();
             let confirmed = events.clone();
             [
-                cx.subscribe(&language, move |_, _: &gpui_kit::DismissEvent, _| {
+                cx.subscribe(&language, move |_, _: &sitka_gpui::DismissEvent, _| {
                     dismissed.borrow_mut().push("dismiss");
                 }),
                 cx.subscribe(
@@ -262,8 +262,8 @@ fn select_emits_one_dismiss_event_for_each_open_to_closed_transition(cx: &mut Te
 struct HoverHelp;
 impl Render for HoverHelp {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::component::{button::Button, hover_card::HoverCard};
-        use gpui_kit::test::TestSupportExt as _;
+        use sitka_gpui::component::{button::Button, hover_card::HoverCard};
+        use sitka_gpui::test::TestSupportExt as _;
         div().size_full().flex().flex_col().gap_8().children([
             HoverCard::new("help")
                 .open_delay(Duration::from_millis(30))
@@ -289,9 +289,9 @@ impl Render for HoverHelp {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn real_hover_card_opens_and_closes_after_pointer_delays(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(480.))), |_window, cx| {
         let view = cx.new(|_| HoverHelp);
         view
@@ -327,9 +327,9 @@ impl Render for DisconnectedCheckbox {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn checkbox_click_cannot_fabricate_a_successful_state_change(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, None, |_, cx| cx.new(|_| DisconnectedCheckbox));
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("agree", cx);
@@ -352,7 +352,7 @@ impl Render for SearchableLanguageForm {
 }
 
 fn open_searchable_language(cx: &mut TestAppContext) -> AnyWindowHandle {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         cx.new(|cx| {
             let items = SearchableVec::new(vec!["Dutch", "English", "French", "Hungarian"]);
@@ -403,7 +403,7 @@ fn press_language_keys(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn searchable_select_next_open_after_cancel_shows_all_items(cx: &mut TestAppContext) {
     let handle = open_searchable_language(cx);
 
@@ -418,7 +418,7 @@ async fn searchable_select_next_open_after_cancel_shows_all_items(cx: &mut TestA
     assert_eq!(select_value(cx, handle).as_deref(), Some("French"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 async fn searchable_select_next_open_after_confirm_shows_all_items(cx: &mut TestAppContext) {
     let handle = open_searchable_language(cx);
 
@@ -452,9 +452,9 @@ impl Render for Plans {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn radio_group_keeps_a_disabled_item_disabled(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(320.), px(240.))), |_, cx| {
         cx.new(|_| Plans {
             group_disabled: false,
@@ -498,7 +498,7 @@ fn radio_group_keeps_a_disabled_item_disabled(cx: &mut TestAppContext) {
 }
 
 /// A RadioGroup is one Tab stop, and the arrows choose, as in browsers.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_arrows_choose_in_a_radio_group(cx: &mut TestAppContext) {
     struct Sizes {
         selected: Option<usize>,
@@ -524,7 +524,7 @@ fn the_arrows_choose_in_a_radio_group(cx: &mut TestAppContext) {
         }
     }
 
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (window, view) = common::open_window(cx, Some(size(px(320.), px(240.))), |_, cx| {
         cx.new(|_| Sizes {
             selected: None,
@@ -617,16 +617,16 @@ impl Render for Meters {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn meters_read_their_ratio_as_text(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, _) = common::open_window(cx, Some(size(px(400.), px(300.))), |_, cx| {
         cx.new(|_| Meters)
     });
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         let ring = window.find("context-ring");
-        assert_eq!(ring.role(), Some(gpui_kit::Role::ProgressIndicator));
+        assert_eq!(ring.role(), Some(sitka_gpui::Role::ProgressIndicator));
         assert_eq!(ring.label(), Some("Context"));
         assert_eq!(ring.value(), Some("142k of 1M tokens"));
 
@@ -638,7 +638,7 @@ fn meters_read_their_ratio_as_text(cx: &mut TestAppContext) {
 
         // A usage bar names its bar after the label and reads the value text.
         let usage = window.find("five-hours");
-        assert_eq!(usage.role(), Some(gpui_kit::Role::Meter));
+        assert_eq!(usage.role(), Some(sitka_gpui::Role::Meter));
         assert_eq!(usage.label(), Some("5-hour limit"));
         assert_eq!(usage.value(), Some("82%"));
     })

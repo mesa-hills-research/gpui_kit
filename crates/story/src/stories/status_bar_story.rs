@@ -1,4 +1,4 @@
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dock::PanelControl,
@@ -8,7 +8,7 @@ use gpui_kit::component::{
     status_bar::StatusBar,
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render,
     Styled, Window, px,
 };
@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::section;
 
 pub struct StatusBarStory {
-    focus_handle: gpui_kit::FocusHandle,
+    focus_handle: sitka_gpui::FocusHandle,
 }
 
 impl StatusBarStory {

@@ -25,7 +25,7 @@ const ENTRY: &str = "structure.js";
 
 /// A view that changes only a value on each render.
 const VALUES_ONLY: &str = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex, h_flex } from "gpui-base";
 
 export default class Quote extends View {
@@ -47,7 +47,7 @@ export default class Quote extends View {
 /// to each handler. The IDs expire with the snapshot generation. Including them
 /// in the fingerprint would make the structure look different on every render.
 const VALUES_ONLY_WITH_HANDLERS: &str = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex, h_flex, Button } from "gpui-base";
 
 export default class Quote extends View {
@@ -67,7 +67,7 @@ export default class Quote extends View {
 
 /// A view that alternates between two shapes.
 const ALTERNATING_BRANCH: &str = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex, h_flex } from "gpui-base";
 
 export default class Branch extends View {
@@ -87,7 +87,7 @@ export default class Branch extends View {
 
 /// A view that grows by one row per render.
 const GROWING_LIST: &str = r#"
-import { View } from "gpui-kit";
+import { View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 
 export default class Growing extends View {
@@ -109,7 +109,7 @@ export default class Growing extends View {
 /// A watchlist for the slot census in §20.7. Each row has one handler, and
 /// only prices change.
 const WATCHLIST: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { v_flex, h_flex, Button } from "gpui-base";
 
 export default class Watchlist extends View {
@@ -146,7 +146,7 @@ export default class Watchlist extends View {
 /// The same panel as [`WATCHLIST`] without the click handlers. Comparing rebuild
 /// times estimates the cost of creating 40 closures and registering 40 callbacks.
 const WATCHLIST_WITHOUT_HANDLERS: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { v_flex, h_flex, Button } from "gpui-base";
 
 export default class Watchlist extends View {
@@ -473,7 +473,7 @@ fn one_row_against_the_panel_that_holds_it(cx: &mut TestAppContext) {
 
 /// One row of [`WATCHLIST`] in its own view.
 const ONE_ROW: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { h_flex, Button } from "gpui-base";
 
 export default class Row extends View {

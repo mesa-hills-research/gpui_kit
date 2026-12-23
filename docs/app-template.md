@@ -26,7 +26,7 @@ and digits, the generator uses the crate name instead.
 ## The app
 
 ```
-Cargo.toml          gpui-kit from crates.io, logging, the Windows icon tool
+Cargo.toml          sitka-gpui from crates.io, logging, the Windows icon tool
 build.rs            embeds the icon and app name in Windows executables
 src/main.rs         the app's name and id, logging, startup
 src/chrome.rs       window options and can_close, the one close check
@@ -55,10 +55,9 @@ drag. Use `can_close` to ask about unsaved work.
 
 ## The kit version
 
-The generated `Cargo.toml` depends on `gpui-kit` from crates.io under its package name
-`mhr-gpui-kit`. The version matches the kit used to build the generator so the template and
-kit work together. `cargo update` can upgrade to later releases in the same minor version,
-for example from 0.8.1 to 0.8.2.
+The generated `Cargo.toml` depends on `sitka-gpui` from crates.io. The version matches the
+kit used to build the generator so the template and kit work together. `cargo update` can
+upgrade to later releases in the same minor version, for example from 0.10.1 to 0.10.2.
 
 The kit pins the published `mhr-gpui` crates. The app needs neither a direct GPUI dependency
 nor a patch for one.
@@ -68,7 +67,7 @@ its `.cargo/config.toml`:
 
 ```toml
 [patch.crates-io]
-mhr-gpui-kit = { path = "../gpui_kit/crates/kit" }
+sitka-gpui = { path = "../gpui_kit/crates/kit" }
 ```
 
 ## Changing the template

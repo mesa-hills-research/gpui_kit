@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use gpui_kit::component::{
+use sitka_gpui::component::{
     Size,
     calendar::{Calendar, CalendarState, CalendarView, Date},
 };
@@ -93,7 +93,7 @@ fn the_keys_show_where_they_are() {
             act(&mut app, window, |window, cx| focus.focus(window, cx));
             for key in ["down", "right"] {
                 act(&mut app, window, |window, cx| {
-                    window.dispatch_keystroke(gpui_kit::Keystroke::parse(key).unwrap(), cx);
+                    window.dispatch_keystroke(sitka_gpui::Keystroke::parse(key).unwrap(), cx);
                 });
             }
             goldens().assert(&format!("{name}{suffix}"), &app.capture(window).unwrap());

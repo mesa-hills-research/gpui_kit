@@ -7,7 +7,7 @@ fn go(driver: &mut Driver, key: &str, times: usize) {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_next_rows_stay_in_sight(cx: &mut TestAppContext) {
     for component in COMPONENTS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -19,7 +19,7 @@ fn the_next_rows_stay_in_sight(cx: &mut TestAppContext) {
 }
 
 /// The list scrolls all the way at both ends, so its padding shows.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_first_and_the_last_row_have_nothing_beyond_them(cx: &mut TestAppContext) {
     for component in COMPONENTS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -40,7 +40,7 @@ fn the_first_and_the_last_row_have_nothing_beyond_them(cx: &mut TestAppContext) 
 }
 
 /// A number that nobody would choose still leaves a third of the list to move in.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn any_number_of_rows_can_be_asked_for(cx: &mut TestAppContext) {
     for component in COMPONENTS {
         let own = Own {
@@ -58,7 +58,7 @@ fn any_number_of_rows_can_be_asked_for(cx: &mut TestAppContext) {
 }
 
 /// A cell that a key selects has the rows around it in sight too.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_rows_around_a_selected_cell_stay_in_sight(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::Table, Own::default());
     let table = driver
@@ -80,7 +80,7 @@ fn the_rows_around_a_selected_cell_stay_in_sight(cx: &mut TestAppContext) {
 }
 
 /// A list that opens shows its chosen row at once.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_select_opens_with_the_chosen_option_in_sight(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::Select, Own::default());
     driver.press("escape");
@@ -99,7 +99,7 @@ fn a_select_opens_with_the_chosen_option_in_sight(cx: &mut TestAppContext) {
 }
 
 /// A key that goes to another column, and a click, leave the table where it is.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_table_scrolls_only_for_a_new_row(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::Table, Own::default());
     let table = driver
@@ -131,7 +131,7 @@ fn a_table_scrolls_only_for_a_new_row(cx: &mut TestAppContext) {
 }
 
 /// Only keys scroll. A row that's clicked at the edge stays under the pointer.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_click_leaves_the_list_where_it_is(cx: &mut TestAppContext) {
     let mut driver = Driver::open(cx, Component::List, Own::default());
     let frame = driver.update(|window, _| window.find("frame").bounds());
@@ -149,7 +149,7 @@ fn a_click_leaves_the_list_where_it_is(cx: &mut TestAppContext) {
 
 /// Without the setting, the list scrolls only for the highlighted row itself. A sliver of the next
 /// one shows in the padding of some lists.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_application_can_let_the_highlight_go_to_the_edge(cx: &mut TestAppContext) {
     for component in COMPONENTS {
         let mut driver = Driver::open(cx, component, Own::default());
@@ -161,7 +161,7 @@ fn an_application_can_let_the_highlight_go_to_the_edge(cx: &mut TestAppContext) 
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_component_has_its_own_number_of_rows_in_sight(cx: &mut TestAppContext) {
     for component in COMPONENTS {
         let own = Own {

@@ -1,12 +1,12 @@
 //! Choosing several items of a List, by mouse and by key.
 mod common;
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IndexPath,
     list::{List, ListDelegate, ListItem, ListState},
 };
-use gpui_kit::test::{TestSupportExt as _, TestWindowExt as _};
-use gpui_kit::{
+use sitka_gpui::test::{TestSupportExt as _, TestWindowExt as _};
+use sitka_gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, InputEvent as _,
     Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Render, SharedString, Task,
     TestAppContext, Window, base::test_support::snapshots, div, point, prelude::*, px, size,
@@ -103,7 +103,7 @@ struct Hand<'a> {
 
 impl<'a> Hand<'a> {
     fn open(cx: &'a mut TestAppContext, sections: Vec<Vec<&'static str>>) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let (window, view) =
             common::open_window(cx, Some(size(px(300.), px(500.))), |window, cx| {
                 let mail = Mail {
@@ -145,7 +145,7 @@ impl<'a> Hand<'a> {
     fn click(&mut self, ix: usize, modifiers: Modifiers, on_check: bool) -> String {
         self.update(|window, cx| {
             let mut rows = snapshots(window);
-            rows.retain(|row| row.role() == Some(gpui_kit::Role::ListItem));
+            rows.retain(|row| row.role() == Some(sitka_gpui::Role::ListItem));
             rows.sort_by_key(|row| row.bounds().top());
             let row = rows[ix].bounds();
             let x = if on_check { px(20.) } else { px(200.) };
@@ -192,7 +192,7 @@ const NONE: Modifiers = Modifiers {
     function: false,
 };
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_mouse_chooses_several(cx: &mut TestAppContext) {
     let (shift, ctrl) = (Modifiers::shift(), Modifiers::secondary_key());
     let mut hand = Hand::open(cx, vec![vec!["a", "b", "c"], vec!["d", "e", "f"]]);
@@ -218,7 +218,7 @@ fn the_mouse_chooses_several(cx: &mut TestAppContext) {
     assert_eq!(hand.confirmed(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_choose_several(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "off", "b", "c"], vec!["d", "e"]]);
     assert_eq!(hand.press("down"), "a");
@@ -239,7 +239,7 @@ fn the_keys_choose_several(cx: &mut TestAppContext) {
     assert_eq!(hand.confirmed(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn home_and_end_choose(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["off", "a", "b"], vec!["c", "d", "off"]]);
     assert_eq!(hand.press("end"), "d");
@@ -276,7 +276,7 @@ fn home_and_end_choose(cx: &mut TestAppContext) {
 }
 
 /// One row of the last page stays in sight.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn page_up_and_page_down_choose(cx: &mut TestAppContext) {
     const NAMES: &str = "a b c d e f g h i j k l m n o p q r s t u v w x y z";
     for multiple in [false, true] {
@@ -290,7 +290,7 @@ fn page_up_and_page_down_choose(cx: &mut TestAppContext) {
             .cx
             .update_window(window, |_, window, _| snapshots(window))
             .unwrap();
-        rows.retain(|row| row.role() == Some(gpui_kit::Role::ListItem));
+        rows.retain(|row| row.role() == Some(sitka_gpui::Role::ListItem));
         let page = (px(500.) / rows[0].bounds().size.height).floor() as usize - 1;
         assert!((5..20).contains(&page), "{page}");
 
@@ -320,7 +320,7 @@ fn page_up_and_page_down_choose(cx: &mut TestAppContext) {
 }
 
 /// The application chose some items, and the keys go on from the first one it named.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn the_keys_go_on_from_what_the_application_chose(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "b", "c", "d", "e"]]);
     hand.press("down");
@@ -346,7 +346,7 @@ fn the_keys_go_on_from_what_the_application_chose(cx: &mut TestAppContext) {
 }
 
 /// The choice and the place of the keys stay with their items.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_choice_stays_with_its_items(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "b", "c", "d"]]);
     hand.press("down");
@@ -375,7 +375,7 @@ fn a_choice_stays_with_its_items(cx: &mut TestAppContext) {
 }
 
 /// An arrow onto an item that isn't loaded chooses it once it is.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn an_arrow_chooses_an_item_when_it_is_loaded(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "", "c"]]);
     assert_eq!(hand.press("down"), "a");
@@ -406,14 +406,14 @@ fn an_arrow_chooses_an_item_when_it_is_loaded(cx: &mut TestAppContext) {
     assert_eq!(show(&mut hand, vec!["x", "a", "b", "c"]), "b");
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_disabled_item_is_not_chosen_by_its_checkbox(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "off"]]);
     assert_eq!(hand.click(1, NONE, true), "");
 }
 
 /// Nobody can see which item it would be.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_click_on_an_item_that_is_not_loaded_does_nothing(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "b", "", "d"]]);
     assert_eq!(hand.click(0, NONE, false), "a");
@@ -433,7 +433,7 @@ fn a_click_on_an_item_that_is_not_loaded_does_nothing(cx: &mut TestAppContext) {
     assert_eq!(hand.confirmed(), 0);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_range_asks_for_the_keys_of_items_that_are_not_loaded(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "b", "c"], vec!["", "", "f"]]);
     assert_eq!(hand.press("secondary-a"), "a b c d e f");
@@ -446,7 +446,7 @@ fn a_range_asks_for_the_keys_of_items_that_are_not_loaded(cx: &mut TestAppContex
 }
 
 /// Without it, a list is as before. Ctrl and a click confirm, and the other keys are the application's.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_list_with_one_choice_is_as_before(cx: &mut TestAppContext) {
     let mut hand = Hand::open(cx, vec![vec!["a", "b", "c"]]);
     let list = hand.list.clone();

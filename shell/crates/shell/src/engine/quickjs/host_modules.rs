@@ -12,7 +12,7 @@
 //! # Resolving imports
 //!
 //! [`HostModuleLoader`] runs after the built-ins but before application files.
-//! A host therefore cannot shadow `gpui-kit`, and an application file cannot
+//! A host therefore cannot shadow `sitka-gpui`, and an application file cannot
 //! shadow a host module. The loader generates one `export const` per
 //! registered function:
 //!

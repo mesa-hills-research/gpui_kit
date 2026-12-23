@@ -1,9 +1,9 @@
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render,
     Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     ActiveTheme as _, Sizable as _, WindowExt as _, h_flex,
     input::{Input, InputState},
     notification::Notification,
@@ -115,11 +115,11 @@ impl RecognitionSession for DemoSession {
 struct GeneratedInput;
 
 #[cfg(target_family = "wasm")]
-impl gpui_kit::component::speech::AudioInput for GeneratedInput {
+impl sitka_gpui::component::speech::AudioInput for GeneratedInput {
     fn start(
         &self,
-        format: gpui_kit::component::speech::AudioFormat,
-        sink: gpui_kit::component::speech::AudioSink,
+        format: sitka_gpui::component::speech::AudioFormat,
+        sink: sitka_gpui::component::speech::AudioSink,
         cx: &mut App,
     ) -> Result<Subscription, SpeechError> {
         const CHUNK: std::time::Duration = std::time::Duration::from_millis(100);

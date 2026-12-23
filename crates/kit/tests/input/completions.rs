@@ -10,7 +10,11 @@ use std::{
     task::{Poll, Waker},
 };
 
-use gpui_kit::{
+use lsp_types::{
+    CodeAction, CompletionContext, CompletionItem, CompletionResponse, CompletionTextEdit,
+    CompletionTriggerKind, Position, Range, TextEdit,
+};
+use sitka_gpui::{
     App, AppContext, Context, Entity, Result, SharedString, Subscription, Task, TestAppContext,
     Window, WindowHandle,
     component::input::{
@@ -21,10 +25,6 @@ use gpui_kit::{
     prelude::*,
     px, size,
     test::TestWindowExt,
-};
-use lsp_types::{
-    CodeAction, CompletionContext, CompletionItem, CompletionResponse, CompletionTextEdit,
-    CompletionTriggerKind, Position, Range, TextEdit,
 };
 
 use crate::common;
@@ -167,7 +167,7 @@ impl Render for CompletionEditor {
 }
 
 struct Fixture {
-    handle: WindowHandle<gpui_kit::base::Root>,
+    handle: WindowHandle<sitka_gpui::base::Root>,
     state: Entity<EditorState>,
     provider: Rc<Suggestions>,
     view: Entity<CompletionEditor>,
@@ -195,7 +195,7 @@ impl Fixture {
     }
 
     fn with_activation(cx: &mut TestAppContext, provider: Suggestions, activate: bool) -> Self {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let provider = Rc::new(provider);
         let (handle, view) =
             common::open_window(cx, Some(size(px(800.), px(480.))), |window, cx| {
@@ -315,7 +315,7 @@ impl Fixture {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_opens_completion_and_enter_accepts_without_a_newline(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -328,7 +328,7 @@ fn typing_opens_completion_and_enter_accepts_without_a_newline(cx: &mut TestAppC
     fixture.assert_editor("print!", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_cancels_completion_and_preserves_editor_text_and_focus(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -342,7 +342,7 @@ fn escape_cancels_completion_and_preserves_editor_text_and_focus(cx: &mut TestAp
     assert_eq!(fixture.provider.requests.borrow().len(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn arrow_navigation_accepts_the_selected_completion(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -355,7 +355,7 @@ fn arrow_navigation_accepts_the_selected_completion(cx: &mut TestAppContext) {
     assert_eq!(fixture.provider.requests.borrow().len(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn continued_typing_refreshes_provider_filtered_suggestions(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -375,7 +375,7 @@ fn continued_typing_refreshes_provider_filtered_suggestions(cx: &mut TestAppCont
     fixture.assert_editor("private", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_over_a_selection_measures_the_prefix_from_where_the_text_begins(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     // Before the menu opens, only the replaced range locates the typed text.
@@ -411,7 +411,7 @@ fn typing_over_a_selection_measures_the_prefix_from_where_the_text_begins(cx: &m
     );
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn deleting_back_into_the_word_keeps_refining_the_same_query(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -427,7 +427,7 @@ fn deleting_back_into_the_word_keeps_refining_the_same_query(cx: &mut TestAppCon
     assert_eq!(request.trigger.trigger_character.as_deref(), Some("prv"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_elsewhere_does_not_reuse_a_stale_trigger_offset(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -446,7 +446,7 @@ fn typing_elsewhere_does_not_reuse_a_stale_trigger_offset(cx: &mut TestAppContex
     assert_eq!(requests[1].trigger.trigger_character.as_deref(), Some("a"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn replacing_the_document_starts_a_new_query_at_the_edit(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -463,7 +463,7 @@ fn replacing_the_document_starts_a_new_query_at_the_edit(cx: &mut TestAppContext
     assert_eq!(requests[1].trigger.trigger_character.as_deref(), Some("x"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn accepted_completion_is_one_undo_separate_from_the_typed_prefix(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -479,7 +479,7 @@ fn accepted_completion_is_one_undo_separate_from_the_typed_prefix(cx: &mut TestA
 
 // Each response is released explicitly. run_until_parked drains runnable work
 // without advancing timers or waiting for a response that the test still owns.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_after_visible_completion_keeps_the_refreshed_request_alive(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -501,7 +501,7 @@ fn typing_after_visible_completion_keeps_the_refreshed_request_alive(cx: &mut Te
     fixture.assert_editor("private", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn older_completion_response_cannot_replace_newer_suggestions(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -515,7 +515,7 @@ fn older_completion_response_cannot_replace_newer_suggestions(cx: &mut TestAppCo
     fixture.assert_editor("private", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn empty_newer_response_cannot_be_reopened_by_older_suggestions(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -529,7 +529,7 @@ fn empty_newer_response_cannot_be_reopened_by_older_suggestions(cx: &mut TestApp
     fixture.assert_editor("pz\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn completion_response_after_focus_loss_cannot_reopen_on_refocus(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -557,7 +557,7 @@ fn completion_response_after_focus_loss_cannot_reopen_on_refocus(cx: &mut TestAp
     fixture.assert_editor("p\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn closing_window_disposes_editor_with_completion_in_flight(cx: &mut TestAppContext) {
     // GPUI 0.3.6 TestPlatform retains its active TestWindow after remove_window.
     // That window's PlatformInputHandler owns an ElementInputHandler<EditorState>
@@ -593,7 +593,7 @@ fn closing_window_disposes_editor_with_completion_in_flight(cx: &mut TestAppCont
     assert!(editor.upgrade().is_none());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn focus_round_trip_invalidates_completion_requested_before_blur(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -616,7 +616,7 @@ fn focus_round_trip_invalidates_completion_requested_before_blur(cx: &mut TestAp
     fixture.assert_editor("p\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_while_request_is_pending_rejects_its_late_response(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -628,7 +628,7 @@ fn escape_while_request_is_pending_rejects_its_late_response(cx: &mut TestAppCon
     assert_eq!(fixture.provider.requests.borrow().len(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn non_trigger_edit_invalidates_pending_completion(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -640,7 +640,7 @@ fn non_trigger_edit_invalidates_pending_completion(cx: &mut TestAppContext) {
     fixture.assert_editor("p!\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn deleting_prefix_invalidates_pending_completion(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -653,7 +653,7 @@ fn deleting_prefix_invalidates_pending_completion(cx: &mut TestAppContext) {
     assert_eq!(fixture.provider.requests.borrow().len(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn caret_round_trip_does_not_revive_pending_completion(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -665,7 +665,7 @@ fn caret_round_trip_does_not_revive_pending_completion(cx: &mut TestAppContext) 
     fixture.assert_editor("p\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_indents_instead_of_accepting_popup_and_invalidates_its_response(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -677,7 +677,7 @@ fn tab_indents_instead_of_accepting_popup_and_invalidates_its_response(cx: &mut 
     fixture.assert_editor("p  \n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_dismisses_visible_completion_without_accepting_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx);
     fixture.start_completion(cx);
@@ -710,17 +710,17 @@ fn protection_invalidates_completion(cx: &mut TestAppContext, disabled: bool) {
     fixture.assert_editor("p\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_transition_invalidates_inflight_completion(cx: &mut TestAppContext) {
     protection_invalidates_completion(cx, false);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_transition_invalidates_inflight_completion(cx: &mut TestAppContext) {
     protection_invalidates_completion(cx, true);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn provider_error_leaves_editor_usable_and_next_request_can_succeed(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -735,7 +735,7 @@ fn provider_error_leaves_editor_usable_and_next_request_can_succeed(cx: &mut Tes
     fixture.assert_editor("private", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn failed_refresh_dismisses_previous_items_and_rejects_older_response(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -752,7 +752,7 @@ fn failed_refresh_dismisses_previous_items_and_rejects_older_response(cx: &mut T
     fixture.assert_editor("pri\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn late_error_from_older_request_cannot_dismiss_newer_items(cx: &mut TestAppContext) {
     let fixture = Fixture::deferred(cx);
     fixture.start_completion(cx);
@@ -844,7 +844,7 @@ fn code_action_fixture(cx: &mut TestAppContext, providers: Vec<Rc<Actions>>) -> 
     fixture
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn code_action_selection_routes_to_its_provider_with_selected_range(cx: &mut TestAppContext) {
     let first = Actions::new("First action", false);
     let second = Actions::new("Second action", false);
@@ -904,7 +904,7 @@ impl CodeActionProvider for RangeActions {
     }
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn requesting_code_actions_again_replaces_the_open_menu(cx: &mut TestAppContext) {
     let provider = Rc::new(RangeActions::default());
     let fixture = Fixture::new(cx);
@@ -922,7 +922,7 @@ fn requesting_code_actions_again_replaces_the_open_menu(cx: &mut TestAppContext)
     assert_eq!(*provider.performed.borrow(), vec!["3..5".to_string()]);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_dismisses_code_actions_without_performing_them(cx: &mut TestAppContext) {
     let provider = Actions::new("Action", false);
     let fixture = code_action_fixture(cx, vec![provider.clone()]);
@@ -935,7 +935,7 @@ fn escape_dismisses_code_actions_without_performing_them(cx: &mut TestAppContext
     assert!(provider.performed.borrow().is_empty());
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn failed_code_action_provider_does_not_hide_successful_provider(cx: &mut TestAppContext) {
     let failed = Actions::new("Failed action", true);
     let successful = Actions::new("Successful action", false);
@@ -951,7 +951,7 @@ fn failed_code_action_provider_does_not_hide_successful_provider(cx: &mut TestAp
     fixture.assert_editor("value", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn all_code_action_providers_failing_preserves_normal_enter(cx: &mut TestAppContext) {
     let provider = Actions::new("Failed action", true);
     let fixture = code_action_fixture(cx, vec![provider.clone()]);
@@ -976,12 +976,12 @@ fn protection_round_trip_invalidates_completion(cx: &mut TestAppContext, disable
     assert_eq!(fixture.provider.requests.borrow().len(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn readonly_round_trip_invalidates_response_released_after_reenable(cx: &mut TestAppContext) {
     protection_round_trip_invalidates_completion(cx, false);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn disabled_round_trip_invalidates_response_released_after_reenable(cx: &mut TestAppContext) {
     protection_round_trip_invalidates_completion(cx, true);
 }
@@ -1059,7 +1059,7 @@ fn inline_fixture(cx: &mut TestAppContext, fail: bool) -> (Fixture, Rc<InlineSug
     (fixture, provider)
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn inline_completion_tab_accepts_without_issuing_another_request(cx: &mut TestAppContext) {
     let (fixture, provider) = inline_fixture(cx, false);
     fixture.press("tab", cx);
@@ -1069,7 +1069,7 @@ fn inline_completion_tab_accepts_without_issuing_another_request(cx: &mut TestAp
     fixture.assert_editor("print\n", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn escape_dismisses_inline_completion_and_tab_returns_to_indentation(cx: &mut TestAppContext) {
     let (fixture, _) = inline_fixture(cx, false);
     fixture.press("escape", cx);
@@ -1077,7 +1077,7 @@ fn escape_dismisses_inline_completion_and_tab_returns_to_indentation(cx: &mut Te
     fixture.assert_editor("p  ", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn typing_clears_inline_suggestion_before_next_debounce(cx: &mut TestAppContext) {
     let (fixture, _) = inline_fixture(cx, false);
     fixture.input("!", cx);
@@ -1085,7 +1085,7 @@ fn typing_clears_inline_suggestion_before_next_debounce(cx: &mut TestAppContext)
     fixture.assert_editor("p!  ", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn inline_provider_error_preserves_tab_indentation(cx: &mut TestAppContext) {
     let (fixture, _) = inline_fixture(cx, true);
     fixture.press("tab", cx);
@@ -1123,7 +1123,7 @@ impl Definitions {
     }
 }
 
-impl gpui_kit::component::input::DefinitionProvider for Definitions {
+impl sitka_gpui::component::input::DefinitionProvider for Definitions {
     fn definitions(
         &self,
         text: &Rope,
@@ -1173,9 +1173,9 @@ fn definition_fixture(
     // GoToDefinition is public but has no default shortcut. Hosts can bind it;
     // exercise that supported action path through a real key event.
     cx.update(|cx| {
-        cx.bind_keys([gpui_kit::KeyBinding::new(
+        cx.bind_keys([sitka_gpui::KeyBinding::new(
             "f12",
-            gpui_kit::component::input::GoToDefinition,
+            sitka_gpui::component::input::GoToDefinition,
             Some("Input"),
         )])
     });
@@ -1197,7 +1197,7 @@ fn definition_fixture(
     (fixture, provider)
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn go_to_definition_requests_current_symbol_without_hover_and_selects_target(
     cx: &mut TestAppContext,
 ) {
@@ -1214,7 +1214,7 @@ fn go_to_definition_requests_current_symbol_without_hover_and_selects_target(
     });
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn go_to_definition_dispatches_show_document_and_respects_host_handling(cx: &mut TestAppContext) {
     let (fixture, provider) = definition_fixture(cx, DefinitionResponse::Location);
     let shown = Rc::new(RefCell::new(Vec::new()));
@@ -1243,7 +1243,7 @@ fn go_to_definition_dispatches_show_document_and_respects_host_handling(cx: &mut
     fixture.assert_editor("source target", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn empty_definition_response_preserves_caret_and_editing(cx: &mut TestAppContext) {
     let (fixture, provider) = definition_fixture(cx, DefinitionResponse::Empty);
     fixture.press("f12", cx);
@@ -1256,7 +1256,7 @@ fn empty_definition_response_preserves_caret_and_editing(cx: &mut TestAppContext
     fixture.assert_editor("source! target", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn definition_provider_error_preserves_caret_and_allows_retry(cx: &mut TestAppContext) {
     let (fixture, provider) = definition_fixture(cx, DefinitionResponse::Error);
     fixture.press("f12", cx);
@@ -1287,7 +1287,7 @@ fn pending_definition_fixture(cx: &mut TestAppContext) -> (Fixture, Rc<Definitio
     (fixture, provider)
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn late_definition_response_does_not_move_changed_caret(cx: &mut TestAppContext) {
     let (fixture, provider) = pending_definition_fixture(cx);
     fixture.press("left", cx);
@@ -1297,7 +1297,7 @@ fn late_definition_response_does_not_move_changed_caret(cx: &mut TestAppContext)
     cx.update(|cx| assert_eq!(fixture.state.read(cx).selected_range(), 5..5));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn late_definition_response_rejects_changed_text_even_at_original_caret(cx: &mut TestAppContext) {
     let (fixture, provider) = pending_definition_fixture(cx);
     fixture.input("!", cx);
@@ -1309,7 +1309,7 @@ fn late_definition_response_rejects_changed_text_even_at_original_caret(cx: &mut
     cx.update(|cx| assert_eq!(fixture.state.read(cx).selected_range(), 6..6));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn late_definition_response_cannot_navigate_after_blur_and_keyboard_refocus(
     cx: &mut TestAppContext,
 ) {
@@ -1329,7 +1329,7 @@ fn late_definition_response_cannot_navigate_after_blur_and_keyboard_refocus(
     cx.update(|cx| assert_eq!(fixture.state.read(cx).selected_range(), 6..6));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn pending_keyboard_definition_survives_pointer_leaving_editor(cx: &mut TestAppContext) {
     let (fixture, provider) = pending_definition_fixture(cx);
     cx.update_window(fixture.handle.into(), |_, window, cx| {
@@ -1352,7 +1352,7 @@ fn pending_keyboard_definition_survives_pointer_leaving_editor(cx: &mut TestAppC
     assert_eq!(provider.requests.borrow().len(), 1);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn second_keyboard_definition_cancels_older_request_at_same_caret(cx: &mut TestAppContext) {
     let (fixture, provider) = pending_definition_fixture(cx);
     // Keep the document and cursor identical, so only request ownership can

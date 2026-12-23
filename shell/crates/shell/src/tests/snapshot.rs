@@ -18,7 +18,7 @@ use crate::{
 use gpui::{AppContext as _, Entity, IntoElement as _, TestAppContext, VisualTestContext};
 
 const TOGGLE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex, Checkbox } from "gpui-base";
 
 export default class Toggle extends View {
@@ -42,7 +42,7 @@ export default class Toggle extends View {
 const ENTRY: &str = "toggle.js";
 
 const FPS_MONITOR: &str = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { fps_monitor } from "gpui-fps";
 
 export default class Monitor extends View {
@@ -53,7 +53,7 @@ export default class Monitor extends View {
 "#;
 
 const PATH: &str = r##"
-import { div, View, PathBuilder, Background } from "gpui-kit";
+import { div, View, PathBuilder, Background } from "sitka-gpui";
 
 export default class NativePath extends View {
   render() {
@@ -97,7 +97,7 @@ fn path_builder_freezes_commands_in_the_render_snapshot(cx: &mut TestAppContext)
 #[gpui::test]
 fn path_dash_rejects_values_that_round_to_zero_pixels(cx: &mut TestAppContext) {
     let source = r##"
-import { div, View, PathBuilder } from "gpui-kit";
+import { div, View, PathBuilder } from "sitka-gpui";
 export default class TinyDash extends View {
   render() {
     const path = PathBuilder.stroke(1)
@@ -123,7 +123,7 @@ export default class TinyDash extends View {
 /// A view that throws in `render` when `fail` is true. Tests can replace a working
 /// instance with a failing one.
 const FLAKY: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 
 export default class Flaky extends View {
@@ -141,7 +141,7 @@ export default class Flaky extends View {
 "#;
 
 const ASYNC_FAILURE: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex } from "gpui-base";
 
 export default class AsyncFailure extends View {
@@ -159,14 +159,14 @@ export default class AsyncFailure extends View {
 "#;
 
 const ALWAYS_FAILS: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 export default class AlwaysFails extends View {
   render() { throw new Error("first render failed on purpose"); }
 }
 "#;
 
 const INPUT_SUBSCRIPTION: &str = r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { v_flex, InputState } from "gpui-base";
 
 export default class InputSubscription extends View {
@@ -270,7 +270,7 @@ fn shell_fps_monitor_never_requests_a_frame(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_changed_motion_target_requests_native_frames_without_reentering_js(cx: &mut TestAppContext) {
     let source = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { Checkbox } from "gpui-base";
 
 export default class Panel extends View {
@@ -323,7 +323,7 @@ export default class Panel extends View {
 #[gpui::test]
 fn a_changed_spring_target_requests_native_frames_without_reentering_js(cx: &mut TestAppContext) {
     let source = r#"
-import { View, div } from "gpui-kit";
+import { View, div } from "sitka-gpui";
 import { Checkbox } from "gpui-base";
 
 export default class Indicator extends View {

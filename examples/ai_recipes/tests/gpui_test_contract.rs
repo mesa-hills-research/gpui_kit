@@ -1,5 +1,5 @@
-// Preserve the published #[gpui_kit::test] API.
-// This package depends only on gpui-kit, without a direct GPUI dependency.
+// Preserve the published #[sitka_gpui::test] API.
+// This package depends only on sitka-gpui, without a direct GPUI dependency.
 // Running the same contract here prevents Kit's own GPUI dependency from hiding
 // a broken re-export or macro expansion in consumers.
 #[path = "../../../crates/kit/tests/test_macro.rs"]

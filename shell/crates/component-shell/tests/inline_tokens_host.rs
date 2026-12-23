@@ -31,7 +31,7 @@ fn inline_tokens_script_operations_and_click_reentry(cx: &mut TestAppContext) {
     let runtime = gpui_component_shell::new_isolated_runtime().unwrap();
     let app = TempApp::new(
         r#"
-import { div, View } from "gpui-kit";
+import { div, View } from "sitka-gpui";
 import { Input, InputState, Textarea, TextareaState } from "gpui-component";
 import { Button as BaseButton, InputState as BaseInputState, TextareaState as BaseTextareaState } from "gpui-base";
 function assert(value, message) { if (!value) throw new Error(message); }

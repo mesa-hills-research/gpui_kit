@@ -1,6 +1,6 @@
 mod common;
 
-use gpui_kit::{
+use sitka_gpui::{
     AppContext, Context, Entity, Focusable, TestAppContext, Window, WindowHandle,
     base::Root,
     component::{
@@ -63,7 +63,7 @@ impl Render for InputFocus {
 }
 
 fn open_inputs(cx: &mut TestAppContext, buttons: bool) -> (WindowHandle<Root>, Entity<InputFocus>) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         cx.new(|cx| InputFocus {
             inputs: std::array::from_fn(|_| cx.new(|cx| InputState::new(window, cx))),
@@ -115,7 +115,7 @@ fn assert_focus(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn reverse_tab_cycles_three_inputs_with_passive_addons(cx: &mut TestAppContext) {
     let order = INPUT_IDS;
     let (handle, view) = open_inputs(cx, false);
@@ -154,7 +154,7 @@ fn reverse_tab_cycles_three_inputs_with_passive_addons(cx: &mut TestAppContext) 
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_cycles_keep_prefix_and_suffix_buttons_focused(cx: &mut TestAppContext) {
     let (handle, view) = open_inputs(cx, true);
     cx.update_window(handle.into(), |_, window, cx| window.click("third", cx))
@@ -239,7 +239,7 @@ impl Render for MultilineFocus {
 }
 
 fn exercise_multiline_body_focus(cx: &mut TestAppContext, code_editor: bool) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, view) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         cx.new(|cx| MultilineFocus {
             previous: cx.new(|cx| InputState::new(window, cx)),
@@ -267,7 +267,7 @@ fn exercise_multiline_body_focus(cx: &mut TestAppContext, code_editor: bool) {
                 }
                 MultilineField::Editor(state) => (state.entity_id(), state.read(cx).text_bounds()),
             };
-            let id = gpui_kit::ElementId::from(("input", entity_id));
+            let id = sitka_gpui::ElementId::from(("input", entity_id));
             let body = body.expect("multiline text body must be laid out");
             assert!(body.size.width > px(8.) && body.size.height > px(8.));
             // Use measured text geometry, excluding the frame padding and the
@@ -320,12 +320,12 @@ fn exercise_multiline_body_focus(cx: &mut TestAppContext, code_editor: bool) {
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn textarea_body_click_focuses_editor_and_supports_editing(cx: &mut TestAppContext) {
     exercise_multiline_body_focus(cx, false);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn editor_body_click_focuses_editor_and_supports_editing(cx: &mut TestAppContext) {
     exercise_multiline_body_focus(cx, true);
 }
@@ -353,7 +353,7 @@ impl Render for FilledFields {
 }
 
 fn open_filled(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<FilledFields>) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         cx.new(|cx| FilledFields {
             name: cx.new(|cx| InputState::new(window, cx).default_value("Ada")),
@@ -375,7 +375,7 @@ fn selections(view: &Entity<FilledFields>, cx: &mut TestAppContext) -> [std::ops
     })
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_selects_the_text_of_a_field_with_one_line(cx: &mut TestAppContext) {
     let (handle, view) = open_filled(cx);
     let caret = selections(&view, cx);
@@ -406,7 +406,7 @@ fn tab_selects_the_text_of_a_field_with_one_line(cx: &mut TestAppContext) {
     cx.read(|cx| assert_eq!(view.read(cx).name.read(cx).value(), "Grace"));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn only_tab_selects_the_text(cx: &mut TestAppContext) {
     let (handle, view) = open_filled(cx);
     cx.update_window(handle.into(), |_, window, cx| window.click("name", cx))
@@ -441,9 +441,9 @@ fn only_tab_selects_the_text(cx: &mut TestAppContext) {
 }
 
 /// Tab goes around in a dialog. With one field in it the focus stays there, and so does the caret.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn tab_that_stays_in_a_field_leaves_its_caret(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
+    cx.update(sitka_gpui::init);
     let (handle, state) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
         cx.new(|cx| {
             let state = cx.new(|cx| InputState::new(window, cx).default_value("Ada"));
@@ -463,7 +463,7 @@ fn tab_that_stays_in_a_field_leaves_its_caret(cx: &mut TestAppContext) {
     cx.read(|cx| assert_eq!(state.read(cx).0.read(cx).selected_range(), 0..0));
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_beside_the_text_focuses_it(cx: &mut TestAppContext) {
     let (handle, view) = open_inputs(cx, true);
     for (id, x) in [
@@ -497,7 +497,7 @@ fn a_press_beside_the_text_focuses_it(cx: &mut TestAppContext) {
     assert_focus(handle, &view, "third", cx);
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_in_the_padding_puts_the_caret_at_the_nearest_place(cx: &mut TestAppContext) {
     let (handle, view) = open_filled(cx);
     let click = |x: f32, cx: &mut TestAppContext| {
@@ -524,7 +524,7 @@ fn a_press_in_the_padding_puts_the_caret_at_the_nearest_place(cx: &mut TestAppCo
 }
 
 /// A press before the text of a field with a caret in it leaves the caret there.
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn a_press_on_a_prefix_leaves_the_caret(cx: &mut TestAppContext) {
     let (handle, view) = open_inputs(cx, false);
     cx.update_window(handle.into(), |_, window, cx| {

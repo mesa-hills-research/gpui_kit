@@ -1,6 +1,6 @@
 //! The same quote board rendered in Rust and JavaScript.
 //!
-//! The left panel uses GPUI Kit components. The right panel runs the script in
+//! The left panel uses Sitka components. The right panel runs the script in
 //! `shell/crates/story/js/quotes/`. The motion demo in `js/motion/` runs in a
 //! separate view so it adds no work to the quote list.
 //!
@@ -30,7 +30,7 @@
 //! The story reads the script from disk on startup and when you press
 //! **Reload script**. You can edit JavaScript without rebuilding Rust.
 //!
-//! The shell generates `gpui-kit.d.ts` for editor completion and type checks.
+//! The shell generates `sitka-gpui.d.ts` for editor completion and type checks.
 //! The story declares the `market` exports in `MARKET_TYPES` and checks them at
 //! registration. The standalone shell command below generates the runtime
 //! declarations without the story's host module:
@@ -46,8 +46,13 @@
 
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
-use gpui_kit::base::Button as BaseButton;
-use gpui_kit::component::{
+use gpui_shell::Watcher;
+use gpui_shell::{
+    RuntimeMetrics, ScriptView, ShellRoot, ShellRuntime,
+    host_modules::{HostError, HostModule, HostObject, HostValue},
+};
+use sitka_gpui::base::Button as BaseButton;
+use sitka_gpui::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
     button::Button,
     h_flex,
@@ -55,15 +60,10 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
     v_flex,
 };
-use gpui_kit::{
+use sitka_gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, Hsla, InteractiveElement as _,
     IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
     prelude::FluentBuilder as _, px, relative, rems,
-};
-use gpui_shell::Watcher;
-use gpui_shell::{
-    RuntimeMetrics, ScriptView, ShellRoot, ShellRuntime,
-    host_modules::{HostError, HostModule, HostObject, HostValue},
 };
 
 use gpui_component_story::{Story, section};
@@ -1138,7 +1138,7 @@ impl ShellStory {
 fn pause_button(
     id: &'static str,
     paused: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    on_click: impl Fn(&sitka_gpui::ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     Button::new(id)
         .xsmall()
@@ -1402,7 +1402,7 @@ mod tests {
 
     // Keep the built-in `#[test]` in scope because the glob imports GPUI's macro too.
     use core::prelude::v1::test;
-    use gpui_kit::*;
+    use sitka_gpui::*;
 
     use super::*;
 
@@ -1453,7 +1453,7 @@ mod tests {
     /// Only the market needs a host module. Theme tokens come from the live
     /// call context. Validation catches mismatches between `MARKET_TYPES` and
     /// the registered function names.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn story_host_registry_only_grants_market(cx: &mut TestAppContext) {
         let market = cx.new(|_| Market::open());
         let module = market_module(&market);
@@ -1479,10 +1479,10 @@ mod tests {
 
     /// Checks the path from the market entity through the host module to
     /// `ticks()`. A refresh reruns the script, but a repaint alone must not.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn a_quote_tick_re_runs_the_script_and_a_repaint_does_not(cx: &mut TestAppContext) {
         // The first render already reads `cx.theme()`.
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let window = cx.add_window(|window, cx| ShellStory::new(window, cx));
         let story = cx.update(|cx| window.entity(cx)).expect("the story");
         let mut context = VisualTestContext::from_window(*window.deref(), cx);
@@ -1538,9 +1538,9 @@ mod tests {
     ///
     /// The threshold allows some variation. A change to a watch flag, for
     /// example, can change the structure rather than just the values.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn a_quote_feed_mostly_repeats_the_panel_s_shape(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let window = cx.add_window(|window, cx| ShellStory::new(window, cx));
         let story = cx.update(|cx| window.entity(cx)).expect("the story");
         let mut context = VisualTestContext::from_window(*window.deref(), cx);
@@ -1578,9 +1578,9 @@ mod tests {
 
     /// Checks that each panel can pause independently. Rust freezes a copy,
     /// while the script stops receiving invalidations from the market.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn each_half_pauses_on_its_own(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let window = cx.add_window(|window, cx| ShellStory::new(window, cx));
         let story = cx.update(|cx| window.entity(cx)).expect("the story");
         let mut context = VisualTestContext::from_window(*window.deref(), cx);
@@ -1641,7 +1641,7 @@ mod tests {
     }
 
     /// Checks that two runs produce the same sequence of prices.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn the_feed_is_deterministic(_: &mut TestAppContext) {
         let mut first = Market::open();
         let mut second = Market::open();
@@ -1768,9 +1768,9 @@ mod tests {
 
     /// Checks that a pointer event changes the motion target in its own view.
     /// GPUI then animates the card without re-entering QuickJS.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn standalone_motion_view_retargets_native_frames(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let window = cx.add_window(|window, cx| ShellStory::new(window, cx));
         let story = cx.update(|cx| window.entity(cx)).expect("the story");
 
@@ -1826,9 +1826,9 @@ mod tests {
 
     /// Selecting a policy must leave the card in place. The selected segment
     /// stays interactive, and only the Run motion button changes the target.
-    #[gpui_kit::test]
+    #[sitka_gpui::test]
     fn selecting_a_motion_policy_does_not_run_the_motion(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
+        cx.update(sitka_gpui::init);
         let window = cx.add_window(|window, cx| ShellStory::new(window, cx));
         let story = cx.update(|cx| window.entity(cx)).expect("the story");
         let (runtime, motion) = cx.update(|cx| {
@@ -1869,8 +1869,8 @@ mod tests {
     fn draw(context: &mut VisualTestContext, script: &Entity<ScriptView>) {
         let script = script.clone();
         context.draw(
-            gpui_kit::Point::default(),
-            gpui_kit::size(gpui_kit::px(520.), gpui_kit::px(420.)),
+            sitka_gpui::Point::default(),
+            sitka_gpui::size(sitka_gpui::px(520.), sitka_gpui::px(420.)),
             move |_, _| script.into_any_element(),
         );
     }

@@ -69,7 +69,7 @@ def main():
     args = parser.parse_args()
     try:
         print(f"Checked {fragments(ROOT, args.sync)} published recipe fragments")
-        print("Coverage: documentation fragments only; `cargo test -p gpui-kit-recipes` compiles and tests the sources")
+        print("Coverage: documentation fragments only; `cargo test -p sitka-gpui-recipes` compiles and tests the sources")
         return 0
     except (ValueError, OSError) as error:
         print(str(error), file=sys.stderr)

@@ -2,9 +2,9 @@
 // hit testing, focus, and hover without imposing a visual style. Read colors
 // and radii from `cx.theme()` during each render to follow theme changes.
 
-import { div } from "gpui-kit";
+import { div } from "sitka-gpui";
 import { h_flex, v_flex, Button } from "gpui-base";
-/** @import { AbsoluteLength, ClickEvent, Context } from "gpui-kit" */
+/** @import { AbsoluteLength, ClickEvent, Context } from "sitka-gpui" */
 /** @import { Quote } from "market" */
 
 /// Match the rem values in `shell_story.rs` so the panels stay aligned as the

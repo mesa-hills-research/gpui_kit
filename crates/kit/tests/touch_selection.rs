@@ -14,7 +14,7 @@ use gpui_component::{
     input::{Input, InputState},
     text::{TextView, TextViewState},
 };
-use gpui_kit::test::{TestSupportExt as _, TestWindowExt};
+use sitka_gpui::test::{TestSupportExt as _, TestWindowExt};
 
 struct Screen {
     input: Entity<InputState>,

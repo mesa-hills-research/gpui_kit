@@ -18,24 +18,24 @@ mod tests {
     mod entity_tests {
         use super::*;
 
-        #[gpui_kit::test]
+        #[sitka_gpui::test]
         fn test_creation() { /* ... */ }
 
-        #[gpui_kit::test]
+        #[sitka_gpui::test]
         fn test_updates() { /* ... */ }
     }
 
     mod async_tests {
         use super::*;
 
-        #[gpui_kit::test]
+        #[sitka_gpui::test]
         async fn test_async_ops() { /* ... */ }
     }
 
     mod distributed_tests {
         use super::*;
 
-        #[gpui_kit::test]
+        #[sitka_gpui::test]
         fn test_multi_app() { /* ... */ }
     }
 }
@@ -50,7 +50,7 @@ fn create_test_counter(cx: &mut TestAppContext) -> Entity<Counter> {
     cx.new(|cx| Counter::new(cx))
 }
 
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_counter_operations(cx: &mut TestAppContext) {
     let counter = create_test_counter(cx);
 
@@ -63,7 +63,7 @@ fn test_counter_operations(cx: &mut TestAppContext) {
 Write assertion messages that explain which condition failed:
 
 ```rust
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_counter_bounds(cx: &mut TestAppContext) {
     let counter = create_test_counter(cx);
 
@@ -94,7 +94,7 @@ fn test_counter_bounds(cx: &mut TestAppContext) {
 Set a time limit for a batch of operations:
 
 ```rust
-#[gpui_kit::test]
+#[sitka_gpui::test]
 fn test_operation_performance(cx: &mut TestAppContext) {
     let component = cx.new(|cx| MyComponent::new(cx));
 
@@ -131,11 +131,11 @@ cargo test -- --nocapture
 
 ### Test Configuration
 
-For GPUI tests, enable the Kit's `test-support` feature. If your dependency is named `mhr-gpui-kit`, you can forward the feature from your own package:
+For GPUI tests, enable Sitka's `test-support` feature. You can forward it from your own package:
 
 ```toml
 [features]
-test-support = ["mhr-gpui-kit/test-support"]
+test-support = ["sitka-gpui/test-support"]
 ```
 
 ```bash

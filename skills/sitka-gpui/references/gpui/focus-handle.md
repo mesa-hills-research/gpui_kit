@@ -216,7 +216,7 @@ input()
 Use the Kit's focus ring so custom controls match `Button` and `Input`:
 
 ```rust
-use gpui_kit::component::ThemeStyled as _;
+use sitka_gpui::component::ThemeStyled as _;
 
 let is_focused = self.focus_handle.is_focused(window);
 

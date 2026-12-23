@@ -9,13 +9,13 @@
 //! the theme's font overrides:
 //!
 //! ```rust,no_run
-//! use gpui_kit_assets::fonts;
+//! use sitka_gpui_assets::fonts;
 //!
 //! gpui_platform::application().run(|cx| {
 //!     cx.text_system()
 //!         .add_fonts(fonts::all())
 //!         .expect("the bundled fonts are valid");
-//!     // With GPUI Kit's components, as font overrides, which every later
+//!     // With Sitka's components, as font overrides, which every later
 //!     // theme switch keeps:
 //!     // Theme::update(cx, |theme| {
 //!     //     theme.set_font_overrides(

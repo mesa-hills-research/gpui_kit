@@ -30,7 +30,7 @@ use crate::{
 /// ## Imperative API (using WindowExt)
 ///
 /// ```ignore
-/// use gpui_kit::component::{AlertDialog, alert::AlertVariant};
+/// use sitka_gpui::component::{AlertDialog, alert::AlertVariant};
 ///
 /// window.open_alert_dialog(cx, |alert, _, _| {
 ///     alert
@@ -43,7 +43,7 @@ use crate::{
 /// ## Declarative API (using trigger and content)
 ///
 /// ```ignore
-/// use gpui_kit::component::{AlertDialog, DialogHeader, DialogTitle, DialogDescription, DialogFooter};
+/// use sitka_gpui::component::{AlertDialog, DialogHeader, DialogTitle, DialogDescription, DialogFooter};
 ///
 /// AlertDialog::new(cx)
 ///     .trigger(Button::new("delete").label("Delete"))

@@ -1,13 +1,13 @@
-//! GPUI Kit's `TitleBar` with the app's menus and buttons.
+//! Sitka's `TitleBar` with the app's menus and buttons.
 
-use gpui_kit::component::{
+use sitka_gpui::component::{
     IconName, Sizable as _, TitleBar,
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::AppMenuBar,
 };
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use sitka_gpui::prelude::FluentBuilder as _;
+use sitka_gpui::*;
 
 use crate::{chrome, menus};
 
@@ -27,7 +27,7 @@ impl Render for AppTitleBar {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let mac = cfg!(target_os = "macos");
         TitleBar::new()
-            // On Linux, GPUI Kit's close button calls `window.remove_window()`
+            // On Linux, Sitka's close button calls `window.remove_window()`
             // directly. Route it through the close check instead. On macOS and
             // Windows the system handles closing.
             .on_close_window(|_, window, cx| chrome::close_window(window, cx))
@@ -61,7 +61,7 @@ impl Render for AppTitleBar {
 
 /// Clickable title bar content such as buttons, menus, tabs, and search fields.
 ///
-/// GPUI Kit's `TitleBar` makes the whole bar a drag area, and its buttons let
+/// Sitka's `TitleBar` makes the whole bar a drag area, and its buttons let
 /// presses through to it. Without `occlude()` a click turns into a window
 /// drag on Windows, and on macOS and Linux the window moves if the pointer
 /// moves during the click. `occlude()` keeps the drag area from seeing

@@ -142,7 +142,7 @@ method. Use `dispatch` to send an action and `mode_label` and `cursor_shape` to 
 scheme's state. To run a scheme's tests, specify its module:
 
 ```sh
-cargo test -p mhr-gpui-kit-base --lib --locked -- input::keymap::emacs
+cargo test -p sitka-gpui-base --lib --locked -- input::keymap::emacs
 ```
 
 ## CUA
@@ -398,5 +398,5 @@ The following features aren't supported yet:
 Run Vim's tests with:
 
 ```sh
-cargo test -p mhr-gpui-kit-base --lib --locked -- input::keymap::vim
+cargo test -p sitka-gpui-base --lib --locked -- input::keymap::vim
 ```

@@ -1,19 +1,19 @@
-# GPUI Kit Assets
+# Sitka Assets
 
-[GPUI Kit](https://github.com/mesa-hills-research/gpui_kit) exposes its shared icon names
-and assets through `gpui_kit::assets`. This crate depends on GPUI but not GPUI Component,
+[Sitka](https://github.com/mesa-hills-research/gpui_kit) exposes its shared icon names
+and assets through `sitka_gpui::assets`. This crate depends on GPUI but not GPUI Component,
 so Base and other presentation layers can use the entire `IconName` catalog.
 
-`gpui_kit::assets::IconName` includes all 1,818 Lucide 1.43.0 icons and 12 retained GPUI Kit
+`sitka_gpui::assets::IconName` includes all 1,818 Lucide 1.43.0 icons and 12 retained Sitka
 icons. `IconName::ALL` lists them. The build generates names from the bundled SVGs without
 network access or another crate's source directory.
 
-`Icon::new(...)` accepts both the shared enum and the original `gpui_kit::component::IconName`.
+`Icon::new(...)` accepts both the shared enum and the original `sitka_gpui::component::IconName`.
 Existing imports, exhaustive matches, and `.view(cx)` calls on the original enum still work
 without a new trait import. Convert an original name to a shared name with `.into()`.
 
 For a component entity from a shared name, use `Icon::new(name).view(cx)`. To call
-`name.view(cx)` directly, import `gpui_kit::component::IconNameExt`.
+`name.view(cx)` directly, import `sitka_gpui::component::IconNameExt`.
 
 ## Binary size
 
@@ -51,8 +51,8 @@ downloaded package and build artifacts still include the full catalog.
 Keep the existing registration:
 
 ```rust
-use gpui_kit::assets::Assets;
-let app = gpui_kit::application().with_assets(Assets);
+use sitka_gpui::assets::Assets;
+let app = sitka_gpui::application().with_assets(Assets);
 ```
 
 On native platforms this embeds the icons in `default-icons.txt`. The existing
@@ -64,7 +64,7 @@ Use the optional macro to create a separate source for bundled extras without
 copying SVG files:
 
 ```rust
-use gpui_kit::assets::icon_assets;
+use sitka_gpui::assets::icon_assets;
 icon_assets!(ExtraIcons, [Accessibility, AlarmClock]);
 ```
 
@@ -102,14 +102,14 @@ byte for byte.
 
 ## Fonts
 
-The optional `fonts` feature on `gpui-kit` embeds upright and italic variable fonts
+The optional `fonts` feature on `sitka-gpui` embeds upright and italic variable fonts
 for Work Sans and JetBrains Mono (about 1.3 MiB total). Every weight comes from the
 font design. Medium, semibold, and bold text keep their shapes without synthesized
 bold. Register the fonts before opening a window and set their families in the theme:
 
 ```rust
-use gpui_kit::assets::fonts;
-use gpui_kit::component::{FontOverrides, Theme};
+use sitka_gpui::assets::fonts;
+use sitka_gpui::component::{FontOverrides, Theme};
 
 cx.text_system().add_fonts(fonts::all())?;
 // As font overrides, which every later theme switch keeps.
