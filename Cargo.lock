@@ -1547,8 +1547,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
 dependencies = [
  "bitflags 2.13.1",
- "fontdb",
- "harfrust",
+ "fontdb 0.23.0",
+ "harfrust 0.5.2",
  "linebender_resource_handle",
  "log",
  "rangemap",
@@ -2367,6 +2367,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fearless_simd"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
+
+[[package]]
 name = "field-offset"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2386,6 +2392,43 @@ dependencies = [
  "thiserror 1.0.69",
  "winapi",
 ]
+
+[[package]]
+name = "filtra"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4fe2f96c3e8a70b25d12e19aee14e2680d8a8655e568debdc42803873014adc"
+dependencies = [
+ "filtra_core",
+ "filtra_kernels",
+ "filtra_types",
+]
+
+[[package]]
+name = "filtra_core"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d882e6081d3977a22432dd752f4b031e0ec36b0dc7b038dd245b48c79b59a85"
+dependencies = [
+ "filtra_types",
+]
+
+[[package]]
+name = "filtra_kernels"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db6d702fd6fdb7ee6853aa518ede0e9eeb872f3ae0808e461d9f9c0ab2b851dc"
+dependencies = [
+ "fearless_simd",
+ "filtra_core",
+ "filtra_types",
+]
+
+[[package]]
+name = "filtra_types"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41f1c187a92e1ee39a2e70ca7c569d53302c13ed721cce8deefe834595263d9f"
 
 [[package]]
 name = "find-msvc-tools"
@@ -2498,9 +2541,9 @@ dependencies = [
 
 [[package]]
 name = "font-types"
-version = "0.12.4"
+version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e64eb721ca85a34323425f4041adc5d82704d3782d5f8f03793bc012419dce23"
+checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
 dependencies = [
  "bytemuck",
 ]
@@ -2526,6 +2569,19 @@ dependencies = [
  "slotmap",
  "tinyvec",
  "ttf-parser",
+]
+
+[[package]]
+name = "fontdb"
+version = "0.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
+dependencies = [
+ "fontconfig-parser",
+ "log",
+ "memmap2",
+ "slotmap",
+ "tinyvec",
 ]
 
 [[package]]
@@ -3330,6 +3386,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "harfrust"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+dependencies = [
+ "bitflags 2.13.1",
+ "bytemuck",
+ "read-fonts 0.47.0",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "hash32"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3768,9 +3837,9 @@ checksum = "edcd27d72f2f071c64249075f42e205ff93c9a4c5f6c6da53e79ed9f9832c285"
 
 [[package]]
 name = "imagesize"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e54e57b4c48b40f7aec75635392b12b3421fa26fe8b4332e63138ed278459c"
+checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
 name = "imgref"
@@ -5092,8 +5161,7 @@ dependencies = [
 [[package]]
 name = "mhr-bench-metrics"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16a6a1eeb2821f83d2912a760ea07b25f8db70f7c35122ef1efe9b5650486d86"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "criterion",
@@ -5104,8 +5172,7 @@ dependencies = [
 [[package]]
 name = "mhr-collections"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "635b7c7317ffca591dc6ceaddeff85e8f6c825da31fd35899097074ff19269d4"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "indexmap",
  "mhr-gpui-util",
@@ -5115,8 +5182,7 @@ dependencies = [
 [[package]]
 name = "mhr-derive-refineable"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a97431ba6111782d2f2c32ab22d9cd7037cbac418d83b499ea1a9ab47122e76"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5126,8 +5192,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e169844515392e9b0ad7c237f97db6790122a56c1222c0f07dd0c36be3a7b440"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -5143,6 +5208,7 @@ dependencies = [
  "derive_more 2.1.1",
  "embed-resource",
  "etagere",
+ "flate2",
  "futures",
  "futures-concurrency",
  "getrandom 0.3.4",
@@ -5177,11 +5243,12 @@ dependencies = [
  "rand 0.9.5",
  "raw-window-handle",
  "regex",
- "resvg 0.46.0",
+ "resvg 0.51.0",
  "schemars",
  "seahash",
  "serde",
  "serde_json",
+ "simplecss",
  "slotmap",
  "smallvec",
  "spin 0.10.1",
@@ -5190,7 +5257,7 @@ dependencies = [
  "thiserror 2.0.20",
  "ttf-parser",
  "url",
- "usvg 0.46.0",
+ "usvg 0.51.0",
  "uuid",
  "waker-fn",
  "web-time",
@@ -5202,8 +5269,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-apple"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4daf731c6f6e0404f67082be7314e8a095f83f3b9a9439df6d8f40efbeff80f3"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "async-task",
@@ -5232,8 +5298,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-linux"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4599dc8613ca59e1653f961b35a79128af908af5e837ba33b83dd853f9c4625"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -5277,8 +5342,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-macos"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b8106b90f94b45620099401d727d542bed8141dfa1c1ff8269aa3036c25631e"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -5323,8 +5387,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-macros"
 version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0dfee8d0ff198d482cf1fa1c1cb3d3d51cf9d577a110d9ca752eb7a317436fd"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "heck 0.5.0",
  "proc-macro-crate 3.5.0",
@@ -5336,8 +5399,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-platform"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b38db80c7e5efba1d491b2b39bda81a992eef54b1d45ed7d0f94a2041bd305b8"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -5352,8 +5414,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-screenshot"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a43c42a00dd31edb4d5ba9a4febbe20ed0b6391ba20dcfa2a241ae71e52a93c"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5367,8 +5428,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-shared-string"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe2baf2b7918ddb223433bbce34269f8b206b0252b6efa96b73ab37b556d6959"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "schemars",
  "serde",
@@ -5378,8 +5438,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-util"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "297f6aa44f24444cd08ec4c8585900fc45664f9461096af8e644cd1c98e25fda"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "log",
@@ -5389,8 +5448,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-web"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a0ace3af59a39260c636277d8271ac49354b8198c5e5bc8f6f3edd73935fe49"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -5418,8 +5476,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-wgpu"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08225d7d6dea3c26726b1a575007f0ca79820b9e2fc0fb116d50301344931ba9"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5446,8 +5503,7 @@ dependencies = [
 [[package]]
 name = "mhr-gpui-windows"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89f58b0bdea88332e5289ce2f33e3300f3ec80778bf099a20ed2b977c3db2a57"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -5476,8 +5532,7 @@ dependencies = [
 [[package]]
 name = "mhr-http-client"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3575c6f08ea5d4159831b372449e26efec258c61a7a44d0ce7aa525fc1e28328"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "async-compression",
@@ -5497,8 +5552,7 @@ dependencies = [
 [[package]]
 name = "mhr-http-client-tls"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b0e0040cedc3113b1aacbc0b1992ae068d35e63be5da829cb688fab68753701"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "log",
  "rustls",
@@ -5509,8 +5563,7 @@ dependencies = [
 [[package]]
 name = "mhr-perf"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "acf42063dd7fdf1c2b3638355800ab764328876e82526d3af329b6073dce3d97"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "mhr-collections",
  "serde",
@@ -5520,8 +5573,7 @@ dependencies = [
 [[package]]
 name = "mhr-refineable"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "871261d149dc697ebd73fe596721df2e437afcb137e5513c157fe37b646d7fa9"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "mhr-derive-refineable",
 ]
@@ -5529,8 +5581,7 @@ dependencies = [
 [[package]]
 name = "mhr-reqwest-client"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "413b8eaf7cc4c9095f786bb3ac3416ef8b779a33bd58d5a31f476857bd185e3d"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5547,8 +5598,7 @@ dependencies = [
 [[package]]
 name = "mhr-scheduler"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d70a910ec7c7e9088e8c36b1a8d1172dd80820a799369d58d11e61d10309a8"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "async-task",
  "backtrace",
@@ -5564,8 +5614,7 @@ dependencies = [
 [[package]]
 name = "mhr-sum-tree"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "918f783b98e5cbf3e5f306ead213ee623ebeb8e59b82958d8cea6914b255ed46"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "heapless",
  "log",
@@ -5577,8 +5626,7 @@ dependencies = [
 [[package]]
 name = "mhr-util-macros"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2627e5a84e8b2b60824624a241f736c3ecfe82fdf332e85b9133da77c9dc512b"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "mhr-perf",
  "quote",
@@ -5588,8 +5636,7 @@ dependencies = [
 [[package]]
 name = "mhr-zlog"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e0dc51ec53a486203b8b58cb718b8c81f006cebe1d1e4de95d0fc5b8176a95b"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5600,8 +5647,7 @@ dependencies = [
 [[package]]
 name = "mhr-ztracing"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff78833cd23b5ede2399314d92cabf0197f8da28290bc7657be713c07cd7fefa"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 dependencies = [
  "mhr-zlog",
  "mhr-ztracing-macro",
@@ -5612,8 +5658,7 @@ dependencies = [
 [[package]]
 name = "mhr-ztracing-macro"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4338b89a5c6dcac4640fa904bfd6e07b13e1707dacdffc196228bdea9c718e09"
+source = "git+https://github.com/mesa-hills-research/gpui?rev=c3808b34b74546e5dabdfd9a1ce003c871a67d00#c3808b34b74546e5dabdfd9a1ce003c871a67d00"
 
 [[package]]
 name = "mime"
@@ -7700,8 +7745,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
 dependencies = [
  "bytemuck",
- "font-types 0.12.4",
+ "font-types 0.12.7",
  "once_cell",
+]
+
+[[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
+dependencies = [
+ "bytemuck",
+ "foldhash 0.2.0",
+ "font-types 0.12.7",
+ "once_cell",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -7808,25 +7867,26 @@ dependencies = [
  "pico-args",
  "rgb",
  "svgtypes 0.15.3",
- "tiny-skia",
+ "tiny-skia 0.11.4",
  "usvg 0.45.1",
  "zune-jpeg 0.4.21",
 ]
 
 [[package]]
 name = "resvg"
-version = "0.46.0"
+version = "0.51.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b563218631706d614e23059436526d005b50ab5f2d506b55a17eb65c5eb83419"
+checksum = "30b1d5d388d99fc4d575e4bb7c649638990e4468b1f4ac17ac6a92f974f96851"
 dependencies = [
+ "filtra",
  "gif 0.14.2",
  "image-webp",
  "log",
  "pico-args",
  "rgb",
- "svgtypes 0.16.1",
- "tiny-skia",
- "usvg 0.46.0",
+ "svgtypes 0.16.2",
+ "tiny-skia 0.12.0",
+ "usvg 0.51.0",
  "zune-jpeg 0.5.15",
 ]
 
@@ -8662,7 +8722,7 @@ dependencies = [
  "core-text",
  "criterion",
  "enum-iterator",
- "fontdb",
+ "fontdb 0.23.0",
  "indoc",
  "instant",
  "itertools 0.13.0",
@@ -8800,6 +8860,19 @@ checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
  "read-fonts 0.41.0",
+]
+
+[[package]]
+name = "skrifa"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
+dependencies = [
+ "bytemuck",
+ "once_cell",
+ "read-fonts 0.47.0",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -9123,9 +9196,9 @@ dependencies = [
 
 [[package]]
 name = "svgtypes"
-version = "0.16.1"
+version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "695b5790b3131dafa99b3bbfd25a216edb3d216dad9ca208d4657bfb8f2abc3d"
+checksum = "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e"
 dependencies = [
  "kurbo 0.13.1",
  "siphasher 1.0.3",
@@ -9521,7 +9594,22 @@ dependencies = [
  "cfg-if",
  "log",
  "png 0.17.16",
- "tiny-skia-path",
+ "tiny-skia-path 0.11.4",
+]
+
+[[package]]
+name = "tiny-skia"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea"
+dependencies = [
+ "arrayref",
+ "arrayvec",
+ "bytemuck",
+ "cfg-if",
+ "log",
+ "png 0.18.1",
+ "tiny-skia-path 0.12.0",
 ]
 
 [[package]]
@@ -9529,6 +9617,17 @@ name = "tiny-skia-path"
 version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c9e7fc0c2e86a30b117d0462aa261b72b7a99b7ebd7deb3a14ceda95c5bdc93"
+dependencies = [
+ "arrayref",
+ "bytemuck",
+ "strict-num",
+]
+
+[[package]]
+name = "tiny-skia-path"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9"
 dependencies = [
  "arrayref",
  "bytemuck",
@@ -10088,7 +10187,7 @@ dependencies = [
  "base64 0.22.1",
  "data-url",
  "flate2",
- "fontdb",
+ "fontdb 0.23.0",
  "imagesize 0.13.0",
  "kurbo 0.11.3",
  "log",
@@ -10099,7 +10198,7 @@ dependencies = [
  "siphasher 1.0.3",
  "strict-num",
  "svgtypes 0.15.3",
- "tiny-skia-path",
+ "tiny-skia-path 0.11.4",
  "unicode-bidi",
  "unicode-script",
  "unicode-vo",
@@ -10108,25 +10207,26 @@ dependencies = [
 
 [[package]]
 name = "usvg"
-version = "0.46.0"
+version = "0.51.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e419dff010bb12512b0ae9e3d2f318dfbdf0167fde7eb05465134d4e8756076f"
+checksum = "df9fda038c83cfdaa2e872e0ca3256df6e5c31961285e316e642520c66d72074"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "data-url",
- "flate2",
- "fontdb",
- "imagesize 0.14.0",
+ "filtra_types",
+ "fontdb 0.24.0",
+ "harfrust 0.16.2",
+ "imagesize 0.15.0",
  "kurbo 0.13.1",
  "log",
  "pico-args",
  "roxmltree 0.21.1",
- "rustybuzz",
  "simplecss",
  "siphasher 1.0.3",
+ "skrifa 0.50.0",
  "strict-num",
- "svgtypes 0.16.1",
- "tiny-skia-path",
+ "svgtypes 0.16.2",
+ "tiny-skia-path 0.12.0",
  "unicode-bidi",
  "unicode-script",
  "unicode-vo",

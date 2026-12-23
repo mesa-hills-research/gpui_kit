@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - "ci/**"
     tags:
       - "*"
 
@@ -56,7 +57,7 @@ jobs:
       # Lints every member and, as a side effect, type-checks the example
       # crates that the `test` job leaves out.
       - name: Lint
-        run: cargo clippy --workspace --locked -- --deny warnings
+        run: cargo clippy --workspace --locked --keep-going -- --deny warnings
 
   no-default-features:
     name: No default features
@@ -96,7 +97,7 @@ jobs:
         run: script/bootstrap
       - name: Test the published crates on their own features
         run: >-
-          cargo test --locked
+          cargo test --locked --no-fail-fast
           -p sitka-gpui -p sitka-gpui-component -p sitka-gpui-base
           -p sitka-gpui-writing -p sitka-gpui-assets
           -p sitka-gpui-macros
@@ -148,13 +149,13 @@ jobs:
       # `crates/kit/tests`.
       - name: Test
         run: >-
-          cargo test --workspace
+          cargo test --workspace --no-fail-fast
           --features gpui-component-story/test-support --locked
           $TEST_EXCLUDES
       - name: Doc tests
         if: ${{ matrix.run_on == 'macos-latest' }}
         run: >-
-          cargo test --workspace
+          cargo test --workspace --no-fail-fast
           --features gpui-component-story/test-support --locked
           $TEST_EXCLUDES --doc
       # `crates/kit/tests/rendering.rs` needs a real Metal device and is opted
@@ -163,7 +164,7 @@ jobs:
       - name: Metal UI rendering tests
         if: ${{ matrix.run_on == 'macos-latest' }}
         run: >-
-          cargo test --workspace
+          cargo test --workspace --no-fail-fast
           --features gpui-component-story/test-support --locked
           $TEST_EXCLUDES --test rendering
 
@@ -225,7 +226,7 @@ jobs:
       - name: Test
         run: >-
           cargo test --manifest-path shell/Cargo.toml --workspace
-          --exclude gpui-shell --locked
+          --exclude gpui-shell --locked --no-fail-fast
 
   gpui-component-shell:
     name: GPUI Component Shell

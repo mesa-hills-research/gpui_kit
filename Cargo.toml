@@ -172,3 +172,32 @@ consts = "consts"
 
 [workspace.metadata.cargo-machete]
 ignored = ["log", "anyhow", "serde"]
+
+[patch.crates-io]
+# For this test run, GPUI comes from the branch `ci/next` of its repository.
+mhr-bench-metrics = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-collections = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-apple = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-linux = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-macos = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-macros = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-platform = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-screenshot = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-shared-string = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-util = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-web = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-wgpu = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-gpui-windows = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-http-client = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-http-client-tls = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-refineable = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-reqwest-client = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-scheduler = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-sum-tree = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-util-macros = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-zlog = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-ztracing = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-ztracing-macro = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-derive-refineable = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
+mhr-perf = { git = "https://github.com/mesa-hills-research/gpui", rev = "c3808b34b74546e5dabdfd9a1ce003c871a67d00" }
