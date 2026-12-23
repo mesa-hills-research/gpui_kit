@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "A dialog that appears by itself between two clicks",
+  "drawn": 150,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true},
+    {"at": 210, "press": 2, "counts": false},
+    {"at": 280, "release": true},
+    {"at": 900, "press": 1, "counts": true},
+    {"at": 980, "release": true}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Enter right after a click opened the dialog, and once the guard is over",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 300, "key": "enter", "counts": false},
+    {"at": 360, "key_up": "enter"},
+    {"at": 596, "key": "enter", "counts": true},
+    {"at": 660, "key_up": "enter"}
+  ]
+}

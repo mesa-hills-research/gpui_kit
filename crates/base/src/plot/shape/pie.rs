@@ -28,7 +28,7 @@ impl<T> Pie<T> {
         Self::default()
     }
 
-    /// Set the value of the Pie.
+    /// Set the value of the Pie. A datum has a slice if its value is a finite number above 0.
     pub fn value<F>(mut self, value: F) -> Self
     where
         F: 'static + Fn(&T) -> Option<f32>,
@@ -62,7 +62,7 @@ impl<T> Pie<T> {
 
         for (idx, v) in data.iter().enumerate() {
             if let Some(value) = (self.value)(v) {
-                if value > 0. {
+                if value > 0. && value.is_finite() {
                     sum += value;
                     values.push((idx, v, value));
                 }

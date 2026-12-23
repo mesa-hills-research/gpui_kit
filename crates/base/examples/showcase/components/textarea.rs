@@ -14,6 +14,7 @@ impl BaseShowcase {
             .child(div().h(px(16.)).flex().items_center().child("Textarea"))
             .child(
                 InputBase::new("example-textarea")
+                    .describes_text()
                     .w_full()
                     .h_16()
                     .px_2()

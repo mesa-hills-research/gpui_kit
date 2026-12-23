@@ -396,7 +396,7 @@ fn tab_moves_between_inputs_with_passive_prefix_and_suffix(cx: &mut TestAppConte
         window.render_frame(cx);
         assert_eq!(window.find("editing-first").focused(), Some(true));
         assert_eq!(window.find("editing-second").focused(), Some(false));
-        window.press("end", cx);
+        window.press(platform::Keys::host().line_end(), cx);
         window.input("!", cx);
         assert_eq!(window.find("editing-first").value(), Some("first!"));
         assert_eq!(window.find("editing-second").value(), Some("second"));

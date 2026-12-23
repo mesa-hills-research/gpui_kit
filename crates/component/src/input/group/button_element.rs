@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use super::InputGroupButton;
+use crate::element_ext::unwrapped_element;
 
 // Preserve this explicit part until its addon applies inherited state. Only
 // immediate InputGroupButton children are inspected, never arbitrary descendants.
@@ -30,13 +31,6 @@ impl InputGroupButtonElement {
         element = unwrapped_element(element);
         element.downcast_mut::<Self>()
     }
-}
-
-pub(super) fn unwrapped_element(mut element: &mut AnyElement) -> &mut AnyElement {
-    while element.downcast_mut::<AnyElement>().is_some() {
-        element = element.downcast_mut::<AnyElement>().unwrap();
-    }
-    element
 }
 
 impl IntoElement for InputGroupButtonElement {

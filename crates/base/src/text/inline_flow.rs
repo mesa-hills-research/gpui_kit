@@ -14,6 +14,8 @@ use gpui::{
     TextStyle, WhiteSpace, Window, img, point, prelude::FluentBuilder as _, px, relative, size,
 };
 
+use crate::text::announced::LinkPlaces;
+use crate::text::link_hover::{LinkTargetFn, WholeLink};
 use crate::text::text_view::{LinkClickHandlerFn, handle_link_click};
 
 use super::{
@@ -30,6 +32,8 @@ pub(super) struct InlineFlow {
     id: ElementId,
     items: Vec<InlineFlowItem>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
+    link_target: Option<Arc<LinkTargetFn>>,
+    link_places: Option<LinkPlaces>,
 }
 
 pub(super) type InlineRenderer = dyn Fn(&super::InlineRenderContext, &mut Window, &mut App) -> Option<super::InlineElement>
@@ -349,7 +353,21 @@ impl InlineFlow {
             id: id.into(),
             items,
             link_click_handler,
+            link_target: None,
+            link_places: None,
         }
+    }
+
+    /// Gets the places of the links for a screen reader.
+    pub(super) fn link_places(mut self, places: Option<LinkPlaces>) -> Self {
+        self.link_places = places;
+        self
+    }
+
+    /// See [`crate::text::TextView::link_target`].
+    pub(super) fn link_target(mut self, link_target: Option<Arc<LinkTargetFn>>) -> Self {
+        self.link_target = link_target;
+        self
     }
 
     fn image_element(
@@ -359,8 +377,9 @@ impl InlineFlow {
         _title: &str,
         size: Size<Pixels>,
         link_click_handler: Option<Arc<LinkClickHandlerFn>>,
+        link_target: Option<Arc<LinkTargetFn>>,
     ) -> AnyElement {
-        img(source.clone())
+        let element = img(source.clone())
             .id(ix)
             .object_fit(ObjectFit::Contain)
             .max_w(relative(1.))
@@ -393,7 +412,8 @@ impl InlineFlow {
                         );
                     })
             })
-            .into_any_element()
+            .into_any_element();
+        WholeLink::wrap(element, ix, link.clone(), link_target)
     }
 }
 
@@ -613,7 +633,11 @@ impl Element for InlineFlow {
                             size(bounds.size.width, selection_bounds.size.height),
                         ),
                     )
-                    .link(link.clone(), self.link_click_handler.clone())
+                    .link(
+                        link.clone(),
+                        self.link_click_handler.clone(),
+                        self.link_target.clone(),
+                    )
                     .into_any_element();
                     element.prepaint_as_root(
                         bounds.origin + *origin,
@@ -685,6 +709,9 @@ impl Element for InlineFlow {
                         highlights.clone(),
                         self.link_click_handler.clone(),
                     )
+                    .link_target(self.link_target.clone())
+                    .link_hover_id(("text-links", fragment_ix))
+                    .link_places(self.link_places.clone())
                     .selection_source(source_state.clone(), source_range.clone())
                     .range_highlights(slice_ranges(
                         range_highlights,
@@ -750,6 +777,7 @@ impl Element for InlineFlow {
                         title.as_str(),
                         fragment_size,
                         self.link_click_handler.clone(),
+                        self.link_target.clone(),
                     );
                     element.prepaint_as_root(
                         bounds.origin + origin,

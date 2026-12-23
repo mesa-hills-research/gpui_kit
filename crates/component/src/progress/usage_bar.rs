@@ -1,6 +1,6 @@
 use gpui::{
-    App, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement,
-    Styled, Window, div, prelude::FluentBuilder as _,
+    App, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, Role, SharedString,
+    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
 };
 
 use super::{Progress, ProgressSegment, segment::drawn_values};
@@ -171,6 +171,8 @@ impl RenderOnce for UsageBar {
             )
             .child(
                 Progress::new(self.id)
+                    // It measures an amount and doesn't follow a task.
+                    .role(Role::Meter)
                     .with_size(self.size)
                     .accessibility_label(self.label)
                     .when_some(self.value_text, |this, text| this.accessibility_value(text))

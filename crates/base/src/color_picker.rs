@@ -11,10 +11,12 @@ use gpui::{
 use smallvec::SmallVec;
 
 use crate::{
-    RoleOverride, StyledExt as _,
+    RoleOverride, StyledExt as _, TestSupportExt as _,
     actions::{Cancel, Confirm},
+    container_context, enter_confirms,
     input::InputEvent,
     slider::{SliderEvent, SliderState},
+    spend_key,
 };
 
 const CONTEXT: &str = "ColorPicker";
@@ -23,10 +25,8 @@ const CONTEXT: &str = "ColorPicker";
 const HEX_PATTERN: &str = r"^#[0-9a-fA-F]{0,8}$";
 
 pub(crate) fn init(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
-        KeyBinding::new("escape", Cancel, Some(CONTEXT)),
-    ]);
+    cx.bind_keys(enter_confirms(CONTEXT));
+    cx.bind_keys([KeyBinding::new("escape", Cancel, Some(CONTEXT))]);
 }
 
 /// Parses `#rgb`, `#rgba`, `#rrggbb`, and `#rrggbbaa`, with or without the `#`.
@@ -68,8 +68,8 @@ fn parse_hex(value: &str) -> Option<Hsla> {
 /// Formats a color as `#RRGGBB`, or `#RRGGBBAA` when it is translucent.
 fn hex_string(color: Hsla) -> String {
     let rgba = Rgba::from(color);
-    let channel = |value: f32| (value * 255.) as u32;
-    if rgba.a < 1. {
+    let channel = |value: f32| (value * 255.).round() as u32;
+    if channel(rgba.a) < 255 {
         format!(
             "#{:02X}{:02X}{:02X}{:02X}",
             channel(rgba.r),
@@ -465,7 +465,7 @@ type OpenChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 /// that opens and dismisses the picker.
 #[derive(IntoElement)]
 pub struct ColorPicker {
-    base: Stateful<Div>,
+    base: crate::ObservedElement<Stateful<Div>>,
     open: bool,
     disabled: bool,
     focus_handle: Option<FocusHandle>,
@@ -480,7 +480,7 @@ pub struct ColorPicker {
 impl ColorPicker {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
-            base: div().id(id),
+            base: div().id(id).test_support(),
             open: false,
             disabled: false,
             focus_handle: None,
@@ -557,15 +557,24 @@ impl InteractiveElement for ColorPicker {
     fn interactivity(&mut self) -> &mut Interactivity {
         self.base.interactivity()
     }
+
+    fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.base = self.base.track_focus(handle);
+        self
+    }
 }
 
 impl StatefulInteractiveElement for ColorPicker {}
 
 impl RenderOnce for ColorPicker {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let open = self.open;
         let disabled = self.disabled;
         let handler = self.on_open_change;
+        let is_focused = self
+            .focus_handle
+            .as_ref()
+            .is_some_and(|focus_handle| focus_handle.is_focused(window));
 
         self.base
             .when_some(self.role.resolve(|| Role::Button), |this, role| {
@@ -575,7 +584,7 @@ impl RenderOnce for ColorPicker {
             .when_some(self.accessibility_label, |this, label| {
                 this.aria_label(label)
             })
-            .key_context(self.key_context)
+            .key_context(container_context(self.key_context, is_focused))
             .when_some(
                 self.focus_handle.filter(|_| !disabled),
                 |this, focus_handle| this.track_focus(&focus_handle.tab_stop(true)),
@@ -587,6 +596,7 @@ impl RenderOnce for ColorPicker {
                         cx.propagate();
                         return;
                     }
+                    spend_key(cx);
                     if let Some(handler) = handler.as_ref() {
                         handler(!open, window, cx);
                     }
@@ -809,7 +819,21 @@ mod tests {
     #[test]
     fn formats_alpha_only_when_translucent() {
         assert_eq!(hex_string(hsla(0., 1., 0.5, 1.)), "#FF0000");
-        assert_eq!(hex_string(hsla(0., 1., 0.5, 0.5)), "#FF00007F");
+        assert_eq!(hex_string(hsla(0., 1., 0.5, 0.5)), "#FF000080");
+    }
+
+    #[test]
+    fn a_hex_color_comes_back_as_it_was() {
+        for hex in [
+            "#EA580C",
+            "#2563EB",
+            "#16A34A",
+            "#7C3AED",
+            "#01FE80",
+            "#EA580C80",
+        ] {
+            assert_eq!(hex_string(parse_hex(hex).unwrap()), hex);
+        }
     }
 
     fn state(cx: &mut TestAppContext) -> (Entity<ColorPickerState>, &mut gpui::VisualTestContext) {

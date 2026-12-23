@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "name": "A recorded move that starts level and then slopes down into the submenu",
+  "source": "user6_session_659542591210.csv, lines 14481 to 14512",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 32, "width": 200, "height": 174},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}, "submenu": "recent-files"},
+        {"id": "save", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}},
+        {"id": "save-as", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}},
+        {"id": "close", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 200, "y": 88, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 204, "y": 92, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 204, "y": 120, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 204, "y": 148, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 204, "y": 176, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 204, "y": 204, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 60, "y": 98}, "expect": {"highlight": ["recent"]}},
+    {"at": 16, "move": {"x": 65, "y": 98}},
+    {"at": 31, "move": {"x": 70, "y": 98}},
+    {"at": 47, "move": {"x": 82, "y": 102}},
+    {"at": 62, "move": {"x": 94, "y": 106}},
+    {"at": 78, "move": {"x": 97, "y": 106}},
+    {"at": 94, "move": {"x": 106, "y": 108}},
+    {"at": 109, "move": {"x": 117, "y": 113}},
+    {"at": 125, "move": {"x": 127, "y": 116}},
+    {"at": 141, "move": {"x": 135, "y": 118}},
+    {"at": 156, "move": {"x": 146, "y": 121}, "expect": {"highlight": ["recent"], "wakeAt": 441}},
+    {"at": 172, "move": {"x": 153, "y": 122}},
+    {"at": 187, "move": {"x": 154, "y": 122}, "expect": {"highlight": ["recent"], "wakeAt": 472}},
+    {"at": 203, "move": {"x": 162, "y": 123}, "expect": {"highlight": ["recent"], "wakeAt": 472}},
+    {"at": 219, "move": {"x": 170, "y": 124}},
+    {"at": 234, "move": {"x": 183, "y": 128}},
+    {"at": 250, "move": {"x": 190, "y": 129}, "expect": {"highlight": ["recent"]}},
+    {"at": 265, "move": {"x": 196, "y": 131}},
+    {"at": 281, "move": {"x": 202, "y": 135}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 297, "move": {"x": 206, "y": 137}, "expect": {"highlight": ["recent", "budget"], "wakeAt": null}},
+    {"at": 313, "move": {"x": 212, "y": 139}},
+    {"at": 328, "move": {"x": 215, "y": 141}},
+    {"at": 344, "move": {"x": 220, "y": 143}},
+    {"at": 359, "move": {"x": 221, "y": 144}},
+    {"at": 375, "move": {"x": 225, "y": 145}},
+    {"at": 391, "move": {"x": 227, "y": 148}},
+    {"at": 406, "move": {"x": 232, "y": 149}},
+    {"at": 422, "move": {"x": 234, "y": 150}},
+    {"at": 484, "move": {"x": 235, "y": 150}},
+    {"at": 578, "move": {"x": 236, "y": 150}, "expect": {"highlight": ["recent", "plan"]}}
+  ]
+}

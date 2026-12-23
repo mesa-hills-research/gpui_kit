@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Rows that scroll under a still pointer leave the keyboard's row alone",
+  "steps": [
+    {"at":0,"move":{"x":74,"y":269},"expect":{"takes":true}},
+    {"at":500,"key":"ArrowDown"},
+    {"at":620,"move":{"x":74,"y":269},"expect":{"takes":false}},
+    {"at":700,"move":{"x":76,"y":271},"expect":{"takes":false}},
+    {"at":716,"move":{"x":80,"y":274},"expect":{"takes":true}},
+    {"at":732,"move":{"x":81,"y":274},"expect":{"takes":true}}
+  ]
+}

@@ -7,7 +7,9 @@ mod typed_child;
 #[path = "../src/shell/command/mod.rs"]
 mod command;
 
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
+use gpui::{
+    Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, point, px,
+};
 use std::{
     fs,
     ops::Deref,
@@ -159,6 +161,10 @@ export default class App extends View {
     assert_builds("refresh", &refresh_builds, 2, 2, 4);
     let refreshed = context.update(|_, cx| view.read(cx).snapshot().unwrap().debug_tree());
     assert!(refreshed.contains("State: b|1:0|1"), "{refreshed}");
+    // The simulated key is still down, and a held key confirms once.
+    context.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+    });
     context.simulate_keystrokes("enter");
     draw(&mut context);
     let live = context.update(|_, cx| view.read(cx).snapshot().unwrap().debug_tree());

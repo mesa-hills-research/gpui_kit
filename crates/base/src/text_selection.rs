@@ -1,6 +1,7 @@
 use std::{
     any::TypeId,
-    collections::HashMap,
+    cell::RefCell,
+    collections::{HashMap, HashSet},
     ops::Range,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
@@ -761,6 +762,8 @@ struct SelectableTextState {
     /// The focus handle of the view showing this text, and the key context
     /// its keys are bound in. See [`TextSelectionFocus`].
     view_focus: Option<(WeakFocusHandle, KeyContext)>,
+    /// The selection of the window it was last registered in.
+    window_selection: Option<WeakEntity<WindowSelectionState>>,
 }
 
 impl EventEmitter<TextSelectionEvent> for SelectableTextState {}
@@ -781,6 +784,7 @@ impl SelectableTextState {
             content_key_resolver: None,
             select_all: None,
             view_focus: None,
+            window_selection: None,
         }
     }
 
@@ -812,6 +816,15 @@ impl SelectableTextState {
         let states = project_ranges(self.snapshot, runs);
         self.projected_copy_text = Some(selected_copy_text(runs, &states));
         states
+    }
+
+    /// The text it adds to a copy, unless a callback makes that.
+    fn projected_copy(&self) -> Option<&str> {
+        ((self.snapshot.is_some() || self.local_selection) && self.copy.is_none()).then(|| {
+            self.projected_copy_text
+                .as_deref()
+                .unwrap_or(&self.fallback_copy_text)
+        })
     }
 
     /// Keeps the runs of a participant that stops being drawn while it holds
@@ -930,7 +943,8 @@ impl TextSelectionHandle {
 
     /// Returns the current geometry selection snapshot for this participant.
     pub fn snapshot(&self, cx: &App) -> Option<TextSelectionSnapshot> {
-        self.0.read(cx).snapshot()
+        self.unpublished_snapshot(cx)
+            .unwrap_or_else(|| self.0.read(cx).snapshot())
     }
 
     /// Sets the fallback text copied while this participant participates.
@@ -963,14 +977,46 @@ impl TextSelectionHandle {
         let Some(state) = WindowSelectionState::existing(window, cx) else {
             return;
         };
-        state.update(cx, |state, cx| {
-            state.register_participant(self.clone(), registration, cx)
+        let window_selection = state.downgrade();
+        self.0.update(cx, |participant, _| {
+            participant.window_selection = Some(window_selection);
         });
+        state.update(cx, |state, cx| {
+            state.record_participant(self.clone(), registration, cx)
+        });
+    }
+
+    /// The snapshot this participant has since the registrations of this
+    /// frame, or `None` while the published one still holds.
+    fn unpublished_snapshot(&self, cx: &App) -> Option<Option<TextSelectionSnapshot>> {
+        let window_selection = self.0.read(cx).window_selection.as_ref()?.upgrade()?;
+        window_selection
+            .read(cx)
+            .unpublished_snapshot(self.entity_id())
     }
 
     /// Projects the current snapshot onto plain-text runs and caches their copy text.
     pub fn update_runs(&self, runs: &[TextSelectionRun], cx: &mut App) -> TextSelectionProjection {
-        self.0.update(cx, |state, _| state.update_runs(runs))
+        self.project_runs(runs, cx).0
+    }
+
+    /// The same as [`Self::update_runs`], with whether the text to copy from
+    /// this participant changed.
+    pub(crate) fn project_runs(
+        &self,
+        runs: &[TextSelectionRun],
+        cx: &mut App,
+    ) -> (TextSelectionProjection, bool) {
+        let unpublished = self.unpublished_snapshot(cx);
+        self.0.update(cx, |state, cx| {
+            if let Some(snapshot) = unpublished {
+                state.set_snapshot(snapshot, cx);
+            }
+            let before = state.projected_copy().map(String::from);
+            let projection = state.update_runs(runs);
+            let changed = before.as_deref() != state.projected_copy();
+            (projection, changed)
+        })
     }
 
     // Rich text paints its own selection. Keep geometry only for word hit
@@ -1335,6 +1381,24 @@ struct WindowSelectionState {
     /// Where a menu acting on the selection was painted this frame, so that
     /// pressing it keeps the selection.
     menu_bounds: Vec<Bounds<Pixels>>,
+    /// Some participant may hold a snapshot.
+    published: bool,
+    /// Registrations changed the snapshots since they were last published.
+    /// [`Self::finish_frame`] publishes them for the whole frame at once. A
+    /// participant that paints before that reads its own from `reading`.
+    unpublished: bool,
+    reading: RefCell<Option<Rc<Reading>>>,
+    /// The painted ends of a touch selection moved this frame.
+    touch_moved: bool,
+    /// How many participants were looked at, for tests of what a frame costs.
+    #[cfg(test)]
+    visits: std::cell::Cell<usize>,
+}
+
+/// The selection, with what places each participant in it.
+struct Reading {
+    snapshot: Option<TextSelectionSnapshot>,
+    keys: HashMap<EntityId, ReadingKey>,
 }
 
 impl WindowSelectionState {
@@ -1465,6 +1529,8 @@ impl WindowSelectionState {
     /// elements that GPUI has dropped are removed.
     pub fn finish_frame(&mut self, cx: &mut App) -> Vec<ClearHandler> {
         self.finish_frame_scheduled = false;
+        self.prune_dead_participants();
+        self.visit(self.participants.len());
         let stale = self
             .participants
             .iter()
@@ -1475,11 +1541,12 @@ impl WindowSelectionState {
             })
             .map(|(id, registration)| (*id, registration.participant.clone()))
             .collect::<Vec<_>>();
+        let kept = self.kept_offscreen(stale.iter().map(|(id, _)| *id));
         let mut handlers = Vec::new();
         for (id, participant) in stale {
             // A row of a document the selection covers keeps its part of the
             // selection while it is scrolled away.
-            if self.keeps_offscreen(id) {
+            if kept.contains(&id) {
                 if let Some(registration) = self.participants.get_mut(&id) {
                     registration.offscreen = true;
                 }
@@ -1520,6 +1587,9 @@ impl WindowSelectionState {
             self.drop_offscreen_participants(cx);
         }
         self.publish_snapshots(cx);
+        if std::mem::take(&mut self.touch_moved) {
+            self.touch_changed(cx);
+        }
         self.frame_generation = self.frame_generation.wrapping_add(1);
         handlers
     }
@@ -1532,14 +1602,27 @@ impl WindowSelectionState {
         true
     }
 
-    /// Registers this frame's geometry for a participant.
-    pub fn register_participant(
+    /// Registers this frame's geometry for a participant and publishes what
+    /// follows from it.
+    #[cfg(test)]
+    fn register_participant(
         &mut self,
         selection: TextSelectionHandle,
         registration: TextSelectionRegistration,
         cx: &mut App,
     ) {
-        self.prune_dead_participants();
+        self.record_participant(selection, registration, cx);
+        self.publish_snapshots(cx);
+    }
+
+    /// Registers this frame's geometry for a participant. A window can have
+    /// thousands, so this looks at no other.
+    fn record_participant(
+        &mut self,
+        selection: TextSelectionHandle,
+        registration: TextSelectionRegistration,
+        cx: &mut App,
+    ) {
         if self.is_selecting
             && registration.self_scroll
             && self.anchor.as_ref().and_then(SelectionEndpoint::entity_id)
@@ -1556,13 +1639,18 @@ impl WindowSelectionState {
         }
         // Notify the handle renderer if scrolling, reflow, or Select All moved
         // the painted endpoints.
-        let edges_moved = self.touch.active
+        self.touch_moved |= self.touch.active
             && self
                 .participants
                 .get(&selection.entity_id())
                 .is_none_or(|previous| {
                     previous.registration.selection_edges != registration.selection_edges
                 });
+        if !self.registers_alike(selection.entity_id(), &registration) {
+            self.unpublished = true;
+            self.reading.take();
+        }
+        self.published |= selection.0.read(cx).snapshot.is_some();
         self.participants.insert(
             selection.entity_id(),
             ParticipantRegistration {
@@ -1572,10 +1660,36 @@ impl WindowSelectionState {
                 offscreen: false,
             },
         );
-        self.publish_snapshots(cx);
-        if edges_moved {
-            self.touch_changed(cx);
-        }
+    }
+
+    /// Whether `registration` leaves every participant's snapshot as it is,
+    /// since `id` stands where it did among the others, and any end of the
+    /// selection in it is where it was in the window.
+    fn registers_alike(&self, id: EntityId, registration: &TextSelectionRegistration) -> bool {
+        let Some(previous) = self.participants.get(&id) else {
+            return false;
+        };
+        let origin = |registration: &TextSelectionRegistration| {
+            registration.bounds.origin + registration.scroll_offset
+        };
+        let holds_end = [&self.anchor, &self.cursor]
+            .into_iter()
+            .flatten()
+            .any(|end| end.entity_id() == Some(id));
+        let before = &previous.registration;
+        !previous.offscreen
+            && before.scope == registration.scope
+            && before.document_order == registration.document_order
+            && before.document_position == registration.document_position
+            && (!holds_end || origin(before) == origin(registration))
+    }
+
+    /// Counts `participants` looked at.
+    fn visit(&self, participants: usize) {
+        #[cfg(test)]
+        self.visits.set(self.visits.get() + participants);
+        #[cfg(not(test))]
+        let _ = participants;
     }
 
     /// Starts a selection gesture using bounds hit testing (useful to adapters/tests).
@@ -1618,6 +1732,7 @@ impl WindowSelectionState {
         self.pending_extension_anchor = None;
         self.is_selecting = false;
         self.did_hit_text = false;
+        self.reading.take();
         if self.touch.reset() {
             self.touch_changed(cx);
         }
@@ -1786,6 +1901,7 @@ impl WindowSelectionState {
         self.pending_extension_anchor = None;
         self.is_selecting = false;
         self.did_hit_text = false;
+        self.reading.take();
         if self.touch.reset() {
             self.touch_changed(cx);
         }
@@ -2353,24 +2469,23 @@ impl WindowSelectionState {
         }
     }
 
+    /// Gives every participant its snapshot. Does nothing while there is no
+    /// selection and there was none.
     fn publish_snapshots(&mut self, cx: &mut App) {
         self.prune_dead_participants();
-        let snapshot = self.snapshot();
-        let single_participant = self.single_participant();
-        let keys = self.reading_keys();
+        self.reading.take();
+        self.unpublished = false;
+        let reading = self.read_selection();
+        if reading.snapshot.is_none() && !self.published {
+            return;
+        }
+        self.published = reading.snapshot.is_some();
+        self.visit(self.participants.len());
         for (id, registration) in &self.participants {
             let Some(participant) = registration.participant.upgrade() else {
                 continue;
             };
-            let participant_snapshot = (registration.registration.scope == self.active_scope
-                && self.participates(*id, &keys)
-                && single_participant.is_none_or(|single| single == *id))
-            .then_some(snapshot)
-            .flatten()
-            .map(|mut snapshot| {
-                snapshot.coverage = self.coverage_for(*id, &keys);
-                snapshot
-            });
+            let participant_snapshot = self.snapshot_for(*id, registration, &reading);
             // A row no longer drawn can't paint the part of it that is
             // selected, so the selection projects its retained text again.
             let undrawn_points = participant_snapshot
@@ -2385,8 +2500,48 @@ impl WindowSelectionState {
         }
     }
 
+    /// The selection as the registrations so far place it.
+    fn read_selection(&self) -> Rc<Reading> {
+        if let Some(reading) = self.reading.borrow().clone() {
+            return reading;
+        }
+        let snapshot = self.snapshot();
+        let keys = match snapshot {
+            Some(_) => self.reading_keys(),
+            None => HashMap::default(),
+        };
+        let reading = Rc::new(Reading { snapshot, keys });
+        self.reading.replace(Some(reading.clone()));
+        reading
+    }
+
+    /// The part of the selection that `id` has.
+    fn snapshot_for(
+        &self,
+        id: EntityId,
+        registration: &ParticipantRegistration,
+        reading: &Reading,
+    ) -> Option<TextSelectionSnapshot> {
+        let mut snapshot = reading.snapshot?;
+        let has_part = registration.registration.scope == self.active_scope
+            && self.participates(id, &reading.keys)
+            && self.single_participant().is_none_or(|single| single == id);
+        snapshot.coverage = self.coverage_for(id, &reading.keys);
+        has_part.then_some(snapshot)
+    }
+
+    /// The snapshot of `id` when registrations changed what was published.
+    fn unpublished_snapshot(&self, id: EntityId) -> Option<Option<TextSelectionSnapshot>> {
+        if !self.unpublished {
+            return None;
+        }
+        let registration = self.participants.get(&id)?;
+        Some(self.snapshot_for(id, registration, &self.read_selection()))
+    }
+
     /// Each participant's [`ReadingKey`].
     fn reading_keys(&self) -> HashMap<EntityId, ReadingKey> {
+        self.visit(self.participants.len());
         // The least document order of each document's drawn rows, and of all
         // its rows.
         let mut documents = HashMap::<u64, (Option<u64>, u64)>::default();
@@ -2464,15 +2619,29 @@ impl WindowSelectionState {
             || id == cursor
     }
 
-    /// Whether participant `id`, no longer drawn, stays in the selection, as
-    /// a row of a document the selection runs through.
-    fn keeps_offscreen(&self, id: EntityId) -> bool {
-        let Some(registration) = self.participants.get(&id) else {
-            return false;
-        };
-        registration.registration.document_position.is_some()
-            && self.snapshot().is_some()
-            && self.participates(id, &self.reading_keys())
+    /// Those of the participants `gone`, no longer drawn, that stay in the
+    /// selection, as rows of a document it runs through. None does when the
+    /// selection loses an end with them.
+    fn kept_offscreen(&self, gone: impl Iterator<Item = EntityId>) -> HashSet<EntityId> {
+        let reading = self.read_selection();
+        if reading.snapshot.is_none() {
+            return HashSet::default();
+        }
+        let ends = [&self.anchor, &self.cursor]
+            .map(|end| end.as_ref().and_then(SelectionEndpoint::entity_id));
+        let mut kept = HashSet::default();
+        for id in gone {
+            let is_row = self
+                .participants
+                .get(&id)
+                .is_some_and(|gone| gone.registration.document_position.is_some());
+            if is_row && self.participates(id, &reading.keys) {
+                kept.insert(id);
+            } else if ends.contains(&Some(id)) {
+                return HashSet::default();
+            }
+        }
+        kept
     }
 
     /// Locate `endpoint`. If its participant is no longer drawn, use document
@@ -2674,6 +2843,7 @@ impl WindowSelectionState {
     }
 
     fn prune_dead_participants(&mut self) {
+        self.visit(self.participants.len());
         self.participants
             .retain(|_, registration| registration.participant.upgrade().is_some());
     }
@@ -5349,5 +5519,176 @@ mod tests {
         cx.simulate_mouse_move(point(px(180.), px(10.)), None, modifiers);
 
         cx.update(|window, cx| assert!(!TextSelection::has_selection(window, cx)));
+    }
+
+    /// Texts one under the other, some of them shown.
+    struct Column {
+        texts: usize,
+        /// The top of the column, as when it is scrolled.
+        top: Pixels,
+        document: Option<u64>,
+    }
+
+    const LINE: Pixels = px(10.);
+
+    impl Render for Column {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(TextSelectionLayer)
+                .children((0..self.texts).map(|n| {
+                    let text = crate::SelectableText::new(("text", n), format!("text {n}"))
+                        .document_order(n as u64);
+                    let text = match self.document {
+                        Some(document) => text.document_position(document, n as u64),
+                        None => text,
+                    };
+                    div()
+                        .absolute()
+                        .top(self.top + LINE * n as f32)
+                        .w(px(100.))
+                        .h(LINE)
+                        .text_size(px(8.))
+                        .line_height(LINE)
+                        .child(text)
+                }))
+        }
+    }
+
+    /// Draws `texts` texts, does `change` to them, and returns how many
+    /// participants the next frame looks at.
+    fn visits_of_a_frame(
+        texts: usize,
+        selects: bool,
+        document: Option<u64>,
+        change: impl FnOnce(&mut Column),
+        cx: &mut TestAppContext,
+    ) -> usize {
+        let (view, cx) = cx.add_window_view(|_, _| Column {
+            texts,
+            top: px(0.),
+            document,
+        });
+        cx.simulate_resize(size(px(200.), LINE * texts as f32 + px(50.)));
+        cx.run_until_parked();
+        let state = cx.update(|window, cx| WindowSelectionState::ensure(window, cx));
+        if selects {
+            cx.simulate_mouse_down(point(px(2.), px(5.)), MouseButton::Left, Default::default());
+            let end = point(px(90.), LINE * (texts as f32 - 0.5));
+            cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+            cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+            let selected = cx.update(TextSelection::selected_text);
+            assert_eq!(selected.lines().count(), texts, "{selected:?}");
+        }
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| state.visits.set(0));
+        view.update(cx, |view, cx| {
+            change(view);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| state.visits.get())
+    }
+
+    #[gpui::test]
+    fn a_frame_costs_the_same_for_each_text(cx: &mut TestAppContext) {
+        type Change = fn(&mut Column);
+        let changes: [(&str, Change); 4] = [
+            ("nothing", |_| {}),
+            ("scrolled", |column| column.top = px(-30.)),
+            ("grown", |column| column.texts *= 2),
+            ("gone", |column| column.texts = 1),
+        ];
+        for (name, change) in changes {
+            for selects in [false, true] {
+                for document in [None, Some(1)] {
+                    let [few, many] = [50, 200]
+                        .map(|texts| visits_of_a_frame(texts, selects, document, change, cx));
+                    assert!(few > 0);
+                    assert!(
+                        many <= few * 5,
+                        "{name}, selected {selects}, {document:?}: {few} for 50 texts and {many} \
+                         for 200"
+                    );
+                    assert!(many <= 200 * 40, "{name}, selected {selects}: {many}");
+                }
+            }
+        }
+    }
+
+    /// A text that paints reads where the selection is in this frame, also
+    /// when it moved with a text registered after it.
+    #[gpui::test]
+    fn a_text_reads_the_selection_of_its_own_frame(cx: &mut TestAppContext) {
+        struct Moving {
+            handles: [TextSelectionHandle; 2],
+            /// How far the second text, which holds an end, has moved.
+            by: Pixels,
+            seen: Rc<Cell<Option<TextSelectionSnapshot>>>,
+        }
+        impl Render for Moving {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let place = |n: usize, top: Pixels| {
+                    let handle = self.handles[n].clone();
+                    let seen = self.seen.clone();
+                    div().absolute().top(top).w(px(100.)).h(px(20.)).child(
+                        gpui::canvas(
+                            move |bounds, window, cx| {
+                                let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+                                let registration = TextSelectionRegistration::new(hitbox, bounds)
+                                    .with_document_order(n as u64)
+                                    .with_text_bounds(vec![bounds]);
+                                handle.register(registration, window, cx);
+                                handle
+                            },
+                            move |_, handle, _, cx| {
+                                if n == 0 {
+                                    seen.set(handle.snapshot(cx));
+                                }
+                            },
+                        )
+                        .size_full(),
+                    )
+                };
+                div()
+                    .size_full()
+                    .child(TextSelectionLayer)
+                    .child(place(0, px(0.)))
+                    .child(place(1, px(30.) + self.by))
+            }
+        }
+        let seen = Rc::new(Cell::new(None));
+        let (view, cx) = cx.add_window_view(|_, cx| Moving {
+            handles: [0, 1].map(|_| TextSelectionHandle::new("", cx)),
+            by: px(0.),
+            seen: seen.clone(),
+        });
+        cx.run_until_parked();
+        cx.simulate_mouse_down(point(px(5.), px(5.)), MouseButton::Left, Default::default());
+        let end = point(px(50.), px(40.));
+        cx.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        let cursor = |snapshot: Option<TextSelectionSnapshot>| {
+            snapshot.unwrap().window_points().unwrap().cursor()
+        };
+        assert_eq!(cursor(seen.get()), end);
+        view.update(cx, |view, cx| {
+            view.by = px(25.);
+            cx.notify();
+        });
+        seen.set(None);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let moved = point(px(50.), px(65.));
+        assert_eq!(cursor(seen.get()), moved);
+        // The frame published the same to both.
+        cx.run_until_parked();
+        for handle in view.read_with(cx, |view, _| view.handles.clone()) {
+            assert_eq!(
+                cursor(handle.0.read_with(cx, |state, _| state.snapshot)),
+                moved
+            );
+        }
     }
 }

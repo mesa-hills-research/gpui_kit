@@ -160,6 +160,29 @@ impl TextView {
         self.inner = self.inner.on_link_click(f);
         self
     }
+    /// Sets where a link leads, from its URL, for the link's tooltip and for screen readers. See
+    /// [`gpui_base::TextView::link_target`].
+    pub fn link_target<F>(mut self, target: F) -> Self
+    where
+        F: Fn(&SharedString) -> Option<SharedString> + Send + Sync + 'static,
+    {
+        self.inner = self.inner.link_target(target);
+        self
+    }
+    /// Sets whether the view loads the images that the document names by an address, `false` by default. See
+    /// [`gpui_base::TextView::remote_images`].
+    pub fn remote_images(mut self, remote_images: bool) -> Self {
+        self.inner = self.inner.remote_images(remote_images);
+        self
+    }
+    /// Overrides the source of every image. See [`gpui_base::TextView::image_source`].
+    pub fn image_source<F>(mut self, resolver: F) -> Self
+    where
+        F: Fn(&gpui::SharedUri) -> gpui::ImageSource + Send + Sync + 'static,
+    {
+        self.inner = self.inner.image_source(resolver);
+        self
+    }
     /// Scrolls a container that ignores scroll requests to the line of
     /// `TextViewState::reveal_range`, with the line's window bounds.
     pub fn on_reveal<F>(mut self, f: F) -> Self

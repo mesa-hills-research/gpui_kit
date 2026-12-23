@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use gpui::{
     App, ElementId, Entity, Focusable as _, FontFeatures, IntoElement, ParentElement as _,
-    RenderOnce, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
+    RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::{
     ActiveTheme as _, Disableable, Sizable, Size, StyleSized as _, StyledExt as _,
-    input::input_style,
+    field_context::field, input::input_style, nested_radius, validity::is_invalid,
 };
 
 use gpui_base::TimeField as BaseTimeField;
@@ -47,7 +47,8 @@ pub struct TimeField {
     size: Size,
     style: StyleRefinement,
     disabled: bool,
-    invalid: bool,
+    invalid: Option<bool>,
+    accessibility_label: Option<SharedString>,
 }
 
 impl TimeField {
@@ -58,7 +59,8 @@ impl TimeField {
             size: Size::default(),
             style: StyleRefinement::default(),
             disabled: false,
-            invalid: false,
+            invalid: None,
+            accessibility_label: None,
         }
     }
 
@@ -67,9 +69,17 @@ impl TimeField {
         self
     }
 
-    /// Display the caller's validation result. This does not reject edits.
+    /// Display the caller's validation result. This does not reject edits. By
+    /// default a [`Field`](crate::form::Field) with an error around it decides.
     pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
+        self.invalid = Some(invalid);
+        self
+    }
+
+    /// Sets the name a screen reader announces. The label of a
+    /// [`Field`](crate::form::Field) around it is the default.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 }
@@ -98,7 +108,10 @@ impl RenderOnce for TimeField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
         let (bg, fg) = input_style(self.disabled, cx);
-        let segment_radius = cx.theme().radius / 2.;
+        // Inside the field's padding and border.
+        let segment_radius = nested_radius(cx.theme().radius, gpui::px(5.));
+        let field = field();
+        let shows_invalid = is_invalid(self.invalid);
 
         div()
             .flex()
@@ -117,10 +130,17 @@ impl RenderOnce for TimeField {
             .when(focused && !self.disabled, |this| {
                 this.border_color(cx.theme().ring)
             })
-            .when(self.invalid, |this| this.border_color(cx.theme().danger))
+            .when(shows_invalid, |this| this.border_color(cx.theme().danger))
             .child(
                 BaseTimeField::new(self.id, &self.state)
                     .disabled(self.disabled)
+                    .when_some(self.accessibility_label.or(field.label), |this, label| {
+                        this.accessibility_label(label)
+                    })
+                    .when_some(field.description, |this, description| {
+                        this.accessibility_description(description)
+                    })
+                    .aria_required(field.is_required)
                     .flex()
                     .h_full()
                     .items_center()
@@ -167,6 +187,6 @@ mod tests {
         assert_eq!(field.id, "start".into());
         assert_eq!(field.size, Size::Large);
         assert!(field.disabled);
-        assert!(field.invalid);
+        assert_eq!(field.invalid, Some(true));
     }
 }

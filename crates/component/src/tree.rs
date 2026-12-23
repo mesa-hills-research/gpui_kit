@@ -7,11 +7,13 @@ use gpui::{
 
 use crate::{
     Selectable as _, StyledExt,
-    list::ListItem,
+    list::{ListItem, RowHover},
     menu::{ContextMenuExt as _, PopupMenu},
     scroll::ScrollableElement,
 };
 
+use gpui_base::EdgeScrolling;
+use gpui_base::behavior::{ContextRows, EdgeScroll, PointerSlack, Setting, TypeAhead};
 pub use gpui_base::{TreeEntry, TreeEvent, TreeItem, TreeState};
 
 /// Create a [`Tree`].
@@ -35,6 +37,10 @@ pub struct Tree {
     style: StyleRefinement,
     render_item: Rc<RenderItem>,
     context_menu_builder: Option<Rc<ContextMenuBuilder>>,
+    context_rows: Setting<ContextRows>,
+    pointer_slack: Setting<PointerSlack>,
+    type_ahead: Setting<TypeAhead>,
+    edge_scrolling: EdgeScrolling,
 }
 
 impl Tree {
@@ -48,7 +54,44 @@ impl Tree {
             style: StyleRefinement::default(),
             render_item: Rc::new(render_item),
             context_menu_builder: None,
+            context_rows: Setting::Inherit,
+            pointer_slack: Setting::Inherit,
+            type_ahead: Setting::Inherit,
+            edge_scrolling: EdgeScrolling::default(),
         }
+    }
+
+    /// Sets whether letters find an entry by its label. See [`gpui_base::Tree::type_ahead`].
+    pub fn type_ahead(mut self, type_ahead: impl Into<Setting<TypeAhead>>) -> Self {
+        self.type_ahead = type_ahead.into();
+        self
+    }
+
+    /// Sets how far the pointer has to move after a key before the entry under it shows that it's
+    /// there. See [`gpui_base::Tree::pointer_slack`].
+    pub fn pointer_slack(mut self, pointer_slack: impl Into<Setting<PointerSlack>>) -> Self {
+        self.pointer_slack = pointer_slack.into();
+        self
+    }
+
+    /// Sets how many entries stay in sight on either side of the selected one when a key moves the
+    /// selection. See [`gpui_base::Tree::context_rows`].
+    pub fn context_rows(mut self, context_rows: impl Into<Setting<ContextRows>>) -> Self {
+        self.context_rows = context_rows.into();
+        self
+    }
+
+    /// Sets how the tree scrolls while something is dragged near its top or bottom. See
+    /// [`gpui_base::Tree::edge_scroll`].
+    pub fn edge_scroll(mut self, edge_scroll: impl Into<Setting<EdgeScroll>>) -> Self {
+        self.edge_scrolling.setting = edge_scroll.into();
+        self
+    }
+
+    /// Scrolls the tree for drags of a `T` too, wherever they began.
+    pub fn edge_scroll_for<T: 'static>(mut self) -> Self {
+        self.edge_scrolling.add::<T>();
+        self
     }
 
     /// Add a context menu to the tree.
@@ -80,6 +123,10 @@ impl RenderOnce for Tree {
             .size_full()
             .child(
                 gpui_base::Tree::new(&self.state)
+                    .context_rows(self.context_rows)
+                    .pointer_slack(self.pointer_slack)
+                    .type_ahead(self.type_ahead)
+                    .edge_scrolling(self.edge_scrolling)
                     .item(move |ix, entry, entry_state, window, cx| {
                         // Capture just the ID. Cloning the entry would copy its
                         // whole subtree for every visible row on every frame.
@@ -91,8 +138,14 @@ impl RenderOnce for Tree {
                             .selected(entry_state.is_selected())
                             .secondary_selected(entry_state.is_right_clicked());
 
+                        let hover = if entry_state.waits_for_pointer() {
+                            RowHover::Off
+                        } else {
+                            RowHover::Auto
+                        };
+
                         div()
-                            .child(item)
+                            .child(hover.around(item))
                             .context_menu(move |menu, window, cx| {
                                 let Some(build) = context_menu_builder.as_ref() else {
                                     return menu;

@@ -4,6 +4,8 @@ use gpui::{Background, Bounds, Path, PathBuilder, Pixels, Point, Window, px};
 
 use crate::plot::{Curve, PathCache, ShapeKey, origin_point};
 
+use super::runs;
+
 #[allow(clippy::type_complexity)]
 pub struct Area<T> {
     data: Vec<T>,
@@ -43,7 +45,8 @@ impl<T> Area<T> {
         self
     }
 
-    /// Set the x of the Area.
+    /// Set the x of the Area. The area leaves a datum out when `x` or `y1` returns `None`, and has a gap there
+    /// when one of them isn't a finite number.
     pub fn x<F>(mut self, x: F) -> Self
     where
         F: Fn(&T) -> Option<f32> + 'static,
@@ -91,35 +94,36 @@ impl<T> Area<T> {
         let mut area_builder = PathBuilder::fill();
         let mut line_builder = PathBuilder::stroke(px(1.));
 
-        let mut points = vec![];
+        let points: Vec<_> = (self.data.iter())
+            .filter_map(|v| Some(((self.x)(v)?, (self.y1)(v)?)))
+            .map(|(x, y)| {
+                let is_number = x.is_finite() && y.is_finite();
+                is_number.then(|| origin_point(px(x), px(y), origin))
+            })
+            .collect();
 
-        let mut first_x_tick = None;
-        let mut last_x_tick = None;
-        for (index, v) in self.data.iter().enumerate() {
-            if index == 0 {
-                first_x_tick = (self.x)(v);
-            }
-            if index == self.data.len() - 1 {
-                last_x_tick = (self.x)(v);
-            }
-            let x_tick = (self.x)(v);
-            let y_tick = (self.y1)(v);
-
-            if let (Some(x), Some(y)) = (x_tick, y_tick) {
-                let pos = origin_point(px(x), px(y), origin);
-
-                points.push(pos);
-            }
+        let mut is_empty = true;
+        for points in runs(&points) {
+            is_empty = false;
+            self.trace(&points, origin, &mut area_builder, &mut line_builder);
         }
-
-        if points.is_empty() {
+        if is_empty {
             return (None, None);
         }
+        (area_builder.build().ok(), line_builder.build().ok())
+    }
 
+    /// The space below points without a gap, and the line through them.
+    fn trace(
+        &self,
+        points: &[Point<Pixels>],
+        origin: Point<Pixels>,
+        area_builder: &mut PathBuilder,
+        line_builder: &mut PathBuilder,
+    ) {
         if points.len() == 1 {
             area_builder.move_to(points[0]);
-            line_builder.move_to(points[0]);
-            return (area_builder.build().ok(), line_builder.build().ok());
+            return line_builder.move_to(points[0]);
         }
 
         match self.curve {
@@ -169,13 +173,11 @@ impl<T> Area<T> {
         }
 
         // Close path
-        if let (Some(first), Some(last), Some(y)) = (first_x_tick, last_x_tick, self.y0) {
-            area_builder.line_to(origin_point(px(last), px(y), bounds.origin));
-            area_builder.line_to(origin_point(px(first), px(y), bounds.origin));
+        if let ([first, .., last], Some(y0)) = (points, self.y0) {
+            area_builder.line_to(Point::new(last.x, origin.y + px(y0)));
+            area_builder.line_to(Point::new(first.x, origin.y + px(y0)));
             area_builder.close();
         }
-
-        (area_builder.build().ok(), line_builder.build().ok())
     }
 
     /// Paint the area. The `fill` and `line` caches hold the tessellated fill
@@ -224,6 +226,39 @@ impl<T> Area<T> {
         }
         if let Some(line) = line {
             window.paint_path(line, self.stroke);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use gpui::{point, size};
+
+    #[test]
+    fn an_area_has_a_gap_where_a_value_is_not_a_number() {
+        for curve in [Curve::Natural, Curve::Linear, Curve::StepAfter] {
+            let area = |values: &[f32]| {
+                let bounds = Bounds::new(point(px(5.), px(5.)), size(px(100.), px(100.)));
+                let area = Area::new()
+                    .data(values.iter().copied().enumerate())
+                    .x(|(ix, _)| Some(*ix as f32 * 10.))
+                    .y0(50.)
+                    .y1(|(_, value)| Some(*value))
+                    .curve(curve);
+                let (area, line) = area.path(&bounds);
+                (area.map(|path| path.bounds), line.is_some())
+            };
+            let places = |left: f32, right: f32| {
+                Bounds::from_corners(point(px(left), px(6.)), point(px(right), px(55.)))
+            };
+            // The area begins and ends at the points beside the gaps.
+            let values = [f32::NAN, 1., 2., f32::INFINITY];
+            assert_eq!(area(&values), (Some(places(15., 25.)), true), "{curve:?}");
+            let values = [1., 1., f32::NAN, 1., 1.];
+            assert_eq!(area(&values), (Some(places(5., 45.)), true), "{curve:?}");
+            assert_eq!(area(&[f32::NAN; 3]), (None, false));
         }
     }
 }

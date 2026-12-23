@@ -125,6 +125,7 @@ impl<T> Bar<T> {
     }
 
     /// Set the value-end position of each bar (in pixels along the value axis).
+    /// A datum without one, or with one that isn't a finite number, has no bar.
     pub fn value<F>(mut self, value: F) -> Self
     where
         F: Fn(&T) -> Option<f32> + 'static,
@@ -180,7 +181,7 @@ impl<T> Bar<T> {
             let Some(cross) = (self.cross)(v) else {
                 continue;
             };
-            let Some(value) = (self.value)(v) else {
+            let Some(value) = (self.value)(v).filter(|value| value.is_finite()) else {
                 continue;
             };
             let base = (self.base)(v);

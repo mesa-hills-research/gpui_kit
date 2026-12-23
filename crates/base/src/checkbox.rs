@@ -2,13 +2,16 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement, Interactivity,
-    IntoElement, ParentElement, Refineable as _, RenderOnce, Role, SharedString, Stateful,
-    StatefulInteractiveElement, StyleRefinement, Styled, Toggled, Window, div,
+    IntoElement, MouseButton, ParentElement, Refineable as _, RenderOnce, Role, SharedString,
+    Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Toggled, Window, div,
     prelude::FluentBuilder as _,
 };
 use smallvec::SmallVec;
 
-use crate::{RoleOverride, StateStyle, StyledExt as _, TestSupportExt as _};
+use crate::{
+    RoleOverride, StateStyle, StyledExt as _, TestSupportExt as _,
+    enter::{FormField, is_enter},
+};
 
 type ChangeHandler = Rc<dyn Fn(CheckboxState, &ClickEvent, &mut Window, &mut App)>;
 
@@ -364,12 +367,14 @@ impl StatefulInteractiveElement for Checkbox {}
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus_handle = self.focus_handle(window, cx);
+        let is_focused = focus_handle.is_focused(window);
         let disabled = self.disabled;
         let next_state = self.state.activated();
         let style = self.resolved_style();
         let on_change = self.on_change;
 
-        self.base
+        let field = self
+            .base
             .test_support()
             .when_some(self.role.resolve(|| Role::CheckBox), |this, role| {
                 this.role(role)
@@ -385,16 +390,24 @@ impl RenderOnce for Checkbox {
                         .tab_stop(self.tab_stop),
                 )
             })
+            .when(disabled, |this| {
+                this.on_mouse_down(MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation();
+                })
+            })
             .when_some(
                 (!disabled).then_some(on_change).flatten(),
                 |this, on_change| {
                     this.on_click(move |event, window, cx| {
-                        on_change(next_state, event, window, cx);
+                        if !is_enter(event) {
+                            on_change(next_state, event, window, cx);
+                        }
                     })
                 },
             )
             .children(self.children)
-            .refine_style(&style)
+            .refine_style(&style);
+        FormField { field, is_focused }
     }
 }
 
@@ -522,7 +535,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn enter_and_space_each_emit_once(cx: &mut TestAppContext) {
+    fn space_changes_it_and_enter_does_not(cx: &mut TestAppContext) {
         let (cx, changes, _) = harness(cx, CheckboxState::Checked, false);
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
         changes.borrow_mut().clear();
@@ -531,7 +544,7 @@ mod tests {
             window.draw(cx).clear(cx);
         });
 
-        for key in ["enter", "space"] {
+        for key in ["enter", "space", "enter"] {
             let keystroke = Keystroke::parse(key).unwrap();
             cx.simulate_event(KeyDownEvent {
                 keystroke: keystroke.clone(),
@@ -541,20 +554,17 @@ mod tests {
             cx.simulate_event(KeyUpEvent { keystroke });
         }
 
-        assert_eq!(
-            &*changes.borrow(),
-            &[CheckboxState::Unchecked, CheckboxState::Unchecked]
-        );
+        assert_eq!(&*changes.borrow(), &[CheckboxState::Unchecked]);
     }
 
     #[gpui::test]
-    fn disabled_checkbox_is_inert_and_allows_pointer_events_to_bubble(cx: &mut TestAppContext) {
+    fn a_disabled_checkbox_ignores_keys_and_keeps_a_click_from_its_parent(cx: &mut TestAppContext) {
         let (cx, changes, parent_clicks) = harness(cx, CheckboxState::Unchecked, true);
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
         cx.update(|window, cx| window.focus_next(cx));
         cx.simulate_keystrokes("enter space");
         assert!(changes.borrow().is_empty());
-        assert_eq!(parent_clicks.get(), 1);
+        assert_eq!(parent_clicks.get(), 0);
     }
 
     #[test]

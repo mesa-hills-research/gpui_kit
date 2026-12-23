@@ -10,6 +10,8 @@ use gpui::App;
 /// Character used by masked editor modes.
 pub(crate) const MASK_CHAR: char = '•';
 
+#[path = "base/announce.rs"]
+mod announce;
 #[path = "editor/auto_close.rs"]
 mod auto_close;
 mod base;
@@ -65,6 +67,8 @@ mod mode;
 mod movement;
 #[path = "base/native.rs"]
 mod native;
+#[path = "base/pasted_number.rs"]
+mod pasted_number;
 #[path = "base/rope_ext.rs"]
 mod rope_ext;
 #[path = "editor/search.rs"]

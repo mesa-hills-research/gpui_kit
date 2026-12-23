@@ -1,10 +1,11 @@
 use gpui::{
     Action, App, AsKeystroke, FocusHandle, Half, InteractiveElement as _, IntoElement, KeyBinding,
-    KeyContext, Keystroke, ParentElement as _, RenderOnce, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _, px, relative, rems,
+    KeyContext, Keystroke, ParentElement as _, Pixels, RenderOnce, StyleRefinement, Styled,
+    StyledText, Window, div, prelude::FluentBuilder as _, px, relative, rems,
 };
 
 use crate::{ActiveTheme, StyledExt, h_flex};
+use gpui_base::ink::TextMetrics;
 
 /// A small, rounded keycap showing a keyboard shortcut. The whole shortcut (for
 /// example, `Ctrl+Shift+Z` or `⇧⌘Z`) appears in the theme's monospace font. Use
@@ -19,6 +20,7 @@ pub struct Kbd {
     strokes: Vec<Keystroke>,
     appearance: bool,
     outline: bool,
+    inline: bool,
 }
 
 impl From<Keystroke> for Kbd {
@@ -35,6 +37,7 @@ impl Kbd {
             strokes: vec![stroke],
             appearance: true,
             outline: false,
+            inline: false,
         }
     }
 
@@ -54,6 +57,22 @@ impl Kbd {
     /// color, default is `false`.
     pub fn outline(mut self) -> Self {
         self.outline = true;
+        self
+    }
+
+    /// Fits the key cap into a sentence, default is `false`. Its letters are nearly as large as the
+    /// sentence's and stand on the same baseline.
+    ///
+    /// Put it between the texts of an [`h_flex`], which centers what's in it.
+    ///
+    /// ```
+    /// # use gpui::{Keystroke, ParentElement as _, Styled as _};
+    /// # use gpui_component::{h_flex, kbd::Kbd};
+    /// let save = Kbd::new(Keystroke::parse("ctrl-s").unwrap());
+    /// h_flex().gap_1().child("Hold").child(save.inline()).child("to save");
+    /// ```
+    pub fn inline(mut self) -> Self {
+        self.inline = true;
         self
     }
 
@@ -107,6 +126,7 @@ impl Kbd {
             strokes,
             appearance: true,
             outline: false,
+            inline: false,
         })
     }
 
@@ -182,7 +202,7 @@ impl Kbd {
             #[cfg(not(target_os = "macos"))]
             "backspace" => keys.push_str("Backspace"),
             #[cfg(target_os = "macos")]
-            "delete" => keys.push('⌫'),
+            "delete" => keys.push('⌦'),
             #[cfg(not(target_os = "macos"))]
             "delete" => keys.push_str("Delete"),
             #[cfg(target_os = "macos")]
@@ -240,8 +260,34 @@ impl Styled for Kbd {
     }
 }
 
+/// How a key cap fits the sentence around it.
+#[derive(Clone, Copy)]
+struct InSentence {
+    /// The size of its letters.
+    size: Pixels,
+    /// The space above and below its letters.
+    space: Pixels,
+    /// The height of the sentence's line.
+    line_height: Pixels,
+    /// The part of the line that's below its baseline.
+    below: Pixels,
+}
+
+impl InSentence {
+    fn new(window: &Window) -> Self {
+        let line = TextMetrics::of(&window.text_style(), window);
+        let size = line.font_size * 0.9;
+        Self {
+            size,
+            space: window.pixel_snap(size * 0.24),
+            line_height: line.line_height,
+            below: line.line_height - window.pixel_snap(line.baseline()),
+        }
+    }
+}
+
 impl RenderOnce for Kbd {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let label = self
             .strokes
             .iter()
@@ -263,12 +309,16 @@ impl RenderOnce for Kbd {
         };
         // Give each key a thin border with a heavier bottom edge and show the
         // shortcut in small text.
+        let in_sentence = self.inline.then(|| InSentence::new(window));
         let cap = |text: String| {
             div()
-                .px_1()
-                .py(px(1.))
-                .min_w_5()
-                .text_center()
+                .map(|this| match in_sentence {
+                    // The space above the letters makes up for the heavier edge below them.
+                    Some(InSentence { size, space, .. }) => {
+                        this.px(size * 0.35).pt(space + px(1.)).pb(space)
+                    }
+                    None => this.px_1().py(px(1.)).min_w_5().text_center(),
+                })
                 .whitespace_nowrap()
                 .rounded(theme.radius.half().min(px(4.)))
                 .border_1()
@@ -278,7 +328,10 @@ impl RenderOnce for Kbd {
                 .when_some(theme.control_depth(), |cap, relief| {
                     relief.raised(cap.bg(theme.tokens.button))
                 })
-                .child(text)
+                .map(|this| match in_sentence {
+                    Some(_) => this.child(StyledText::new(text).text_box_trim()),
+                    None => this.child(text),
+                })
         };
         let selector = self
             .strokes
@@ -296,7 +349,7 @@ impl RenderOnce for Kbd {
                 .gap_0p5()
                 .children(self.strokes.iter().map(|stroke| cap(Self::format(stroke))))
         };
-        element
+        let element = element
             // Let tests check whether this frame painted a shortcut hint.
             // Outside test-support builds this does nothing.
             .debug_selector(|| format!("kbd:{selector}"))
@@ -306,9 +359,23 @@ impl RenderOnce for Kbd {
             .font_features(theme.mono_font_features.clone())
             // A monospace font looks larger than the interface font at the
             // same size, so the cap's text is a step smaller than extra small.
-            .text_size(rems(0.6875))
+            .map(|this| match in_sentence {
+                Some(line) => this.text_size(line.size),
+                None => this.text_size(rems(0.6875)),
+            })
             .line_height(relative(1.))
-            .refine_style(&self.style)
+            .refine_style(&self.style);
+        let Some(line) = in_sentence else {
+            return element.into_any_element();
+        };
+        // The letters end where the space and the edge below them begin, so this puts them on the baseline
+        // whatever the fonts say about their capitals.
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_end()
+            .h(line.line_height)
+            .child(element.mb(line.below - line.space - px(2.)))
             .into_any_element()
     }
 }
@@ -369,7 +436,7 @@ mod tests {
             );
             assert_eq!(
                 Kbd::format(&Keystroke::parse("shift-delete").unwrap()),
-                "⇧⌫"
+                "⇧⌦"
             );
             assert_eq!(
                 Kbd::format(&Keystroke::parse("cmd-ctrl-shift-a").unwrap()),

@@ -1,26 +1,32 @@
-use gpui_base::TestSupportExt as _;
+use gpui_base::{NearItem, TestSupportExt as _};
 use std::rc::Rc;
 
 use gpui::{
-    AbsoluteLength, AnyElement, App, AppContext as _, AvailableSpace, Context, Entity, FocusHandle,
-    Focusable, FontFallbacks, FontFeatures, FontStyle, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, Keystroke, ListSizingBehavior, ParentElement, Pixels, Render, Role, ScrollStrategy,
-    SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription,
-    TextOverflow, WhiteSpace, Window, div, prelude::FluentBuilder as _, px, size,
+    AbsoluteLength, AnyElement, App, AppContext as _, AvailableSpace, Context, Corners, Entity,
+    FocusHandle, Focusable, FontFallbacks, FontFeatures, FontStyle, FontWeight, InteractiveElement,
+    IntoElement, KeyBinding, Keystroke, ListSizingBehavior, Modifiers, ParentElement, Pixels,
+    Render, Role, ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Subscription, TextOverflow, WhiteSpace, Window, div,
+    prelude::FluentBuilder as _, px, size,
 };
 use rust_i18n::t;
 
 use crate::{
     ActiveTheme as _, ElementExt as _, Icon, IconName, IndexPath, StyledExt as _,
     VirtualListScrollHandle,
-    actions::{Cancel, Confirm, SelectDown, SelectUp},
+    actions::{
+        Cancel, Confirm, SelectDown, SelectFirst, SelectLast, SelectPageDown, SelectPageUp,
+        SelectUp,
+    },
     command::{
         command::CommandOptions,
         item::{CommandEntry, CommandItem},
     },
+    frame::frame_corners,
     h_flex,
     input::{Input, InputEvent, InputState},
     kbd::Kbd,
+    list::{FollowsPointer, ListBehavior, RowPointer, follow_pointer, page_from},
     nested_radius,
     scroll::Scrollbar,
     v_flex, v_virtual_list,
@@ -62,11 +68,15 @@ impl Default for CommandModel {
 
 pub(crate) fn init(cx: &mut App) {
     let context: Option<&str> = Some(CONTEXT);
+    cx.bind_keys(gpui_base::enter_confirms(CONTEXT));
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, context),
-        KeyBinding::new("enter", Confirm { secondary: false }, context),
         KeyBinding::new("up", SelectUp, context),
         KeyBinding::new("down", SelectDown, context),
+        KeyBinding::new("pageup", SelectPageUp, context),
+        KeyBinding::new("pagedown", SelectPageDown, context),
+        KeyBinding::new("home", SelectFirst, context),
+        KeyBinding::new("end", SelectLast, context),
     ]);
 }
 
@@ -99,6 +109,8 @@ struct TextShapeKey {
 struct ListMeasurementKey {
     content_width: Pixels,
     rem_size: Pixels,
+    /// Heights are rounded to the pixels of the screen, which the window may leave for another.
+    scale_factor: f32,
     line_height: Pixels,
     text_shape: TextShapeKey,
 }
@@ -119,8 +131,9 @@ pub struct CommandState {
     focus_handle: FocusHandle,
     query_input: Entity<InputState>,
     scroll_handle: VirtualListScrollHandle,
+    pointer: RowPointer,
     model: CommandModel,
-    rows: Vec<CommandRow>,
+    rows: Rc<Vec<CommandRow>>,
     row_sizes: Rc<Vec<Size<Pixels>>>,
     list_measurement_key: Option<ListMeasurementKey>,
     needs_measure: bool,
@@ -131,6 +144,12 @@ pub struct CommandState {
     matched: Vec<MatchedItem>,
     selected_index: Option<usize>,
     preserve_no_selection: bool,
+    /// Whether the user or the application moved the highlight. Until then it's on the first item,
+    /// whichever that is.
+    is_selection_chosen: bool,
+    /// Where the highlighted command was before the list changed around it, until `on_select` hears of
+    /// the new place.
+    moved_from: Option<IndexPath>,
     loading: bool,
     pending_scroll: Option<usize>,
     /// The last placeholder set on the query input. `set_placeholder` sends a
@@ -154,8 +173,9 @@ impl CommandState {
             focus_handle: cx.focus_handle(),
             query_input,
             scroll_handle: VirtualListScrollHandle::new(),
+            pointer: RowPointer::default(),
             model: CommandModel::default(),
-            rows: Vec::new(),
+            rows: Rc::default(),
             row_sizes: Rc::new(Vec::new()),
             list_measurement_key: None,
             needs_measure: true,
@@ -163,6 +183,8 @@ impl CommandState {
             matched: Vec::new(),
             selected_index: None,
             preserve_no_selection: false,
+            is_selection_chosen: false,
+            moved_from: None,
             loading: false,
             pending_scroll: None,
             applied_placeholder: SharedString::default(),
@@ -194,19 +216,29 @@ impl CommandState {
                 .iter()
                 .zip(&model.entries)
                 .all(|(entry, other)| entry.same_layout(other));
+        let chosen = self
+            .selected_index
+            .filter(|_| self.is_selection_chosen && !same_layout)
+            .and_then(|matched_ix| self.item_at(matched_ix).cloned());
         self.model = model;
         if !same_layout {
             self.update_matches(cx);
         }
 
         let preserved_selection = selected_index_path.and_then(|selected_index_path| {
-            self.matched
+            let place = self
+                .matched
                 .iter()
-                .enumerate()
-                .find_map(|(matched_ix, matched)| {
-                    (!matched.disabled && matched.index_path == selected_index_path)
-                        .then_some(matched_ix)
-                })
+                .position(|matched| !matched.disabled && matched.index_path == selected_index_path);
+            // Items may have arrived above the one that the user chose.
+            let moved = chosen.and_then(|chosen| self.nearest(&chosen, selected_index_path));
+            if let Some(moved) = moved
+                && Some(moved) != place
+            {
+                self.moved_from.get_or_insert(selected_index_path);
+                self.pending_scroll = Some(self.matched[moved].row_ix);
+            }
+            moved.or(place)
         });
 
         if let Some(matched_ix) = preserved_selection {
@@ -278,6 +310,7 @@ impl CommandState {
                 .position(|matched| matched.index_path == index && !matched.disabled)
         });
 
+        self.is_selection_chosen = matched_ix.is_some();
         let preserve_no_selection = matched_ix.is_none();
         if self.selected_index == matched_ix {
             self.preserve_no_selection = preserve_no_selection;
@@ -346,6 +379,22 @@ impl CommandState {
             CommandEntry::Group(group) => group.items.get(matched.item_ix),
             CommandEntry::Separator => None,
         }
+    }
+
+    /// The match with the same command as `item`. Of several, it's the nearest one to `place`.
+    fn nearest(&self, item: &CommandItem, place: IndexPath) -> Option<usize> {
+        let is_same = |matched_ix: &usize| {
+            !self.matched[*matched_ix].disabled
+                && self
+                    .item_at(*matched_ix)
+                    .is_some_and(|other| item.is_same_command(other))
+        };
+        let distance = |matched_ix: &usize| {
+            let path = self.matched[*matched_ix].index_path;
+            let sections = path.section.abs_diff(place.section);
+            (sections, path.row.abs_diff(place.row))
+        };
+        (0..self.matched.len()).filter(is_same).min_by_key(distance)
     }
 
     /// Recompute the visible rows and the matching items for the current query.
@@ -431,7 +480,7 @@ impl CommandState {
             }
         }
 
-        self.rows = rows;
+        self.rows = Rc::new(rows);
         self.matched = matched;
         self.needs_measure = true;
         self.selected_index = self.selected_index.and_then(|selected_index| {
@@ -441,6 +490,7 @@ impl CommandState {
 
     /// Move the highlight to the first item that can be confirmed.
     fn reset_selection(&mut self) {
+        self.is_selection_chosen = false;
         self.selected_index = self.matched.iter().position(|matched| !matched.disabled);
         self.preserve_no_selection = false;
         self.pending_scroll = self
@@ -473,6 +523,7 @@ impl CommandState {
 
         let previous_selection = self.selected_index();
         self.applied_query = query.clone();
+        self.pointer.key();
         self.update_matches(cx);
         self.reset_selection();
         let selection_callback = self.on_select_if_changed(previous_selection);
@@ -532,10 +583,20 @@ impl CommandState {
         self.model.on_select.clone().zip(index)
     }
 
+    /// The matched item in a row, if it can be chosen.
+    fn enabled_item(&self, row_ix: usize) -> Option<usize> {
+        let CommandRow::Item(matched_ix) = *self.rows.get(row_ix)? else {
+            return None;
+        };
+        let is_enabled = !self.matched.get(matched_ix)?.disabled;
+        is_enabled.then_some(matched_ix)
+    }
+
     /// Highlight an item without scrolling it into view. Hover goes through
     /// here, and revealing a half-clipped edge row would slide the next row
     /// under the resting cursor, hover-selecting and scrolling in a loop.
     fn select(&mut self, matched_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_selection_chosen = true;
         if self.selected_index == Some(matched_ix) {
             return;
         }
@@ -551,8 +612,8 @@ impl CommandState {
         cx.notify();
     }
 
-    /// Move the highlight by `step` items, wrapping around and skipping the
-    /// disabled ones.
+    /// Move the highlight by `step` items, skipping the disabled ones. It goes
+    /// around at the end, but not for a key that's held down.
     fn select_by(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         let len = self.matched.len();
         if len == 0 {
@@ -571,11 +632,56 @@ impl CommandState {
             }
         }
 
+        let goes_around = |next: usize| {
+            self.selected_index
+                .is_some_and(|ix| if step > 0 { next < ix } else { next > ix })
+        };
         if let Some(next) = enabled
             && self.selected_index != Some(next)
+            && !(goes_around(next) && gpui_base::is_key_repeat(cx))
         {
-            self.pending_scroll = self.matched.get(next).map(|matched| matched.row_ix);
-            self.select(next, window, cx);
+            self.select_by_key(next, window, cx);
+        }
+    }
+
+    /// Highlights an item and shows it with the rows around it.
+    fn select_by_key(&mut self, matched_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.pointer.key();
+        self.pending_scroll = self.matched.get(matched_ix).map(|matched| matched.row_ix);
+        self.select(matched_ix, window, cx);
+    }
+
+    /// Page Down and Page Up leave one row of the last page in sight.
+    fn select_by_page(&mut self, is_down: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let from = self.selected_index.unwrap_or_default();
+        let Some(from) = self.matched.get(from).map(|matched| matched.row_ix) else {
+            return;
+        };
+        let row = page_from(
+            from,
+            is_down,
+            self.scroll_handle.base_handle().bounds().size.height,
+            &self.row_sizes,
+            |row| matches!(self.rows.get(row), Some(CommandRow::Item(_))),
+            |row| self.enabled_item(row).is_some(),
+        );
+        if let Some(matched_ix) = row.and_then(|row| self.enabled_item(row)) {
+            self.select_by_key(matched_ix, window, cx);
+        }
+    }
+
+    /// Home and End, in a palette without a search field. In one they belong to the text.
+    fn select_end(&mut self, is_last: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut items = self.matched.iter();
+        let is_enabled = |item: &MatchedItem| !item.disabled;
+        let matched_ix = match is_last {
+            true => items.rposition(is_enabled),
+            false => items.position(is_enabled),
+        };
+        if self.model.searchable {
+            cx.propagate();
+        } else if let Some(matched_ix) = matched_ix {
+            self.select_by_key(matched_ix, window, cx);
         }
     }
 
@@ -623,6 +729,7 @@ impl CommandState {
             return;
         }
 
+        gpui_base::spend_key(cx);
         let index_path = self.matched[matched_ix].index_path;
         let action = item.action.as_ref().map(|action| action.boxed_clone());
         let on_confirm = self.model.on_confirm.clone();
@@ -704,7 +811,8 @@ impl CommandState {
 
     /// Match the row corners to the frame. Account for the list's `p_1` and any
     /// border between the row and the frame. A borderless command without an
-    /// explicit radius keeps the theme radius because the host draws the frame.
+    /// explicit radius follows the frame that its host draws, if it fills one,
+    /// and otherwise keeps the theme radius.
     fn item_radius(&self, window: &Window, cx: &App) -> Pixels {
         let theme = cx.theme();
         let rem_size = window.rem_size();
@@ -715,7 +823,10 @@ impl CommandState {
                 px(1.),
             ),
             (false, Some(radius)) => (radius.to_pixels(rem_size), px(0.)),
-            (false, None) => return theme.radius,
+            (false, None) => match frame_corners() {
+                corners if corners == Corners::default() => return theme.radius,
+                corners => (corners.top_left.max(corners.bottom_left), px(0.)),
+            },
         };
         nested_radius(outer, rem_size * 0.25 + border)
     }
@@ -848,15 +959,18 @@ impl CommandState {
             .id(self.matched[matched_ix].index_path)
             .test_support()
             .role(Role::ListBoxOption)
+            .when_some(item.label_text().cloned(), |this, label| {
+                this.aria_label(label)
+            })
+            .aria_position_in_set(matched_ix + 1)
+            .aria_size_of_set(self.matched.len())
             .aria_selected(selected)
+            .when_some(item.checked, |this, checked| {
+                this.aria_toggled(checked.into())
+            })
             .when(disabled, |this| this.text_color(muted_foreground))
             .when(!disabled, |this| {
                 this.cursor_default()
-                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                        if *hovered {
-                            this.select(matched_ix, window, cx);
-                        }
-                    }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.confirm(matched_ix, window, cx);
                     }))
@@ -866,7 +980,7 @@ impl CommandState {
                 Some(binding) => this.child(binding.ml_auto()),
                 // The binding owns the trailing slot, so only an item without
                 // one can show its check there.
-                None => this.when(item.checked, |this| {
+                None => this.when(item.checked == Some(true), |this| {
                     this.child(crate::Sizable::xsmall(Icon::new(IconName::Check).ml_auto()))
                 }),
             })
@@ -891,6 +1005,32 @@ impl CommandState {
     }
 }
 
+impl FollowsPointer for CommandState {
+    fn row_pointer(&mut self) -> &mut RowPointer {
+        &mut self.pointer
+    }
+
+    fn list_behavior(&self) -> ListBehavior {
+        self.options.behavior
+    }
+
+    fn list_handle(&self) -> &VirtualListScrollHandle {
+        &self.scroll_handle
+    }
+
+    fn on_point(&mut self, on: Option<NearItem>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(matched_ix) = on.and_then(|on| self.enabled_item(on.ix)) {
+            self.select(matched_ix, window, cx);
+        }
+    }
+
+    fn on_choose(&mut self, ix: usize, _: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(matched_ix) = self.enabled_item(ix) {
+            self.confirm(matched_ix, window, cx);
+        }
+    }
+}
+
 impl Focusable for CommandState {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         if self.model.searchable {
@@ -905,14 +1045,28 @@ impl Render for CommandState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_placeholder(window, cx);
 
+        if let Some(place) = self.moved_from.take()
+            && let Some((on_select, index)) = self.on_select_if_changed(Some(place))
+        {
+            window.defer(cx, move |window, cx| on_select(index, window, cx));
+        }
+
         if self.needs_measure {
             self.needs_measure = false;
             self.measure_rows(window, cx);
         }
 
         if let Some(row_ix) = self.pending_scroll.take() {
-            self.scroll_handle
-                .scroll_to_item(row_ix, ScrollStrategy::Nearest);
+            if let Some(context_rows) = self.options.behavior.context_rows(cx) {
+                let rows = self.rows.clone();
+                self.scroll_handle
+                    .scroll_to_item_in_context(row_ix, context_rows, move |ix| {
+                        rows.get(ix) != Some(&CommandRow::Separator)
+                    });
+            } else {
+                self.scroll_handle
+                    .scroll_to_item(row_ix, ScrollStrategy::Nearest);
+            }
         }
 
         let rows_count = self.rows.len();
@@ -922,10 +1076,25 @@ impl Render for CommandState {
         v_flex()
             .id("command")
             .test_support()
-            .key_context(CONTEXT)
+            .key_context(gpui_base::container_context(
+                CONTEXT,
+                self.focus_handle.is_focused(window),
+            ))
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_action_select_up))
             .on_action(cx.listener(Self::on_action_select_down))
+            .on_action(cx.listener(|this, _: &SelectPageUp, window, cx| {
+                this.select_by_page(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageDown, window, cx| {
+                this.select_by_page(true, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &SelectFirst, window, cx| this.select_end(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectLast, window, cx| this.select_end(true, window, cx)),
+            )
             .on_action(cx.listener(Self::on_action_confirm))
             .on_action(cx.listener(Self::on_action_cancel))
             .w_full()
@@ -936,6 +1105,9 @@ impl Render for CommandState {
                 this.rounded(cx.theme().radius_lg)
                     .border_1()
                     .border_color(cx.theme().border)
+            })
+            .when(!self.options.bordered, |this| {
+                this.corner_radii(frame_corners())
             })
             .refine_style(&self.options.style)
             .when_some(self.options.header.as_ref(), |this, header| {
@@ -962,7 +1134,11 @@ impl Render for CommandState {
             .child(
                 v_flex()
                     .id("command-list-container")
+                    .test_support()
                     .role(Role::ListBox)
+                    .when_some(self.options.accessibility_label.clone(), |this, label| {
+                        this.aria_label(label)
+                    })
                     .relative()
                     .flex_1()
                     // The virtual list carries the row inset so clipping stays
@@ -984,6 +1160,7 @@ impl Render for CommandState {
                                             - window.rem_size() * 0.5)
                                             .max(px(0.)),
                                         rem_size: window.rem_size(),
+                                        scale_factor: window.scale_factor(),
                                         line_height: window.line_height(),
                                         text_shape: TextShapeKey {
                                             font_family: text_style.font_family,
@@ -1011,25 +1188,28 @@ impl Render for CommandState {
                         this.child(self.render_empty(window, cx))
                     })
                     .when(rows_count > 0, |this| {
-                        this.child(
-                            v_virtual_list(
-                                command_state.clone(),
-                                "command-list",
-                                row_sizes,
-                                move |this, visible_range, window, cx| {
-                                    visible_range
-                                        .map(|row_ix| this.render_visible_row(row_ix, window, cx))
-                                        .collect::<Vec<_>>()
-                                },
+                        this.child(follow_pointer(cx))
+                            .child(
+                                v_virtual_list(
+                                    command_state.clone(),
+                                    "command-list",
+                                    row_sizes,
+                                    move |this, visible_range, window, cx| {
+                                        visible_range
+                                            .map(|row_ix| {
+                                                this.render_visible_row(row_ix, window, cx)
+                                            })
+                                            .collect::<Vec<_>>()
+                                    },
+                                )
+                                // Like CSS scroll padding, list padding keeps the
+                                // end insets but lets rows paint and clip at the
+                                // list edge during scrolling.
+                                .p_1()
+                                .with_sizing_behavior(ListSizingBehavior::Infer)
+                                .track_scroll(&self.scroll_handle),
                             )
-                            // Like CSS scroll padding, list padding keeps the
-                            // end insets but lets rows paint and clip at the
-                            // list edge during scrolling.
-                            .p_1()
-                            .with_sizing_behavior(ListSizingBehavior::Infer)
-                            .track_scroll(&self.scroll_handle),
-                        )
-                        .child(Scrollbar::vertical(&self.scroll_handle))
+                            .child(Scrollbar::vertical(&self.scroll_handle))
                     }),
             )
             .when_some(self.options.footer.as_ref(), |this, footer| {
@@ -2487,9 +2667,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn reinstalling_a_model_preserves_selection_by_index_path_and_remeasures_rows(
-        cx: &mut TestAppContext,
-    ) {
+    fn a_reordered_model_keeps_the_selected_command_and_remeasures_rows(cx: &mut TestAppContext) {
         cx.update(crate::init);
         let reversed = Rc::new(Cell::new(false));
         let reversed_for_render = reversed.clone();
@@ -2549,8 +2727,8 @@ mod tests {
                     state.row_sizes.clone(),
                 )
             });
-        assert_eq!(selected_matched_index, Some(1));
-        assert_eq!(selected_index, Some(IndexPath::new(1).section(0)));
+        assert_eq!(selected_matched_index, Some(0));
+        assert_eq!(selected_index, Some(IndexPath::new(0).section(0)));
         assert_eq!(row_sizes[0].height, px(84.));
         assert_eq!(row_sizes[1].height, px(44.));
     }

@@ -157,7 +157,9 @@ impl ButtonIcon {
             if self.icon.is_spinner() || self.icon.is_progress() {
                 self.icon.with_size(self.size).into_any_element()
             } else {
+                // The button has waited already.
                 Spinner::new()
+                    .loading_delay(false)
                     .when_some(self.loading_icon, |this, icon| this.icon(icon))
                     .with_size(self.size)
                     .into_any_element()

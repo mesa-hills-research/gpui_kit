@@ -180,7 +180,13 @@ impl DeferredMenu {
         // Focus the menu, so that can be handle the action.
         let focus_handle = self.menu_view.focus_handle(cx);
         if !focus_handle.contains_focused(window, cx) {
-            focus_handle.focus(window, cx);
+            // Something in this frame may have reported the focus to screen readers already, and GPUI
+            // allows only one element to.
+            window.defer(cx, move |window, cx| {
+                if !focus_handle.contains_focused(window, cx) {
+                    focus_handle.focus(window, cx);
+                }
+            });
         }
 
         deferred(
@@ -446,6 +452,9 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
                                     menu.set_trigger_focus(trigger_focus_handle, cx);
                                     menu.set_previous_focus(previous_focus_handle, cx);
                                 });
+                                if !menu.read(cx).is_empty() {
+                                    menu.focus_handle(cx).focus(window, cx);
+                                }
 
                                 // Use a weak reference in the dismiss callback.
                                 // A strong one would create a cycle from the

@@ -6,9 +6,9 @@ use gpui::{
     Point, SharedString, StyledText, TextLayout, TextStyleRefinement, Window, transparent_black,
 };
 
-use crate::{TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
+use crate::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 
-/// Plain text that participates in the window-scoped [`TextSelection`].
+/// Plain text that participates in the window-scoped [`TextSelection`](crate::TextSelection).
 ///
 /// Use [`Self::new`] for an independent run, or [`Self::with_handle`] when
 /// several elements form one selectable document.
@@ -248,15 +248,14 @@ impl Element for SelectableText {
         cx: &mut App,
     ) {
         let layout = self.styled_text.layout().clone();
-        let selected_text_before = TextSelection::selected_text(window, cx);
-        let projection = handle.update_runs(
+        let (projection, changed) = handle.project_runs(
             &[
                 TextSelectionRun::new(self.text.clone(), layout.clone(), bounds)
                     .with_document_order(self.document_order),
             ],
             cx,
         );
-        if selected_text_before != TextSelection::selected_text(window, cx) {
+        if changed {
             window.refresh();
         }
         let color = self

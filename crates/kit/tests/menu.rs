@@ -1,7 +1,17 @@
 mod common;
-use gpui_kit::component::{button::Button, menu::DropdownMenu};
+use gpui_kit::component::{
+    IndexPath, Selectable as _,
+    button::Button,
+    combobox::{Combobox, ComboboxState},
+    menu::DropdownMenu,
+    popover::Popover,
+    select::{SearchableVec, Select, SelectState},
+};
 use gpui_kit::test::{TestAppContextExt, TestSupportExt, TestWindowExt};
-use gpui_kit::{AppContext, Context, TestAppContext, Window, actions, div, prelude::*, px, size};
+use gpui_kit::{
+    AppContext, Context, Entity, Pixels, SharedString, TestAppContext, Window, actions, div,
+    prelude::*, px, size,
+};
 use std::time::Duration;
 
 actions!(menu_test, [Save, Unavailable]);
@@ -58,10 +68,7 @@ async fn menu_skips_disabled_commands_confirms_and_restores_focus(cx: &mut TestA
         window.within("popup-menu").click(0usize, cx);
         assert!(window.find("unsaved").visible());
         window.within("popup-menu").press("down", cx);
-        assert_eq!(
-            window.within("popup-menu").find(1usize).selected(),
-            Some(true)
-        );
+        assert!(window.within("popup-menu").find(1usize).active());
         window.within("popup-menu").press("enter", cx);
     })
     .unwrap();
@@ -97,7 +104,7 @@ async fn hovering_submenu_opens_and_clicking_item_dismisses_the_chain(cx: &mut T
         window.click("commands", cx);
         let mut menu = window.within("popup-menu");
         menu.hover(2usize, cx);
-        assert_eq!(menu.find(2usize).selected(), Some(true));
+        assert!(menu.find(2usize).active());
     })
     .unwrap();
     // Submenus already own a native "submenu" identity scope.
@@ -175,7 +182,7 @@ async fn submenu_opens_unclipped_from_a_scrollable_menu(cx: &mut TestAppContext)
         menu.press("up", cx);
         assert!(menu.find(30usize).visible(), "{:?}", menu.find(30usize));
         menu.hover(30usize, cx);
-        assert_eq!(menu.find(30usize).selected(), Some(true));
+        assert!(menu.find(30usize).active());
     })
     .unwrap();
     cx.wait_for(handle.into(), Duration::from_secs(1), |window, _| {
@@ -693,4 +700,253 @@ mod menu_bar_keys {
         assert_eq!(state(&bar, cx), (None, None));
         assert_eq!(focused(cx, handle, "notes"), Some(true));
     }
+}
+
+/// A menu button somewhere in a small window. Its menu has a submenu.
+struct Placed {
+    left: gpui_kit::Pixels,
+    top: gpui_kit::Pixels,
+    wide: bool,
+}
+impl Render for Placed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let wide = self.wide;
+        div().size_full().pl(self.left).pt(self.top).child(
+            Button::new("file")
+                .label("File")
+                .dropdown_menu(move |menu, window, cx| {
+                    menu.min_w(px(130.))
+                        .submenu("Share", window, cx, move |menu, _, _| {
+                            menu.min_w(if wide { px(300.) } else { px(130.) })
+                                .menu("Email", Box::new(Save))
+                                .menu("Message", Box::new(Save))
+                        })
+                        .menu("Rename", Box::new(Save))
+                }),
+        )
+    }
+}
+
+type Rects = [gpui_kit::Bounds<gpui_kit::Pixels>; 3];
+
+/// Opens the menu in a window of 420 by 260, and returns the bounds of the button, the menu, and the
+/// submenu.
+fn place_menu(cx: &mut TestAppContext, left: f32, top: f32, wide: bool) -> Rects {
+    cx.update(gpui_kit::init);
+    let (handle, _) = common::open_window(cx, Some(size(px(420.), px(260.))), |_, cx| {
+        cx.new(|_| Placed {
+            left: px(left),
+            top: px(top),
+            wide,
+        })
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("file", cx);
+        window.render_frame(cx);
+        let menu = window.find("popup-menu").bounds();
+        window.within("popup-menu").hover(0usize, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        [
+            window.find("file").bounds(),
+            menu,
+            window.find("submenu").bounds(),
+        ]
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn a_menu_opens_above_its_button_without_room_below(cx: &mut TestAppContext) {
+    let [button, menu, _] = place_menu(cx, 10., 20., false);
+    assert_eq!(menu.top(), button.bottom() + px(4.));
+    let [button, menu, _] = place_menu(cx, 10., 210., false);
+    assert_eq!(menu.bottom(), button.top() - px(4.));
+}
+
+/// The first row of the submenu is beside its item on either side.
+#[gpui_kit::test]
+fn a_submenu_opens_where_it_fits(cx: &mut TestAppContext) {
+    let [_, menu, submenu] = place_menu(cx, 10., 20., false);
+    assert_eq!(submenu.left(), menu.right() + px(4.));
+    assert_eq!(submenu.top(), menu.top());
+
+    let [_, menu, submenu] = place_menu(cx, 270., 20., false);
+    assert_eq!(submenu.right(), menu.left() - px(4.));
+    assert_eq!(submenu.top(), menu.top());
+
+    // It fits on neither side, so it goes to the roomier one and stays in the window.
+    let [_, menu, submenu] = place_menu(cx, 10., 20., true);
+    assert!(submenu.center().x > menu.center().x);
+    assert_eq!(submenu.right(), px(416.));
+}
+
+#[gpui_kit::test]
+fn long_text_in_a_popover_wraps_inside_the_window(cx: &mut TestAppContext) {
+    struct Help;
+    impl Render for Help {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().p_4().child(
+                Popover::new("help")
+                    .default_open(true)
+                    .trigger(Button::new("help-button").label("Help"))
+                    .child(div().id("text").test_support().child(
+                        "A shared page can be opened by anyone who has its link. ".repeat(5),
+                    )),
+            )
+        }
+    }
+    cx.update(gpui_kit::init);
+    let (handle, _) =
+        common::open_window(cx, Some(size(px(480.), px(300.))), |_, cx| cx.new(|_| Help));
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let text = window.find("text").bounds();
+        assert!(
+            text.left() >= px(8.) && text.right() <= px(472.),
+            "{text:?}"
+        );
+        assert!(text.size.height > px(40.), "{text:?}");
+    })
+    .unwrap();
+}
+
+/// The list keeps clear of its control, and the arrow keys still show every option.
+#[gpui_kit::test]
+fn a_long_list_fits_in_a_short_window(cx: &mut TestAppContext) {
+    type Cities = SearchableVec<SharedString>;
+    enum Field {
+        Select(Entity<SelectState<Cities>>),
+        Combobox(Entity<ComboboxState<Cities>>),
+    }
+    struct Form {
+        field: Field,
+        top: Pixels,
+    }
+    impl Render for Form {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("city")
+                .pt(self.top)
+                .px_4()
+                .child(match &self.field {
+                    Field::Select(state) => Select::new(state).into_any_element(),
+                    Field::Combobox(state) => Combobox::new(state)
+                        .footer(|_, _| div().h(px(24.)).child("Add a city"))
+                        .into_any_element(),
+                })
+        }
+    }
+    cx.update(gpui_kit::init);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for kind in ["plain", "searchable", "combobox"] {
+        // There's more room below the control, and then above it.
+        for top in [60., 190.] {
+            let window_size = Some(size(px(260.), px(280.)));
+            let (handle, _) = common::open_window(cx, window_size, |window, cx| {
+                let cities = (0..30).map(|ix| SharedString::from(format!("City {ix}")));
+                let cities = SearchableVec::new(cities.collect::<Vec<_>>());
+                let chosen = IndexPath::new(12);
+                let field = if kind == "combobox" {
+                    Field::Combobox(cx.new(|cx| {
+                        ComboboxState::new(cities, vec![chosen], window, cx).searchable(true)
+                    }))
+                } else {
+                    Field::Select(cx.new(|cx| {
+                        SelectState::new(cities, Some(chosen), window, cx)
+                            .searchable(kind == "searchable")
+                    }))
+                };
+                cx.new(|_| Form {
+                    field,
+                    top: px(top),
+                })
+            });
+            cx.run_until_parked();
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.press("tab", cx);
+                window.press("space", cx);
+                for _ in 0..4 {
+                    window.render_frame(cx);
+                }
+                // The control is 32 px high.
+                let control = px(top)..px(top + 32.);
+                for row in 12..18usize {
+                    let id = SharedString::from(format!("list-item-{}", IndexPath::new(row)));
+                    let row = window.within("city").find(id).bounds();
+                    let fits = if top < 100. {
+                        row.top() >= control.end && row.bottom() <= px(272.)
+                    } else {
+                        row.top() >= px(8.) && row.bottom() <= control.start
+                    };
+                    assert!(fits, "{kind} at {top}: {row:?} beside {control:?}");
+                    window.press("down", cx);
+                    window.render_frame(cx);
+                    window.render_frame(cx);
+                }
+            })
+            .unwrap();
+        }
+    }
+}
+
+/// There's no room for the list, its search field, and its footer on either side of the control.
+#[gpui_kit::test]
+fn a_combobox_shows_a_row_in_a_very_short_window(cx: &mut TestAppContext) {
+    struct City(Entity<ComboboxState<SearchableVec<&'static str>>>);
+    impl Render for City {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .pt(px(44.))
+                .px_4()
+                .child(Combobox::new(&self.0).footer(|_, _| div().h(px(24.)).child("Add a city")))
+        }
+    }
+    cx.update(gpui_kit::init);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (handle, _) = common::open_window(cx, Some(size(px(260.), px(120.))), |window, cx| {
+        let cities = SearchableVec::new(vec!["Oslo", "Lima", "Quito"]);
+        let state = cx.new(|cx| ComboboxState::new(cities, vec![], window, cx).searchable(true));
+        cx.new(|_| City(state))
+    });
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.press("tab", cx);
+        window.press("space", cx);
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        let first = SharedString::from(format!("list-item-{}", IndexPath::new(0)));
+        let row = window.find(first).bounds();
+        assert!(row.top() >= px(0.) && row.bottom() <= px(120.), "{row:?}");
+    })
+    .unwrap();
+}
+
+/// GPUI allows one hover style for each element, and the kit has its own for an open button.
+#[gpui_kit::test]
+fn a_button_that_stays_open_takes_a_hover_style(cx: &mut TestAppContext) {
+    struct Panel;
+    impl Render for Panel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().p_4().child(
+                Button::new("panel")
+                    .label("Panel")
+                    .open(true)
+                    .hover(|style| style.opacity(0.9)),
+            )
+        }
+    }
+    cx.update(gpui_kit::init);
+    let (handle, _) = common::open_window(cx, None, |_, cx| cx.new(|_| Panel));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("panel").visible());
+    })
+    .unwrap();
 }

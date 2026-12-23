@@ -78,7 +78,6 @@ struct QuestionnaireMetrics {
     indicator_check_size: gpui::Pixels,
     shortcut_size: gpui::Pixels,
     shortcut_text_size: gpui::Pixels,
-    shortcut_radius: gpui::Pixels,
 }
 
 impl QuestionnaireMetrics {
@@ -102,7 +101,6 @@ impl QuestionnaireMetrics {
                 indicator_check_size: spacing.sm + spacing.xxs,
                 shortcut_size: spacing.lg,
                 shortcut_text_size: spacing.sm,
-                shortcut_radius: radius.sm,
             },
             Size::Small => Self {
                 root_gap: spacing.md,
@@ -119,7 +117,6 @@ impl QuestionnaireMetrics {
                 indicator_check_size: spacing.md,
                 shortcut_size: spacing.lg + spacing.xxs,
                 shortcut_text_size: spacing.sm + spacing.xxs * 0.5,
-                shortcut_radius: radius.md,
             },
             Size::Large => Self {
                 root_gap: spacing.xl,
@@ -136,7 +133,6 @@ impl QuestionnaireMetrics {
                 indicator_check_size: spacing.lg,
                 shortcut_size: spacing.xl,
                 shortcut_text_size: spacing.md,
-                shortcut_radius: radius.lg,
             },
             Size::Size(value) => Self {
                 root_gap: value,
@@ -153,7 +149,6 @@ impl QuestionnaireMetrics {
                 indicator_check_size: value * 0.875,
                 shortcut_size: value * 1.25,
                 shortcut_text_size: value * 0.625,
-                shortcut_radius: radius.md,
             },
             Size::Medium => Self {
                 root_gap: spacing.lg,
@@ -170,7 +165,6 @@ impl QuestionnaireMetrics {
                 indicator_check_size: spacing.md + spacing.xxs,
                 shortcut_size: spacing.lg + spacing.xs,
                 shortcut_text_size: spacing.sm + spacing.xxs,
-                shortcut_radius: radius.md,
             },
         }
     }
@@ -961,7 +955,11 @@ impl RenderOnce for QuestionnaireChoice {
                 .font_features(mono_features.clone())
                 .text_size(metrics.shortcut_text_size)
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .rounded(metrics.shortcut_radius)
+                // Inside the choice's padding and border.
+                .rounded_inside(
+                    metrics.choice_radius,
+                    metrics.choice_padding_x.min(metrics.choice_padding_y) + gpui::px(1.),
+                )
                 .refine_style(&self.shortcut_style)
                 .into_any_element()
         };

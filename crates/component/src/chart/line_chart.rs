@@ -179,6 +179,8 @@ where
         self
     }
 
+    /// Sets the value of each item. The line has a gap where it isn't a finite number, such as
+    /// [`f64::NAN`].
     pub fn y(mut self, y: impl Fn(&T) -> Y + 'static) -> Self {
         self.y = Some(Rc::new(y));
         self
@@ -446,7 +448,8 @@ where
         let mut line = Line::new()
             .data(self.data.iter().enumerate())
             .x(move |(i, _)| x.tick_at(*i))
-            .y(move |(_, d)| y.tick(&y_fn(d)))
+            // A value that isn't a number leaves a gap.
+            .y(move |(_, d)| y.tick(&y_fn(d)).or(Some(f32::NAN)))
             .stroke(stroke)
             .curve(self.curve)
             .stroke_width(2.);

@@ -1,13 +1,50 @@
 use crate::TestSupportExt as _;
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
-use crate::{h_flex, styled::StyledExt as _, v_flex};
+use crate::{
+    actions::{
+        Cancel, SelectDown, SelectFirst, SelectLast, SelectLeft, SelectPageDown, SelectPageUp,
+        SelectRight, SelectUp,
+    },
+    behavior::{Behavior, HoldToRepeat, Setting},
+    h_flex, last_press_was_key, repeat_while_held,
+    styled::StyledExt as _,
+    v_flex,
+};
 use chrono::{Datelike, Local, NaiveDate, Weekday};
 use gpui::{
-    AnyElement, App, Context, ElementId, Empty, Entity, EventEmitter, FocusHandle,
-    InteractiveElement, IntoElement, ParentElement, Render, RenderOnce, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px,
+    Action, AnyElement, App, ClickEvent, Context, Div, ElementId, Empty, Entity, EventEmitter,
+    FocusHandle, InteractiveElement, IntoElement, KeyBinding, Length, MouseButton, ParentElement,
+    Render, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement,
+    Styled, Subscription, Task, Window, accesskit, actions, div, prelude::FluentBuilder as _, px,
+    relative, rems,
 };
+
+mod steps;
+use steps::{MONTHS, Step, first_of, month_of, step_cell, step_day, year_and_month};
+
+const CONTEXT: &str = "Calendar";
+/// The key context of a calendar with a range that has only its first day.
+const UNFINISHED: &str = "CalendarRange";
+
+actions!(calendar, [SelectPreviousYear, SelectNextYear]);
+
+pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("left", SelectLeft, Some(CONTEXT)),
+        KeyBinding::new("right", SelectRight, Some(CONTEXT)),
+        KeyBinding::new("up", SelectUp, Some(CONTEXT)),
+        KeyBinding::new("down", SelectDown, Some(CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(CONTEXT)),
+        KeyBinding::new("end", SelectLast, Some(CONTEXT)),
+        KeyBinding::new("pageup", SelectPageUp, Some(CONTEXT)),
+        KeyBinding::new("pagedown", SelectPageDown, Some(CONTEXT)),
+        KeyBinding::new("shift-pageup", SelectPreviousYear, Some(CONTEXT)),
+        KeyBinding::new("shift-pagedown", SelectNextYear, Some(CONTEXT)),
+        // Otherwise Escape is for the popup or the dialog around the calendar.
+        KeyBinding::new("escape", Cancel, Some(UNFINISHED)),
+    ]);
+}
 
 /// A controlled calendar value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,11 +95,12 @@ impl Date {
             _ => None,
         }
     }
+    /// Formats a complete value, joining a range with an en dash.
     pub fn format(&self, format: &str) -> Option<SharedString> {
         match self {
             Self::Single(Some(v)) => Some(v.format(format).to_string().into()),
             Self::Range(Some(a), Some(b)) => {
-                Some(format!("{} - {}", a.format(format), b.format(format)).into())
+                Some(format!("{} – {}", a.format(format), b.format(format)).into())
             }
             _ => None,
         }
@@ -79,6 +117,29 @@ impl Date {
     pub fn is_in_range(&self, value: &NaiveDate) -> bool {
         matches!(self, Self::Range(Some(a), Some(b)) if value >= a && value <= b)
     }
+
+    /// Where `value` is in a range of several days, or `None` outside it.
+    fn range_part(&self, value: &NaiveDate) -> Option<CalendarRangePart> {
+        let Self::Range(Some(first), Some(last)) = self else {
+            return None;
+        };
+        if first >= last || !self.is_in_range(value) {
+            return None;
+        }
+        Some(match value {
+            value if value == first => CalendarRangePart::First,
+            value if value == last => CalendarRangePart::Last,
+            _ => CalendarRangePart::Middle,
+        })
+    }
+}
+
+/// Where a day is in a range of several days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalendarRangePart {
+    First,
+    Middle,
+    Last,
 }
 
 pub struct IntervalMatcher {
@@ -154,45 +215,82 @@ impl CalendarView {
     }
 }
 
-fn picker_grid_layout(view: CalendarView) -> Option<(u16, f32)> {
+/// How many months or years are in a row of their list.
+const fn columns(view: CalendarView) -> i32 {
     match view {
-        CalendarView::Day => None,
-        CalendarView::Month => Some((3, 4.)),
-        CalendarView::Year => Some((5, 4.)),
+        CalendarView::Day => 7,
+        CalendarView::Month => 3,
+        CalendarView::Year => 5,
     }
 }
 
+const YEARS_ON_PAGE: i32 = 20;
+
+fn date_now() -> NaiveDate {
+    #[cfg(test)]
+    if let Some(day) = tests::TODAY.get() {
+        return day;
+    }
+    Local::now().date_naive()
+}
+
 pub enum CalendarEvent {
+    /// The user chose another day, or the last day of another range.
     Selected(Date),
 }
 
 pub struct CalendarState {
+    /// On the day, month, or year that the arrow keys start from. Focus it to give the calendar the keyboard.
     pub focus_handle: FocusHandle,
+    /// Around everything in the calendar.
+    within: FocusHandle,
     view: CalendarView,
     date: Date,
-    current_year: i32,
-    current_month: u8,
+    /// The date from before a range that has only its first day.
+    unfinished_from: Option<Date>,
+    /// The first of the months that show, counted as [`month_of`] does.
+    first_month: i32,
+    /// The day that a key or a press went to last.
+    active: Option<NaiveDate>,
+    /// The day of the last click.
+    clicked: Option<NaiveDate>,
+    /// Where the keys are in the list of months, from 0.
+    month_at: i32,
+    /// Where the keys are in the list of years. Its page is the one that shows.
+    year_at: i32,
     years: Vec<Vec<i32>>,
-    year_page: i32,
     today: NaiveDate,
     number_of_months: usize,
     disabled_matcher: Option<Rc<Matcher>>,
+    _focus_out: Subscription,
 }
 
 impl CalendarState {
-    pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
-        let today = Local::now().date_naive();
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let today = date_now();
+        let within = cx.focus_handle();
+        let _focus_out = cx.on_focus_out(&within, window, |this, _, window, cx| {
+            // A window that loses the focus keeps the element that has it.
+            if !this.within.contains_focused(window, cx) && this.give_up_range() {
+                cx.notify();
+            }
+        });
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
+            within,
             view: CalendarView::Day,
             date: Date::Single(None),
-            current_year: today.year(),
-            current_month: today.month() as u8,
+            unfinished_from: None,
+            first_month: month_of(today),
+            active: None,
+            clicked: None,
+            month_at: 0,
+            year_at: today.year(),
             years: vec![],
-            year_page: 0,
             today,
             number_of_months: 1,
             disabled_matcher: None,
+            _focus_out,
         }
         .year_range((today.year() - 50, today.year() + 50))
     }
@@ -219,6 +317,7 @@ impl CalendarState {
             cx.notify();
         }
     }
+    /// Sets the date, and shows its first day if that's in none of the months that show.
     pub fn apply_date(&mut self, date: Date) -> bool {
         if self
             .disabled_matcher
@@ -227,13 +326,19 @@ impl CalendarState {
         {
             return false;
         }
+        if date != self.date {
+            self.active = None;
+        }
         self.date = date;
-        if let Some(v) = date.start() {
-            self.current_month = v.month() as u8;
-            self.current_year = v.year();
+        self.unfinished_from = None;
+        if let Some(start) = date.start()
+            && !self.shows(start)
+        {
+            self.go_to_month(month_of(start));
         }
         true
     }
+    /// Chooses a day as a press on it does. The month turns only if the day isn't in one that shows.
     pub fn select_date(&mut self, value: NaiveDate) -> bool {
         if self
             .disabled_matcher
@@ -244,34 +349,60 @@ impl CalendarState {
         }
         let next = match self.date {
             Date::Single(_) => Date::Single(Some(value)),
-            Date::Range(None, None) | Date::Range(None, Some(_)) => Date::Range(Some(value), None),
             Date::Range(Some(start), None) if value >= start => {
                 Date::Range(Some(start), Some(value))
             }
-            Date::Range(Some(_), None) | Date::Range(Some(_), Some(_)) => {
-                Date::Range(Some(value), None)
-            }
+            Date::Range(..) => Date::Range(Some(value), None),
         };
-        self.apply_date(next);
-        self.date.is_complete()
+        if next.is_complete() {
+            self.unfinished_from = None;
+        } else if self.date.is_complete() || !self.date.is_some() {
+            self.unfinished_from = Some(self.date);
+        }
+        self.date = next;
+        self.reveal(value);
+        next.is_complete()
     }
     /// Activates a day item and emits [`CalendarEvent::Selected`] once the
-    /// controlled value is complete. This is the single pointer/keyboard
-    /// activation path used by the calendar root.
+    /// controlled value is complete and another one than before. This is the
+    /// single pointer/keyboard activation path used by the calendar root.
     pub fn activate_date(&mut self, value: NaiveDate, cx: &mut Context<Self>) -> bool {
+        let before = self.unfinished_from.unwrap_or(self.date);
         let complete = self.select_date(value);
-        if complete {
+        if complete && self.date != before {
             cx.emit(CalendarEvent::Selected(self.date()));
         }
         cx.notify();
         complete
     }
+    /// Goes back to the date from before a range that has only its first day. Returns whether there was one.
+    fn give_up_range(&mut self) -> bool {
+        let before = self.unfinished_from.take();
+        if let Some(before) = before {
+            self.date = before;
+        }
+        before.is_some()
+    }
+    /// Shows the days again, with the first chosen one or today among them.
+    #[doc(hidden)]
+    pub fn start_over(&mut self) {
+        self.give_up_range();
+        self.view = CalendarView::Day;
+        self.active = None;
+        self.today = date_now();
+        let start = self.date.start().unwrap_or(self.today);
+        if !self.shows(start) {
+            self.go_to_month(month_of(start));
+        }
+    }
     pub fn date(&self) -> Date {
         self.date
     }
     pub fn set_number_of_months(&mut self, n: usize, _: &mut Window, cx: &mut Context<Self>) {
-        self.number_of_months = n;
-        cx.notify();
+        if self.number_of_months != n {
+            self.number_of_months = n;
+            cx.notify();
+        }
     }
     pub fn number_of_months(&self) -> usize {
         self.number_of_months
@@ -287,21 +418,26 @@ impl CalendarState {
     fn apply_year_range(&mut self, range: (i32, i32)) {
         self.years = (range.0..range.1)
             .collect::<Vec<_>>()
-            .chunks(20)
+            .chunks(YEARS_ON_PAGE as usize)
             .map(<[_]>::to_vec)
             .collect();
-        self.year_page = self
-            .years
-            .iter()
-            .position(|v| v.contains(&self.current_year))
-            .unwrap_or(0) as i32;
+        self.year_at = self.nearest_year(self.current_year());
+    }
+    /// The nearest year of the list.
+    fn nearest_year(&self, year: i32) -> i32 {
+        let first = self.years.first().and_then(|page| page.first());
+        let last = self.years.last().and_then(|page| page.last());
+        match (first, last) {
+            (Some(first), Some(last)) => year.clamp(*first, *last),
+            _ => year,
+        }
+    }
+    fn year_page(&self) -> Option<usize> {
+        let mut pages = self.years.iter();
+        pages.position(|page| page.contains(&self.year_at))
     }
     pub fn offset_year_month(&self, offset: usize) -> (i32, u32) {
-        let n = self.current_month as i64 - 1 + offset as i64;
-        (
-            self.current_year + n.div_euclid(12) as i32,
-            n.rem_euclid(12) as u32 + 1,
-        )
+        year_and_month(self.first_month + offset as i32)
     }
     pub fn days(&self) -> Vec<Vec<NaiveDate>> {
         self.month_days().into_iter().flatten().collect()
@@ -311,79 +447,144 @@ impl CalendarState {
     pub fn month_days(&self) -> Vec<Vec<Vec<NaiveDate>>> {
         (0..self.number_of_months)
             .map(|n| {
-                days_in_month(
-                    self.current_year,
-                    self.current_month as u32 + n as u32,
-                    Weekday::Sun,
-                )
+                let (year, month) = self.offset_year_month(n);
+                days_in_month(year, month, Weekday::Sun)
             })
             .collect()
     }
+
+    fn month_count(&self) -> i32 {
+        self.number_of_months.max(1) as i32
+    }
+    fn shows(&self, day: NaiveDate) -> bool {
+        (self.first_month..self.first_month + self.month_count()).contains(&month_of(day))
+    }
+    fn go_to_month(&mut self, month: i32) {
+        self.first_month = month;
+        self.year_at = self.nearest_year(self.current_year());
+    }
+    /// Shows a day with as little movement as that takes, and lets the keys go on from it.
+    fn reveal(&mut self, day: NaiveDate) {
+        let month = month_of(day);
+        let last_first = month - self.month_count() + 1;
+        self.go_to_month(month.min(self.first_month.max(last_first)));
+        self.active = Some(day);
+    }
+    /// The day that the keys go on from.
+    fn day_at(&self) -> NaiveDate {
+        let days = [self.active, self.date.start(), Some(self.today)];
+        let mut shown = days.into_iter().flatten().filter(|day| self.shows(*day));
+        shown.next().unwrap_or_else(|| first_of(self.first_month))
+    }
+    /// Goes where a key goes in what shows now.
+    fn step(&mut self, step: Step, first_day_of_week: Weekday) {
+        match (self.view, step) {
+            (CalendarView::Day, _) => {
+                self.reveal(step_day(self.day_at(), step, first_day_of_week));
+            }
+            (CalendarView::Month, _) => {
+                let to = step_cell(self.month_at, step, columns(CalendarView::Month));
+                if (0..12).contains(&to) {
+                    self.month_at = to;
+                }
+            }
+            (CalendarView::Year, Step::Pages(by)) => {
+                self.year_at = self.nearest_year(self.year_at + by * YEARS_ON_PAGE);
+            }
+            (CalendarView::Year, _) => {
+                let page = self.years_on_page().first();
+                let start = page.copied().unwrap_or(self.year_at);
+                let cell = step_cell(self.year_at - start, step, columns(CalendarView::Year));
+                self.year_at = self.nearest_year(start + cell);
+            }
+        }
+    }
+
     pub fn has_prev_year_page(&self) -> bool {
-        self.year_page > 0
+        self.year_page().is_some_and(|page| page > 0)
     }
     pub fn has_next_year_page(&self) -> bool {
-        self.year_page < self.years.len() as i32 - 1
+        self.year_page()
+            .is_some_and(|page| page + 1 < self.years.len())
     }
     pub fn prev_year_page(&mut self) -> bool {
-        if !self.has_prev_year_page() {
-            false
-        } else {
-            self.year_page -= 1;
-            true
+        let has_page = self.has_prev_year_page();
+        if has_page {
+            self.year_at = self.nearest_year(self.year_at - YEARS_ON_PAGE);
         }
+        has_page
     }
     pub fn next_year_page(&mut self) -> bool {
-        if !self.has_next_year_page() {
-            false
-        } else {
-            self.year_page += 1;
-            true
+        let has_page = self.has_next_year_page();
+        if has_page {
+            self.year_at = self.nearest_year(self.year_at + YEARS_ON_PAGE);
         }
+        has_page
+    }
+    fn has_prev_month(&self) -> bool {
+        self.first_month > *MONTHS.start()
+    }
+    fn has_next_month(&self) -> bool {
+        self.first_month + self.month_count() <= *MONTHS.end()
     }
     pub fn prev_month(&mut self) {
-        if self.current_month == 1 {
-            self.current_year -= 1;
-            self.current_month = 12;
-        } else {
-            self.current_month -= 1;
+        if self.has_prev_month() {
+            self.go_to_month(self.first_month - 1);
         }
     }
     pub fn next_month(&mut self) {
-        if self.current_month == 12 {
-            self.current_year += 1;
-            self.current_month = 1;
-        } else {
-            self.current_month += 1;
+        if self.has_next_month() {
+            self.go_to_month(self.first_month + 1);
+        }
+    }
+    /// Whether the arrow back has something to show, and the one ahead.
+    fn can_turn(&self) -> (bool, bool) {
+        match self.view {
+            CalendarView::Day => (self.has_prev_month(), self.has_next_month()),
+            CalendarView::Month => (false, false),
+            CalendarView::Year => (self.has_prev_year_page(), self.has_next_year_page()),
+        }
+    }
+    fn turn(&mut self, is_ahead: bool) {
+        match (self.view, is_ahead) {
+            (CalendarView::Day, false) => self.prev_month(),
+            (CalendarView::Day, true) => self.next_month(),
+            (CalendarView::Month, _) => {}
+            (CalendarView::Year, false) => _ = self.prev_year_page(),
+            (CalendarView::Year, true) => _ = self.next_year_page(),
         }
     }
     pub fn view(&self) -> CalendarView {
         self.view
     }
     pub fn set_view(&mut self, view: CalendarView) {
+        if view != self.view {
+            self.month_at = i32::from(self.current_month()) - 1;
+            self.year_at = self.nearest_year(self.current_year());
+        }
         self.view = view;
     }
     pub fn current_year(&self) -> i32 {
-        self.current_year
+        year_and_month(self.first_month).0
     }
     pub fn current_month(&self) -> u8 {
-        self.current_month
+        year_and_month(self.first_month).1 as u8
     }
     pub fn today(&self) -> NaiveDate {
         self.today
     }
     pub fn years_on_page(&self) -> &[i32] {
-        self.years
-            .get(self.year_page as usize)
+        self.year_page()
+            .and_then(|page| self.years.get(page))
             .map(Vec::as_slice)
             .unwrap_or_default()
     }
     pub fn select_month(&mut self, month: u8) {
-        self.current_month = month;
+        self.go_to_month(self.current_year() * 12 + i32::from(month) - 1);
         self.view = CalendarView::Day;
     }
     pub fn select_year(&mut self, year: i32) {
-        self.current_year = year;
+        self.go_to_month(year * 12 + i32::from(self.current_month()) - 1);
         self.view = CalendarView::Day;
     }
 }
@@ -417,9 +618,11 @@ pub struct CalendarItemState {
     kind: CalendarItemKind,
     active: bool,
     in_range: bool,
+    range_part: Option<CalendarRangePart>,
     muted: bool,
     disabled: bool,
     today: bool,
+    focus_visible: bool,
 }
 
 impl CalendarItemState {
@@ -429,9 +632,11 @@ impl CalendarItemState {
             kind,
             active: false,
             in_range: false,
+            range_part: None,
             muted: false,
             disabled: false,
             today: false,
+            focus_visible: false,
         }
     }
 
@@ -443,6 +648,12 @@ impl CalendarItemState {
     /// Set whether the item is between the two ends of a range selection.
     pub fn in_range(mut self, in_range: bool) -> Self {
         self.in_range = in_range;
+        self
+    }
+
+    /// Set where the item is in a range of several days.
+    pub fn range_part(mut self, range_part: Option<CalendarRangePart>) -> Self {
+        self.range_part = range_part;
         self
     }
 
@@ -463,6 +674,12 @@ impl CalendarItemState {
         self
     }
 
+    /// Set whether the item has the focus and shows it.
+    pub fn focus_visible(mut self, focus_visible: bool) -> Self {
+        self.focus_visible = focus_visible;
+        self
+    }
+
     pub fn kind(&self) -> CalendarItemKind {
         self.kind
     }
@@ -473,6 +690,12 @@ impl CalendarItemState {
 
     pub fn is_in_range(&self) -> bool {
         self.in_range
+    }
+
+    /// Where the day is in a range of several days, or `None` outside one. The days between the first and the
+    /// last look best as one straight band.
+    pub fn part_of_range(&self) -> Option<CalendarRangePart> {
+        self.range_part
     }
 
     pub fn is_muted(&self) -> bool {
@@ -486,15 +709,23 @@ impl CalendarItemState {
     pub fn is_today(&self) -> bool {
         self.today
     }
+
+    /// Whether the item has the focus and shows it, because a key brought it there. A ring around a day
+    /// goes under the days beside it. Draw that one with [`Calendar::focus_ring`].
+    pub fn is_focus_visible(&self) -> bool {
+        self.focus_visible
+    }
 }
 
 /// An unstyled, pre-wired calendar item passed to the item slot.
 #[derive(IntoElement)]
 pub struct CalendarItem {
-    base: crate::ObservedElement<gpui::Stateful<gpui::Div>>,
+    base: crate::ObservedElement<Stateful<Div>>,
     state: CalendarItemState,
     style: StyleRefinement,
     children: Vec<AnyElement>,
+    /// Steps while the item is held. A facade that clears the children keeps it.
+    stepper: Option<AnyElement>,
 }
 
 impl CalendarItem {
@@ -504,16 +735,79 @@ impl CalendarItem {
             state,
             style: StyleRefinement::default(),
             children: vec![],
+            stepper: None,
         }
     }
-    // Keep the default visible label available to assistive technology even
-    // when a presentation assigns a role that does not derive a name from children.
-    fn with_label(self, label: SharedString) -> Self {
-        self.aria_label(label.clone()).child(label)
+
+    /// Makes the item take a step when it's activated, and again and again while it's held.
+    fn steps(
+        mut self,
+        repeats: Option<HoldToRepeat>,
+        on_step: impl Fn(&mut App) + 'static,
+    ) -> Self {
+        let on_step = Rc::new(on_step);
+        // Months and years have no multiples to stop at.
+        self.stepper = repeats.map(|numbers| {
+            let on_step = on_step.clone();
+            let on_step = Rc::new(move |_, _: &mut Window, cx: &mut App| on_step(cx));
+            repeat_while_held(numbers.speed_up(false), on_step).into_any_element()
+        });
+        self.on_click(move |event, _, cx| {
+            // The press has stepped already.
+            if repeats.is_none() || event.is_keyboard() {
+                on_step(cx);
+            }
+        })
+    }
+
+    /// Says what the item is to a screen reader, with a name that can be longer than its text.
+    fn announced(self, role: Role, name: SharedString) -> Self {
+        let CalendarItemState {
+            kind,
+            active,
+            in_range,
+            disabled,
+            today,
+            ..
+        } = self.state;
+        let is_cell = role == Role::GridCell;
+        self.role(role)
+            .aria_label(name)
+            .when(is_cell && (active || in_range || !disabled), |this| {
+                this.aria_selected(active || in_range)
+            })
+            .when(
+                matches!(
+                    kind,
+                    CalendarItemKind::MonthToggle | CalendarItemKind::YearToggle
+                ),
+                |this| this.aria_expanded(active),
+            )
+            .a11y_synthetic_children(move |builder| {
+                let node = builder.parent_node();
+                if disabled && role != Role::ColumnHeader {
+                    node.set_disabled();
+                }
+                if today {
+                    node.set_aria_current(accesskit::AriaCurrent::Date);
+                }
+            })
+    }
+
+    /// Lets Tab reach the item. A press leaves the focus where the user is working.
+    fn tab_stop(self, focus_handle: &FocusHandle) -> Self {
+        self.track_focus(focus_handle)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
     }
 
     pub fn item_state(&self) -> CalendarItemState {
         self.state
+    }
+
+    /// Adds an element behind the label.
+    pub fn backdrop(mut self, element: impl IntoElement) -> Self {
+        self.children.insert(0, element.into_any_element());
+        self
     }
 
     /// Remove the default label so a styled facade can provide custom content.
@@ -545,18 +839,27 @@ impl InteractiveElement for CalendarItem {
 impl StatefulInteractiveElement for CalendarItem {}
 impl RenderOnce for CalendarItem {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        self.base.children(self.children).refine_style(&self.style)
+        self.base
+            .relative()
+            .children(self.children)
+            .children(self.stepper)
+            .refine_style(&self.style)
     }
 }
 
 type ItemRenderer =
     Rc<dyn Fn(CalendarItem, CalendarItemState, &mut Window, &mut App) -> AnyElement>;
 type Labeler = Rc<dyn Fn(CalendarItemKind, i32) -> SharedString>;
+type OnPick = Rc<dyn Fn(Date, &mut Window, &mut App)>;
 
 /// Complete unstyled calendar structure and behavior.
 ///
 /// Base owns navigation, view switching, grids, disabled/selection state, and
 /// click handling. The UI crate only decorates the pre-wired item slot.
+///
+/// The days, months, and years are grids for screen readers, with one tab stop. The arrow keys, Home,
+/// End, Page Up, and Page Down go through them, and Enter and Space choose. With Shift, Page Up and Page
+/// Down go a year back and ahead.
 #[derive(IntoElement)]
 pub struct Calendar {
     id: ElementId,
@@ -566,6 +869,14 @@ pub struct Calendar {
     style: StyleRefinement,
     item: ItemRenderer,
     label: Labeler,
+    name: Labeler,
+    day_name: Rc<dyn Fn(NaiveDate) -> SharedString>,
+    month_title: Option<Rc<dyn Fn(i32, u32) -> SharedString>>,
+    accessibility_label: Option<SharedString>,
+    focus_ring: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>>,
+    on_pick: Option<OnPick>,
+    hold_to_repeat: Setting<HoldToRepeat>,
+    min_body_height: Option<Length>,
 }
 
 impl Calendar {
@@ -583,14 +894,38 @@ impl Calendar {
                 CalendarItemKind::Weekday => value.to_string().into(),
                 _ => value.to_string().into(),
             }),
+            name: Rc::new(|kind, value| match kind {
+                CalendarItemKind::Previous => "Previous".into(),
+                CalendarItemKind::Next => "Next".into(),
+                _ => value.to_string().into(),
+            }),
+            day_name: Rc::new(|day| day.to_string().into()),
+            month_title: None,
+            accessibility_label: None,
+            focus_ring: None,
+            on_pick: None,
+            hold_to_repeat: Setting::Inherit,
+            min_body_height: None,
         }
     }
-    pub fn number_of_months(mut self, count: usize) -> Self {
-        self.number_of_months = count.max(1);
+    /// Sets how the arrows repeat while they're held.
+    /// `false` makes each step a click, which counts once the button is released.
+    pub fn hold_to_repeat(mut self, hold_to_repeat: impl Into<Setting<HoldToRepeat>>) -> Self {
+        self.hold_to_repeat = hold_to_repeat.into();
         self
     }
-    pub fn first_day_of_week(mut self, day: Weekday) -> Self {
-        self.first_day_of_week = day;
+    pub fn number_of_months(mut self, n: usize) -> Self {
+        self.number_of_months = n;
+        self
+    }
+    pub fn first_day_of_week(mut self, d: Weekday) -> Self {
+        self.first_day_of_week = d;
+        self
+    }
+    /// Keeps the room of this height for the days and the lists of months and years, so what's around them
+    /// doesn't move when they change.
+    pub fn min_body_height(mut self, height: impl Into<Length>) -> Self {
+        self.min_body_height = Some(height.into());
         self
     }
     pub fn item(
@@ -600,6 +935,7 @@ impl Calendar {
         self.item = Rc::new(render);
         self
     }
+    /// Sets the text of the items.
     pub fn label(
         mut self,
         label: impl Fn(CalendarItemKind, i32) -> SharedString + 'static,
@@ -607,24 +943,431 @@ impl Calendar {
         self.label = Rc::new(label);
         self
     }
+    /// Sets the names that screen readers announce for the arrows, the weekdays, the months, and the
+    /// years. Weekdays count from Sunday, which is 0. The days have [`Self::day_name`].
+    pub fn item_name(
+        mut self,
+        name: impl Fn(CalendarItemKind, i32) -> SharedString + 'static,
+    ) -> Self {
+        self.name = Rc::new(name);
+        self
+    }
+    /// Sets the names that screen readers announce for the days, such as "Tuesday, September 15, 2026".
+    pub fn day_name(mut self, name: impl Fn(NaiveDate) -> SharedString + 'static) -> Self {
+        self.day_name = Rc::new(name);
+        self
+    }
+    /// Sets how a year and a month are written together, such as "September 2026".
+    pub fn month_title(mut self, title: impl Fn(i32, u32) -> SharedString + 'static) -> Self {
+        self.month_title = Some(Rc::new(title));
+        self
+    }
+    /// Names the calendar for screen readers.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+    /// Draws the focus ring of a day. It lies over the day and above the ones beside it.
+    pub fn focus_ring(
+        mut self,
+        ring: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.focus_ring = Some(Rc::new(ring));
+        self
+    }
+    /// Calls `on_pick` for each day that the user chooses and for the last day of each range. Unlike
+    /// [`CalendarEvent::Selected`], it's also called for the one that's chosen already.
+    pub fn on_pick(mut self, on_pick: impl Fn(Date, &mut Window, &mut App) + 'static) -> Self {
+        self.on_pick = Some(Rc::new(on_pick));
+        self
+    }
 
-    fn render_item(
+    fn title_of(&self, month: i32) -> SharedString {
+        let (year, month) = year_and_month(month);
+        match &self.month_title {
+            Some(title) => title(year, month),
+            None => {
+                let name = (self.label)(CalendarItemKind::MonthToggle, month as i32);
+                format!("{name} {year}").into()
+            }
+        }
+    }
+
+    /// What shows, which screen readers hear when it changes.
+    fn title(&self, cx: &App) -> SharedString {
+        let state = self.state.read(cx);
+        let year = |year| (self.label)(CalendarItemKind::YearToggle, year);
+        let (first, last) = match state.view() {
+            CalendarView::Day => {
+                let last = state.first_month + state.month_count() - 1;
+                (self.title_of(state.first_month), self.title_of(last))
+            }
+            CalendarView::Month => (year(state.current_year()), year(state.current_year())),
+            CalendarView::Year => match state.years_on_page() {
+                [first, .., last] => (year(*first), year(*last)),
+                _ => (year(state.year_at), year(state.year_at)),
+            },
+        };
+        match first == last {
+            true => first,
+            false => format!("{first} – {last}").into(),
+        }
+    }
+
+    fn arrow(&self, kind: CalendarItemKind, window: &mut Window, cx: &mut App) -> AnyElement {
+        let is_ahead = kind == CalendarItemKind::Next;
+        let (can_go_back, can_go_on) = self.state.read(cx).can_turn();
+        let can_turn = if is_ahead { can_go_on } else { can_go_back };
+        let id = if is_ahead {
+            "calendar-next"
+        } else {
+            "calendar-prev"
+        };
+        let (focus_handle, focus_visible) = self.tab_stop(id, window, cx);
+        let st = CalendarItemState::new(kind)
+            .disabled(!can_turn)
+            .focus_visible(focus_visible);
+        let mut item = CalendarItem::new(id, st)
+            .child((self.label)(kind, 0))
+            .announced(Role::Button, (self.name)(kind, 0))
+            .tab_stop(&focus_handle);
+        if can_turn {
+            let repeats = self
+                .hold_to_repeat
+                .resolve(Behavior::global(cx).hold_to_repeat);
+            let state = self.state.clone();
+            item = item.steps(repeats, move |cx| {
+                state.update(cx, |state, cx| {
+                    state.turn(is_ahead);
+                    cx.notify();
+                })
+            });
+        }
+        (self.item)(item, st, window, cx)
+    }
+
+    fn tab_stop(&self, id: &'static str, window: &mut Window, cx: &mut App) -> (FocusHandle, bool) {
+        let focus_handle = window
+            .use_keyed_state((self.id.clone(), id), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let is_visible = last_press_was_key(window, cx) && focus_handle.is_focused(window);
+        (focus_handle, is_visible)
+    }
+
+    /// Opens the list of months or years, and closes it again.
+    fn toggle(
         &self,
-        id: impl Into<ElementId>,
-        state: CalendarItemState,
+        kind: CalendarItemKind,
+        view: CalendarView,
         value: i32,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let label = (self.label)(state.kind(), value);
-        (self.item)(
-            CalendarItem::new(id, state).with_label(label),
-            state,
-            window,
-            cx,
-        )
+        let id = match view {
+            CalendarView::Year => "calendar-YearToggle",
+            _ => "calendar-MonthToggle",
+        };
+        let (focus_handle, focus_visible) = self.tab_stop(id, window, cx);
+        let st = CalendarItemState::new(kind)
+            .active(self.state.read(cx).view() == view)
+            .focus_visible(focus_visible);
+        let state = self.state.clone();
+        let item = CalendarItem::new(id, st)
+            .child((self.label)(kind, value))
+            .announced(Role::Button, (self.name)(kind, value))
+            .tab_stop(&focus_handle)
+            .on_click(move |_, window, cx| {
+                let focus_handle = state.update(cx, |state, cx| {
+                    state.set_view(match state.view() == view {
+                        true => CalendarView::Day,
+                        false => view,
+                    });
+                    cx.notify();
+                    state.focus_handle.clone()
+                });
+                focus_handle.focus(window, cx);
+            });
+        (self.item)(item, st, window, cx)
+    }
+
+    /// The arrows with the month and the year between them, or with the name of each of several months over
+    /// its days.
+    fn header(&self, count: usize, window: &mut Window, cx: &mut App) -> AnyElement {
+        use CalendarItemKind::*;
+        let previous = self.arrow(Previous, window, cx);
+        let next = self.arrow(Next, window, cx);
+        let (month, year, first_month) = {
+            let state = self.state.read(cx);
+            (
+                i32::from(state.current_month()),
+                state.current_year(),
+                state.first_month,
+            )
+        };
+        if count == 1 {
+            return h_flex()
+                .items_center()
+                .justify_between()
+                .child(previous)
+                .child(self.toggle(MonthToggle, CalendarView::Month, month, window, cx))
+                .child(self.toggle(YearToggle, CalendarView::Year, year, window, cx))
+                .child(next)
+                .into_any_element();
+        }
+        let part = |offset: usize| {
+            let title = div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .whitespace_nowrap()
+                .text_sm()
+                .font_medium()
+                .child(self.title_of(first_month + offset as i32));
+            h_flex().relative().flex_1().items_center().child(title)
+        };
+        let mut parts: Vec<_> = (0..count).map(part).collect();
+        parts[0].extend([previous]);
+        parts[count - 1].extend([div().flex_1().into_any_element(), next]);
+        h_flex()
+            .items_stretch()
+            .gap(rems(1.))
+            .children(parts)
+            .into_any_element()
+    }
+
+    /// The days of a month in their weeks.
+    fn month(&self, offset: usize, window: &mut Window, cx: &mut App) -> AnyElement {
+        let state = self.state.read(cx);
+        let shown_month = state.first_month + offset as i32;
+        let (year, month_number) = year_and_month(shown_month);
+        let weeks = days_in_month(year, month_number, self.first_day_of_week);
+        let date = state.date();
+        let day_at = Some(state.day_at()).filter(|day| month_of(*day) == shown_month);
+        let shows_focus = last_press_was_key(window, cx) && state.focus_handle.is_focused(window);
+
+        let mut header = h_flex().id("calendar-weekdays").role(Role::Row);
+        for index in 0..7 {
+            let weekday = (index + self.first_day_of_week.num_days_from_sunday() as i32) % 7;
+            let st = CalendarItemState::new(CalendarItemKind::Weekday)
+                .muted(true)
+                .disabled(true);
+            let item = CalendarItem::new(format!("weekday-{offset}-{index}"), st)
+                .child((self.label)(st.kind(), weekday))
+                .announced(Role::ColumnHeader, (self.name)(st.kind(), weekday));
+            header = header.child((self.item)(item, st, window, cx));
+        }
+        let mut grid = v_flex()
+            .id(("calendar-days", offset))
+            .relative()
+            .role(Role::Grid)
+            .aria_label(self.title_of(shown_month))
+            .when(!date.is_single(), |this| {
+                this.a11y_synthetic_children(|builder| builder.parent_node().set_multiselectable())
+            })
+            .child(header);
+        let rows = weeks.len() as f32 + 1.;
+        let mut ring = None;
+        for (week_index, week) in weeks.into_iter().enumerate() {
+            let mut row = h_flex().id(("calendar-week", week_index)).role(Role::Row);
+            for (column, day) in week.into_iter().enumerate() {
+                let has_keys = day_at == Some(day);
+                let item = self.day(
+                    day,
+                    format!("calendar-{day}-{offset}-{week_index}"),
+                    month_of(day) == shown_month,
+                    has_keys,
+                    window,
+                    cx,
+                );
+                if has_keys && shows_focus {
+                    let place = (column as f32 / 7., (week_index as f32 + 1.) / rows);
+                    ring = self.focus_ring.clone().map(|ring| (ring, place));
+                }
+                row = row.child(item);
+            }
+            grid = grid.child(row);
+        }
+        grid.when_some(ring, |this, (ring, (left, top))| {
+            this.child(
+                div()
+                    .absolute()
+                    .left(relative(left))
+                    .top(relative(top))
+                    .w(relative(1. / 7.))
+                    .h(relative(1. / rows))
+                    .child(ring(window, cx)),
+            )
+        })
+        .into_any_element()
+    }
+
+    fn day(
+        &self,
+        day: NaiveDate,
+        id: String,
+        is_of_month: bool,
+        has_keys: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let state = self.state.read(cx);
+        let matcher = state.disabled_matcher_ref();
+        let disabled = matcher.is_some_and(|matcher| matcher.matched(&day));
+        let focus_handle = has_keys.then(|| state.focus_handle.clone());
+        let focus_visible = last_press_was_key(window, cx)
+            && (focus_handle.as_ref()).is_some_and(|handle| handle.is_focused(window));
+        let st = CalendarItemState::new(CalendarItemKind::Day)
+            .active(state.date().is_active(&day))
+            .in_range(state.date().is_in_range(&day))
+            .range_part(state.date().range_part(&day))
+            .muted(!is_of_month || disabled)
+            .disabled(disabled)
+            .today(day == state.today())
+            .focus_visible(focus_visible);
+        let mut item = CalendarItem::new(id, st)
+            .child((self.label)(st.kind(), day.day() as i32))
+            .announced(Role::GridCell, (self.day_name)(day))
+            .when_some(focus_handle, |this, handle| this.track_focus(&handle));
+        if !disabled {
+            let (state, on_pick) = (self.state.clone(), self.on_pick.clone());
+            item = item.on_click(move |event, window, cx| {
+                pick(&state, day, event, on_pick.as_ref(), window, cx)
+            });
+        }
+        (self.item)(item, st, window, cx)
+    }
+
+    /// The months of a year, or a page of years.
+    fn list(&self, view: CalendarView, window: &mut Window, cx: &mut App) -> AnyElement {
+        let state = self.state.read(cx);
+        let (kind, values, chosen, value_at) = match view {
+            CalendarView::Year => (
+                CalendarItemKind::Year,
+                state.years_on_page().to_vec(),
+                state.current_year(),
+                state.year_at,
+            ),
+            _ => (
+                CalendarItemKind::Month,
+                (1..=12).collect(),
+                i32::from(state.current_month()),
+                state.month_at + 1,
+            ),
+        };
+        let focus_handle = state.focus_handle.clone();
+        let shows_focus = last_press_was_key(window, cx) && focus_handle.is_focused(window);
+        let columns = columns(view) as usize;
+        let mut rows = Vec::new();
+        for (index, values) in values.chunks(columns).enumerate() {
+            let mut row = div()
+                .id(("calendar-row", index))
+                .role(Role::Row)
+                .grid()
+                .grid_cols(columns as u16)
+                .gap_x(px(4.));
+            for value in values.iter().copied() {
+                let has_keys = value == value_at;
+                let st = CalendarItemState::new(kind)
+                    .active(value == chosen)
+                    .focus_visible(has_keys && shows_focus);
+                let id = match view {
+                    CalendarView::Year => format!("calendar-year-{value}"),
+                    _ => format!("calendar-month-{value}"),
+                };
+                let (state, focus) = (self.state.clone(), focus_handle.clone());
+                let item = CalendarItem::new(id, st)
+                    .child((self.label)(kind, value))
+                    .announced(Role::GridCell, (self.name)(kind, value))
+                    .when(has_keys, |this| this.track_focus(&focus_handle))
+                    .on_click(move |_, window, cx| {
+                        state.update(cx, |state, cx| {
+                            match view {
+                                CalendarView::Year => state.select_year(value),
+                                _ => state.select_month(value as u8),
+                            }
+                            cx.notify();
+                        });
+                        focus.focus(window, cx);
+                    });
+                row = row.child((self.item)(item, st, window, cx));
+            }
+            rows.push(row);
+        }
+        v_flex()
+            .id("calendar-list")
+            .role(Role::Grid)
+            .aria_label(self.title(cx))
+            .children(rows)
+            .into_any_element()
     }
 }
+
+/// Chooses a day with a click, Enter, Space, or a screen reader. The focus goes to it.
+fn pick(
+    state: &Entity<CalendarState>,
+    day: NaiveDate,
+    event: &ClickEvent,
+    on_pick: Option<&OnPick>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let focus_handle = state.read(cx).focus_handle.clone();
+    focus_handle.focus(window, cx);
+    let picked = state.update(cx, |state, cx| {
+        // The month can turn under a double click, and the second click is for the same day.
+        if event.click_count() > 1 && state.clicked != Some(day) {
+            return None;
+        }
+        state.clicked = Some(day);
+        state.activate_date(day, cx).then(|| state.date())
+    });
+    if let (Some(date), Some(on_pick)) = (picked, on_pick) {
+        on_pick(date, window, cx);
+    }
+}
+
+fn on_step<A: Action>(
+    element: Div,
+    step: Step,
+    state: &Entity<CalendarState>,
+    first_day_of_week: Weekday,
+) -> Div {
+    let state = state.clone();
+    element.on_action(move |_: &A, _, cx| {
+        state.update(cx, |state, cx| {
+            state.step(step, first_day_of_week);
+            cx.notify();
+        })
+    })
+}
+
+/// Draws the calendar again after midnight, while it shows.
+fn follow_today(id: &ElementId, state: &Entity<CalendarState>, window: &mut Window, cx: &mut App) {
+    let state = state.downgrade();
+    window.use_keyed_state((id.clone(), "today"), cx, |_, cx| -> Task<()> {
+        cx.spawn(async move |_, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(60))
+                    .await;
+                let is_there = state.update(cx, |state, cx| {
+                    if state.today != date_now() {
+                        cx.notify();
+                    }
+                });
+                if is_there.is_err() {
+                    return;
+                }
+            }
+        })
+    });
+}
+
 impl Styled for Calendar {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -633,196 +1376,79 @@ impl Styled for Calendar {
 
 impl RenderOnce for Calendar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let count = self.number_of_months;
-        self.state
-            .update(cx, |s, cx| s.set_number_of_months(count, window, cx));
-        let view = self.state.read(cx).view();
-        let mut header = h_flex().items_center().justify_between().child({
-            let st = CalendarItemState::new(CalendarItemKind::Previous).disabled(
-                view.is_month() || (view.is_year() && !self.state.read(cx).has_prev_year_page()),
-            );
-            let mut item =
-                CalendarItem::new("calendar-prev", st).with_label((self.label)(st.kind(), 0));
-            if !st.is_disabled() {
-                let entity = self.state.clone();
-                item = item.on_click(move |_, _window, cx| {
-                    entity.update(cx, |s, cx| {
-                        if s.view().is_day() {
-                            s.prev_month();
-                        } else {
-                            s.prev_year_page();
-                        }
-                        cx.notify();
-                    })
-                });
-            }
-            (self.item)(item, st, window, cx)
+        let count = self.number_of_months.max(1);
+        self.state.update(cx, |state, cx| {
+            state.today = date_now();
+            state.set_number_of_months(count, window, cx);
         });
-        if count == 1 {
-            let (month, year) = {
-                let s = self.state.read(cx);
-                (s.current_month() as i32, s.current_year())
-            };
-            for (kind, value, active) in [
-                (CalendarItemKind::MonthToggle, month, view.is_month()),
-                (CalendarItemKind::YearToggle, year, view.is_year()),
-            ] {
-                let st = CalendarItemState::new(kind).active(active);
-                let entity = self.state.clone();
-                let mut item = CalendarItem::new(format!("calendar-{kind:?}"), st)
-                    .with_label((self.label)(kind, value));
-                item = item.on_click(move |_, _, cx| {
-                    entity.update(cx, |s, cx| {
-                        s.set_view(
-                            if s.view()
-                                == match kind {
-                                    CalendarItemKind::MonthToggle => CalendarView::Month,
-                                    _ => CalendarView::Year,
-                                }
-                            {
-                                CalendarView::Day
-                            } else {
-                                match kind {
-                                    CalendarItemKind::MonthToggle => CalendarView::Month,
-                                    _ => CalendarView::Year,
-                                }
-                            },
-                        );
-                        cx.notify();
-                    })
-                });
-                header = header.child((self.item)(item, st, window, cx));
-            }
-        } else {
-            for offset in 0..count {
-                let (y, m) = self.state.read(cx).offset_year_month(offset);
-                header = header.child(
-                    div().text_sm().font_medium().child(
-                        v_flex()
-                            .items_center()
-                            .child((self.label)(CalendarItemKind::MonthToggle, m as i32))
-                            .child(y.to_string()),
-                    ),
-                );
-            }
-        }
-        header = header.child({
-            let st = CalendarItemState::new(CalendarItemKind::Next).disabled(
-                view.is_month() || (view.is_year() && !self.state.read(cx).has_next_year_page()),
-            );
-            let mut item =
-                CalendarItem::new("calendar-next", st).with_label((self.label)(st.kind(), 0));
-            if !st.is_disabled() {
-                let entity = self.state.clone();
-                item = item.on_click(move |_, _, cx| {
-                    entity.update(cx, |s, cx| {
-                        if s.view().is_day() {
-                            s.next_month()
-                        } else {
-                            s.next_year_page();
-                        }
-                        cx.notify();
-                    })
-                });
-            }
-            (self.item)(item, st, window, cx)
-        });
+        follow_today(&self.id, &self.state, window, cx);
 
-        let mut body = match picker_grid_layout(view) {
-            None => h_flex().justify_around(),
-            Some((columns, horizontal_gap)) => {
-                div().grid().grid_cols(columns).gap_x(px(horizontal_gap))
+        let title = self.title(cx);
+        let header = self.header(count, window, cx);
+        let view = self.state.read(cx).view();
+        let body = match view {
+            CalendarView::Day => {
+                let mut months = h_flex().items_start().gap(rems(1.));
+                for offset in 0..count {
+                    let month = self.month(offset, window, cx);
+                    months = months.child(div().flex().flex_1().justify_center().child(month));
+                }
+                months.into_any_element()
             }
+            view => self.list(view, window, cx),
         };
-        if view.is_day() {
-            for offset in 0..count {
-                let (year, month_number) = self.state.read(cx).offset_year_month(offset);
-                let weeks = days_in_month(year, month_number, self.first_day_of_week);
-                let mut month = v_flex();
-                let mut header_row = h_flex();
-                for weekday in 0..7 {
-                    let st = CalendarItemState::new(CalendarItemKind::Weekday)
-                        .muted(true)
-                        .disabled(true);
-                    header_row = header_row.child(self.render_item(
-                        format!("weekday-{offset}-{weekday}"),
-                        st,
-                        (weekday + self.first_day_of_week.num_days_from_sunday() as i32) % 7,
-                        window,
-                        cx,
-                    ));
-                }
-                month = month.child(header_row);
-                for (week_index, week) in weeks.iter().enumerate() {
-                    let mut week_row = h_flex();
-                    for date in week {
-                        let date = *date;
-                        let st = {
-                            let s = self.state.read(cx);
-                            let (_, m) = s.offset_year_month(offset);
-                            let disabled =
-                                s.disabled_matcher_ref().is_some_and(|x| x.matched(&date));
-                            CalendarItemState::new(CalendarItemKind::Day)
-                                .active(s.date().is_active(&date))
-                                .in_range(s.date().is_in_range(&date))
-                                .muted(date.month() != m || disabled)
-                                .disabled(disabled)
-                                .today(date == s.today())
-                        };
-                        let mut item =
-                            CalendarItem::new(format!("calendar-{date}-{offset}-{week_index}"), st)
-                                .with_label((self.label)(st.kind(), date.day() as i32))
-                                .aria_label(date.to_string());
-                        if !st.is_disabled() {
-                            let entity = self.state.clone();
-                            item = item.on_click(move |_, _, cx| {
-                                entity.update(cx, |s, cx| {
-                                    s.activate_date(date, cx);
-                                })
-                            });
-                        }
-                        week_row = week_row.child((self.item)(item, st, window, cx));
-                    }
-                    month = month.child(week_row);
-                }
-                body = body.child(month);
-            }
-        } else if view.is_month() {
-            let current = self.state.read(cx).current_month();
-            for month in 1..=12u8 {
-                let st = CalendarItemState::new(CalendarItemKind::Month).active(month == current);
-                let entity = self.state.clone();
-                let item = CalendarItem::new(format!("calendar-month-{month}"), st)
-                    .with_label((self.label)(st.kind(), month as i32))
-                    .on_click(move |_, _, cx| {
-                        entity.update(cx, |s, cx| {
-                            s.select_month(month);
-                            cx.notify();
-                        })
-                    });
-                body = body.child((self.item)(item, st, window, cx));
-            }
-        } else {
-            let current = self.state.read(cx).current_year();
-            let years = self.state.read(cx).years_on_page().to_vec();
-            for year in years {
-                let st = CalendarItemState::new(CalendarItemKind::Year).active(year == current);
-                let entity = self.state.clone();
-                let item = CalendarItem::new(format!("calendar-year-{year}"), st)
-                    .with_label((self.label)(st.kind(), year))
-                    .on_click(move |_, _, cx| {
-                        entity.update(cx, |s, cx| {
-                            s.select_year(year);
-                            cx.notify();
-                        })
-                    });
-                body = body.child((self.item)(item, st, window, cx));
-            }
-        }
+        let body = v_flex()
+            .key_context(CONTEXT)
+            .when_some(self.min_body_height, |this, height| this.min_h(height))
+            .child(body);
+        let first_day = self.first_day_of_week;
+        let step = &self.state;
+        let body = on_step::<SelectLeft>(body, Step::Cells(-1), step, first_day);
+        let body = on_step::<SelectRight>(body, Step::Cells(1), step, first_day);
+        let body = on_step::<SelectUp>(body, Step::Rows(-1), step, first_day);
+        let body = on_step::<SelectDown>(body, Step::Rows(1), step, first_day);
+        let body = on_step::<SelectFirst>(body, Step::RowStart, step, first_day);
+        let body = on_step::<SelectLast>(body, Step::RowEnd, step, first_day);
+        let body = on_step::<SelectPageUp>(body, Step::Pages(-1), step, first_day);
+        let body = on_step::<SelectPageDown>(body, Step::Pages(1), step, first_day);
+        let body = on_step::<SelectPreviousYear>(body, Step::Years(-1), step, first_day);
+        let body = on_step::<SelectNextYear>(body, Step::Years(1), step, first_day);
+
+        let state = self.state.read(cx);
+        let is_unfinished = state.unfinished_from.is_some();
+        let within = state.within.clone();
+        let state = self.state.clone();
         v_flex()
             .id(self.id)
-            .track_focus(&self.state.read(cx).focus_handle)
+            .role(Role::Group)
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
+            .track_focus(&within)
+            // A press on a day that can't be chosen, or beside the days, leaves the focus where it is.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .when(is_unfinished, |this| {
+                this.key_context(UNFINISHED)
+                    .on_action(move |_: &Cancel, _, cx| {
+                        state.update(cx, |state, cx| {
+                            state.give_up_range();
+                            cx.notify();
+                        })
+                    })
+            })
             .child(header)
+            // The month as it changes, which the header shows.
+            .child(
+                div()
+                    .id("calendar-title")
+                    .absolute()
+                    .size_0()
+                    .role(Role::Label)
+                    .aria_label(title)
+                    .a11y_synthetic_children(|builder| {
+                        builder.parent_node().set_live(accesskit::Live::Polite)
+                    }),
+            )
             .child(body)
             .refine_style(&self.style)
     }
@@ -852,11 +1478,19 @@ fn days_in_month(year: i32, month: u32, first_day: Weekday) -> Vec<Vec<NaiveDate
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Subscription, Window};
 
     use super::*;
+
+    thread_local! {
+        /// What the calendar takes for today.
+        pub(super) static TODAY: Cell<Option<NaiveDate>> = const { Cell::new(None) };
+    }
 
     #[gpui::test]
     fn calendar_items_expose_names_in_every_view(cx: &mut gpui::TestAppContext) {
@@ -1023,11 +1657,74 @@ mod tests {
         });
     }
 
-    #[test]
-    fn picker_views_use_stable_grid_layouts() {
-        assert_eq!(picker_grid_layout(CalendarView::Month), Some((3, 4.)));
-        assert_eq!(picker_grid_layout(CalendarView::Year), Some((5, 4.)));
-        assert_eq!(picker_grid_layout(CalendarView::Day), None);
+    #[gpui::test]
+    fn the_list_of_years_opens_at_the_year_that_shows(cx: &mut gpui::TestAppContext) {
+        let s = state(cx, Date::Single(None));
+        s.update(cx, |s, _| {
+            s.apply_year_range((2000, 2050));
+            let day = |year| NaiveDate::from_ymd_opt(year, 12, 5);
+            s.apply_date(Date::Single(day(2041)));
+            assert_eq!(s.years_on_page(), (2040..2050).collect::<Vec<_>>());
+            s.select_year(2039);
+            assert_eq!(s.years_on_page(), (2020..2040).collect::<Vec<_>>());
+            s.next_month();
+            assert_eq!(s.years_on_page()[0], 2040);
+            s.prev_month();
+            assert_eq!(s.years_on_page()[0], 2020);
+            // Years outside of the list show its nearest page.
+            s.apply_date(Date::Single(day(1950)));
+            assert_eq!(s.years_on_page()[0], 2000);
+            assert!(!s.has_prev_year_page());
+            s.apply_date(Date::Single(day(2100)));
+            assert_eq!(s.years_on_page()[0], 2040);
+            assert!(!s.has_next_year_page());
+            // A shorter last page still counts as one.
+            assert!(s.prev_year_page() && s.next_year_page());
+        });
+    }
+
+    #[gpui::test]
+    fn the_arrows_stop_at_the_first_and_the_last_year(cx: &mut gpui::TestAppContext) {
+        let s = state(cx, Date::Single(None));
+        s.update(cx, |s, _| {
+            s.apply_date(Date::Single(NaiveDate::from_ymd_opt(1, 2, 1)));
+            s.prev_month();
+            assert_eq!(s.can_turn(), (false, true));
+            s.prev_month();
+            assert_eq!((s.current_year(), s.current_month()), (1, 1));
+            s.number_of_months = 2;
+            s.apply_date(Date::Single(NaiveDate::from_ymd_opt(9999, 10, 1)));
+            s.next_month();
+            assert_eq!(s.can_turn(), (true, false));
+            s.set_view(CalendarView::Month);
+            assert_eq!(s.can_turn(), (false, false));
+        });
+    }
+
+    /// A window can stay open overnight.
+    #[gpui::test]
+    fn today_is_read_again(cx: &mut gpui::TestAppContext) {
+        struct Page(Entity<CalendarState>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Calendar::new("calendar", &self.0)
+            }
+        }
+        let today = NaiveDate::from_ymd_opt(2026, 9, 30).unwrap();
+        TODAY.set(Some(today));
+        let (page, cx) =
+            cx.add_window_view(|window, cx| Page(cx.new(|cx| CalendarState::new(window, cx))));
+        let calendar = page.read_with(cx, |page, _| page.0.clone());
+        cx.run_until_parked();
+        assert_eq!(calendar.read_with(cx, |it, _| it.today()), today);
+        let tomorrow = today.succ_opt().unwrap();
+        TODAY.set(Some(tomorrow));
+        cx.executor().advance_clock(Duration::from_secs(61));
+        cx.run_until_parked();
+        assert_eq!(calendar.read_with(cx, |it, _| it.today()), tomorrow);
+        // September stays.
+        assert_eq!(calendar.read_with(cx, |it, _| it.current_month()), 9);
+        TODAY.set(None);
     }
 
     #[gpui::test]

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Quick work shows nothing, and a spinner that shows stays for 300 ms",
+  "steps": [
+    {"at":0,"start":true,"expect":{"visible":false,"wakeAt":200}},
+    {"at":80,"stop":true,"expect":{"visible":false,"wakeAt":null}},
+    {"at":1000,"start":true,"expect":{"wakeAt":1200}},
+    {"at":1204,"tick":true,"expect":{"visible":true,"wakeAt":null}},
+    {"at":1240,"stop":true,"expect":{"visible":true,"wakeAt":1504}},
+    {"at":1504,"tick":true,"expect":{"visible":false,"wakeAt":null}}
+  ]
+}

@@ -1,8 +1,10 @@
-use crate::{Icon, IconName, Sizable, Size};
+use crate::{Icon, IconName, Sizable, Size, loading::shows_loading};
 use gpui::{
-    Animation, AnimationExt as _, App, Hsla, IntoElement, PaintEffect, ParentElement, RenderOnce,
-    Styled as _, Window, div, linear, percentage, prelude::FluentBuilder as _,
+    Animation, AnimationExt as _, App, Hsla, InteractiveElement as _, IntoElement, PaintEffect,
+    ParentElement, RenderOnce, Styled as _, Window, div, linear, percentage,
+    prelude::FluentBuilder as _,
 };
+use gpui_base::behavior::{LoadingDelay, Setting};
 use instant::Duration;
 
 /// A cycling loading spinner.
@@ -17,6 +19,7 @@ pub struct Spinner {
     easing: Box<dyn Fn(f32) -> f32>,
     color: Option<Hsla>,
     max_fps: Option<f32>,
+    loading_delay: Setting<LoadingDelay>,
 }
 
 impl Spinner {
@@ -29,7 +32,18 @@ impl Spinner {
             icon: Icon::new(IconName::Loader),
             color: None,
             max_fps: None,
+            loading_delay: Setting::Inherit,
         }
+    }
+
+    /// Sets how long the spinner waits before it shows. It takes its space at once. The default is 200 ms.
+    /// [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    ///
+    /// The time runs from when it's first drawn. It's gone as soon as it isn't drawn any more, so
+    /// `stay_for` does nothing here.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.loading_delay = loading_delay.into();
+        self
     }
 
     /// Set specified icon for the spinner.
@@ -84,8 +98,15 @@ impl Sizable for Spinner {
 }
 
 impl RenderOnce for Spinner {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if !shows_loading("loading-delay", true, self.loading_delay, window, cx) {
+            return div()
+                .invisible()
+                .child(self.icon.with_size(self.size))
+                .into_element();
+        }
         div()
+            .debug_selector(|| "spinner".into())
             .child(
                 self.icon
                     .with_size(self.size)
@@ -121,7 +142,7 @@ mod tests {
 
     impl Render for SpinnerHost {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-            Spinner::new()
+            Spinner::new().loading_delay(false)
         }
     }
 
@@ -158,7 +179,8 @@ mod tests {
     /// frame the display offers.
     #[gpui::test]
     fn a_capped_spinner_redraws_at_its_rate(cx: &mut TestAppContext) {
-        let (window, renders) = counted_window(cx, || Spinner::new().max_fps(30.));
+        let (window, renders) =
+            counted_window(cx, || Spinner::new().loading_delay(false).max_fps(30.));
         assert_eq!(
             window
                 .update(cx, |_, window, cx| window.simulate_next_frame(cx))
@@ -183,7 +205,7 @@ mod tests {
     /// A spinner draws in each frame the display shows, unless it is capped.
     #[gpui::test]
     fn a_spinner_redraws_at_every_frame(cx: &mut TestAppContext) {
-        let (window, renders) = counted_window(cx, Spinner::new);
+        let (window, renders) = counted_window(cx, || Spinner::new().loading_delay(false));
         let before = renders.get();
         for _ in 0..60 {
             cx.executor()
@@ -212,7 +234,7 @@ mod tests {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
             self.renders.set(self.renders.get() + 1);
             let eased = self.eased.clone();
-            let spinner = Spinner::new().ease(move |delta| {
+            let spinner = Spinner::new().loading_delay(false).ease(move |delta| {
                 eased.borrow_mut().push(delta);
                 delta
             });

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "A tall row shows whole, and the rows beside it only where there's space",
+  "list": {"height": 120, "content": 178, "rows": [{"y": 4, "height": 20}, {"y": 24, "height": 110}, {"y": 134, "height": 20}, {"y": 154, "height": 20}]},
+  "steps": [
+    {"at": 0, "select": 0, "expect": {"top": 0}},
+    {"at": 33, "select": 1, "expect": {"top": 24}},
+    {"at": 66, "select": 2, "expect": {"top": 58}},
+    {"at": 99, "select": 1, "expect": {"top": 14}}
+  ]
+}

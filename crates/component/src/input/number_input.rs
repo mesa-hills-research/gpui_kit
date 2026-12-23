@@ -10,11 +10,12 @@ use gpui::{
 
 use crate::{
     Disableable, Icon, IconName, Sizable, Size, StyleSized as _, StyledExt as _, ThemeStyled as _,
-    concentric_radius,
+    concentric_radius, field_context::field, validity::is_invalid,
 };
 
 use super::{Input, InputState, input::input_style};
 use gpui_base::NumberInput as BaseNumberInput;
+use gpui_base::behavior::{HoldToRepeat, Setting};
 pub use gpui_base::{NumberInputEvent, NumberStep, StepAction};
 use rust_i18n::t;
 
@@ -23,12 +24,15 @@ use rust_i18n::t;
 pub struct NumberInput {
     state: Entity<InputState>,
     placeholder: SharedString,
+    aria_label: Option<SharedString>,
     size: Size,
     prefix: Option<AnyElement>,
     suffix: Option<AnyElement>,
     appearance: bool,
     focus_ring_enabled: bool,
     disabled: bool,
+    invalid: Option<bool>,
+    hold_to_repeat: Setting<HoldToRepeat>,
     style: StyleRefinement,
 }
 
@@ -39,18 +43,35 @@ impl NumberInput {
             state: state.clone(),
             size: Size::default(),
             placeholder: SharedString::default(),
+            aria_label: None,
             prefix: None,
             suffix: None,
             appearance: true,
             focus_ring_enabled: true,
             disabled: false,
+            invalid: None,
+            hold_to_repeat: Setting::Inherit,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// Sets how the step buttons repeat while they're held. By default they step at once when they're
+    /// pressed, again after 400 ms, and then every 60 ms. After 2 s they take five steps at once.
+    /// [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    pub fn hold_to_repeat(mut self, hold_to_repeat: impl Into<Setting<HoldToRepeat>>) -> Self {
+        self.hold_to_repeat = hold_to_repeat.into();
+        self
     }
 
     /// Set the placeholder text of the number input.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Set the name a screen reader announces. The placeholder is the default.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -114,6 +135,7 @@ impl RenderOnce for NumberInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focused = self.state.read(cx).focus_handle(cx).is_focused(window) && !self.disabled;
         let (bg, _) = input_style(self.disabled, cx);
+        let shows_invalid = is_invalid(self.invalid);
         let border_color = if self.disabled {
             cx.theme().input.opacity(0.5)
         } else {
@@ -165,9 +187,22 @@ impl RenderOnce for NumberInput {
             cx.theme().radius
         };
         let base_state = self.state.clone();
+        let field = field();
+        let aria_label = self
+            .aria_label
+            .or(field.label)
+            .or_else(|| Some(self.placeholder).filter(|text| !text.is_empty()));
         let content = BaseNumberInput::new(&base_state)
             .disabled(self.disabled)
+            .hold_to_repeat(self.hold_to_repeat)
+            .when_some(aria_label, |this, label| this.accessibility_label(label))
+            .when_some(field.description, |this, description| {
+                this.accessibility_description(description)
+            })
+            .aria_required(field.is_required)
             .size_full()
+            // Keeps the shadows of the raised buttons inside the frame.
+            .when(relief.is_some(), |this| this.overflow_hidden())
             .decrement_button(move |this| {
                 step(this.accessibility_label(t!("Input.Decrement")))
                     // Only the outer corners are rounded, to follow the frame.
@@ -178,6 +213,8 @@ impl RenderOnce for NumberInput {
             })
             .input(
                 Input::new(&self.state)
+                    // The number input around it has the role, and reports the focus.
+                    .role(gpui_base::RoleOverride::Presentational)
                     .appearance(false)
                     .with_size(button_size)
                     .h_full()
@@ -213,6 +250,7 @@ impl RenderOnce for NumberInput {
                             this.border_color(cx.theme().ring)
                         }
                     })
+                    .when(shows_invalid, |this| this.border_color(cx.theme().danger))
             })
             .refine_style(&self.style)
             .when(self.disabled, |this| this.opacity(0.5))

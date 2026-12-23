@@ -2,6 +2,7 @@ use gpui::{
     AnyElement, App, Axis, Div, InteractiveElement as _, IntoElement, ParentElement, SharedString,
     Stateful, Styled, Window, div, prelude::FluentBuilder as _, relative,
 };
+use gpui_base::text_matches;
 use std::{any::TypeId, ops::Deref, rc::Rc};
 
 use crate::{
@@ -170,17 +171,13 @@ impl SettingItem {
                 keywords,
                 ..
             } => {
-                let q = &query.to_lowercase();
-                title.to_lowercase().contains(q)
-                    || description
-                        .as_ref()
-                        .map_or(false, |d| d.get_text(cx).to_lowercase().contains(q))
-                    || keywords.iter().any(|s| s.to_lowercase().contains(q))
+                text_matches(title, query)
+                    || (description.as_ref()).is_some_and(|d| text_matches(&d.get_text(cx), query))
+                    || keywords.iter().any(|keyword| text_matches(keyword, query))
             }
             // We need to show all custom elements when not searching.
             SettingItem::Element { keywords, .. } => {
-                let q = &query.to_lowercase();
-                query.is_empty() || keywords.iter().any(|s| s.to_lowercase().contains(q))
+                query.is_empty() || keywords.iter().any(|keyword| text_matches(keyword, query))
             }
         }
     }

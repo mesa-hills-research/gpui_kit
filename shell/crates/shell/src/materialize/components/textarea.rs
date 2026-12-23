@@ -42,6 +42,7 @@ pub(in crate::materialize) fn textarea(
 
     let focus_target = state.clone();
     let mut frame = InputBase::new(("gpui-shell-textarea", handle))
+        .describes_text()
         .flex()
         .items_start()
         .w_full()

@@ -9,7 +9,7 @@ name = "mhr-gpui-kit-base"
 exclude = ["examples/"]
 repository = "https://github.com/mesa-hills-research/gpui_kit"
 homepage = "https://github.com/mesa-hills-research/gpui_kit"
-version = "0.9.0"
+version = "0.10.0"
 publish = true
 edition.workspace = true
 
@@ -47,6 +47,8 @@ itertools = "0.13.0"
 lsp-types.workspace = true
 markdown = { version = "1.0.0", features = ["serde"] }
 html5ever = "0.27"
+# Taking the accents off a text for a search. `url` pulls in the same version.
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 # Reading image headers, decoding GIFs within a budget, and scaling
 # thumbnails, with the `image` version and formats GPUI decodes with.
 image = { version = "0.25", default-features = false, features = [

@@ -1,12 +1,13 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, ClickEvent, FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement,
-    Pixels, RenderOnce, Role, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
-    div,
+    App, ClickEvent, FocusHandle, InteractiveElement as _, IntoElement, ParentElement, Pixels,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled,
+    Window, div,
 };
 use smallvec::SmallVec;
 
 use crate::StyledExt as _;
+use crate::behavior::{PressGuard, Setting};
 use crate::{Dialog, DialogChangeReason, DialogHandle};
 
 macro_rules! alert_part {
@@ -84,16 +85,8 @@ impl AlertDialogTrigger {
     }
 }
 impl RenderOnce for AlertDialogTrigger {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                if let Some(handle) = self.handle.as_ref() {
-                    handle.set_open(true, DialogChangeReason::TriggerPress, window, cx);
-                }
-                (self.open)(window, cx);
-                cx.stop_propagation();
-            })
-            .child(self.trigger)
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        crate::dialog::dialog_trigger(self.trigger, self.handle, self.open, window, cx)
     }
 }
 
@@ -128,12 +121,12 @@ macro_rules! alert_close_part {
             }
         }
         impl RenderOnce for $name {
-            fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-                div()
-                    .id($id)
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::actions::Cancel), cx)
-                    })
+            fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+                let cancel = |window: &mut Window, cx: &mut App| {
+                    window.dispatch_action(Box::new(crate::actions::Cancel), cx)
+                };
+                crate::press_by_key(div().id($id), $id, window, cx, cancel)
+                    .on_click(move |_, window, cx| cancel(window, cx))
                     .children(self.children)
                     .refine_style(&self.style)
             }
@@ -178,12 +171,13 @@ impl Styled for AlertDialogAction {
 }
 
 impl RenderOnce for AlertDialogAction {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div()
-            .id("alert-dialog-action")
-            .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(crate::actions::Confirm { secondary: false }), cx)
-            })
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        const ID: &str = "alert-dialog-action";
+        let confirm = |window: &mut Window, cx: &mut App| {
+            window.dispatch_action(Box::new(crate::actions::Confirm { secondary: false }), cx)
+        };
+        crate::press_by_key(div().id(ID), ID, window, cx, confirm)
+            .on_click(move |_, window, cx| confirm(window, cx))
             .children(self.children)
             .refine_style(&self.style)
     }
@@ -225,6 +219,27 @@ impl AlertDialog {
     }
     pub fn close_on_escape(mut self, value: bool) -> Self {
         self.0 = self.0.close_on_escape(value);
+        self
+    }
+    /// Sets how long the dialog ignores presses once it's drawn, or `false` for no time at all.
+    /// The default is 500 ms. See [`PressGuard`](crate::behavior::PressGuard).
+    pub fn press_guard(mut self, value: impl Into<Setting<PressGuard>>) -> Self {
+        self.0 = self.0.press_guard(value);
+        self
+    }
+    #[doc(hidden)]
+    pub fn opened_by_key(mut self, value: bool) -> Self {
+        self.0 = self.0.opened_by_key(value);
+        self
+    }
+    /// Sets the name a screen reader announces when the dialog opens. Use the dialog's title.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.0 = self.0.accessibility_label(label);
+        self
+    }
+    /// Sets what a screen reader reads after the name.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.0 = self.0.accessibility_description(description);
         self
     }
     pub fn dismiss_below_y(mut self, value: Pixels) -> Self {

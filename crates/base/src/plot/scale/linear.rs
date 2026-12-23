@@ -15,10 +15,11 @@ pub struct ScaleLinear<T> {
 impl<T: PlotValue> ScaleLinear<T> {
     /// Map the smallest `domain` value to `range[0]` and the largest to
     /// `range[1]`. Reverse the range (for example, `[height, 0.]`) to place
-    /// larger values higher.
+    /// larger values higher. Values that aren't finite numbers don't count.
     pub fn new(domain: impl IntoIterator<Item = T>, range: [f32; 2]) -> Self {
         let (domain_start, domain_end) = domain
             .into_iter()
+            .filter(|value| value.to_f64().is_some_and(f64::is_finite))
             .minmax_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
             .into_option()
             .unwrap_or((T::zero(), T::zero()));
@@ -40,7 +41,7 @@ impl<T: PlotValue> Scale<T> for ScaleLinear<T> {
 
         let ratio = ((*value - self.domain_start) / self.domain_diff).to_f32()?;
 
-        Some(ratio * self.range_diff + self.range_start)
+        Some(ratio * self.range_diff + self.range_start).filter(|tick| tick.is_finite())
     }
 }
 
@@ -73,6 +74,19 @@ mod tests {
         let scale = ScaleLinear::new([0f32, 4.], [0., 100.]);
         assert_eq!(scale.tick(&1f32), Some(25.));
         assert_eq!(scale.tick(&4f32), Some(100.));
+    }
+
+    #[test]
+    fn values_that_are_not_numbers_have_no_place() {
+        for domain in [[f64::NAN, 1., 3.], [1., f64::NAN, 3.], [3., 1., f64::NAN]] {
+            let scale = ScaleLinear::new(domain, [0., 100.]);
+            assert_eq!(scale.tick(&2.), Some(50.));
+            assert_eq!(scale.tick(&f64::NAN), None);
+        }
+        let scale = ScaleLinear::new([1., f64::INFINITY, 3.], [0., 100.]);
+        assert_eq!(scale.tick(&2.), Some(50.));
+        assert_eq!(scale.tick(&f64::INFINITY), None);
+        assert_eq!(ScaleLinear::new([f64::NAN], [0., 100.]).tick(&1.), None);
     }
 
     #[test]

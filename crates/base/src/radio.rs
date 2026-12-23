@@ -8,7 +8,10 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use crate::{StateStyle, StyledExt as _, TestSupportExt as _};
+use crate::{
+    StateStyle, StyledExt as _, TestSupportExt as _,
+    enter::{FormField, is_enter},
+};
 
 type ChangeHandler = Rc<dyn Fn(bool, &ClickEvent, &mut Window, &mut App)>;
 
@@ -193,12 +196,14 @@ impl StatefulInteractiveElement for Radio {}
 impl RenderOnce for Radio {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus_handle = self.focus_handle(window, cx);
+        let is_focused = focus_handle.is_focused(window);
         let disabled = self.disabled;
         let checked = self.checked;
         let style = self.resolved_style();
         let on_change = self.on_change;
 
-        self.base
+        let field = self
+            .base
             .test_support()
             .role(Role::RadioButton)
             .aria_toggled(if checked {
@@ -227,12 +232,15 @@ impl RenderOnce for Radio {
                 (!disabled && !checked).then_some(on_change).flatten(),
                 |this, on_change| {
                     this.on_click(move |event, window, cx| {
-                        on_change(!checked, event, window, cx);
+                        if !is_enter(event) {
+                            on_change(!checked, event, window, cx);
+                        }
                     })
                 },
             )
             .children(self.children)
-            .refine_style(&style)
+            .refine_style(&style);
+        FormField { field, is_focused }
     }
 }
 
@@ -348,14 +356,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn pointer_and_keyboard_activation_fire_once(cx: &mut TestAppContext) {
+    fn a_click_and_space_choose_it_and_enter_does_not(cx: &mut TestAppContext) {
         let (cx, changes, keyboard_changes) = harness(cx, false, false);
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
         assert_eq!(changes.get(), 1);
 
         changes.set(0);
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        for key in ["enter", "space"] {
+        for key in ["enter", "space", "enter"] {
             let keystroke = Keystroke::parse(key).unwrap();
             cx.simulate_event(KeyDownEvent {
                 keystroke: keystroke.clone(),
@@ -364,8 +372,8 @@ mod tests {
             });
             cx.simulate_event(KeyUpEvent { keystroke });
         }
-        assert_eq!(changes.get(), 2);
-        assert_eq!(keyboard_changes.get(), 2);
+        assert_eq!(changes.get(), 1);
+        assert_eq!(keyboard_changes.get(), 1);
     }
 
     #[gpui::test]

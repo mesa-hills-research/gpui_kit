@@ -65,6 +65,7 @@ impl BaseShowcase {
             .bg(super::example_rgb(0xffffff))
             .child(
                 InputBase::new("combobox-search")
+                    .describes_text()
                     .w_full()
                     .h_7()
                     .px_2()

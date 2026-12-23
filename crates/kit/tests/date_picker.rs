@@ -1,10 +1,11 @@
 mod common;
 use gpui_kit::component::{
     Disableable,
+    calendar::{Calendar, CalendarState},
     date_picker::{DatePicker, DatePickerEvent, DatePickerState, DateRangePreset, DateTime},
     time_field::{HourCycle, TimePrecision},
 };
-use gpui_kit::test::{TestAppContextExt, TestWindowExt};
+use gpui_kit::test::{TestAppContextExt, TestSupportExt as _, TestWindowExt};
 use gpui_kit::{
     AppContext, Context, ElementId, Entity, TestAppContext, Window, div, prelude::*, px, size,
 };
@@ -63,7 +64,7 @@ async fn date_picker_opens_selects_preset_clears_and_cancels(cx: &mut TestAppCon
         window.click("calendar-prev", cx);
         assert_eq!(
             window.find("calendar-2026-09-16-0-2").label(),
-            Some("2026-09-16")
+            Some("Wednesday, September 16, 2026")
         );
         window.click("calendar-2026-09-16-0-2", cx);
     })
@@ -268,7 +269,7 @@ fn range_picker_edits_dates_only(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert_eq!(
             window.find(id.clone()).value(),
-            Some("2026/09/15 - 2026/09/15")
+            Some("2026/09/15 – 2026/09/15")
         );
         window.click(id.clone(), cx);
         assert!(window.try_find("time").is_none());
@@ -293,4 +294,49 @@ fn range_picker_edits_dates_only(cx: &mut TestAppContext) {
             )]
         );
     });
+}
+
+struct Months(Entity<CalendarState>);
+
+impl Render for Months {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().items_start().flex().child(
+            div()
+                .id("frame")
+                .test_support()
+                .child(Calendar::new(&self.0)),
+        )
+    }
+}
+
+/// A month takes four to six weeks. What's below a calendar stays where it is, also in its lists.
+#[gpui_kit::test]
+fn a_calendar_keeps_its_height(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (handle, _) = common::open_window(cx, Some(size(px(640.), px(600.))), |window, cx| {
+        let calendar = cx.new(|cx| {
+            let mut calendar = CalendarState::new(window, cx);
+            calendar.set_date(
+                chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
+                window,
+                cx,
+            );
+            calendar
+        });
+        cx.new(|_| Months(calendar))
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let height = window.find("frame").bounds().size.height;
+        // January has five weeks, February four, March five, April five, and May six.
+        for month in 1..=5 {
+            assert_eq!(window.find("frame").bounds().size.height, height, "{month}");
+            window.click("calendar-next", cx);
+        }
+        for list in ["calendar-MonthToggle", "calendar-YearToggle"] {
+            window.click(list, cx);
+            assert_eq!(window.find("frame").bounds().size.height, height, "{list}");
+        }
+    })
+    .unwrap();
 }

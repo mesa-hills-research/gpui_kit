@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "name": "A move that aims further past the end of the submenu changes rows at once",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 32, "width": 200, "height": 174},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}},
+        {"id": "share", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}, "submenu": "share-with"},
+        {"id": "save", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}},
+        {"id": "save-as", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}},
+        {"id": "close", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}}
+      ]
+    },
+    {
+      "id": "share-with",
+      "rect": {"x": 200, "y": 88, "width": 120, "height": 34},
+      "rows": [
+        {"id": "copy-link", "rect": {"x": 204, "y": 92, "width": 112, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 40, "y": 104}, "expect": {"highlight": ["share"]}},
+    {"at": 16, "move": {"x": 48, "y": 112}},
+    {"at": 32, "move": {"x": 57, "y": 121}, "expect": {"highlight": ["save"], "wakeAt": null}},
+    {"at": 48, "move": {"x": 66, "y": 130}, "expect": {"highlight": ["save"]}},
+    {"at": 64, "move": {"x": 84, "y": 149}, "expect": {"highlight": ["save-as"]}}
+  ]
+}

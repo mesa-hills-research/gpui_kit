@@ -12,7 +12,7 @@ pub trait ElementExt: ParentElement + Sized {
         crate::text_selection::text_selection_scope(scope, self)
     }
 
-    /// Invokes `callback` during prepaint with this element's resolved bounds.
+    /// Invokes `callback` during prepaint with this element's resolved bounds, without its border.
     fn on_prepaint<F>(self, callback: F) -> Self
     where
         F: FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,

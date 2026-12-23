@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "A spinner can come at once and still stay for a moment",
+  "loadingDelay": {"showAfter": 0, "stayFor": 500},
+  "steps": [
+    {"at": 0, "start": true, "expect": {"visible": true, "wakeAt": null}},
+    {"at": 80, "stop": true, "expect": {"visible": true, "wakeAt": 500}},
+    {"at": 499, "tick": true, "expect": {"visible": true, "wakeAt": 500}},
+    {"at": 500, "tick": true, "expect": {"visible": false, "wakeAt": null}}
+  ]
+}

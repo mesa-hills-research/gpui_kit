@@ -74,10 +74,15 @@ impl ControlDepth {
         theme: &Theme,
     ) -> T {
         let tokens = &theme.tokens;
-        if open && self.connected {
-            face.bg(tokens.popover)
-        } else if open {
-            self.pressed(face.bg(tokens.button_active))
+        if open {
+            let face = if self.connected {
+                face.bg(tokens.popover)
+            } else {
+                self.pressed(face.bg(tokens.button_active))
+            };
+            // The press that opened it can end elsewhere. GPUI hears of a release only over an element
+            // that listens to the mouse, and without one the control looks pressed once it has closed.
+            face.hover(|style| style)
         } else {
             self.raised(face.bg(tokens.button))
                 .hover(|style| style.bg(tokens.button_hover))

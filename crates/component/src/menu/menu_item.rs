@@ -11,11 +11,17 @@ use smallvec::SmallVec;
 pub(crate) struct MenuItemElement {
     id: ElementId,
     aria_label: Option<SharedString>,
+    role: Option<Role>,
+    checked: Option<bool>,
+    /// The place among the items, from 1, and how many there are.
+    place: Option<(usize, usize)>,
+    expanded: Option<bool>,
+    /// The highlighted item of the menu that has the focus.
+    is_active: bool,
     style: StyleRefinement,
     disabled: bool,
     selected: bool,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
-    on_hover: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
     children: SmallVec<[AnyElement; 2]>,
 }
 
@@ -26,11 +32,15 @@ impl MenuItemElement {
         Self {
             id: id.clone(),
             aria_label: None,
+            role: Some(Role::MenuItem),
+            checked: None,
+            place: None,
+            expanded: None,
+            is_active: false,
             style: StyleRefinement::default(),
             disabled: false,
             selected: false,
             on_click: None,
-            on_hover: None,
             children: SmallVec::new(),
         }
     }
@@ -47,6 +57,35 @@ impl MenuItemElement {
         self
     }
 
+    /// `None` leaves the item out for screen readers.
+    pub(crate) fn role(mut self, role: Option<Role>) -> Self {
+        self.role = role;
+        self
+    }
+
+    /// `None` for an item that isn't one of a choice.
+    pub(crate) fn checked(mut self, checked: Option<bool>) -> Self {
+        self.checked = checked;
+        self
+    }
+
+    pub(crate) fn place(mut self, place: Option<(usize, usize)>) -> Self {
+        self.place = place;
+        self
+    }
+
+    /// Whether the item's submenu is open.
+    pub(crate) fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = Some(expanded);
+        self
+    }
+
+    /// Has screen readers announce the item, though the focus is on its menu.
+    pub(crate) fn active(mut self, is_active: bool) -> Self {
+        self.is_active = is_active;
+        self
+    }
+
     /// Set the disabled state of the MenuItem.
     pub(crate) fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -59,13 +98,6 @@ impl MenuItemElement {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_click = Some(Box::new(handler));
-        self
-    }
-
-    /// Set a handler for when the mouse enters the MenuItem.
-    #[allow(unused)]
-    pub fn on_hover(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_hover = Some(Box::new(handler));
         self
     }
 }
@@ -94,9 +126,26 @@ impl RenderOnce for MenuItemElement {
         h_flex()
             .id(self.id)
             .test_support()
-            .role(Role::MenuItem)
-            .when_some(self.aria_label, |this, label| this.aria_label(label))
-            .aria_selected(self.selected)
+            .when_some(self.role, |this, role| this.role(role))
+            .when_some(self.aria_label, |this, label| {
+                // The text of a label is its value.
+                if self.role == Some(Role::Label) {
+                    this.aria_value(label)
+                } else {
+                    this.aria_label(label)
+                }
+            })
+            .when_some(self.checked, |this, checked| {
+                this.role(Role::MenuItemCheckBox)
+                    .aria_toggled(checked.into())
+            })
+            .when_some(self.place, |this, (position, count)| {
+                this.aria_position_in_set(position).aria_size_of_set(count)
+            })
+            .when_some(self.expanded, |this, expanded| this.aria_expanded(expanded))
+            .when(self.is_active, |this| this.aria_active_descendant())
+            // A menu that scrolls would shrink its rows to fit otherwise.
+            .flex_shrink_0()
             .gap_x_1()
             .py_1()
             .px_2()
@@ -106,19 +155,10 @@ impl RenderOnce for MenuItemElement {
             .items_center()
             .justify_between()
             .refine_style(&self.style)
-            .when_some(self.on_hover, |this, on_hover| {
-                this.on_hover(move |hovered, window, cx| (on_hover)(hovered, window, cx))
-            })
             .when(!self.disabled, |this| {
-                // GPUI styles an element before registering its group, so use
-                // `hover` instead of `group_hover` on the item itself. This
-                // keeps the item under the pointer highlighted even after a
-                // keypress moves the selection.
-                this.hover(|this| {
-                    this.bg(cx.theme().tokens.accent)
-                        .text_color(cx.theme().accent_foreground)
-                })
-                .when(self.selected, |this| {
+                // The item under the pointer isn't always the highlighted one, so
+                // it has no hover style.
+                this.when(self.selected, |this| {
                     this.bg(cx.theme().tokens.accent)
                         .text_color(cx.theme().accent_foreground)
                 })

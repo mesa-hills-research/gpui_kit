@@ -1,3 +1,4 @@
+mod loading;
 mod progress;
 mod progress_circle;
 mod segment;

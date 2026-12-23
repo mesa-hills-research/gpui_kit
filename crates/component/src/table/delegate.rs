@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use gpui::{
     App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    SharedString, Stateful, Styled as _, Window, div,
+    SharedString, Stateful, Styled as _, Task, Window, div,
 };
 
 use crate::{
@@ -221,6 +221,44 @@ pub trait TableDelegate: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) {
+    }
+
+    /// Return whether the row at the given index can be selected. Defaults to `true`.
+    ///
+    /// The keys pass over a disabled row, a click leaves it alone, and its text is muted.
+    fn is_row_enabled(&self, row_ix: usize, cx: &App) -> bool {
+        true
+    }
+
+    /// Return what tells the row at the given index from the others, such as its ID. A table where several
+    /// rows can be chosen needs it, because the choice stays with a row when others come or go. Return
+    /// `None` for one that isn't loaded. Defaults to `None`.
+    ///
+    /// See [`TableState::multiple`].
+    fn row_key(&self, row_ix: usize, cx: &App) -> Option<SharedString> {
+        None
+    }
+
+    /// Store the keys of the rows the user has chosen, in a table where they can choose several.
+    ///
+    /// Rows chosen as a range are in the table's order. Keys of rows that have left the table are gone.
+    fn set_chosen_keys(
+        &mut self,
+        keys: &[SharedString],
+        window: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) {
+    }
+
+    /// Return the keys of the rows in `rows`. The table asks when a range or Ctrl+A reaches rows that aren't
+    /// loaded. Without an answer, the range stops in front of them. Defaults to `None`.
+    fn load_keys(
+        &mut self,
+        rows: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> Option<Task<Vec<SharedString>>> {
+        None
     }
 
     /// Get the text representation of a cell for export purposes (e.g., CSV export).

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "A longer stop delay and a wider reach keep the submenu open for a move past its corner",
+  "submenuCone": {"stopDelay": 400, "reach": 200},
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 32, "width": 200, "height": 174},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}, "submenu": "recent-files"},
+        {"id": "save", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}},
+        {"id": "save-as", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}},
+        {"id": "close", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 200, "y": 88, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 204, "y": 92, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 204, "y": 120, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 204, "y": 148, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 204, "y": 176, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 204, "y": 204, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 60, "y": 100}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 16, "move": {"x": 76, "y": 84}, "expect": {"highlight": ["recent"], "wakeAt": 416}},
+    {"at": 415, "tick": true, "expect": {"highlight": ["recent"], "wakeAt": 416}},
+    {"at": 416, "tick": true, "expect": {"highlight": ["open"], "wakeAt": null}}
+  ]
+}

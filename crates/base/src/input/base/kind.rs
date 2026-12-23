@@ -25,7 +25,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{Div, Entity, Stateful, Window};
+use gpui::{Div, Entity, InteractiveElement as _, Stateful, Window};
 use ropey::Rope;
 
 use super::decorations::DecorationCollections;
@@ -434,6 +434,18 @@ impl InputModeKind for InputMode {
     /// them directly, so moving them out would cost more in dispatch than it
     /// saves.
     type Extras = ();
+
+    fn register_actions(
+        element: Stateful<Div>,
+        entity: &Entity<InputBaseState<Self>>,
+        window: &mut Window,
+    ) -> Stateful<Div> {
+        // Tab into a field of one line selects its text, as in browsers and native applications.
+        element.on_action(window.listener_for(
+            entity,
+            |state, _: &crate::root::ReachedByTab, window, cx| state.select_all(window, cx),
+        ))
+    }
 }
 // `TextareaMode`'s and `EditorMode`'s implementations live with the textarea
 // and editor code, next to the features they dispatch to.

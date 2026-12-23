@@ -187,6 +187,7 @@ impl Render for MaxLinesExample {
                                 .gap_3()
                                 .child(
                                     TextView::new(&self.long)
+                                        .remote_images(true)
                                         .selectable(true)
                                         .when(!expanded, |this| this.max_lines(max_lines)),
                                 )

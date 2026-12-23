@@ -1,4 +1,5 @@
 use crate::TestSupportExt as _;
+use crate::root::ReachedByTab;
 #[cfg(not(target_family = "wasm"))]
 use std::time::Instant;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
@@ -66,12 +67,19 @@ pub struct ToastStackState {
     width: Rc<std::cell::Cell<Pixels>>,
     hovered: Rc<std::cell::Cell<bool>>,
     focused: Rc<std::cell::Cell<bool>>,
+    focus_before: Rc<RefCell<Option<FocusHandle>>>,
 }
 
 impl ToastStackState {
     /// Return whether interaction has expanded the stack.
     pub fn is_expanded(&self) -> bool {
         self.hovered.get() || self.focused.get()
+    }
+
+    /// Returns what had the focus before Tab reached the stack. Give the focus back to it when a toast
+    /// that has the focus goes.
+    pub fn focus_before(&self) -> Option<FocusHandle> {
+        self.focus_before.borrow().clone()
     }
 }
 
@@ -546,7 +554,17 @@ impl RenderOnce for ToastStack {
         self.base
             .relative()
             .h(stack_height)
-            .when_some(self.focus_handle, |this, handle| this.track_focus(&handle))
+            .when_some(self.focus_handle, |this, handle| {
+                let focus_before = self.state.focus_before.clone();
+                this.track_focus(&handle)
+                    .on_action(move |action: &ReachedByTab, window, _| {
+                        // Not from one toast to the next.
+                        let from = action.from.as_ref();
+                        if let Some(from) = from.filter(|from| !handle.contains(from, window)) {
+                            *focus_before.borrow_mut() = Some(from.clone());
+                        }
+                    })
+            })
             .child(
                 canvas(
                     |_, _, _| {},

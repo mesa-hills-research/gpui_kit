@@ -5,11 +5,14 @@ use gpui::{
     StyleRefinement, Styled, Window, rems,
 };
 
+use gpui_base::behavior::{ContextRows, FillGaps, PointerSlack, Setting};
+
 use crate::IndexPath;
 use crate::command::{
     item::{CommandEntry, CommandGroup, CommandItem},
     state::{CommandModel, CommandState, OnCancel, OnIndex, OnQuery},
 };
+use crate::list::ListBehavior;
 
 pub(crate) type CommandSlot = dyn Fn(&CommandState, &mut Window, &mut App) -> AnyElement;
 
@@ -18,11 +21,13 @@ pub(crate) type CommandSlot = dyn Fn(&CommandState, &mut Window, &mut App) -> An
 pub(crate) struct CommandOptions {
     pub(crate) style: StyleRefinement,
     pub(crate) placeholder: Option<SharedString>,
+    pub(crate) accessibility_label: Option<SharedString>,
     pub(crate) empty: Option<Rc<CommandSlot>>,
     pub(crate) max_h: DefiniteLength,
     pub(crate) bordered: bool,
     pub(crate) header: Option<Rc<CommandSlot>>,
     pub(crate) footer: Option<Rc<CommandSlot>>,
+    pub(crate) behavior: ListBehavior,
 }
 
 impl Default for CommandOptions {
@@ -30,11 +35,13 @@ impl Default for CommandOptions {
         Self {
             style: StyleRefinement::default(),
             placeholder: None,
+            accessibility_label: None,
             empty: None,
             max_h: rems(18.75).into(),
             bordered: true,
             header: None,
             footer: None,
+            behavior: ListBehavior::default(),
         }
     }
 }
@@ -180,6 +187,12 @@ impl Command {
         self
     }
 
+    /// Sets the name that screen readers announce for the list of commands, such as "Commands".
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.options.accessibility_label = Some(label.into());
+        self
+    }
+
     /// Render custom content when no command matches the query.
     pub fn empty<F, E>(mut self, f: F) -> Self
     where
@@ -198,10 +211,34 @@ impl Command {
         self
     }
 
+    /// Sets how many rows stay in sight on either side of the highlighted one when a key moves the
+    /// highlight. The default is 2. [`Behavior`](gpui_base::behavior::Behavior) has the default for
+    /// the whole application.
+    pub fn context_rows(mut self, context_rows: impl Into<Setting<ContextRows>>) -> Self {
+        self.options.behavior.context_rows = context_rows.into();
+        self
+    }
+
+    /// Sets whether the padding around the rows belongs to the nearest one. By default it does, so a
+    /// click there runs the command. [`Behavior`](gpui_base::behavior::Behavior) has the default for
+    /// the whole application.
+    pub fn fill_gaps(mut self, fill_gaps: impl Into<Setting<FillGaps>>) -> Self {
+        self.options.behavior.fill_gaps = fill_gaps.into();
+        self
+    }
+
+    /// Sets how far the pointer has to move after a key, or after the palette opened under it, before
+    /// it takes the highlight. The default is 4 px. [`Behavior`](gpui_base::behavior::Behavior) has the
+    /// default for the whole application.
+    pub fn pointer_slack(mut self, pointer_slack: impl Into<Setting<PointerSlack>>) -> Self {
+        self.options.behavior.pointer_slack = pointer_slack.into();
+        self
+    }
+
     /// Set whether to draw a border and round the corners. Defaults to `true`.
     ///
-    /// Turn this off if a [`crate::Dialog`] or another container already frames
-    /// the palette.
+    /// Turn this off if a [`Dialog`](crate::dialog::Dialog) or another container already frames the
+    /// palette. In a dialog without padding, the palette gets the dialog's corners.
     pub fn bordered(mut self, bordered: bool) -> Self {
         self.options.bordered = bordered;
         self

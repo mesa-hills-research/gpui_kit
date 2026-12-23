@@ -21,7 +21,10 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use crate::{AxisExt, InteractiveElementExt as _};
+use crate::{
+    AxisExt, InteractiveElementExt as _,
+    behavior::{ContextRows, RowSpan, RowsView},
+};
 
 struct VirtualListScrollHandleState {
     axis: Axis,
@@ -29,6 +32,34 @@ struct VirtualListScrollHandleState {
     /// Content bounds size (excluding padding and border) from the last frame.
     last_content_size: Option<Size<Pixels>>,
     pub deferred_scroll_to_item: Option<DeferredScrollToItem>,
+    /// Replaces `deferred_scroll_to_item` for an item that a key chose.
+    deferred_scroll_in_context: Option<ScrollInContext>,
+    /// Where the items were in the last frame.
+    drawn: Option<DrawnItems>,
+}
+
+/// The items as they were last drawn.
+struct DrawnItems {
+    layout: ItemSizeLayout,
+    /// The list without its padding, in window coordinates.
+    content_bounds: Bounds<Pixels>,
+}
+
+/// The item that a place in a list belongs to.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NearItem {
+    pub ix: usize,
+    /// Whether the place is on the item itself and not beside it.
+    pub is_on_item: bool,
+}
+
+/// A request to scroll to an item with the items around it.
+struct ScrollInContext {
+    item_ix: usize,
+    context_rows: ContextRows,
+    /// Whether the item at an index counts as a row. A separator doesn't.
+    is_row: Box<dyn Fn(usize) -> bool>,
 }
 
 /// A scroll handle for [`VirtualList`].
@@ -89,6 +120,8 @@ impl VirtualListScrollHandle {
                 items_count: 0,
                 last_content_size: None,
                 deferred_scroll_to_item: None,
+                deferred_scroll_in_context: None,
+                drawn: None,
             })),
             base_handle: ScrollHandle::default(),
         }
@@ -107,12 +140,84 @@ impl VirtualListScrollHandle {
     /// Scroll to the item at the given index, with an additional offset items.
     fn scroll_to_item_with_offset(&self, ix: usize, strategy: ScrollStrategy, offset: usize) {
         let mut state = self.state.borrow_mut();
+        state.deferred_scroll_in_context = None;
         state.deferred_scroll_to_item = Some(DeferredScrollToItem {
             item_index: ix,
             strategy,
             offset,
             scroll_strict: false,
         });
+    }
+
+    /// Scrolls just enough to show the item at the given index with the items around it. Use this
+    /// when a key moves the highlight.
+    ///
+    /// `is_row` says whether the item at an index is one to keep in sight. A separator isn't.
+    pub fn scroll_to_item_in_context(
+        &self,
+        ix: usize,
+        context_rows: ContextRows,
+        is_row: impl Fn(usize) -> bool + 'static,
+    ) {
+        let mut state = self.state.borrow_mut();
+        state.deferred_scroll_to_item = None;
+        state.deferred_scroll_in_context = Some(ScrollInContext {
+            item_ix: ix,
+            context_rows,
+            is_row: Box::new(is_row),
+        });
+    }
+
+    /// Returns the item that `position` in the window belongs to. The space between two items is split
+    /// between them, and the list's padding goes to the nearest one. An item without a size is
+    /// passed over. Returns `None` outside the list, and below the items of a list that they don't
+    /// fill.
+    #[doc(hidden)]
+    pub fn item_near(&self, position: Point<Pixels>) -> Option<NearItem> {
+        let state = self.state.borrow();
+        let drawn = state.drawn.as_ref()?;
+        if !self.base_handle.bounds().contains(&position) {
+            return None;
+        }
+        let (axis, gap) = (state.axis, drawn.layout.gap);
+        let (origins, sizes) = (&drawn.layout.origins, &drawn.layout.sizes);
+        let place = position.along(axis)
+            - drawn.content_bounds.origin.along(axis)
+            - self.base_handle.offset().along(axis);
+        let content = drawn.content_bounds;
+        let end = |bounds: Bounds<Pixels>| bounds.origin.along(axis) + bounds.size.along(axis);
+        let padding = end(self.base_handle.bounds()) - end(content);
+        let last = origins.len().checked_sub(1)?;
+        if place >= origins[last] + sizes[last] + padding {
+            return None;
+        }
+
+        // The sizes have the gap after the item in them.
+        let ends = |ix: usize| origins[ix] + sizes[ix] - gap / 2.;
+        let count = origins.len();
+        let (mut low, mut high) = (0, count);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if ends(mid) <= place {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let has_size = |ix: &usize| sizes[*ix] > px(0.);
+        let ix = (low..count)
+            .find(has_size)
+            .or_else(|| (0..low).rev().find(has_size))?;
+
+        let gap = if ix + 1 == count { px(0.) } else { gap };
+        let is_along = place >= origins[ix] && place < origins[ix] + sizes[ix] - gap;
+        let cross = position.along(axis.invert());
+        let start = content.origin.along(axis.invert());
+        let is_across = cross >= start && cross < start + content.size.along(axis.invert());
+        Some(NearItem {
+            ix,
+            is_on_item: is_along && is_across,
+        })
     }
 
     /// Scrolls to the bottom of the list.
@@ -306,6 +411,45 @@ impl VirtualList {
         scroll_offset
     }
 
+    /// `padding` is the list's padding before the first item and after the last one.
+    fn scroll_in_context(
+        &self,
+        mut scroll_offset: Point<Pixels>,
+        size_layout: &ItemSizeLayout,
+        content_bounds: &Bounds<Pixels>,
+        padding: (Pixels, Pixels),
+        request: ScrollInContext,
+    ) -> Point<Pixels> {
+        let (padding_start, padding_end) = (f64::from(padding.0), f64::from(padding.1));
+        let (sizes, origins) = (&size_layout.sizes, &size_layout.origins);
+        let row = |ix: usize| {
+            let start = padding_start + f64::from(*origins.get(ix)?);
+            let end = start + f64::from(*sizes.get(ix)?);
+            Some(RowSpan { start, end })
+        };
+        let Some(chosen) = row(request.item_ix) else {
+            return scroll_offset;
+        };
+        // An empty section header has no height.
+        let neighbor =
+            |ix: usize| row(ix).filter(|row| row.end > row.start && (request.is_row)(ix));
+        let axis = self.axis;
+        let padding = padding_start + padding_end;
+        let top = request.context_rows.scroll_top(
+            RowsView {
+                top: -f64::from(scroll_offset.along(axis)),
+                height: f64::from(content_bounds.size.along(axis)) + padding,
+                content: f64::from(size_layout.content_size.along(axis)) + padding,
+            },
+            chosen,
+            (0..request.item_ix).rev().filter_map(neighbor),
+            (request.item_ix + 1..self.items_count).filter_map(neighbor),
+        );
+        scroll_offset = scroll_offset.apply_along(axis, |_| px(-top as f32));
+        self.scroll_handle.set_offset(scroll_offset);
+        scroll_offset
+    }
+
     /// Ref from: https://github.com/zed-industries/zed/blob/83f9f9d9e3f5914392cab9a09e3472711a1d7b38/crates/gpui/src/elements/uniform_list.rs#L660
     fn measure_item(
         &self,
@@ -348,6 +492,7 @@ pub struct ItemSizeLayout {
     items_sizes: Rc<Vec<Size<Pixels>>>,
     content_size: Size<Pixels>,
     sizes: Rc<[Pixels]>,
+    gap: Pixels,
     origins: Rc<[Pixels]>,
     last_layout_bounds: Bounds<Pixels>,
 }
@@ -472,6 +617,7 @@ impl Element for VirtualList {
 
                         if state.items_sizes != self.item_sizes {
                             state.items_sizes = self.item_sizes.clone();
+                            state.gap = gap;
                             // Prepare each item's size by axis
                             state.sizes = self
                                 .item_sizes
@@ -632,6 +778,10 @@ impl Element for VirtualList {
         scroll_state.axis = axis;
         scroll_state.items_count = self.items_count;
         scroll_state.last_content_size = Some(content_bounds.size);
+        scroll_state.drawn = Some(DrawnItems {
+            layout: layout.size_layout.clone(),
+            content_bounds,
+        });
 
         let mut scroll_offset = self.scroll_handle.offset();
         if let Some(scroll_to_item) = scroll_state.deferred_scroll_to_item.take() {
@@ -640,6 +790,19 @@ impl Element for VirtualList {
                 &layout.size_layout,
                 &content_bounds,
                 scroll_to_item,
+            );
+        }
+        if let Some(request) = scroll_state.deferred_scroll_in_context.take() {
+            let padding = match axis {
+                Axis::Horizontal => (paddings.left, paddings.right),
+                Axis::Vertical => (paddings.top, paddings.bottom),
+            };
+            scroll_offset = self.scroll_in_context(
+                scroll_offset,
+                &layout.size_layout,
+                &content_bounds,
+                padding,
+                request,
             );
         }
 
@@ -828,6 +991,36 @@ mod tests {
             Axis::Horizontal => assert!(scroll_handle.offset().x < px(0.)),
             Axis::Vertical => assert!(scroll_handle.offset().y < px(0.)),
         }
+    }
+
+    /// Three items of 10 px in a list 60 px high. An item without a size is passed over, and the
+    /// place below the last one belongs to none.
+    #[gpui::test]
+    fn a_place_belongs_to_the_nearest_item(cx: &mut TestAppContext) {
+        let heights = [0., 10., 10., 0., 10., 0.];
+        let scroll_handle = VirtualListScrollHandle::new();
+        let (_, cx) = cx.add_window_view({
+            let scroll_handle = scroll_handle.clone();
+            move |_, _| VirtualListHarness {
+                axis: Axis::Vertical,
+                item_sizes: Rc::new(heights.map(|height| size(px(60.), px(height))).to_vec()),
+                scroll_handle,
+                visible_ranges: Rc::default(),
+            }
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let near = |x: f32, y: f32| {
+            let near = scroll_handle.item_near(point(px(x), px(y)));
+            near.map(|near| (near.ix, near.is_on_item))
+        };
+        for (y, ix) in [(0., 1), (9.5, 1), (10., 2), (19.5, 2), (20., 4), (29.5, 4)] {
+            assert_eq!(near(30., y), Some((ix, true)), "{y}");
+        }
+        for y in [30., 45., 59.] {
+            assert_eq!(near(30., y), None, "{y}");
+        }
+        assert_eq!(near(-1., 5.), None);
+        assert_eq!(near(61., 5.), None);
     }
 
     fn layout(sizes: &[f32]) -> (Vec<Pixels>, Vec<Pixels>) {

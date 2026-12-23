@@ -1,7 +1,8 @@
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, FocusHandle, Global, GlobalElementId,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels,
-    StatefulInteractiveElement, StyleRefinement, Styled, WeakFocusHandle, Window,
+    A11ySubtreeBuilder, AnyElement, App, Bounds, Element, ElementId, FocusHandle, Global,
+    GlobalElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement,
+    Pixels, Role, StatefulInteractiveElement, StyleRefinement, Styled, WeakFocusHandle, Window,
+    accesskit::Node,
 };
 use std::collections::HashMap;
 
@@ -173,6 +174,22 @@ impl<E: InteractiveElement + ParentElement + Styled + Element + 'static> Element
         None
     }
 
+    fn a11y_role(&self) -> Option<Role> {
+        self.base.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut Node) {
+        self.base.write_a11y_info(node);
+    }
+
+    fn a11y_synthetic_children(
+        &mut self,
+        prepaint: &mut Self::PrepaintState,
+        builder: &mut A11ySubtreeBuilder,
+    ) {
+        self.base.a11y_synthetic_children(prepaint, builder);
+    }
+
     fn request_layout(
         &mut self,
         global_id: Option<&gpui::GlobalElementId>,
@@ -219,6 +236,14 @@ impl<E: InteractiveElement + ParentElement + Styled + Element + 'static> Element
             cx,
         )
     }
+}
+
+/// Returns the focus handle of the trap around `handle`, if there's one.
+pub(crate) fn trap_around(handle: &FocusHandle, window: &Window, cx: &App) -> Option<FocusHandle> {
+    let traps = FocusTrapManager::global(cx).traps.values();
+    traps
+        .filter_map(|trap| trap.upgrade())
+        .find(|trap| trap.contains(handle, window))
 }
 
 /// Returns the focus handle for the active focus trap, if any.

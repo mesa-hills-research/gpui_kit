@@ -421,7 +421,10 @@ fn hwnd_ptr(window: &Window) -> Option<isize> {
 unsafe fn rasterize_svg(data: &[u8], image_px: u32) -> Option<HBITMAP> {
     use resvg::{tiny_skia, usvg};
 
-    let tree = usvg::Tree::from_data(data, &usvg::Options::default()).ok()?;
+    let mut options = usvg::Options::default();
+    // An icon draws without other files.
+    options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    let tree = usvg::Tree::from_data(data, &options).ok()?;
 
     let size = image_px;
     let mut pixmap = tiny_skia::Pixmap::new(size, size)?;

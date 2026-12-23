@@ -31,6 +31,7 @@ pub struct Link {
     on_activate: Option<ActivationHandler>,
     open_with: Option<OpenHandler>,
     accessibility_label: Option<SharedString>,
+    focus_handle: Option<FocusHandle>,
     tab_index: isize,
     tab_stop: bool,
 }
@@ -63,6 +64,7 @@ impl Link {
             on_activate: None,
             open_with: None,
             accessibility_label: None,
+            focus_handle: None,
             tab_index: 0,
             tab_stop: true,
         }
@@ -132,6 +134,9 @@ impl Link {
     }
 
     fn focus_handle(&self, window: &mut Window, cx: &mut App) -> FocusHandle {
+        if let Some(focus_handle) = &self.focus_handle {
+            return focus_handle.clone();
+        }
         window
             .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
             .read(cx)
@@ -154,6 +159,11 @@ impl ParentElement for Link {
 impl InteractiveElement for Link {
     fn interactivity(&mut self) -> &mut Interactivity {
         self.base.interactivity()
+    }
+
+    fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
+        self.focus_handle = Some(focus_handle.clone());
+        self
     }
 }
 

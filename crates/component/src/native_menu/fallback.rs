@@ -9,7 +9,8 @@
 use crate::root::WindowState;
 use gpui::{
     App, Context, DismissEvent, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Pixels,
-    Point, Render, Styled as _, Subscription, Window, anchored, canvas, deferred, div, px,
+    Point, Render, Styled as _, Subscription, Window, anchored, canvas, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::menu::{PopupMenu, PopupMenuItem};
@@ -90,22 +91,16 @@ fn build_popup(
                     label,
                     disabled,
                     checked,
-                    icon: Some(icon),
+                    icon,
                     action: Some(action),
                 } => menu.item(
                     PopupMenuItem::new(label)
-                        .icon(*icon)
                         .action(action)
                         .disabled(disabled)
-                        .checked(checked),
+                        .when_some(icon, |item, icon| item.icon(*icon))
+                        // Nothing says which of the others can be checked.
+                        .when(checked, |item| item.checked(true)),
                 ),
-                NativeMenuItem::Item {
-                    label,
-                    disabled,
-                    checked,
-                    icon: None,
-                    action: Some(action),
-                } => menu.menu_with_check_and_disabled(label, checked, action, disabled),
                 NativeMenuItem::Item { action: None, .. } => menu,
                 NativeMenuItem::Submenu {
                     label,

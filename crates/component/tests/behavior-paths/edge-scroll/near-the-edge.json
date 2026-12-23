@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "A drag near the edge scrolls after 200 ms, faster toward the edge",
+  "list": {"y":100,"height":320},
+  "steps": [
+    {"at":0,"drag":260,"expect":{"speed":0}},
+    {"at":16,"drag":404,"expect":{"speed":0}},
+    {"at":215,"drag":404,"expect":{"speed":0}},
+    {"at":216,"drag":404,"expect":{"speed":420}},
+    {"at":300,"drag":420,"expect":{"speed":840}},
+    {"at":400,"drag":600,"expect":{"speed":840}},
+    {"at":416,"drag":260,"expect":{"speed":0}},
+    {"at":432,"drag":108,"expect":{"speed":0}},
+    {"at":700,"drag":108,"expect":{"speed":-630}}
+  ]
+}

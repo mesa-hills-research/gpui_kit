@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "With a shorter pause, the next letter starts a new search sooner",
+  "typeAhead": 300,
+  "rows": ["Salmon", "Sand", "Azure", "Amber"],
+  "current": 0,
+  "steps": [
+    {"at": 0, "type": "s", "expect": {"row": 1}},
+    {"at": 299, "type": "a", "expect": {"row": 1}},
+    {"at": 599, "type": "a", "expect": {"row": 2}},
+    {"at": 700, "type": "m", "expect": {"row": 3}}
+  ]
+}

@@ -1,27 +1,38 @@
 use gpui::{
     AnyElement, App, ClickEvent, Context, DismissEvent, Edges, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, Length, ParentElement, Render,
-    RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    deferred, div, prelude::FluentBuilder, px, rems,
+    FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent, Length,
+    MouseButton, MouseDownEvent, ParentElement, Render, RenderOnce, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, deferred, div,
+    prelude::FluentBuilder, px, rems,
 };
 use gpui_base::TestSupportExt as _;
 use rust_i18n::t;
 
-use crate::ThemeStyled as _;
 use crate::{
     ActiveTheme, Disableable, ElementExt as _, Icon, IconName, IndexPath, Sizable, Size,
     StyleSized, StyledExt,
     actions::Cancel,
+    field_context::field,
     h_flex,
     input::{clear_button, input_style},
-    list::List,
+    list::{List, ListBehavior},
     searchable_list::{
         SearchableListChange, SearchableListDelegate, SearchableListItem, SearchableListState,
     },
     sizing::POPUP_ITEM_INSET,
     v_flex,
 };
-use gpui_base::{GlobalState, Select as BaseSelect};
+use crate::{
+    ThemeStyled as _, list::search_height, popover::dropdown_list_height, styled::is_focus_visible,
+    validity::is_invalid,
+};
+use gpui_base::{
+    GlobalState, Select as BaseSelect,
+    behavior::{
+        ContextRows, DragToChoose, FillGaps, LoadingDelay, PointerSlack, Setting, TypeAhead,
+        typed_letter,
+    },
+};
 
 // MARK: Public re-exports for back-compat
 
@@ -89,6 +100,8 @@ struct SelectOptions {
     menu_width: Length,
     menu_max_h: Length,
     disabled: bool,
+    invalid: Option<bool>,
+    behavior: ListBehavior,
     appearance: bool,
     focus_ring_enabled: bool,
 }
@@ -106,6 +119,8 @@ impl Default for SelectOptions {
             menu_width: Length::Auto,
             menu_max_h: rems(20.).into(),
             disabled: false,
+            invalid: None,
+            behavior: ListBehavior::default(),
             appearance: true,
             focus_ring_enabled: true,
             search_placeholder: None,
@@ -379,9 +394,7 @@ where
     }
 
     fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.list.read(cx).is_focused(window, cx)
-            || self.state.focus_handle.is_focused(window)
-        {
+        if self.state.has_focus(window, cx) {
             return;
         }
 
@@ -402,6 +415,41 @@ where
         }
 
         cx.notify();
+    }
+
+    /// Opens the list with the press, so the same press can go on to an option.
+    fn on_press(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The press may have gone to a button in the control, such as the one that clears it.
+        if self.state.open || window.default_prevented() {
+            return;
+        }
+        cx.stop_propagation();
+        // The list keeps the focus, and the drag selects no text.
+        window.prevent_default();
+        GlobalState::suppress_text_selection(cx);
+        self.set_open(true, cx);
+        self.state.list.focus_handle(cx).focus(window, cx);
+    }
+
+    /// A letter opens the closed list at the first option that starts with it.
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let is_letter = typed_letter(&event.keystroke).is_some_and(|letter| letter != ' ');
+        let finds_options = self.state.behavior.type_ahead(cx).is_some() && !self.searchable;
+        if !is_letter
+            || !finds_options
+            || self.state.open
+            || self.state.disabled
+            || !self.state.focus_handle.is_focused(window)
+        {
+            return;
+        }
+        cx.stop_propagation();
+        self.set_open(true, cx);
+        self.state.list.focus_handle(cx).focus(window, cx);
+        let keystroke = event.keystroke.clone();
+        self.state
+            .list
+            .update(cx, |list, cx| list.open_with(keystroke, cx));
     }
 
     fn escape(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
@@ -436,6 +484,10 @@ where
         self.state.open = open;
         self.state.deferred_context = open.then(|| GlobalState::register_deferred_popover(cx));
 
+        if open {
+            let list = &self.state.list;
+            list.update(cx, |list, cx| list.reveal_selected_item(cx));
+        }
         if dismissed {
             cx.emit(DismissEvent);
         }
@@ -456,17 +508,21 @@ where
                 .unwrap_or_else(|| t!("Select.placeholder").into()),
         );
 
-        let Some(selected_index) = self.selected_index(cx) else {
-            return default_title;
-        };
-
+        // While the list is open, its highlight is on an option that isn't chosen
+        // yet. The application may have replaced the items since, with new titles
+        // for the same values.
+        let list = self.state.list.read(cx);
         let Some(title) = self
             .state
-            .list
-            .read(cx)
-            .delegate()
-            .delegate
-            .item(selected_index)
+            .selection
+            .first()
+            .map(|(ix, chosen)| {
+                list.delegate()
+                    .delegate
+                    .item(*ix)
+                    .filter(|item| item.value() == chosen.value())
+                    .unwrap_or(chosen)
+            })
             .map(|item| {
                 if let Some(el) = item.display_title() {
                     el
@@ -511,10 +567,11 @@ where
 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let searchable = self.searchable;
-        let is_focused = self.state.focus_handle.is_focused(window);
-        let show_clean = self.state.cleanable && self.selected_index(cx).is_some();
+        let is_focused = is_focus_visible(&self.state.focus_handle, window, cx);
+        let show_clean = self.state.cleanable && !self.state.selection.is_empty();
         let bounds = self.state.bounds;
         let allow_open = !(self.state.open || self.state.disabled);
+        let drags_to_choose = self.state.behavior.drags_to_choose(cx);
         let outline_visible = self.state.open || (is_focused && !self.state.disabled);
 
         let (bg, fg) = input_style(self.state.disabled, cx);
@@ -528,13 +585,38 @@ where
             list.delegate_mut().size = self.state.size;
         });
 
-        div().size_full().relative().child(
+        let search_height = if searchable {
+            search_height(self.state.size, window)
+        } else {
+            px(0.)
+        };
+        let list_height = dropdown_list_height(
+            self.state.menu_max_h,
+            bounds,
+            search_height,
+            self.state.size,
+            window,
+            cx,
+        );
+
+        let state = cx.weak_entity();
+        let wrapper = div().size_full().relative().when(self.state.open, |this| {
+            // Past the last control in the popup, Tab goes on from this one. The popup is drawn behind
+            // everything else, so it would go around to the first control of the window.
+            gpui_base::before_tab(this, move |step, window, cx| {
+                let stays = state.update(cx, |this, cx| {
+                    let stays = this.state.tab_in_popup(step, window, cx);
+                    if !stays {
+                        this.escape(&Cancel, window, cx);
+                    }
+                    stays
+                });
+                stays.unwrap_or_default()
+            })
+        });
+        wrapper.child(
             div()
                 .relative()
-                .on_prepaint({
-                    let state = cx.entity();
-                    move |bounds, _, cx| state.update(cx, |r, _| r.state.bounds = bounds)
-                })
                 .child(
                     div()
                         .id("input")
@@ -565,11 +647,26 @@ where
                             |this| this.border_1().border_color(cx.theme().ring),
                         )
                         .when(
+                            self.state.appearance && is_invalid(self.state.invalid),
+                            |this| this.border_color(cx.theme().danger),
+                        )
+                        .when(
                             outline_visible && self.state.appearance && self.focus_ring_enabled,
                             |this| this.focus_ring_style(window, cx),
                         )
-                        .when(allow_open, |this| {
+                        .when(allow_open && drags_to_choose, |this| {
+                            this.on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
+                        })
+                        .when(allow_open && !drags_to_choose, |this| {
                             this.on_click(cx.listener(Self::toggle_menu))
+                        })
+                        .on_prepaint({
+                            let state = cx.entity();
+                            move |bounds, _, cx| {
+                                // The list is as wide as the control with its border.
+                                let bounds = bounds.dilate(px(1.));
+                                state.update(cx, |this, _| this.state.bounds = bounds)
+                            }
                         })
                         .child(
                             h_flex()
@@ -622,6 +719,10 @@ where
                             bounds,
                             v_flex()
                                 .occlude()
+                                .track_focus(&self.state.popup_focus)
+                                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                    window.prevent_default()
+                                })
                                 .map(|this| match self.state.menu_width {
                                     Length::Auto => this.w(bounds.size.width),
                                     Length::Definite(w) => this.w(w),
@@ -629,14 +730,21 @@ where
                                 .popover_style(cx)
                                 .child(
                                     List::new(&self.state.list)
+                                        .behavior(self.state.behavior)
+                                        .selects_on_hover()
+                                        .dragged_from(drags_to_choose.then_some(bounds))
                                         .when_some(
                                             self.state.search_placeholder.clone(),
                                             |this, placeholder| {
                                                 this.search_placeholder(placeholder)
                                             },
                                         )
+                                        .when_some(
+                                            self.state.accessibility_label.clone(),
+                                            |this, label| this.accessibility_label(label),
+                                        )
                                         .with_size(self.state.size)
-                                        .max_h(self.state.menu_max_h)
+                                        .max_h(list_height)
                                         .paddings(Edges::all(POPUP_ITEM_INSET)),
                                 )
                                 .on_mouse_down_out(cx.listener(|this, _, window, cx| {
@@ -689,7 +797,7 @@ where
         self
     }
 
-    /// Set the name a screen reader announces for the select.
+    /// Set the name a screen reader announces for the select and its list.
     ///
     /// The placeholder and selected value are not used as the accessible name,
     /// because they describe the current value rather than the control itself.
@@ -722,6 +830,62 @@ where
     /// Set the placeholder text for the search input.
     pub fn search_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.options.search_placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Sets how many options stay in sight on either side of the highlighted one when a key moves
+    /// the highlight. The default is 2. [`Behavior`](gpui_base::behavior::Behavior) has the default
+    /// for the whole application.
+    pub fn context_rows(mut self, context_rows: impl Into<Setting<ContextRows>>) -> Self {
+        self.options.behavior.context_rows = context_rows.into();
+        self
+    }
+
+    /// Sets whether the padding around the options belongs to the nearest one. By default it does, so
+    /// a click there chooses the option. [`Behavior`](gpui_base::behavior::Behavior) has the default
+    /// for the whole application.
+    pub fn fill_gaps(mut self, fill_gaps: impl Into<Setting<FillGaps>>) -> Self {
+        self.options.behavior.fill_gaps = fill_gaps.into();
+        self
+    }
+
+    /// Sets how far the pointer has to move after a key, or after the list opened under it, before it
+    /// takes the highlight. The default is 4 px. [`Behavior`](gpui_base::behavior::Behavior) has the
+    /// default for the whole application.
+    pub fn pointer_slack(mut self, pointer_slack: impl Into<Setting<PointerSlack>>) -> Self {
+        self.options.behavior.pointer_slack = pointer_slack.into();
+        self
+    }
+
+    /// Sets whether a press can open the list, move to an option, and choose it by letting go. By
+    /// default it can, and the list opens as soon as the control is pressed. Otherwise the list opens
+    /// when the press is let go. [`Behavior`](gpui_base::behavior::Behavior) has the default for the
+    /// whole application.
+    pub fn drag_to_choose(mut self, drag_to_choose: impl Into<Setting<DragToChoose>>) -> Self {
+        self.options.behavior.drag_to_choose = drag_to_choose.into();
+        self
+    }
+
+    /// Sets whether letters find an option by its title, and how long after a letter the next one adds
+    /// to it. The default is 1,000 ms. [`Behavior`](gpui_base::behavior::Behavior) has the default for
+    /// the whole application. With a search field, letters go there instead.
+    pub fn type_ahead(mut self, type_ahead: impl Into<Setting<TypeAhead>>) -> Self {
+        self.options.behavior.type_ahead = type_ahead.into();
+        self
+    }
+
+    /// Sets when the spinner of the search field shows during a search. By default that's after
+    /// 200 ms, and then it stays for at least 300 ms. [`Behavior`](gpui_base::behavior::Behavior) has
+    /// the default for the whole application.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.options.behavior.loading_delay = loading_delay.into();
+        self
+    }
+
+    /// Sets whether the value is wrong, which gives the control a border in `danger`. By default a
+    /// [`Field`](crate::form::Field) with an error around it says so.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.options.invalid = Some(invalid);
         self
     }
 
@@ -820,10 +984,12 @@ where
 {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.options.disabled;
-        let accessibility_label = self.options.accessibility_label.clone();
+        let field = field();
         let focus_handle = self.state.read(cx).state.focus_handle.clone();
         let empty = self.empty;
-        let opts = self.options;
+        let mut opts = self.options;
+        opts.accessibility_label = opts.accessibility_label.or(field.label);
+        let accessibility_label = opts.accessibility_label.clone();
 
         self.state.update(cx, |this, _| {
             this.state.style = opts.style;
@@ -831,9 +997,12 @@ where
             this.state.cleanable = opts.cleanable;
             this.state.placeholder = opts.placeholder;
             this.state.search_placeholder = opts.search_placeholder;
+            this.state.accessibility_label = opts.accessibility_label;
             this.state.menu_width = opts.menu_width;
             this.state.menu_max_h = opts.menu_max_h;
             this.state.disabled = opts.disabled;
+            this.state.invalid = opts.invalid;
+            this.state.behavior = opts.behavior;
             this.state.appearance = opts.appearance;
             this.focus_ring_enabled = opts.focus_ring_enabled;
             this.icon = opts.icon;
@@ -849,7 +1018,11 @@ where
         let content_focus_handle = self.state.read(cx).state.list.focus_handle(cx);
         let open_state = self.state.clone();
 
+        let typing_state = self.state.clone();
         BaseSelect::new(self.id)
+            .on_key_down(move |event, window, cx| {
+                typing_state.update(cx, |state, cx| state.on_key_down(event, window, cx))
+            })
             .open(is_open)
             .disabled(disabled)
             .when_some(accessibility_label, |this, label| {
@@ -858,6 +1031,10 @@ where
             .focus_handle(&focus_handle)
             .content_focus_handle(&content_focus_handle)
             .accessibility_value(accessibility_value)
+            .when_some(field.description, |this, description| {
+                this.accessibility_description(description)
+            })
+            .aria_required(field.is_required)
             .on_open_change(move |open, window, cx| {
                 open_state.update(cx, |state, cx| {
                     if !open {

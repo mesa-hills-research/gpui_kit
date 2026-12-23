@@ -1362,6 +1362,7 @@ fn materialize_component(
             // in the frame, including the padding, focuses the input.
             let focus_target = state.clone();
             let mut frame = InputBase::new(("gpui-shell-input", handle))
+                .describes_text()
                 .flex()
                 .items_center()
                 .w_full()

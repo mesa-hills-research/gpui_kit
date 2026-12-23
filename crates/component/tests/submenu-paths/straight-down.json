@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "name": "A move straight down highlights each row as the pointer reaches it",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 32, "width": 200, "height": 174},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}, "submenu": "recent-files"},
+        {"id": "save", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}},
+        {"id": "save-as", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}},
+        {"id": "close", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 200, "y": 88, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 204, "y": 92, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 204, "y": 120, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 204, "y": 148, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 204, "y": 176, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 204, "y": 204, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 120, "y": 70}, "expect": {"highlight": ["open"], "wakeAt": null}},
+    {"at": 16, "move": {"x": 120, "y": 81}, "expect": {"highlight": ["open"]}},
+    {"at": 32, "move": {"x": 120, "y": 95}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 48, "move": {"x": 121, "y": 108}, "expect": {"highlight": ["recent"]}},
+    {"at": 64, "move": {"x": 121, "y": 121}, "expect": {"highlight": ["save"], "wakeAt": null}},
+    {"at": 80, "move": {"x": 120, "y": 133}, "expect": {"highlight": ["save"]}},
+    {"at": 96, "move": {"x": 120, "y": 149}, "expect": {"highlight": ["save-as"], "wakeAt": null}},
+    {"at": 112, "move": {"x": 121, "y": 163}, "expect": {"highlight": ["save-as"]}},
+    {"at": 128, "move": {"x": 121, "y": 178}, "expect": {"highlight": ["close"], "wakeAt": null}}
+  ]
+}

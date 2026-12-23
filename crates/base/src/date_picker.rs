@@ -94,6 +94,7 @@ impl RenderOnce for DatePicker {
                     if disabled {
                         cx.propagate();
                     } else if let Some(handler) = &handler {
+                        crate::spend_key(cx);
                         handler(!open, window, cx);
                     }
                 }

@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use crate::{
-    ActiveTheme as _, Colorize, Icon, IconName, Sizable, Size, StyledExt, h_flex,
+    ActiveTheme as _, Colorize, Icon, IconName, Sizable, Size, StyledExt, ThemeStyled as _, h_flex,
     text::{Text, TextViewStyle},
 };
 
@@ -237,7 +237,7 @@ impl RenderOnce for Alert {
                     div()
                         .id("close")
                         .p_0p5()
-                        .rounded(cx.theme().radius)
+                        .rounded_inside(radius, padding_y.min(padding_x) + px(1.))
                         .hover(|this| this.bg(bg.opacity(0.8)))
                         .active(|this| this.bg(bg.opacity(0.9)))
                         .on_click(move |ev, window, cx| {

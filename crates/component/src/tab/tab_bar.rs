@@ -1,11 +1,13 @@
 use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
-    Anchor, AnyElement, App, Background, Bounds, Edges, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, px,
+    Anchor, AnyElement, App, Axis, Background, Bounds, Edges, ElementId, InteractiveElement,
+    IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
-use gpui_base::{RovingFocus, spring};
+use gpui_base::behavior::{Behavior, EdgeScroll, FillGaps, Setting};
+use gpui_base::{EdgeScrolling, RovingFocus, spring};
 use rust_i18n::t;
 use smallvec::SmallVec;
 
@@ -14,8 +16,11 @@ use crate::button::{Button, ButtonVariants as _};
 use crate::menu::{DropdownMenu as _, PopupMenuItem};
 use crate::{
     ActiveTheme, ElementExt, Icon, InteractiveElementExt as _, Selectable, Sizable, Size,
-    StyledExt, h_flex,
+    StyledExt, filled_gaps, h_flex,
 };
+
+/// How far the shadow of a raised segment reaches past its sides. It's half the gap between two segments.
+const SHADOW_ROOM: Pixels = px(1.);
 
 struct TabIndicatorBounds {
     container: Bounds<Pixels>,
@@ -51,6 +56,8 @@ pub struct TabBar {
     size: Size,
     menu: bool,
     max_width: Option<Pixels>,
+    fill_gaps: Setting<FillGaps>,
+    edge_scrolling: EdgeScrolling,
     on_click: Option<Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>>,
 }
 
@@ -73,7 +80,35 @@ impl TabBar {
             on_click: None,
             menu: false,
             max_width: None,
+            fill_gaps: Setting::Inherit,
+            edge_scrolling: EdgeScrolling::default(),
         }
+    }
+
+    /// Sets how the tabs scroll while something is dragged near one end of the bar. By default they
+    /// scroll once the drag has been within 32 px of the end for 200 ms, at up to 840 px a second.
+    /// [`Behavior`] has the default for the whole application.
+    ///
+    /// They do so for drags that began in the bar and for files of other applications. Add the other
+    /// ones with [`Self::edge_scroll_for`].
+    pub fn edge_scroll(mut self, edge_scroll: impl Into<Setting<EdgeScroll>>) -> Self {
+        self.edge_scrolling.setting = edge_scroll.into();
+        self
+    }
+
+    /// Scrolls the tabs for drags of a `T` too, wherever they began.
+    pub fn edge_scroll_for<T: 'static>(mut self) -> Self {
+        self.edge_scrolling.add::<T>();
+        self
+    }
+
+    /// Sets whether the space between two segments and the padding at both ends belong to the nearest
+    /// segment. By default they do. [`Behavior`] has the default for the whole application.
+    ///
+    /// Only the segmented variant has a track. The space between other tabs belongs to none.
+    pub fn fill_gaps(mut self, fill_gaps: impl Into<Setting<FillGaps>>) -> Self {
+        self.fill_gaps = fill_gaps.into();
+        self
     }
 
     /// Set the Tab variant, all children will inherit the variant.
@@ -189,6 +224,7 @@ impl TabBar {
     fn render_indicator(
         &self,
         bounds_rc: &Option<Rc<RefCell<TabIndicatorBounds>>>,
+        room: Pixels,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<(AnyElement, u64)> {
@@ -253,7 +289,7 @@ impl TabBar {
             .absolute()
             .top_0()
             .bottom_0()
-            .left(left)
+            .left(left + room)
             .w(width)
             .map(|el| match variant {
                 TabVariant::Segmented => el.flex().items_center().child(
@@ -428,10 +464,16 @@ impl RenderOnce for TabBar {
         };
 
         let padding_x = paddings.left;
+        // The scroll container cuts off what a tab draws past its sides, so the shadow of a raised segment
+        // gets room there. The room comes out of the padding and the gaps, so no tab moves.
+        let has_shadow = self.variant == TabVariant::Segmented
+            && !joined
+            && cx.theme().control_depth().is_some();
+        let room = if has_shadow { SHADOW_ROOM } else { px(0.) };
         let indicator = if joined {
             None
         } else {
-            self.render_indicator(&bounds_rc, window, cx)
+            self.render_indicator(&bounds_rc, room, window, cx)
         };
         let indicator_epoch = indicator.as_ref().map(|(_, epoch)| *epoch).unwrap_or(0);
         let mut indicator_element = indicator.map(|(el, _)| el);
@@ -456,7 +498,20 @@ impl RenderOnce for TabBar {
         });
         focus.track_scroll(&scroll_handle);
 
+        let edge_scroll = self
+            .edge_scrolling
+            .for_list(scroll_handle.clone(), Axis::Horizontal, cx);
+
         let has_suffix_or_menu = self.suffix.is_some() || self.menu;
+        let fill_gaps = self.fill_gaps.resolve(Behavior::global(cx).fill_gaps);
+        let filler = (self.variant == TabVariant::Segmented && !joined)
+            .then_some(fill_gaps)
+            .flatten()
+            .map(|_| {
+                filled_gaps::fill_gaps(&scroll_handle, 0..num_tabs, room, padding_x)
+                    // The tabs reach under the prefix by the bar's padding.
+                    .when(self.prefix.is_some(), |this| this.left(padding_x))
+            });
         let mut item_metas: Vec<(Option<SharedString>, Option<Icon>, bool)> = Vec::new();
         let selected_index = self.selected_index;
         let on_click = self.on_click.clone();
@@ -503,10 +558,11 @@ impl RenderOnce for TabBar {
                     })
                     .on_prepaint(move |bounds, _, _| {
                         if let Some(slot) = rc.borrow_mut().tabs.get_mut(ix) {
-                            *slot = bounds;
+                            *slot = filled_gaps::without_room(bounds, room);
                         }
                     })
                     .relative()
+                    .px(room)
                     .when(ix == 0, |this| {
                         this.when_some(indicator_element.take(), |this, indicator| {
                             this.child(indicator)
@@ -569,10 +625,11 @@ impl RenderOnce for TabBar {
             .child(
                 h_flex()
                     .id("tabs")
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .mx(-padding_x)
-                    .px(padding_x)
+                    .px(padding_x - room)
                     .overflow_x_hidden()
                     // `on_prepaint` adds a canvas child. Keep that helper on
                     // the non-scrolling wrapper so it cannot shift tab indices.
@@ -581,6 +638,7 @@ impl RenderOnce for TabBar {
                             rc.borrow_mut().container = bounds;
                         })
                     })
+                    .children(filler)
                     .child(
                         h_flex()
                             .id("tabs-inner")
@@ -590,13 +648,14 @@ impl RenderOnce for TabBar {
                             // Keep the scroll viewport inside the wrapper padding so
                             // explicit reveals leave space at both ends of the bar.
                             .relative()
-                            .gap(gap)
+                            .gap(gap - room * 2.)
                             .overflow_x_scroll()
                             .lock_scroll_axis()
                             .track_scroll(&scroll_handle)
                             .children(rendered_tabs)
                             .when(has_suffix_or_menu, |this| this.child(self.last_empty_space)),
-                    ),
+                    )
+                    .children(edge_scroll),
             )
             .when(self.menu, |this| {
                 this.child(

@@ -16,6 +16,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 static NEXT_APP: AtomicU64 = AtomicU64::new(0);
@@ -224,6 +225,8 @@ export default class App extends View {
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
     assert!(builds().iter().any(|item| item == "sheet-lazy"));
+    // A new sheet ignores presses for a moment.
+    context.executor().advance_clock(Duration::from_millis(500));
     context.simulate_click(point(px(320.), px(48.)), Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));

@@ -105,9 +105,10 @@ async fn dialog_validates_scoped_input_saves_and_dismisses_notification(cx: &mut
         window.try_find("dialog").is_some()
     })
     .await;
-    // Let the dialog's entrance (250 ms) finish, which fades it in.
+    // Let the dialog's entrance (250 ms) finish, which fades it in, and the time in which it
+    // ignores presses (500 ms).
     cx.background_executor
-        .advance_clock(Duration::from_millis(300));
+        .advance_clock(Duration::from_millis(500));
     cx.update_window(handle.into(), |_, window, cx| {
         let dialog = window.within("dialog").find(0usize).bounds();
         assert!(dialog.left() >= px(0.) && dialog.right() <= window.viewport_size().width);
@@ -136,9 +137,9 @@ async fn dialog_validates_scoped_input_saves_and_dismisses_notification(cx: &mut
         window.try_find("dialog").is_none() && window.try_find("notification").is_some()
     })
     .await;
-    // Let the toast's entrance (400 ms) finish.
+    // Let the toast's entrance (400 ms) finish, and the time in which it ignores presses (500 ms).
     cx.background_executor
-        .advance_clock(Duration::from_millis(410));
+        .advance_clock(Duration::from_millis(500));
     cx.update_window(handle.into(), |_, window, cx| {
         assert_eq!(window.find("name").value(), Some("Ada 中文"));
         assert!(window.find("notification").visible());
@@ -312,6 +313,8 @@ async fn open_dialog_and_steal_focus(
         window.try_find("dialog").is_some()
     })
     .await;
+    // A new dialog ignores presses at first.
+    settle(cx);
     cx.update_window(handle.into(), |root, window, cx| {
         let root = root.downcast::<Root>().unwrap().read(cx).view().clone();
         let outside = root.downcast::<Stealer>().unwrap().read(cx).outside.clone();
@@ -562,6 +565,7 @@ async fn the_viewer_and_dialogs_stack_in_the_order_they_open(cx: &mut TestAppCon
         window.try_find("allow").is_some()
     })
     .await;
+    settle(cx);
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("image-viewer").focused(), Some(false));

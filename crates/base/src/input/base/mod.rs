@@ -145,6 +145,8 @@ pub struct InputBase {
     focused: bool,
     disabled: bool,
     role: crate::RoleOverride,
+    describes_text: bool,
+    is_required: bool,
 }
 
 impl InputBase {
@@ -157,10 +159,26 @@ impl InputBase {
             focused: false,
             disabled: false,
             role: crate::RoleOverride::Implicit,
+            describes_text: false,
+            is_required: false,
         }
     }
     pub fn role(mut self, role: impl Into<crate::RoleOverride>) -> Self {
         self.role = role.into();
+        self
+    }
+
+    /// Gives the frame's role, name, and value to the text inside it, which has the focus. Call this
+    /// on a frame around an input, a textarea, or an editor, or a screen reader won't hear that the
+    /// field is focused.
+    pub fn describes_text(mut self) -> Self {
+        self.describes_text = true;
+        self
+    }
+
+    /// Tells screen readers whether the field has to have a value.
+    pub fn aria_required(mut self, required: bool) -> Self {
+        self.is_required = required;
         self
     }
 
@@ -245,12 +263,20 @@ impl StatefulInteractiveElement for InputBase {}
 impl RenderOnce for InputBase {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let style = self.resolved_style();
-        self.base
+        let element = self
+            .base
             .when_some(self.role.resolve(|| Role::TextInput), |this, role| {
                 this.role(role)
             })
             .children(self.children)
-            .refine_style(&style)
+            .refine_style(&style);
+        super::announce::Announced {
+            element,
+            part: super::announce::Part::Frame {
+                hands_over: self.describes_text,
+                is_required: self.is_required,
+            },
+        }
     }
 }
 

@@ -36,6 +36,12 @@ impl DemoMessage {
             sent,
         }
     }
+
+    /// What a screen reader reads.
+    fn text(&self) -> SharedString {
+        let sender = if self.sent { "You" } else { "Assistant" };
+        format!("{sender}: {}", self.body).into()
+    }
 }
 
 pub struct MessageScrollerStory {
@@ -419,6 +425,7 @@ impl Focusable for MessageScrollerStory {
 impl Render for MessageScrollerStory {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let messages = Rc::new(self.messages.clone());
+        let texts = messages.clone();
         let stream_messages = Rc::new(self.stream_messages.clone());
         let history_messages = Rc::new(self.history_messages.clone());
         let navigation_messages = Rc::new(self.preview_messages.clone());
@@ -530,6 +537,11 @@ impl Render for MessageScrollerStory {
                                         Self::render_message_row(message, index == unread_index)
                                     },
                                 )
+                                .accessibility_label("Conversation")
+                                .item_text(move |index, _| {
+                                    let message = texts.get(index);
+                                    message.map_or(SharedString::default(), DemoMessage::text)
+                                })
                                 .with_list_style(StyleRefinement::default().p_5())
                                 .with_bottom_fade(cx.theme().background),
                             ),

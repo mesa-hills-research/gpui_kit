@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "A click that slips onto the first row leaves the menu open",
+  "steps": [
+    {"at": 0, "press": {"x": 100, "y": 100}},
+    {"at": 90, "release": {"x": 106, "y": 106}, "over": "row", "expect": {"answer": "stay"}},
+    {"at": 1000, "press": {"x": 100, "y": 100}},
+    {"at": 1090, "release": {"x": 112, "y": 100}, "over": "row", "expect": {"answer": "stay"}},
+    {"at": 2000, "press": {"x": 100, "y": 100}},
+    {"at": 2090, "release": {"x": 113, "y": 100}, "over": "row", "expect": {"answer": "choose"}},
+    {"at": 3000, "press": {"x": 100, "y": 100}},
+    {"at": 3090, "release": {"x": 94, "y": 94}, "over": "outside", "expect": {"answer": "stay"}}
+  ]
+}

@@ -1,5 +1,7 @@
 use gpui::{AnyElement, App, IntoElement, SharedString, Task, Window};
 
+use gpui_base::text_matches;
+
 use crate::IndexPath;
 
 use super::change::SearchableListChange;
@@ -40,9 +42,10 @@ pub trait SearchableListItem: Clone {
 
     /// Whether this item matches the search query.
     ///
-    /// Defaults to case-insensitive substring match on `title()`.
+    /// By default the query has to be in `title()`, in any case and with or without accents. Use
+    /// [`text_matches`](gpui_base::text_matches) to search other texts the same way.
     fn matches(&self, query: &str) -> bool {
-        self.title().to_lowercase().contains(&query.to_lowercase())
+        text_matches(&self.title(), query)
     }
 
     /// Whether this item should be shown as non-interactive (grayed-out, unclickable).

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Clicks that go on because the first one did nothing",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 296, "press": 1, "counts": false},
+    {"at": 370, "release": true},
+    {"at": 560, "press": 2, "counts": false},
+    {"at": 640, "release": true},
+    {"at": 880, "press": 3, "counts": true},
+    {"at": 960, "release": true}
+  ]
+}

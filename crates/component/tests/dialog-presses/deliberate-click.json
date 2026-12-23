@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "A click once the guard is over",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 596, "press": 1, "counts": true},
+    {"at": 680, "release": true}
+  ]
+}

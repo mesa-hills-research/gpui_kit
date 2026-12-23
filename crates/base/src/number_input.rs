@@ -3,12 +3,16 @@ use std::rc::Rc;
 
 use gpui::Focusable;
 use gpui::{
-    AnyElement, App, Entity, EventEmitter, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement, RenderOnce, Role, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    Window, actions, div, prelude::FluentBuilder as _,
+    AccessibleAction, AnyElement, App, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    KeyBinding, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Window, actions, div, prelude::FluentBuilder as _,
 };
 
-use crate::{Button, InputBase, StyledExt as _};
+use crate::{
+    Button, InputBase, StyledExt as _,
+    behavior::{Behavior, HoldToRepeat, Setting, step_by},
+    repeat_while_held,
+};
 
 actions!(number_input, [Increment, Decrement]);
 
@@ -60,17 +64,37 @@ pub enum NumberInputEvent {
 impl EventEmitter<NumberInputEvent> for InputState {}
 
 impl InputState {
-    /// Apply a number-input step or emit a step event when stepping is caller-controlled.
-    fn apply_number_step(
+    /// Applies steps of a number input, or emits an event for each if the caller steps the value.
+    fn apply_number_steps(
         &mut self,
         action: StepAction,
+        steps: u32,
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
         if self.disabled {
             return;
         }
-        if let Some(step) = self.number_step.clone() {
+        if steps > 1
+            && let Some(NumberStep::Fixed(step)) = self.number_step
+            && let Some(step) = big_step(&self.unmask_value(), action, step, steps, self.number_min)
+        {
+            self.apply_number_step(action, Some(NumberStep::Fixed(step)), window, cx);
+            return;
+        }
+        for _ in 0..steps {
+            self.apply_number_step(action, self.number_step.clone(), window, cx);
+        }
+    }
+
+    fn apply_number_step(
+        &mut self,
+        action: StepAction,
+        step: Option<NumberStep>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if let Some(step) = step {
             let value = self.unmask_value();
             let current = value.trim().parse::<f64>().unwrap_or(0.);
             let step = step.value(current, action, cx);
@@ -99,12 +123,16 @@ pub struct NumberInput {
     style: StyleRefinement,
     children: Vec<AnyElement>,
     disabled: bool,
+    accessibility_label: Option<SharedString>,
+    accessibility_description: Option<SharedString>,
+    is_required: bool,
     state: Entity<InputState>,
     on_step: Option<StepHandler>,
     decrement_button: Option<ButtonDecorator>,
     increment_button: Option<ButtonDecorator>,
     input: Option<AnyElement>,
     controls_right: bool,
+    hold_to_repeat: Setting<HoldToRepeat>,
 }
 
 /// The built-in text region of a [`NumberInput`].
@@ -160,17 +188,49 @@ impl NumberInput {
             style: StyleRefinement::default(),
             children: Vec::new(),
             disabled: false,
+            accessibility_label: None,
+            accessibility_description: None,
+            is_required: false,
             state: state.clone(),
             on_step: None,
             decrement_button: None,
             increment_button: None,
             input: None,
             controls_right: false,
+            hold_to_repeat: Setting::Inherit,
         }
+    }
+
+    /// Sets how the step buttons repeat while they're held. By default they step at once when they're
+    /// pressed, again after 400 ms, and then every 60 ms. After 2 s they take five steps at once.
+    /// [`Behavior`] has the default for the whole application.
+    ///
+    /// With [`Self::on_step`], five steps are five calls.
+    pub fn hold_to_repeat(mut self, hold_to_repeat: impl Into<Setting<HoldToRepeat>>) -> Self {
+        self.hold_to_repeat = hold_to_repeat.into();
+        self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Sets the name a screen reader announces.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets what a screen reader says after the name and the value, such as a hint.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.accessibility_description = Some(description.into());
+        self
+    }
+
+    /// Tells screen readers whether the field has to have a value.
+    pub fn aria_required(mut self, required: bool) -> Self {
+        self.is_required = required;
         self
     }
 
@@ -223,17 +283,53 @@ impl RenderOnce for NumberInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.disabled;
         let controls_right = self.controls_right;
-        let on_step = self.on_step.unwrap_or_else(|| {
-            let state = self.state.clone();
-            Rc::new(move |action, window, cx| {
-                state.update(cx, |state, cx| {
-                    state.focus(window, cx);
-                    state.apply_number_step(action, window, cx);
-                });
-            })
-        });
+        let on_step: Rc<dyn Fn(StepAction, u32, &mut Window, &mut App)> = match self.on_step {
+            Some(on_step) => Rc::new(move |action, steps, window, cx| {
+                for _ in 0..steps {
+                    on_step(action, window, cx);
+                }
+            }),
+            None => {
+                let state = self.state.clone();
+                Rc::new(move |action, steps, window, cx| {
+                    state.update(cx, |state, cx| {
+                        state.focus(window, cx);
+                        state.apply_number_steps(action, steps, window, cx);
+                    });
+                })
+            }
+        };
+        let repeats = (self.hold_to_repeat)
+            .resolve(Behavior::global(cx).hold_to_repeat)
+            .filter(|_| !disabled);
+        // Keep focus on the editor that handles stepping. Taking focus on each
+        // button press would make the frame's focus ring flicker.
+        let step_button = |button: Button, action| {
+            let on_click = on_step.clone();
+            let on_hold = on_step.clone();
+            button
+                .when(controls_right, |this| this.flex_1().min_h_0())
+                .when(!controls_right, |this| this.flex_none())
+                .relative()
+                .focusable(false)
+                .disabled(disabled)
+                .on_click(move |event, window, cx| {
+                    // The press has stepped already.
+                    if repeats.is_none() || event.is_keyboard() {
+                        on_click(action, 1, window, cx);
+                    }
+                })
+                .when_some(repeats, |this, numbers| {
+                    let on_step = Rc::new(move |steps, window: &mut Window, cx: &mut App| {
+                        on_hold(action, steps, window, cx)
+                    });
+                    this.child(repeat_while_held(numbers, on_step))
+                })
+        };
         self.state.update(cx, |state, _| state.ensure_number_mask());
-        let value = self.state.read(cx).value().parse::<f64>().ok();
+        let state = self.state.read(cx);
+        let value = state.unmask_value().parse::<f64>().ok();
+        let (min, max) = (state.number_min, state.number_max);
         let decrement_button = self.decrement_button.map_or_else(
             || Button::new("decrement"),
             |decorate| decorate(Button::new("decrement")),
@@ -244,30 +340,8 @@ impl RenderOnce for NumberInput {
         );
         let text = NumberInputText::new().children(self.input);
 
-        // Keep focus on the editor that handles stepping. Taking focus on each
-        // button press would make the frame's focus ring flicker.
-        let decrement_button = decrement_button
-            .when(controls_right, |this| this.flex_1().min_h_0())
-            .when(!controls_right, |this| this.flex_none())
-            .focusable(false)
-            .disabled(disabled)
-            .on_click({
-                let on_step = on_step.clone();
-                move |_, window, cx| {
-                    on_step(StepAction::Decrement, window, cx);
-                }
-            });
-        let increment_button = increment_button
-            .when(controls_right, |this| this.flex_1().min_h_0())
-            .when(!controls_right, |this| this.flex_none())
-            .focusable(false)
-            .disabled(disabled)
-            .on_click({
-                let on_step = on_step.clone();
-                move |_, window, cx| {
-                    on_step(StepAction::Increment, window, cx);
-                }
-            });
+        let decrement_button = step_button(decrement_button, StepAction::Decrement);
+        let increment_button = step_button(increment_button, StepAction::Increment);
 
         let content = if controls_right {
             div()
@@ -301,7 +375,28 @@ impl RenderOnce for NumberInput {
             .items_center()
             .disabled(disabled)
             .role(Role::SpinButton)
+            .when_some(self.accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
+            .when_some(self.accessibility_description, |this, description| {
+                this.aria_description(description)
+            })
+            .aria_required(self.is_required)
             .when_some(value, |this, value| this.aria_numeric_value(value))
+            .when_some(min, |this, min| this.aria_min_numeric_value(min))
+            .when_some(max, |this, max| this.aria_max_numeric_value(max))
+            .when(!disabled, |this| {
+                let (state, up, down) = (self.state.clone(), on_step.clone(), on_step.clone());
+                this.on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+                    state.update(cx, |state, cx| state.set_value_by_request(data, window, cx))
+                })
+                .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
+                    up(StepAction::Increment, 1, window, cx)
+                })
+                .on_a11y_action(AccessibleAction::Decrement, move |_, window, cx| {
+                    down(StepAction::Decrement, 1, window, cx)
+                })
+            })
             .key_context(CONTEXT)
             .on_action({
                 let on_step = on_step.clone();
@@ -309,7 +404,7 @@ impl RenderOnce for NumberInput {
                     if disabled {
                         cx.propagate();
                     } else {
-                        on_step(StepAction::Increment, window, cx);
+                        on_step(StepAction::Increment, 1, window, cx);
                     }
                 }
             })
@@ -317,13 +412,48 @@ impl RenderOnce for NumberInput {
                 if disabled {
                     cx.propagate();
                 } else {
-                    on_step(StepAction::Decrement, window, cx);
+                    on_step(StepAction::Decrement, 1, window, cx);
                 }
             })
             .child(content)
             .refine_style(&self.style)
             .render(window, cx)
     }
+}
+
+/// The distance to the next multiple of `steps` steps. `None` if the step has no multiples.
+///
+/// If the steps from `min` don't meet the multiples, it goes to the values that they do meet. From 1 by 2,
+/// these are 11, 21, and so on.
+fn big_step(
+    value: &str,
+    action: StepAction,
+    step: f64,
+    steps: u32,
+    min: Option<f64>,
+) -> Option<f64> {
+    if !(step.is_finite() && step > 0.) {
+        return None;
+    }
+    let current = value.trim().parse::<f64>().unwrap_or(0.);
+    // A decimal such as 0.3 isn't an exact number of steps of 0.1.
+    let in_steps = |value: f64| (value / step * 1e6).round() / 1e6;
+    let min = min.filter(|min| min.is_finite()).unwrap_or(0.);
+    let beside = in_steps(min).rem_euclid(1.);
+    let next = step_by(
+        in_steps(current) - beside,
+        steps,
+        action == StepAction::Increment,
+    );
+    let next = (next + beside) * step;
+    let digits = fraction_digits(value)
+        .max(fraction_digits(&step.to_string()))
+        .max(fraction_digits(&min.to_string()));
+    format!("{:.digits$}", (next - current).abs()).parse().ok()
+}
+
+fn fraction_digits(value: &str) -> usize {
+    value.split('.').nth(1).map_or(0, |fraction| fraction.len())
 }
 
 /// Step a numeric string while preserving decimal precision and range direction.
@@ -334,10 +464,6 @@ pub fn step_value(
     min: Option<f64>,
     max: Option<f64>,
 ) -> Option<String> {
-    fn fraction_digits(value: &str) -> usize {
-        value.split('.').nth(1).map_or(0, |fraction| fraction.len())
-    }
-
     let current = value.trim().parse::<f64>().ok();
     let mut new_value = match action {
         StepAction::Increment => current.unwrap_or(0.) + step,
@@ -393,6 +519,58 @@ mod tests {
                 .input(div().size_full())
                 .increment_button(|button| button.w(px(20.)).h_full())
         }
+    }
+
+    #[test]
+    fn a_big_step_keeps_to_the_values_of_single_steps() {
+        let up = |value: &str, step, min| {
+            let by = big_step(value, StepAction::Increment, step, 5, min);
+            by.map(|by| value.parse::<f64>().unwrap() + by)
+        };
+        assert_eq!(up("7", 1., None), Some(10.));
+        assert_eq!(up("7", 1., Some(1.)), Some(10.));
+        assert_eq!(up("57", 2., Some(1.)), Some(61.));
+        assert_eq!(up("61", 2., Some(1.)), Some(71.));
+        assert_eq!(up("0.5", 1., Some(0.5)), Some(5.5));
+        assert_eq!(up("0.3", 0.1, Some(0.1)), Some(0.5));
+        assert_eq!(up("3", 1., Some(f64::NEG_INFINITY)), Some(5.));
+        let down = big_step("57", StepAction::Decrement, 2., 5, Some(1.));
+        assert_eq!(down, Some(6.));
+        assert_eq!(up("3", f64::NAN, None), None);
+    }
+
+    #[gpui::test]
+    fn a_screen_reader_can_step_it_and_set_it(cx: &mut TestAppContext) {
+        use gpui::{Element as _, accesskit};
+
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|window, cx| StepperHarness {
+            state: cx.new(|cx| InputState::new(window, cx).default_value("7")),
+        });
+        let state = view.read_with(cx, |view, _| view.state.clone());
+        for (disabled, expected) in [(false, true), (true, false)] {
+            cx.update(|window, cx| {
+                let input = NumberInput::new(&state).disabled(disabled);
+                let input = input.render(window, cx).into_element();
+                let mut node = accesskit::Node::new(input.a11y_role().unwrap());
+                input.write_a11y_info(&mut node);
+                assert_eq!(node.role(), Role::SpinButton);
+                for action in [
+                    AccessibleAction::SetValue,
+                    AccessibleAction::Increment,
+                    AccessibleAction::Decrement,
+                ] {
+                    assert_eq!(node.supports_action(action), expected, "{action:?}");
+                }
+            });
+        }
+        let value = accesskit::ActionData::NumericValue(12.5);
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_value_by_request(Some(&value), window, cx)
+            })
+        });
+        assert_eq!(state.read_with(cx, |state, _| state.value()), "12.5");
     }
 
     /// Checks that pressing a step button leaves focus on the editor throughout

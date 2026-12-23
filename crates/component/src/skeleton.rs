@@ -1,8 +1,9 @@
-use crate::{ActiveTheme, LOADING_ANIMATION_MAX_FPS, StyledExt};
+use crate::{ActiveTheme, LOADING_ANIMATION_MAX_FPS, StyledExt, loading::shows_loading};
 use gpui::{
-    Animation, AnimationExt, IntoElement, RenderOnce, StyleRefinement, Styled, bounce, div,
-    ease_in_out,
+    Animation, AnimationExt, InteractiveElement as _, IntoElement, RenderOnce, StyleRefinement,
+    Styled, bounce, div, ease_in_out,
 };
+use gpui_base::behavior::{LoadingDelay, Setting};
 use instant::Duration;
 
 /// A skeleton loading placeholder element.
@@ -10,6 +11,7 @@ use instant::Duration;
 pub struct Skeleton {
     style: StyleRefinement,
     secondary: bool,
+    loading_delay: Setting<LoadingDelay>,
 }
 
 impl Skeleton {
@@ -18,7 +20,18 @@ impl Skeleton {
         Self {
             style: StyleRefinement::default(),
             secondary: false,
+            loading_delay: Setting::Inherit,
         }
+    }
+
+    /// Sets how long the skeleton waits before it shows. It takes its space at once. The default is 200 ms.
+    /// [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    ///
+    /// The time runs from when it's first drawn. It's gone as soon as it isn't drawn any more, so
+    /// `stay_for` does nothing here.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.loading_delay = loading_delay.into();
+        self
     }
 
     /// Set use secondary color.
@@ -35,8 +48,8 @@ impl Styled for Skeleton {
 }
 
 impl RenderOnce for Skeleton {
-    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
-        div()
+    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        let skeleton = div()
             .w_full()
             .h_4()
             .bg(if self.secondary {
@@ -44,7 +57,12 @@ impl RenderOnce for Skeleton {
             } else {
                 cx.theme().skeleton
             })
-            .refine_style(&self.style)
+            .refine_style(&self.style);
+        if !shows_loading("loading-delay", true, self.loading_delay, window, cx) {
+            return skeleton.invisible().into_any_element();
+        }
+        skeleton
+            .debug_selector(|| "skeleton".into())
             .with_animation(
                 "skeleton",
                 Animation::new(Duration::from_secs(2))
@@ -56,5 +74,6 @@ impl RenderOnce for Skeleton {
                     this.opacity(v)
                 },
             )
+            .into_any_element()
     }
 }

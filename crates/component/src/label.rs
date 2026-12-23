@@ -6,6 +6,7 @@ use gpui::{
 };
 
 use crate::{ActiveTheme, StyledExt};
+use gpui_base::{text_match_ranges, text_prefix_range};
 
 const MASKED: &'static str = "•";
 
@@ -95,7 +96,8 @@ impl Label {
         self
     }
 
-    /// Set for matching text to highlight in the label.
+    /// Set for matching text to highlight in the label. Case and accents don't count, so "sao" highlights
+    /// "São".
     pub fn highlights(mut self, text: impl Into<HighlightsMatch>) -> Self {
         self.highlights_text = Some(text.into());
         self
@@ -117,41 +119,14 @@ impl Label {
             ranges.push(self.label.len()..total_length);
         }
 
-        if let Some(matched) = &self.highlights_text {
-            let matched_str = matched.as_str();
-            if !matched_str.is_empty() {
-                let search_lower = matched_str.to_lowercase();
-                let full_text_lower = full_text.to_lowercase();
-
-                if matched.is_prefix() {
-                    // For prefix matching, only check if the text starts with the search term
-                    if full_text_lower.starts_with(&search_lower) {
-                        ranges.push(0..matched_str.len());
-                    }
-                } else {
-                    // For full matching, find all occurrences
-                    let mut search_start = 0;
-                    while let Some(pos) = full_text_lower[search_start..].find(&search_lower) {
-                        let match_start = search_start + pos;
-                        let match_end = match_start + matched_str.len();
-
-                        if match_end <= full_text.len() {
-                            ranges.push(match_start..match_end);
-                        }
-
-                        search_start = match_start + 1;
-                        while !full_text.is_char_boundary(search_start)
-                            && search_start < full_text.len()
-                        {
-                            search_start += 1;
-                        }
-
-                        if search_start >= full_text.len() {
-                            break;
-                        }
-                    }
-                }
+        match &self.highlights_text {
+            Some(HighlightsMatch::Full(query)) => {
+                ranges.extend(text_match_ranges(&full_text, query));
             }
+            Some(HighlightsMatch::Prefix(query)) => {
+                ranges.extend(text_prefix_range(&full_text, query));
+            }
+            None => {}
         }
 
         ranges
@@ -207,7 +182,13 @@ impl Styled for Label {
 }
 
 impl RenderOnce for Label {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let rem_size = window.rem_size();
+        let font_size = (self.style.text.font_size)
+            .unwrap_or(window.text_style().font_size)
+            .to_pixels(rem_size);
+        // Large letters need more than the height of a small line, or the lines lie on each other.
+        let line_height = rems(1.25).to_pixels(rem_size).max(font_size * 1.25);
         let mut text = self.full_text();
         let chars_count = text.chars().count();
 
@@ -218,7 +199,7 @@ impl RenderOnce for Label {
         let highlights = self.measure_highlights(text.len(), cx);
 
         div()
-            .line_height(rems(1.25))
+            .line_height(line_height)
             .text_color(cx.theme().foreground)
             .refine_style(&self.style)
             .child(
@@ -300,6 +281,12 @@ mod tests {
         assert_eq!(result[1], 6..11); // Second "Hello"
         assert_eq!(result[2], 12..17); // Third "Hello"
 
+        // Without accents
+        let label = Label::new("São Paulo").highlights("sao");
+        assert_eq!(label.highlight_ranges("São Paulo".len()), [0..4]);
+        let label = Label::new("São Paulo").highlights(HighlightsMatch::Prefix("SAO".into()));
+        assert_eq!(label.highlight_ranges("São Paulo".len()), [0..4]);
+
         // No match and empty search
         let label = Label::new("Hello World").highlights("xyz");
         let result = label.highlight_ranges("Hello World".len());
@@ -340,12 +327,9 @@ mod tests {
 
         // Edge cases
 
-        // Overlapping matches
-        let label = Label::new("aaaa").highlights("aa");
-        let result = label.highlight_ranges("aaaa".len());
-        assert!(result.len() >= 2);
-        assert_eq!(result[0], 0..2); // First "aa"
-        assert_eq!(result[1], 1..3); // Overlapping "aa"
+        // Overlapping matches are one
+        let label = Label::new("banana").highlights("ana");
+        assert_eq!(label.highlight_ranges("banana".len()), [1..6]);
 
         // Unicode text
         let label = Label::new("你好世界，Hello World").highlights("世界");

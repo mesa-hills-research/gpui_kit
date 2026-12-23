@@ -7,7 +7,13 @@ use gpui::{
     point, prelude::FluentBuilder as _, px,
 };
 
-use crate::{FocusTrapElement as _, StyledExt as _, actions::Cancel};
+use crate::{
+    FocusTrapElement as _, StyledExt as _,
+    actions::Cancel,
+    behavior::{Behavior, PressGuard, Setting},
+    enter::{is_form_field_focused, presses},
+    press_guard::Guard,
+};
 
 const CONTEXT: &str = "Sheet";
 
@@ -27,12 +33,16 @@ pub fn init(cx: &mut App) {
 /// An unstyled modal sheet host.
 ///
 /// Applications provide the overlay and surface. The host owns focus trapping,
-/// Escape handling, overlay dismissal, and close callback ordering.
+/// Escape handling, overlay dismissal, and close callback ordering. A new sheet ignores presses for a
+/// moment, as a dialog does.
 #[derive(IntoElement)]
 pub struct Sheet {
     base: gpui::Div,
     style: StyleRefinement,
     focus: FocusHandle,
+    has_own_focus: bool,
+    press_guard: Setting<PressGuard>,
+    opened_by_key: bool,
     overlay_interactive: bool,
     overlay_closable: bool,
     dismiss_before_y: Option<Pixels>,
@@ -48,6 +58,9 @@ impl Sheet {
             base: div(),
             style: StyleRefinement::default(),
             focus: cx.focus_handle(),
+            has_own_focus: false,
+            press_guard: Setting::Inherit,
+            opened_by_key: false,
             overlay_interactive: true,
             overlay_closable: true,
             dismiss_before_y: None,
@@ -56,6 +69,20 @@ impl Sheet {
             request_close: Rc::new(|_, _| {}),
             on_close: Rc::new(|_, _, _| {}),
         }
+    }
+
+    /// Sets how long the sheet ignores presses once it's drawn, or `false` for no time at all.
+    /// The default is 500 ms. See [`PressGuard`].
+    pub fn press_guard(mut self, value: impl Into<Setting<PressGuard>>) -> Self {
+        self.press_guard = value.into();
+        self
+    }
+
+    /// Says whether a key opened the sheet. Enter then counts at once and not only after
+    /// [`Self::press_guard`].
+    pub fn opened_by_key(mut self, value: bool) -> Self {
+        self.opened_by_key = value;
+        self
     }
 
     pub fn overlay(mut self, overlay: impl IntoElement) -> Self {
@@ -90,6 +117,7 @@ impl Sheet {
     #[doc(hidden)]
     pub fn focus_handle(mut self, focus: FocusHandle) -> Self {
         self.focus = focus;
+        self.has_own_focus = true;
         self
     }
 
@@ -113,7 +141,16 @@ impl Styled for Sheet {
 }
 
 impl RenderOnce for Sheet {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let guard = Guard::new(
+            "sheet-guard",
+            self.has_own_focus.then(|| self.focus.clone()),
+            self.opened_by_key,
+            self.press_guard.resolve(Behavior::global(cx).press_guard),
+            window,
+            cx,
+        );
+        let key_guard = guard.clone();
         let viewport = window.viewport_size();
         let request_close = self.request_close;
         let on_close = self.on_close;
@@ -136,6 +173,16 @@ impl RenderOnce for Sheet {
                     cx.propagate();
                     close(&escape_request, &escape_notify, window, cx);
                 })
+                // A button that has the focus from the start gets Enter and Space as keys.
+                .capture_key_down(move |event, window, cx| {
+                    if presses(&event.keystroke)
+                        && !is_form_field_focused(window)
+                        && !key_guard.lets_key_in(cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                })
+                .child(guard.barrier(self.dismiss_before_y.unwrap_or_default()))
                 .when_some(self.overlay, |this, overlay| {
                     let request_close = request_close.clone();
                     let on_close = on_close.clone();
@@ -170,7 +217,7 @@ impl RenderOnce for Sheet {
 mod tests {
     use super::*;
     use gpui::{Context, Render, point, px};
-    use std::{cell::RefCell, rc::Rc};
+    use std::{cell::RefCell, rc::Rc, time::Duration};
 
     struct Harness {
         closable: bool,
@@ -220,8 +267,41 @@ mod tests {
             }
         });
         cx.update(|window, cx| focus.focus(window, cx));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        draw_past_the_guard(cx);
         (cx, events)
+    }
+
+    /// Lets the time pass in which a new sheet ignores presses.
+    fn draw_past_the_guard(cx: &mut gpui::VisualTestContext) {
+        for _ in 0..2 {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            });
+            cx.executor().advance_clock(Duration::from_millis(500));
+        }
+    }
+
+    #[gpui::test]
+    fn a_new_sheet_ignores_presses(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init);
+        let focus = cx.update(|cx| cx.focus_handle());
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = cx.add_window_view({
+            let events = events.clone();
+            move |_, _| Harness {
+                closable: true,
+                cutoff: None,
+                focus,
+                events,
+            }
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_click(point(px(20.), px(20.)), Default::default());
+        assert!(events.borrow().is_empty());
+        draw_past_the_guard(cx);
+        cx.simulate_click(point(px(20.), px(20.)), Default::default());
+        assert_eq!(&*events.borrow(), &["request", "closed"]);
     }
 
     #[gpui::test]
@@ -261,7 +341,7 @@ mod tests {
                 events,
             }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        draw_past_the_guard(cx);
         cx.simulate_click(point(px(20.), px(20.)), Default::default());
         assert!(events.borrow().is_empty());
         cx.simulate_click(point(px(20.), px(80.)), Default::default());

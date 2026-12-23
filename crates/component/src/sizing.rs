@@ -52,7 +52,10 @@ impl Size {
         }
     }
 
-    /// Returns the height for table row.
+    /// Returns the height of a table row where the base font is 16 px. A [`DataTable`] lets its rows grow
+    /// with the font.
+    ///
+    /// [`DataTable`]: crate::table::DataTable
     #[inline]
     pub fn table_row_height(&self) -> Pixels {
         match self {
@@ -61,6 +64,14 @@ impl Size {
             Size::Small => px(30.),
             Size::Large => px(40.),
             _ => px(32.),
+        }
+    }
+
+    /// Returns the height of a table row in a window whose base font has this size.
+    pub(crate) fn table_row_height_at(&self, rem_size: Pixels) -> Pixels {
+        match self {
+            Size::Size(size) => *size,
+            _ => self.table_row_height() * (rem_size / px(16.)),
         }
     }
 
@@ -397,6 +408,11 @@ mod tests {
         assert_eq!(Size::Medium.table_row_height(), px(32.));
         assert_eq!(Size::Large.table_row_height(), px(40.));
         assert_eq!(Size::Size(px(48.)).table_row_height(), px(48.));
+
+        // They grow with the font, and one that the application chose doesn't.
+        assert_eq!(Size::Medium.table_row_height_at(px(16.)), px(32.));
+        assert_eq!(Size::Medium.table_row_height_at(px(24.)), px(48.));
+        assert_eq!(Size::Size(px(48.)).table_row_height_at(px(24.)), px(48.));
     }
 
     #[test]

@@ -26,7 +26,8 @@ pub(super) trait AvatarSized: IntoElement + Styled {
             Size::Medium => self.text_sm(),
             Size::Small => self.text_xs(),
             Size::XSmall => self.text_size(rems(0.65)),
-            Size::Size(size) => self.size(size * 0.5),
+            // As in a large avatar, but not below 12 px while that still leaves room beside them.
+            Size::Size(size) => self.text_size((size * 0.375).max((size * 0.5).min(px(12.)))),
         }
     }
 }

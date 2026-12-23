@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "A diagonal move up reaches a submenu that opens upwards",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 232, "width": 200, "height": 118},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 236, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 264, "width": 192, "height": 26}},
+        {"id": "save", "rect": {"x": 12, "y": 292, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 320, "width": 192, "height": 26}, "submenu": "recent-files"}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 200, "y": 202, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 204, "y": 206, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 204, "y": 234, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 204, "y": 262, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 204, "y": 290, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 204, "y": 318, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 90, "y": 336}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 15, "move": {"x": 103, "y": 328}},
+    {"at": 32, "move": {"x": 117, "y": 319}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 47, "move": {"x": 132, "y": 309}, "expect": {"highlight": ["recent"], "wakeAt": 347}},
+    {"at": 65, "move": {"x": 150, "y": 297}, "expect": {"highlight": ["recent"]}},
+    {"at": 80, "move": {"x": 168, "y": 284}, "expect": {"highlight": ["recent"]}},
+    {"at": 97, "move": {"x": 187, "y": 271}, "expect": {"highlight": ["recent"]}},
+    {"at": 113, "move": {"x": 206, "y": 258}, "expect": {"highlight": ["recent", "budget"], "wakeAt": null}}
+  ]
+}

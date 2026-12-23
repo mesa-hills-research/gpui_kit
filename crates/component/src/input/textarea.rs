@@ -22,6 +22,7 @@ pub struct Textarea {
     appearance: bool,
     bordered: bool,
     disabled: bool,
+    invalid: Option<bool>,
     readonly: bool,
     tab_index: isize,
     role: RoleOverride,
@@ -85,6 +86,7 @@ impl Textarea {
             appearance: true,
             bordered: true,
             disabled: false,
+            invalid: None,
             readonly: false,
             tab_index: 0,
             role: RoleOverride::default(),
@@ -148,6 +150,13 @@ impl Textarea {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Sets whether the value is wrong, which gives the control a border in `danger`. By default a
+    /// [`Field`](crate::form::Field) with an error around it says so.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = Some(invalid);
         self
     }
 
@@ -294,6 +303,7 @@ impl Textarea {
             .appearance(self.appearance)
             .bordered(self.bordered)
             .disabled(self.disabled)
+            .when_some(self.invalid, |this, invalid| this.invalid(invalid))
             .readonly(self.readonly)
             .tab_index(self.tab_index)
             .role(self.role)

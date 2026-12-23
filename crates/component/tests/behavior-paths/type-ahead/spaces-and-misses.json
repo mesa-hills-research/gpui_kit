@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "A space belongs to the search, and so does a letter without a match",
+  "rows": ["New File", "New Folder", "New Window", "Open"],
+  "current": null,
+  "steps": [
+    {"at": 0, "type": "N", "expect": {"row": 0}},
+    {"at": 100, "type": "e", "expect": {"row": 0}},
+    {"at": 200, "type": "w", "expect": {"row": 0}},
+    {"at": 300, "type": " ", "expect": {"row": 0}},
+    {"at": 400, "type": "w", "expect": {"row": 2}},
+    {"at": 500, "type": "x", "expect": {"row": 2}},
+    {"at": 600, "type": "o", "expect": {"row": 2}},
+    {"at": 1600, "type": "o", "expect": {"row": 3}},
+    {"at": 1700, "type": "p", "expect": {"row": 3}}
+  ]
+}

@@ -1,21 +1,22 @@
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, DismissEvent, Edges, ElementId, Entity,
     EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, Length,
-    MouseDownEvent, ParentElement, Pixels, Render, RenderOnce, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, deferred, div,
-    prelude::FluentBuilder, px, rems,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Render, RenderOnce, ScrollStrategy,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, WeakEntity, Window,
+    deferred, div, prelude::FluentBuilder, px, rems,
 };
 
 use rust_i18n::t;
 
 pub use crate::select::Caret;
 
-use crate::ThemeStyled as _;
 use crate::{
     ActiveTheme, Disableable, ElementExt as _, Icon, IconName, IndexPath, Sizable, Size,
-    StyleSized, StyledExt, h_flex,
+    StyleSized, StyledExt,
+    field_context::field,
+    h_flex,
     input::{clear_button, input_style},
-    list::{List, ListState},
+    list::{List, ListBehavior, ListState},
     searchable_list::{
         SearchableListAdapter, SearchableListChange, SearchableListDelegate, SearchableListItem,
         SearchableListState,
@@ -23,7 +24,14 @@ use crate::{
     sizing::POPUP_ITEM_INSET,
     v_flex,
 };
-use gpui_base::{Combobox as BaseCombobox, GlobalState};
+use crate::{
+    ThemeStyled as _, list::search_height, popover::dropdown_list_height, styled::is_focus_visible,
+    validity::is_invalid,
+};
+use gpui_base::{
+    Combobox as BaseCombobox, GlobalState, TestSupportExt as _,
+    behavior::{ContextRows, DragToChoose, FillGaps, LoadingDelay, PointerSlack, Setting},
+};
 
 // MARK: ComboboxTriggerContext
 
@@ -75,10 +83,13 @@ struct ComboboxOptions {
     size: Size,
     cleanable: bool,
     placeholder: Option<SharedString>,
+    accessibility_label: Option<SharedString>,
     search_placeholder: Option<SharedString>,
     menu_width: Length,
     menu_max_h: Length,
     disabled: bool,
+    invalid: Option<bool>,
+    behavior: ListBehavior,
     appearance: bool,
     focus_ring_enabled: bool,
     trigger_icon: Option<Icon>,
@@ -92,10 +103,13 @@ impl Default for ComboboxOptions {
             size: Size::default(),
             cleanable: false,
             placeholder: None,
+            accessibility_label: None,
             search_placeholder: None,
             menu_width: Length::Auto,
             menu_max_h: rems(20.).into(),
             disabled: false,
+            invalid: None,
+            behavior: ListBehavior::default(),
             appearance: true,
             focus_ring_enabled: true,
             trigger_icon: None,
@@ -122,6 +136,10 @@ where
         Box<dyn Fn(&ComboboxTriggerContext<D>, &mut Window, &mut App) -> AnyElement + 'static>,
     >,
     footer: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
+    /// As last drawn. Zero without a footer.
+    footer_height: Pixels,
+    /// Whether the last press on the control opened the list, so letting go doesn't close it.
+    opened_by_press: bool,
     focus_ring_enabled: bool,
 }
 
@@ -158,74 +176,10 @@ where
             selected_indices,
             move |selected_index, _secondary, window, cx| {
                 cx.defer_in(window, {
-                    let weak_confirm = weak_confirm.clone();
-                    move |list_state, window, cx| {
-                        let Some(index) = selected_index else {
-                            return;
-                        };
-
-                        let Some(item) = list_state.delegate().delegate.item(index).cloned() else {
-                            return;
-                        };
-
-                        let ix = index;
-
-                        let Some(weak) = weak_confirm.upgrade() else {
-                            return;
-                        };
-
-                        let (multiple, mut selection) = {
-                            let s = weak.read(cx);
-                            (s.multiple, s.state.selection.clone())
-                        };
-
-                        let changes = Self::selection_changes(multiple, &selection, ix, &item);
-
-                        let before_indices: Vec<IndexPath> =
-                            selection.iter().map(|(ix, _)| *ix).collect();
-
-                        // Call `on_will_change` directly. Access through an entity handle would
-                        // reenter the `ListState` lock held by `defer_in`.
-                        list_state
-                            .delegate_mut()
-                            .delegate
-                            .on_will_change(&mut selection, &changes);
-
-                        let after_indices: Vec<IndexPath> =
-                            selection.iter().map(|(ix, _)| *ix).collect();
-                        let changed = before_indices != after_indices;
-                        let should_close = changed && !multiple;
-
-                        let new_selection = weak_confirm.update(cx, |this, cx| {
-                            this.state.selection = selection;
-
-                            if changed {
-                                cx.emit(ComboboxEvent::Change(this.selected_values()));
-                                cx.notify();
-                            }
-
-                            if should_close {
-                                cx.emit(ComboboxEvent::Confirm(this.selected_values()));
-                                this.set_open(false, cx);
-                                this.focus(window, cx);
-                            }
-
-                            this.state.selection.clone()
-                        });
-
-                        // Sync the snapshot and call `on_confirm` directly to avoid reentering the
-                        // same lock.
-                        if let Ok(new_selection) = new_selection {
-                            list_state
-                                .delegate_mut()
-                                .update_selection_snapshot(new_selection.clone());
-
-                            if should_close {
-                                list_state
-                                    .delegate_mut()
-                                    .delegate
-                                    .on_confirm(&new_selection);
-                            }
+                    let state = weak_confirm.clone();
+                    move |list, window, cx| {
+                        if let Some(ix) = selected_index {
+                            Self::choose(&state, list, ix, window, cx);
                         }
                     }
                 });
@@ -235,18 +189,22 @@ where
             move |_final_selected_index, window, cx| {
                 cx.defer_in(window, {
                     let weak_cancel = weak_cancel.clone();
-                    move |_list_state, window, cx| {
-                        _ = weak_cancel.update(cx, |this, cx| {
+                    move |list, window, cx| {
+                        let closes = weak_cancel.update(cx, |this, cx| {
                             // Cancel also reaches `BaseCombobox`. It may
                             // already have confirmed and closed before this
                             // deferred callback.
-                            if !this.state.open {
-                                return;
+                            let closes = this.state.open;
+                            if closes {
+                                cx.emit(ComboboxEvent::Confirm(this.selected_values()));
+                                this.set_open(false, cx);
+                                this.focus(window, cx);
                             }
-                            cx.emit(ComboboxEvent::Confirm(this.selected_values()));
-                            this.set_open(false, cx);
-                            this.focus(window, cx);
+                            closes
                         });
+                        if closes.unwrap_or_default() {
+                            Self::forget_search(&weak_cancel, list, window, cx);
+                        }
                     }
                 });
             },
@@ -279,6 +237,8 @@ where
             check_icon: None,
             render_trigger: None,
             footer: None,
+            footer_height: px(0.),
+            opened_by_press: false,
             focus_ring_enabled: true,
         }
     }
@@ -286,7 +246,7 @@ where
     /// Enable multi-select mode.
     ///
     /// Set to `true` to toggle items without closing the dropdown. By default, clicking an item
-    /// replaces the selection and closes the dropdown if the selection changes.
+    /// replaces the selection and closes the dropdown.
     pub fn multiple(mut self, multiple: bool) -> Self {
         self.multiple = multiple;
         self
@@ -435,111 +395,186 @@ where
         }
     }
 
-    /// Handles an item click. Single selection replaces the selection and closes the dropdown on a
-    /// change. Multiple selection toggles the item.
+    /// Chooses the option at `ix`, or takes it away when there can be several. With one, the list closes,
+    /// also when the option was chosen already.
     ///
-    /// Calls `delegate.on_will_change` before committing and `delegate.on_confirm` when closing.
-    #[allow(dead_code)]
-    pub(crate) fn handle_item_select(
-        &mut self,
+    /// The list calls this while it's being updated, so nothing here may go through its entity.
+    fn choose(
+        state: &WeakEntity<Self>,
+        list: &mut ListState<SearchableListAdapter<D>>,
         ix: IndexPath,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<ListState<SearchableListAdapter<D>>>,
     ) {
-        let Some(item) = self
-            .state
-            .list
-            .read(cx)
-            .delegate()
-            .delegate
-            .item(ix)
-            .cloned()
-        else {
+        let Some(item) = list.delegate().delegate.item(ix).cloned() else {
             return;
         };
+        let Some(this) = state.upgrade() else {
+            return;
+        };
+        let (multiple, mut selection) = {
+            let this = this.read(cx);
+            (this.multiple, this.state.selection.clone())
+        };
+        let values = |selection: &[(IndexPath, D::Item)]| {
+            let values = selection.iter().map(|(_, item)| item.value().clone());
+            values.collect::<Vec<_>>()
+        };
+        let before = values(&selection);
+        let changes = Self::selection_changes(multiple, &selection, ix, &item);
+        let delegate = &mut list.delegate_mut().delegate;
+        delegate.on_will_change(&mut selection, &changes);
+        // The places say nothing, because a search puts other options there.
+        let after = values(&selection);
+        let has_changed = before != after;
+        // A delegate that refuses the option keeps the list open.
+        let closes = !multiple && (has_changed || after.contains(item.value()));
 
-        let changes = Self::selection_changes(self.multiple, &self.state.selection, ix, &item);
-
-        let mut selection = self.state.selection.clone();
-        let before_indices: Vec<IndexPath> = selection.iter().map(|(ix, _)| *ix).collect();
-
-        self.state.list.update(cx, |list, _cx| {
-            list.delegate_mut()
-                .delegate
-                .on_will_change(&mut selection, &changes);
+        this.update(cx, |this, cx| {
+            this.state.selection = selection.clone();
+            if has_changed {
+                cx.emit(ComboboxEvent::Change(after));
+                cx.notify();
+            }
+            if closes {
+                cx.emit(ComboboxEvent::Confirm(this.selected_values()));
+                this.set_open(false, cx);
+                this.focus(window, cx);
+            }
         });
-
-        let after_indices: Vec<IndexPath> = selection.iter().map(|(ix, _)| *ix).collect();
-        let changed = before_indices != after_indices;
-        let should_close = changed && !self.multiple;
-
-        self.state.selection = selection;
-        self.state.sync_snapshot(cx);
-
-        if changed {
-            cx.emit(ComboboxEvent::Change(self.selected_values()));
-            cx.notify();
+        if closes {
+            Self::forget_search(state, list, window, cx);
+            selection = this.read(cx).state.selection.clone();
         }
-
-        if should_close {
-            let final_selection = self.state.selection.clone();
-            self.state.list.update(cx, |list, _cx| {
-                list.delegate_mut().delegate.on_confirm(&final_selection);
-            });
-
-            cx.emit(ComboboxEvent::Confirm(self.selected_values()));
-            self.set_open(false, cx);
-            self.focus(window, cx);
+        let adapter = list.delegate_mut();
+        adapter.update_selection_snapshot(selection.clone());
+        if closes && has_changed {
+            adapter.delegate.on_confirm(&selection);
         }
     }
 
+    /// Takes the search away from a list that has closed and is being updated. See [`Self::close`].
+    fn forget_search(
+        state: &WeakEntity<Self>,
+        list: &mut ListState<SearchableListAdapter<D>>,
+        window: &mut Window,
+        cx: &mut Context<ListState<SearchableListAdapter<D>>>,
+    ) {
+        if list.query_input.read(cx).value().is_empty() {
+            return;
+        }
+        list.set_query("", window, cx);
+        let selection = state.update(cx, |this, _| {
+            this.state.find_selection(&list.delegate().delegate);
+            this.state.selection.clone()
+        });
+        if let Ok(selection) = selection {
+            list.delegate_mut().update_selection_snapshot(selection);
+        }
+    }
+
+    /// Closes the list and gives the focus back to the control.
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(ComboboxEvent::Confirm(self.selected_values()));
+        self.close(window, cx);
+        self.focus(window, cx);
+    }
+
     fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.list.read(cx).is_focused(window, cx)
-            || self.state.focus_handle.is_focused(window)
-        {
+        if self.state.has_focus(window, cx) {
             return;
         }
 
-        self.set_open(false, cx);
-        cx.notify();
+        self.close(window, cx);
+    }
+
+    /// Opens the list with the press, so the same press can go on to an option.
+    fn on_press(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The press may have gone to a button in the control, such as the one that clears it.
+        self.opened_by_press = !self.state.open && !window.default_prevented();
+        if !self.opened_by_press {
+            return;
+        }
+        cx.stop_propagation();
+        // The list keeps the focus, and the drag selects no text.
+        window.prevent_default();
+        GlobalState::suppress_text_selection(cx);
+        self.open(window, cx);
+        self.state.list.focus_handle(cx).focus(window, cx);
     }
 
     fn toggle_menu(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-
-        self.set_open(!self.state.open, cx);
-
-        if self.state.open {
-            self.state.list.focus_handle(cx).focus(window, cx);
-        } else {
-            cx.emit(ComboboxEvent::Confirm(self.selected_values()));
-            self.focus(window, cx);
+        if std::mem::take(&mut self.opened_by_press) {
+            return;
         }
 
-        cx.notify();
+        if self.state.open {
+            self.dismiss(window, cx);
+        } else {
+            self.open(window, cx);
+            self.state.list.focus_handle(cx).focus(window, cx);
+        }
     }
 
     /// Close the menu when a press lands outside the popup.
     ///
     /// Let presses on the trigger propagate so the tag removal and clear buttons receive them.
     /// `toggle_menu` closes the menu on release.
-    fn dismiss(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_press_outside(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.state.open || self.state.bounds.contains(&event.position) {
             return;
         }
 
         cx.stop_propagation();
-        cx.emit(ComboboxEvent::Confirm(self.selected_values()));
+        self.dismiss(window, cx);
+    }
 
+    /// Opens the list at the first chosen option in it. With a search that the application set, that's
+    /// the first one it found.
+    fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_open(true, cx);
+        // The application may have replaced the options since the list closed.
+        self.find_selection(cx);
+        self.state.list.clone().update(cx, |list, cx| {
+            let first = if list.query_input.read(cx).value().is_empty() {
+                self.state.first_chosen(&list.delegate().delegate, cx)
+            } else {
+                list.first_enabled_index(cx)
+            };
+            list.set_selected_index(first, window, cx);
+            match first {
+                Some(_) => list.reveal_selected_item(cx),
+                None => list.scroll_to_item(IndexPath::default(), ScrollStrategy::Top, window, cx),
+            }
+        });
+    }
+
+    /// Closes the list and takes the search away, so every option shows when it opens again.
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.state.open {
+            return;
+        }
         self.set_open(false, cx);
-        self.focus(window, cx);
-        cx.notify();
+        self.state.clear_query(window, cx);
+        self.find_selection(cx);
+    }
+
+    fn find_selection(&mut self, cx: &mut Context<Self>) {
+        let list = self.state.list.clone();
+        self.state
+            .find_selection(&list.read(cx).delegate().delegate);
+        self.state.sync_snapshot(cx);
     }
 
     fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.state.open = open;
         self.state.deferred_context = open.then(|| GlobalState::register_deferred_popover(cx));
-
         cx.notify();
     }
 
@@ -548,51 +583,29 @@ where
         self.clear_selection(cx);
     }
 
-    fn default_trigger_body(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let placeholder_text = self
-            .state
-            .placeholder
-            .clone()
-            .unwrap_or_else(|| t!("Combobox.placeholder").into());
-
-        if self.state.selection.is_empty() {
-            return div()
-                .text_color(cx.theme().muted_foreground)
-                .child(placeholder_text)
-                .into_any_element();
+    /// What the control shows, which is also its value for screen readers.
+    fn shown_text(&self) -> SharedString {
+        let titles = self.state.selection.iter().map(|(_, item)| item.title());
+        let shown = titles.take(if self.multiple { usize::MAX } else { 1 });
+        match shown.collect::<Vec<_>>().as_slice() {
+            [] => (self.state.placeholder.clone())
+                .unwrap_or_else(|| t!("ComboBox.placeholder").into()),
+            [title] => title.clone(),
+            titles => titles.join(", ").into(),
         }
+    }
 
-        if self.multiple {
-            let items: Vec<SharedString> = self
-                .state
-                .selection
-                .iter()
-                .map(|(_, i)| i.title())
-                .collect();
-
-            div()
-                .w_full()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .truncate()
-                .child(items.join(", "))
-                .into_any_element()
-        } else {
-            let title = self
-                .state
-                .selection
-                .first()
-                .map(|(_, i)| i.title())
-                .unwrap_or_default();
-
-            div()
-                .w_full()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .truncate()
-                .child(title)
-                .into_any_element()
-        }
+    fn default_trigger_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .w_full()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .truncate()
+            .when(self.state.selection.is_empty(), |this| {
+                this.text_color(cx.theme().muted_foreground)
+            })
+            .child(self.shown_text())
+            .into_any_element()
     }
 }
 
@@ -603,7 +616,7 @@ where
 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let searchable = self.searchable;
-        let is_focused = self.state.focus_handle.is_focused(window);
+        let is_focused = is_focus_visible(&self.state.focus_handle, window, cx);
         let show_clean = self.state.cleanable && !self.state.selection.is_empty();
         let bounds = self.state.bounds;
         let allow_open = !self.state.disabled;
@@ -635,7 +648,7 @@ where
 
             render_trigger(&trigger, window, cx)
         } else {
-            self.default_trigger_body(window, cx)
+            self.default_trigger_body(cx)
         };
 
         let trailing: AnyElement = if has_custom_trigger {
@@ -660,27 +673,75 @@ where
                 .into_any_element()
         };
 
+        let drags_to_choose = self.state.behavior.drags_to_choose(cx);
         let toggle_handler: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>> =
             if allow_open {
                 Some(Box::new(cx.listener(Self::toggle_menu)))
             } else {
                 None
             };
+        let press_handler = (allow_open && drags_to_choose).then(|| cx.listener(Self::on_press));
 
-        let footer_el = self.footer.as_ref().map(|f| f(window, cx));
+        let footer_el = self.footer.as_ref().map(|footer| {
+            let state = cx.entity();
+            div()
+                .flex_none()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .p_1()
+                .child(footer(window, cx))
+                .on_prepaint(move |bounds, window, cx| {
+                    let height = bounds.size.height + px(1.);
+                    if state.read(cx).footer_height == height {
+                        return;
+                    }
+                    state.update(cx, |state, _| state.footer_height = height);
+                    // The list has the wrong height until the next frame.
+                    window.on_next_frame(|window, _| window.refresh());
+                })
+                .into_any_element()
+        });
+        if footer_el.is_none() {
+            self.footer_height = px(0.);
+        }
+        let search_height = if searchable {
+            search_height(size, window)
+        } else {
+            px(0.)
+        };
+        let list_height = dropdown_list_height(
+            self.state.menu_max_h,
+            bounds,
+            search_height + self.footer_height,
+            size,
+            window,
+            cx,
+        );
 
         let dismiss_handler: Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static> =
-            Box::new(cx.listener(Self::dismiss));
+            Box::new(cx.listener(Self::on_press_outside));
 
-        div().size_full().relative().child(
+        let state = cx.weak_entity();
+        let wrapper = div().size_full().relative().when(self.state.open, |this| {
+            // Past the last control in the popup, Tab goes on from this one. The popup is drawn behind
+            // everything else, so it would go around to the first control of the window.
+            gpui_base::before_tab(this, move |step, window, cx| {
+                let stays = state.update(cx, |this, cx| {
+                    let stays = this.state.tab_in_popup(step, window, cx);
+                    if !stays {
+                        this.dismiss(window, cx);
+                    }
+                    stays
+                });
+                stays.unwrap_or_default()
+            })
+        });
+        wrapper.child(
             div()
                 .relative()
-                .on_prepaint({
-                    let state = cx.entity();
-                    move |bounds, _, cx| state.update(cx, |r, _| r.state.bounds = bounds)
-                })
                 .child(render_trigger_container(
                     disabled,
+                    is_invalid(self.state.invalid),
                     self.state.appearance,
                     self.focus_ring_enabled,
                     self.state.size,
@@ -692,6 +753,15 @@ where
                     trigger_body,
                     trailing,
                     toggle_handler,
+                    press_handler,
+                    {
+                        let state = cx.entity();
+                        move |bounds, _, cx| {
+                            // The list is as wide as the control with its border.
+                            let bounds = bounds.dilate(px(1.));
+                            state.update(cx, |this, _| this.state.bounds = bounds)
+                        }
+                    },
                     window,
                     cx,
                 ))
@@ -700,11 +770,16 @@ where
                         deferred(render_popup_shell(
                             ("combobox-popup", cx.entity_id()),
                             &self.state.list,
+                            &self.state.popup_focus,
                             self.state.menu_width,
                             self.state.search_placeholder.clone(),
+                            self.state.accessibility_label.clone(),
                             self.state.size,
-                            self.state.menu_max_h,
+                            list_height,
+                            self.state.behavior,
                             bounds,
+                            drags_to_choose,
+                            self.footer_height,
                             footer_el,
                             dismiss_handler,
                             cx,
@@ -747,9 +822,8 @@ where
 
 /// A combo box with support for single and multi-select.
 ///
-/// In single-select mode, the dropdown closes when a click changes the selection. In multi-select
-/// mode, clicking an item toggles it and the dropdown stays open until the user presses Escape or
-/// clicks outside.
+/// In single-select mode, the dropdown closes when an item is chosen. In multi-select mode, clicking
+/// an item toggles it and the dropdown stays open until the user presses Escape or clicks outside.
 #[derive(IntoElement)]
 pub struct Combobox<D: SearchableListDelegate + 'static>
 where
@@ -781,6 +855,12 @@ where
         }
     }
 
+    /// Sets an explicit identity for the root of the control.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
+    }
+
     /// Set the width of the dropdown menu.
     pub fn menu_width(mut self, width: impl Into<Length>) -> Self {
         self.options.menu_width = width.into();
@@ -796,6 +876,13 @@ where
     /// Set the placeholder text shown when no items are selected.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.options.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Sets the name that screen readers announce for the control and its list. The chosen options and the
+    /// placeholder are its value, and not its name.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.options.accessibility_label = Some(label.into());
         self
     }
 
@@ -823,6 +910,54 @@ where
         self
     }
 
+    /// Sets how many options stay in sight on either side of the highlighted one when a key moves
+    /// the highlight. The default is 2. [`Behavior`](gpui_base::behavior::Behavior) has the default
+    /// for the whole application.
+    pub fn context_rows(mut self, context_rows: impl Into<Setting<ContextRows>>) -> Self {
+        self.options.behavior.context_rows = context_rows.into();
+        self
+    }
+
+    /// Sets whether the padding around the options belongs to the nearest one. By default it does, so
+    /// a click there chooses the option. [`Behavior`](gpui_base::behavior::Behavior) has the default
+    /// for the whole application.
+    pub fn fill_gaps(mut self, fill_gaps: impl Into<Setting<FillGaps>>) -> Self {
+        self.options.behavior.fill_gaps = fill_gaps.into();
+        self
+    }
+
+    /// Sets how far the pointer has to move after a key, or after the list opened under it, before it
+    /// takes the highlight. The default is 4 px. [`Behavior`](gpui_base::behavior::Behavior) has the
+    /// default for the whole application.
+    pub fn pointer_slack(mut self, pointer_slack: impl Into<Setting<PointerSlack>>) -> Self {
+        self.options.behavior.pointer_slack = pointer_slack.into();
+        self
+    }
+
+    /// Sets whether a press can open the list, move to an option, and choose it by letting go. By
+    /// default it can, and the list opens as soon as the control is pressed. Otherwise the list opens
+    /// when the press is let go. [`Behavior`](gpui_base::behavior::Behavior) has the default for the
+    /// whole application.
+    pub fn drag_to_choose(mut self, drag_to_choose: impl Into<Setting<DragToChoose>>) -> Self {
+        self.options.behavior.drag_to_choose = drag_to_choose.into();
+        self
+    }
+
+    /// Sets when the spinner of the search field shows during a search. By default that's after
+    /// 200 ms, and then it stays for at least 300 ms. [`Behavior`](gpui_base::behavior::Behavior) has
+    /// the default for the whole application.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.options.behavior.loading_delay = loading_delay.into();
+        self
+    }
+
+    /// Sets whether the value is wrong, which gives the control a border in `danger`. By default a
+    /// [`Field`](crate::form::Field) with an error around it says so.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.options.invalid = Some(invalid);
+        self
+    }
+
     /// Set the disabled state.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.options.disabled = disabled;
@@ -847,6 +982,10 @@ where
     }
 
     /// Override the entire trigger element.
+    ///
+    /// The list opens as soon as the trigger is pressed. If you put a control of your own in it that isn't
+    /// a [`Button`](crate::button::Button), call `window.prevent_default()` when it's pressed, or the
+    /// list opens too.
     pub fn render_trigger<E: IntoElement + 'static>(
         mut self,
         f: impl Fn(&ComboboxTriggerContext<D>, &mut Window, &mut App) -> E + 'static,
@@ -914,7 +1053,9 @@ where
         let render_trigger = self.render_trigger;
         let footer = self.footer;
         let empty = self.empty;
-        let opts = self.options;
+        let mut opts = self.options;
+        let field = field();
+        opts.accessibility_label = opts.accessibility_label.or(field.label);
 
         self.state.update(cx, |this, _| {
             this.state.style = opts.style;
@@ -922,9 +1063,12 @@ where
             this.state.cleanable = opts.cleanable;
             this.state.placeholder = opts.placeholder;
             this.state.search_placeholder = opts.search_placeholder;
+            this.state.accessibility_label = opts.accessibility_label.clone();
             this.state.menu_width = opts.menu_width;
             this.state.menu_max_h = opts.menu_max_h;
             this.state.disabled = opts.disabled;
+            this.state.invalid = opts.invalid;
+            this.state.behavior = opts.behavior;
             this.state.appearance = opts.appearance;
             this.focus_ring_enabled = opts.focus_ring_enabled;
             this.trigger_icon = opts.trigger_icon;
@@ -938,17 +1082,29 @@ where
         });
 
         let is_open = self.state.read(cx).state.open;
+        let shown_text = self.state.read(cx).shown_text();
         let content_focus_handle = self.state.read(cx).state.list.focus_handle(cx);
         let open_state = self.state.clone();
         let confirm_state = self.state.clone();
 
         BaseCombobox::new(self.id)
+            .when_some(opts.accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
+            .accessibility_value(shown_text)
+            .when_some(field.description, |this, description| {
+                this.accessibility_description(description)
+            })
+            .aria_required(field.is_required)
             .open(is_open)
             .disabled(disabled)
             .focus_handle(&focus_handle)
             .content_focus_handle(&content_focus_handle)
-            .on_open_change(move |open, _, cx| {
-                open_state.update(cx, |state, cx| state.set_open(open, cx));
+            .on_open_change(move |open, window, cx| {
+                open_state.update(cx, |state, cx| match open {
+                    true => state.open(window, cx),
+                    false => state.close(window, cx),
+                });
             })
             // This combobox commits its pending selection when the popup
             // closes, so it listens for dismissal rather than Confirm.
@@ -968,6 +1124,7 @@ where
 #[allow(clippy::too_many_arguments)]
 fn render_trigger_container(
     disabled: bool,
+    is_invalid: bool,
     appearance: bool,
     focus_ring_enabled: bool,
     size: Size,
@@ -979,6 +1136,8 @@ fn render_trigger_container(
     trigger_body: AnyElement,
     trailing: AnyElement,
     toggle_handler: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+    press_handler: Option<impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>,
+    on_prepaint: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
     window: &Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -988,6 +1147,7 @@ fn render_trigger_container(
         .filter(|_| appearance && !disabled);
     div()
         .id("input")
+        .test_support()
         .relative()
         .flex()
         .items_center()
@@ -1011,11 +1171,18 @@ fn render_trigger_container(
             outline_visible && appearance && (relief.is_none() || !focus_ring_enabled),
             |this| this.border_1().border_color(cx.theme().ring),
         )
+        .when(appearance && is_invalid, |this| {
+            this.border_color(cx.theme().danger)
+        })
         .when(
             outline_visible && appearance && focus_ring_enabled,
             |this| this.focus_ring_style(window, cx),
         )
         .when_some(toggle_handler, |this, handler| this.on_click(handler))
+        .when_some(press_handler, |this, handler| {
+            this.on_mouse_down(MouseButton::Left, handler)
+        })
+        .on_prepaint(on_prepaint)
         .child(
             h_flex()
                 .id("inner")
@@ -1043,22 +1210,29 @@ fn render_trigger_container(
 fn render_popup_shell<D: SearchableListDelegate + 'static>(
     id: impl Into<ElementId>,
     list: &Entity<ListState<SearchableListAdapter<D>>>,
+    popup_focus: &FocusHandle,
     menu_width: Length,
     search_placeholder: Option<SharedString>,
+    accessibility_label: Option<SharedString>,
     size: Size,
     menu_max_h: Length,
+    behavior: ListBehavior,
     bounds: Bounds<Pixels>,
+    drags_to_choose: bool,
+    footer_height: Pixels,
     footer_el: Option<AnyElement>,
     dismiss_handler: Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>,
     cx: &mut App,
 ) -> AnyElement {
-    let has_footer = footer_el.is_some();
-
     crate::popover::dropdown_popup(
         id,
         bounds,
         v_flex()
             .occlude()
+            .track_focus(popup_focus)
+            // A press on something without a use for the focus, such as a text in the footer, leaves it
+            // where it is.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .map(|this| match menu_width {
                 Length::Auto => this.w(bounds.size.width),
                 Length::Definite(w) => this.w(w),
@@ -1066,22 +1240,21 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
             .popover_style(cx)
             .child(
                 List::new(list)
+                    .behavior(behavior)
+                    .selects_on_hover()
+                    .dragged_from(drags_to_choose.then_some(bounds))
+                    .popup_goes_on_for(footer_height)
                     .when_some(search_placeholder, |this, placeholder| {
                         this.search_placeholder(placeholder)
+                    })
+                    .when_some(accessibility_label, |this, label| {
+                        this.accessibility_label(label)
                     })
                     .with_size(size)
                     .max_h(menu_max_h)
                     .paddings(Edges::all(POPUP_ITEM_INSET)),
             )
-            .when(has_footer, |this| {
-                this.child(
-                    div()
-                        .border_t_1()
-                        .border_color(cx.theme().border)
-                        .p_1()
-                        .when_some(footer_el, |this, el| this.child(el)),
-                )
-            })
+            .children(footer_el)
             .on_mouse_down_out(dismiss_handler),
         cx,
     )
@@ -1095,8 +1268,8 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use gpui::{
-        AppContext as _, Bounds, Context, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels,
-        Point, Subscription, TestAppContext, point, px, size,
+        App, AppContext as _, Bounds, Context, Entity, Modifiers, MouseButton, MouseDownEvent,
+        Pixels, Point, Subscription, TestAppContext, Window, point, px, size,
     };
 
     use crate::{
@@ -1132,6 +1305,21 @@ mod tests {
                 _subscription,
             }
         }
+    }
+
+    /// Chooses the option at `ix`, as a click on it does.
+    fn choose<D: SearchableListDelegate>(
+        state: &Entity<ComboboxState<D>>,
+        ix: IndexPath,
+        window: &mut Window,
+        cx: &mut App,
+    ) where
+        <D::Item as SearchableListItem>::Value: PartialEq + Clone,
+    {
+        let list = state.read(cx).state.list.clone();
+        list.update(cx, |list, cx| {
+            ComboboxState::choose(&state.downgrade(), list, ix, window, cx);
+        });
     }
 
     #[gpui::test]
@@ -1442,9 +1630,7 @@ mod tests {
                 );
             });
 
-            state.update(cx, |s, cx| {
-                s.handle_item_select(IndexPath::new(0), window, cx);
-            });
+            choose(&state, IndexPath::new(0), window, cx);
             assert_eq!(state.read(cx).selected_values(), &["React", "Vue"]);
         });
     }
@@ -1468,9 +1654,7 @@ mod tests {
                 });
             });
 
-            state.update(cx, |s, cx| {
-                s.handle_item_select(IndexPath::new(0), window, cx);
-            });
+            choose(&state, IndexPath::new(0), window, cx);
             assert!(state.read(cx).selected_values().is_empty());
         });
     }
@@ -1584,11 +1768,7 @@ mod tests {
             state.update(cx, |s, cx| s.add_selected_index(IndexPath::new(0), cx));
             assert_eq!(state.read(cx).selected_values(), &["Rust"]);
 
-            // Simulate a click at index 1 with `handle_item_select`. The `on_will_change` hook
-            // should veto it.
-            state.update(cx, |s, cx| {
-                s.handle_item_select(IndexPath::new(1), window, cx);
-            });
+            choose(&state, IndexPath::new(1), window, cx);
 
             // Selection must remain unchanged because on_will_change left it unmodified.
             assert_eq!(state.read(cx).selected_values(), &["Rust"]);
@@ -1622,7 +1802,7 @@ mod tests {
                     size: size(px(200.), px(32.)),
                 };
                 state.set_open(true, cx);
-                state.dismiss(&left_press(point(px(20.), px(20.))), window, cx);
+                state.on_press_outside(&left_press(point(px(20.), px(20.))), window, cx);
             });
         });
 
@@ -1637,7 +1817,7 @@ mod tests {
 
         cx.update(|window, cx| {
             state.update(cx, |state, cx| {
-                state.dismiss(&left_press(point(px(20.), px(200.))), window, cx);
+                state.on_press_outside(&left_press(point(px(20.), px(200.))), window, cx);
             });
         });
 

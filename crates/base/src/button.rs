@@ -24,6 +24,7 @@ pub struct Button {
     semantic_styles: ButtonStyles,
     selected: bool,
     disabled: bool,
+    busy: bool,
     children: SmallVec<[AnyElement; 2]>,
     on_click: Option<ClickHandler>,
     accessibility_label: Option<SharedString>,
@@ -44,6 +45,7 @@ impl Button {
             semantic_styles: ButtonStyles::default(),
             selected: false,
             disabled: false,
+            busy: false,
             children: SmallVec::new(),
             on_click: None,
             accessibility_label: None,
@@ -58,6 +60,13 @@ impl Button {
     /// Sets whether the button ignores pointer and keyboard activation.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Tells assistive technology that the button is waiting for something. The application decides
+    /// how it looks and whether it still takes presses.
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
         self
     }
 
@@ -211,7 +220,8 @@ impl RenderOnce for Button {
         let style = self.resolved_style();
         let on_click = self.on_click;
 
-        self.base
+        let button = self
+            .base
             // Center the label even in an unstyled button of fixed height.
             // Without flex, the child would start at the leading edge.
             .flex()
@@ -249,7 +259,8 @@ impl RenderOnce for Button {
                 },
             )
             .children(self.children)
-            .refine_style(&style)
+            .refine_style(&style);
+        crate::busy(button, self.busy)
     }
 }
 

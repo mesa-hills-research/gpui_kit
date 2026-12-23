@@ -1,4 +1,4 @@
-use crate::{ActiveTheme, StyledExt};
+use crate::{ActiveTheme, AxisExt as _, StyledExt};
 use gpui::{
     App, Axis, Div, Hsla, IntoElement, ParentElement, PathBuilder, RenderOnce, SharedString,
     StyleRefinement, Styled, Window, canvas, div, point, prelude::FluentBuilder as _, px,
@@ -76,19 +76,12 @@ impl Separator {
         self
     }
 
-    fn render_base(axis: Axis) -> Div {
-        div().absolute().map(|this| match axis {
-            Axis::Vertical => this.w(px(1.)).h_full(),
-            Axis::Horizontal => this.h(px(1.)).w_full(),
-        })
-    }
-
-    fn render_solid(axis: Axis, color: Hsla) -> impl IntoElement {
-        Self::render_base(axis).bg(color)
-    }
-
-    fn render_dashed(axis: Axis, color: Hsla) -> impl IntoElement {
-        Self::render_base(axis).child(
+    /// Draws the line in `space`, which is 1 px thick.
+    fn draw_line(space: Div, axis: Axis, style: SeparatorStyle, color: Hsla) -> Div {
+        if style == SeparatorStyle::Solid {
+            return space.bg(color);
+        }
+        space.child(
             canvas(
                 move |_, _, _| {},
                 move |bounds, _, window, _| {
@@ -127,29 +120,47 @@ impl RenderOnce for Separator {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let color = self.color.unwrap_or(cx.theme().border);
         let axis = self.axis;
-        let line_style = self.line_style;
-
-        self.base
+        let line = |space: Div| {
+            let space = match axis {
+                Axis::Vertical => space.w(px(1.)),
+                Axis::Horizontal => space.h(px(1.)),
+            };
+            Self::draw_line(space, axis, self.line_style, color)
+        };
+        let base = self
+            .base
             .flex()
             .flex_shrink_0()
             .items_center()
             .justify_center()
-            .refine_style(&self.style)
-            .child(match line_style {
-                SeparatorStyle::Solid => Self::render_solid(axis, color).into_any_element(),
-                SeparatorStyle::Dashed => Self::render_dashed(axis, color).into_any_element(),
+            .when(axis.is_vertical(), |this| this.flex_col())
+            .refine_style(&self.style);
+
+        let Some(label) = self.label else {
+            // It takes no space of its own, so what's around it decides.
+            return base.child(line(match axis {
+                Axis::Vertical => div().absolute().h_full(),
+                Axis::Horizontal => div().absolute().w_full(),
+            }));
+        };
+        // A piece of line at each side leaves the label on any surface as it is.
+        let piece = || {
+            line(match axis {
+                Axis::Vertical => div().flex_1().min_h_2(),
+                Axis::Horizontal => div().flex_1().min_w_2(),
             })
-            .when_some(self.label, |this, label| {
-                this.child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .mx_auto()
-                        .text_xs()
-                        .bg(cx.theme().tokens.background)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(label),
-                )
-            })
+        };
+        base.child(piece())
+            .child(
+                div()
+                    .min_w_0()
+                    .px_2()
+                    .py_1()
+                    .text_xs()
+                    .text_center()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label),
+            )
+            .child(piece())
     }
 }

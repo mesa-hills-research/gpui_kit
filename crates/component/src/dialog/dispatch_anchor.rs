@@ -30,7 +30,7 @@ impl DialogDispatchAnchor {
     /// A zero-size node outside the layout tracks the handle so it has a place
     /// in the dispatch tree. The node never receives hover or focus and stays
     /// out of the Tab order.
-    pub(crate) fn element(&self) -> impl IntoElement {
+    pub(crate) fn element(&self) -> impl IntoElement + use<> {
         div().absolute().size_0().track_focus(&self.handle)
     }
 

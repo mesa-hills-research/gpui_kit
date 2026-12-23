@@ -1,11 +1,12 @@
 use crate::{
     ActiveTheme, Disableable, FocusableExt, Side, Sizable, Size, StyleSized as _, StyledExt,
-    ThemeStyled as _, concentric_radius, text::Text, tooltip::ComponentTooltip,
+    ThemeStyled as _, concentric_radius, field_context::field, styled::is_focus_visible,
+    text::Text, tooltip::ComponentTooltip,
 };
 use gpui::{
-    App, Background, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
-    div, prelude::FluentBuilder as _, px,
+    App, Background, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_base::{Switch as BaseSwitch, SwitchThumb, SwitchTrack, spring};
 use std::rc::Rc;
@@ -169,15 +170,17 @@ impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let checked = self.checked;
         let on_click = self.on_click.clone();
+        let field = field();
         let accessibility_label = self
             .accessibility_label
             .clone()
-            .or_else(|| self.label.as_ref().map(|label| label.get_text(cx)));
+            .or_else(|| self.label.as_ref().map(|label| label.get_text(cx)))
+            .or_else(|| field.label.clone());
         let focus_handle = window
             .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let is_focused = focus_handle.is_focused(window);
+        let is_focused = is_focus_visible(&focus_handle, window, cx);
 
         let relief = cx.theme().control_depth().filter(|_| !self.disabled);
         let checked_bg = self.checked_background(cx.theme());
@@ -235,12 +238,18 @@ impl RenderOnce for Switch {
                 .when_some(accessibility_label, |this, label| {
                     this.accessibility_label(label)
                 })
+                .map(|this| field.describe(this))
                 .when_some(on_click, |this, on_click| {
                     this.on_change(move |next, _, window, cx| on_click(&next, window, cx))
                 })
                 .tab_stop(self.tab_stop)
                 .tab_index(self.tab_index)
                 .track_focus(&focus_handle)
+                .group("switch")
+                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                    // A click changes the switch and leaves the focus where it is.
+                    window.prevent_default();
+                })
                 .h_flex()
                 .gap_2()
                 .items_start()
@@ -269,7 +278,12 @@ impl RenderOnce for Switch {
                         .p(inset - px(1.))
                         .when(!checked, |this| this.bg(unchecked_bg))
                         .when_some(relief, |track, relief| {
-                            relief.well(track).active(|style| relief.pressed(style))
+                            // The track gets a hitbox from its own group. GPUI makes none
+                            // for an active style.
+                            relief
+                                .well(track)
+                                .group("switch-track")
+                                .group_active("switch", |style| relief.pressed(style))
                         })
                         .styles(|styles| {
                             styles
@@ -281,7 +295,7 @@ impl RenderOnce for Switch {
                         .when(is_focused && self.focus_ring_enabled, |this| {
                             this.focus_ring_style(window, cx)
                         })
-                        .map(|this| self.tooltip.apply(this))
+                        .map(|this| self.tooltip.apply(this, &focus_handle))
                         .child(
                             // Switch Toggle
                             SwitchThumb::new(checked)
@@ -428,12 +442,12 @@ mod tests {
     }
 
     #[gpui::test]
-    fn canonical_pointer_activation_fires_once_and_focuses(cx: &mut TestAppContext) {
+    fn a_click_changes_it_once_and_leaves_the_focus(cx: &mut TestAppContext) {
         let (cx, toggles, _) = harness(cx, false);
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
 
         assert_eq!(toggles.get(), 1);
-        cx.update(|window, cx| assert!(window.focused(cx).is_some()));
+        cx.update(|window, cx| assert!(window.focused(cx).is_none()));
     }
 
     #[gpui::test]
@@ -484,6 +498,8 @@ mod tests {
             disabled,
             focus_ring,
         });
+        // The ring shows once the user has pressed a key.
+        cx.simulate_keystrokes("tab");
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx
     }

@@ -24,7 +24,8 @@ impl PlotValue for f64 {}
 impl PlotValue for rust_decimal::Decimal {}
 
 pub trait Scale<T> {
-    /// Returns the tick position for a domain value.
+    /// Returns the tick position for a domain value, or `None` if it has none, such as a value that isn't a
+    /// number.
     fn tick(&self, value: &T) -> Option<f32>;
 
     /// Returns the index of the domain value nearest `tick`. Returns `0` for an

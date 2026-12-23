@@ -1,6 +1,7 @@
 mod common;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable, IndexPath,
+    button::Button,
     checkbox::Checkbox,
     progress::{Progress, ProgressCircle, ProgressSegment, UsageBar},
     radio::{Radio, RadioGroup},
@@ -10,7 +11,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::test::{TestAppContextExt, TestWindowExt};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Context, Entity, TestAppContext, Window, div, prelude::*, px, size,
+    AnyWindowHandle, AppContext, Context, Entity, InputEvent as _, KeyDownEvent, KeyUpEvent,
+    Keystroke, TestAppContext, Window, base::test_support::snapshots, div, prelude::*, px, size,
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -495,6 +497,93 @@ fn radio_group_keeps_a_disabled_item_disabled(cx: &mut TestAppContext) {
     );
 }
 
+/// A RadioGroup is one Tab stop, and the arrows choose, as in browsers.
+#[gpui_kit::test]
+fn the_arrows_choose_in_a_radio_group(cx: &mut TestAppContext) {
+    struct Sizes {
+        selected: Option<usize>,
+        changes: Vec<usize>,
+    }
+    impl Render for Sizes {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let sizes = ["Small", "Medium", "Large", "Huge"].map(Radio::from);
+            let sizes = (sizes.into_iter().enumerate()).map(|(ix, size)| size.disabled(ix == 1));
+            div()
+                .child(Button::new("before").label("Before"))
+                .child(
+                    RadioGroup::vertical("size")
+                        .children(sizes)
+                        .selected_index(self.selected)
+                        .on_change(cx.listener(|this, ix: &usize, _, cx| {
+                            this.selected = Some(*ix);
+                            this.changes.push(*ix);
+                            cx.notify();
+                        })),
+                )
+                .child(Button::new("after").label("After"))
+        }
+    }
+
+    cx.update(gpui_kit::init);
+    let (window, view) = common::open_window(cx, Some(size(px(320.), px(240.))), |_, cx| {
+        cx.new(|_| Sizes {
+            selected: None,
+            changes: vec![],
+        })
+    });
+    let key = |cx: &mut TestAppContext, key: &str, is_held: bool| {
+        cx.update_window(window.into(), |_, window, cx| {
+            let keystroke = Keystroke::parse(key).unwrap();
+            let down = KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held,
+                prefer_character_input: false,
+            };
+            window.dispatch_event(down.to_platform_input(), cx);
+            if !is_held {
+                window.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
+            }
+            window.render_frame(cx);
+        })
+        .unwrap();
+    };
+    let changes =
+        |cx: &mut TestAppContext| view.update(cx, |view, _| std::mem::take(&mut view.changes));
+    let focused = |cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, _| {
+            let all = snapshots(window);
+            let focused = all.iter().find(|element| element.focused() == Some(true));
+            focused.and_then(|element| element.label().map(str::to_owned))
+        })
+        .unwrap()
+    };
+    cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+
+    // Tab reaches the first radio, since none is chosen, and the next Tab leaves the group.
+    key(cx, "tab", false);
+    key(cx, "tab", false);
+    assert_eq!(focused(cx).as_deref(), Some("Small"));
+    key(cx, "tab", false);
+    assert_eq!(focused(cx).as_deref(), Some("After"));
+    key(cx, "shift-tab", false);
+    assert!(changes(cx).is_empty());
+
+    // The arrows choose, pass over the disabled radio, and go around.
+    key(cx, "down", false);
+    assert_eq!(focused(cx).as_deref(), Some("Large"));
+    key(cx, "right", false);
+    key(cx, "down", false);
+    key(cx, "up", false);
+    key(cx, "left", false);
+    assert_eq!(changes(cx), [2, 3, 0, 3, 2]);
+
+    // Tab comes back to the chosen one.
+    key(cx, "tab", false);
+    key(cx, "shift-tab", false);
+    assert_eq!(focused(cx).as_deref(), Some("Large"));
+}
+
 struct Meters;
 impl Render for Meters {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -549,6 +638,7 @@ fn meters_read_their_ratio_as_text(cx: &mut TestAppContext) {
 
         // A usage bar names its bar after the label and reads the value text.
         let usage = window.find("five-hours");
+        assert_eq!(usage.role(), Some(gpui_kit::Role::Meter));
         assert_eq!(usage.label(), Some("5-hour limit"));
         assert_eq!(usage.value(), Some("82%"));
     })

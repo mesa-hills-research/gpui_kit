@@ -3,21 +3,22 @@ use rust_i18n::t;
 use std::ops::Range;
 
 use gpui::{
-    App, AppContext as _, Context, Empty, Entity, FocusHandle, Focusable, Half,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Styled, Subscription,
-    WeakEntity, Window, actions, div, prelude::FluentBuilder as _,
+    App, AppContext as _, Context, Empty, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, Styled, Subscription, WeakEntity, Window,
+    actions, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     ActiveTheme, Disableable, ElementExt, IconName, Selectable, Sizable,
     button::{Button, ButtonVariants},
+    frame::frame_corners,
     h_flex,
     input::{
         Enter, Escape, IndentInline, Input, InputBaseState, InputEvent, InputState, OutdentInline,
         Replace,
     },
     label::Label,
-    v_flex,
+    nested_radius, v_flex,
 };
 
 const CONTEXT: &'static str = "SearchPanel";
@@ -236,12 +237,16 @@ impl<M: crate::input::overlay::OverlayMode> SearchPanel<M> {
         }
 
         let search_focus_handle = self.search_input.read(cx).focus_handle(cx);
-        let focus_handle = if search_focus_handle.is_focused(window) {
-            self.replace_input.read(cx).focus_handle(cx)
+        let input = if search_focus_handle.is_focused(window) {
+            &self.replace_input
         } else {
-            search_focus_handle
+            &self.search_input
         };
-        focus_handle.focus(window, cx);
+        // Tab selects the text of a field with one line.
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
     }
 
     fn on_action_replace(&mut self, _: &Replace, window: &mut Window, cx: &mut Context<Self>) {
@@ -324,6 +329,13 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
         if !allow_replace {
             self.session.replace_mode = false;
         }
+        // The controls lie 9 px inside a rounded frame. In a square one they look as they do anywhere.
+        let corners = frame_corners();
+        let radius = if corners.top_left > px(0.) {
+            nested_radius(cx.theme().radius, px(9.))
+        } else {
+            cx.theme().radius
+        };
 
         v_flex()
             .id("search-panel")
@@ -343,7 +355,8 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
             .gap_1()
             .bg(cx.theme().tokens.popover)
             .border_b_1()
-            .rounded(cx.theme().radius.half())
+            .rounded_tl(corners.top_left)
+            .rounded_tr(corners.top_right)
             .border_color(cx.theme().border)
             .child(
                 h_flex()
@@ -356,9 +369,12 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                             .gap_1()
                             .child(
                                 Input::new(&self.search_input)
+                                    .aria_label(t!("Input.Find"))
                                     .focus_bordered(false)
+                                    .rounded(radius)
                                     .suffix(
                                         Button::new("case-insensitive")
+                                            .accessibility_label(t!("Input.Match Case"))
                                             .selected(!self.session.case_insensitive)
                                             .toggled(!self.session.case_insensitive)
                                             .xsmall()
@@ -386,6 +402,8 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                     .when(allow_replace, |this| {
                         this.child(
                             Button::new("replace-mode")
+                                .accessibility_label(t!("Input.Toggle Replace"))
+                                .rounded(radius)
                                 .xsmall()
                                 .ghost()
                                 .icon(IconName::Replace)
@@ -398,6 +416,8 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                     })
                     .child(
                         Button::new("prev")
+                            .accessibility_label(t!("Input.Previous Match"))
+                            .rounded(radius)
                             .xsmall()
                             .ghost()
                             .icon(IconName::ChevronLeft)
@@ -408,6 +428,8 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                     )
                     .child(
                         Button::new("next")
+                            .accessibility_label(t!("Input.Next Match"))
+                            .rounded(radius)
                             .xsmall()
                             .ghost()
                             .icon(IconName::ChevronRight)
@@ -427,6 +449,8 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                     .child(div().w_7())
                     .child(
                         Button::new("close")
+                            .accessibility_label(t!("Dialog.close"))
+                            .rounded(radius)
                             .xsmall()
                             .ghost()
                             .icon(IconName::Close)
@@ -442,13 +466,16 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                         .gap_2()
                         .child(
                             Input::new(&self.replace_input)
+                                .aria_label(t!("Input.Replace"))
                                 .focus_bordered(false)
+                                .rounded(radius)
                                 .small()
                                 .w(self.input_width)
                                 .shadow_none(),
                         )
                         .child(
                             Button::new("replace-one")
+                                .rounded(radius)
                                 .small()
                                 .label(t!("Input.Replace"))
                                 .disabled(!has_matches)
@@ -458,6 +485,7 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                         )
                         .child(
                             Button::new("replace-all")
+                                .rounded(radius)
                                 .small()
                                 .label(t!("Input.Replace All"))
                                 .disabled(!has_matches)

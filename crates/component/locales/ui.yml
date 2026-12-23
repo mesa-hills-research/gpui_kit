@@ -10,7 +10,81 @@ Attachment:
     zh-CN: 重试
     zh-HK: 重試
     zh-TW: 重試
+AvatarGroup:
+  more:
+    en: "%{count} more"
+    zh-CN: 还有 %{count} 个
+    zh-HK: 還有 %{count} 個
+    zh-TW: 還有 %{count} 個
 Calendar:
+  previous:
+    en: Previous
+    zh-CN: 上一个
+    zh-HK: 上一個
+    zh-TW: 上一個
+    it: Precedente
+  next:
+    en: Next
+    zh-CN: 下一个
+    zh-HK: 下一個
+    zh-TW: 下一個
+    it: Successivo
+  # A month over its days, such as "September 2026". `number` is the number of the month.
+  title:
+    en: "%{month} %{year}"
+    zh-CN: "%{year}年%{number}月"
+    zh-HK: "%{year}年%{number}月"
+    zh-TW: "%{year}年%{number}月"
+    it: "%{month} %{year}"
+  # A day for screen readers.
+  date:
+    en: "%{weekday}, %{month} %{day}, %{year}"
+    zh-CN: "%{year}年%{number}月%{day}日%{weekday}"
+    zh-HK: "%{year}年%{number}月%{day}日%{weekday}"
+    zh-TW: "%{year}年%{number}月%{day}日%{weekday}"
+    it: "%{weekday} %{day} %{month} %{year}"
+  weekday.0:
+    en: Sunday
+    zh-CN: 星期日
+    zh-HK: 星期日
+    zh-TW: 星期日
+    it: Domenica
+  weekday.1:
+    en: Monday
+    zh-CN: 星期一
+    zh-HK: 星期一
+    zh-TW: 星期一
+    it: Lunedì
+  weekday.2:
+    en: Tuesday
+    zh-CN: 星期二
+    zh-HK: 星期二
+    zh-TW: 星期二
+    it: Martedì
+  weekday.3:
+    en: Wednesday
+    zh-CN: 星期三
+    zh-HK: 星期三
+    zh-TW: 星期三
+    it: Mercoledì
+  weekday.4:
+    en: Thursday
+    zh-CN: 星期四
+    zh-HK: 星期四
+    zh-TW: 星期四
+    it: Giovedì
+  weekday.5:
+    en: Friday
+    zh-CN: 星期五
+    zh-HK: 星期五
+    zh-TW: 星期五
+    it: Venerdì
+  weekday.6:
+    en: Saturday
+    zh-CN: 星期六
+    zh-HK: 星期六
+    zh-TW: 星期六
+    it: Sabato
   week.0:
     en: Su
     zh-CN: 日
@@ -460,6 +534,18 @@ Dialog:
     zh-HK: 取消
     zh-TW: 取消
     it: Annulla
+  close:
+    en: Close
+    zh-CN: 关闭
+    zh-HK: 關閉
+    zh-TW: 關閉
+    it: Chiudi
+Clipboard:
+  copied:
+    en: Copied
+    zh-CN: 已复制
+    zh-HK: 已複製
+    zh-TW: 已複製
 Command:
   placeholder:
     en: Type a command or search...
@@ -473,6 +559,25 @@ Command:
     zh-HK: 未找到結果。
     zh-TW: 未找到結果。
     it: Nessun risultato trovato.
+Resizable:
+  handle:
+    en: Resize
+    zh-CN: 调整大小
+    zh-HK: 調整大小
+    zh-TW: 調整大小
+    it: Ridimensiona
+Menu:
+  # Screen readers say "menu" and "menu bar" after these.
+  bar:
+    en: Application
+    zh-CN: 应用程序
+    zh-HK: 應用程式
+    zh-TW: 應用程式
+  context:
+    en: Context
+    zh-CN: 上下文
+    zh-HK: 內容
+    zh-TW: 內容
 List:
   search_placeholder:
     en: Search...
@@ -481,6 +586,24 @@ List:
     zh-TW: 搜尋...
     it: Ricerca...
 Input:
+  Clear:
+    en: Clear
+    zh-CN: 清除
+    zh-HK: 清除
+    zh-TW: 清除
+    it: Cancella
+  Show Password:
+    en: Show password
+    zh-CN: 显示密码
+    zh-HK: 顯示密碼
+    zh-TW: 顯示密碼
+    it: Mostra password
+  Hide Password:
+    en: Hide password
+    zh-CN: 隐藏密码
+    zh-HK: 隱藏密碼
+    zh-TW: 隱藏密碼
+    it: Nascondi password
   Decrement:
     en: Decrement
     zh-CN: 减少
@@ -491,11 +614,40 @@ Input:
     zh-CN: 增加
     zh-HK: 增加
     zh-TW: 增加
+  Find:
+    en: Find
+    zh-CN: 查找
+    zh-HK: 尋找
+    zh-TW: 尋找
   Replace:
     en: Replace
     zh-CN: 替换
     zh-HK: 替換
     zh-TW: 取代
+  Match Case:
+    en: Match case
+    zh-CN: 区分大小写
+    zh-HK: 區分大小寫
+    zh-TW: 區分大小寫
+    it: Maiuscole/minuscole
+  Previous Match:
+    en: Previous match
+    zh-CN: 上一个匹配项
+    zh-HK: 上一個相符項目
+    zh-TW: 上一個相符項目
+    it: Risultato precedente
+  Next Match:
+    en: Next match
+    zh-CN: 下一个匹配项
+    zh-HK: 下一個相符項目
+    zh-TW: 下一個相符項目
+    it: Risultato successivo
+  Toggle Replace:
+    en: Show replace
+    zh-CN: 显示替换
+    zh-HK: 顯示替換
+    zh-TW: 顯示取代
+    it: Mostra sostituzione
   Replace All:
     en: Replace All
     zh-CN: 全部替换

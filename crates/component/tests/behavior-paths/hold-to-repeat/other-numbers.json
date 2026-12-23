@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "An application's own times, without the bigger steps",
+  "holdToRepeat": {"delay": 100, "every": 5, "speedUp": false},
+  "value": 0,
+  "steps": [
+    {"at": 0, "press": true, "expect": {"value": 1, "wakeAt": 100}},
+    {"at": 100, "tick": true, "expect": {"value": 2, "wakeAt": 116}},
+    {"at": 3000, "tick": true, "expect": {"value": 3, "wakeAt": 3016}},
+    {"at": 3010, "release": true, "expect": {"value": 3, "wakeAt": null}},
+    {"at": 4000, "press": true, "touch": true, "expect": {"value": 3, "wakeAt": 4600}}
+  ]
+}

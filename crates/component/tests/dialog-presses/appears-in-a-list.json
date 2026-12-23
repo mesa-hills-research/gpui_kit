@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Down and then Enter in a list, when a dialog appears by itself in between",
+  "drawn": 210,
+  "steps": [
+    {"at": 0, "key": "down"},
+    {"at": 60, "key_up": "down"},
+    {"at": 260, "key": "enter", "counts": false},
+    {"at": 320, "key_up": "enter"}
+  ]
+}

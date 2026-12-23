@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Enter opens the dialog and stays down",
+  "drawn": 16,
+  "steps": [
+    {"at": 0, "key": "enter", "opens": true},
+    {"at": 500, "key": "enter", "counts": false},
+    {"at": 533, "key": "enter", "counts": false},
+    {"at": 900, "key": "enter", "counts": false},
+    {"at": 920, "key_up": "enter"},
+    {"at": 1000, "key": "enter", "counts": true},
+    {"at": 1500, "key": "enter", "counts": false},
+    {"at": 1520, "key_up": "enter"}
+  ]
+}

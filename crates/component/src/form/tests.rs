@@ -1,5 +1,8 @@
 use super::*;
-use gpui::{Context, InteractiveElement as _, Render, TestAppContext, div};
+use gpui::{
+    App, Context, InteractiveElement as _, IntoElement, Render, RenderOnce, TestAppContext, Window,
+    div,
+};
 
 #[test]
 fn test_form_builder() {
@@ -241,4 +244,64 @@ fn hidden_fields_are_not_rendered(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("control-1").is_none());
     // The hidden field leaves no grid row behind.
     assert_eq!(cx.debug_bounds("control-2").unwrap().top(), second_row_top);
+}
+
+/// A field with an error shows it instead of the description, and the control in it gets the border.
+#[gpui::test]
+fn an_error_marks_the_control_in_the_field(cx: &mut TestAppContext) {
+    use crate::validity::is_invalid;
+    use std::{cell::RefCell, rc::Rc};
+
+    type Seen = Rc<RefCell<Vec<bool>>>;
+
+    /// Notes whether it would show that its value is wrong, as a control of the kit does.
+    #[derive(IntoElement)]
+    struct Probe(Seen, Option<bool>);
+
+    impl RenderOnce for Probe {
+        fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+            self.0.borrow_mut().push(is_invalid(self.1));
+            div()
+        }
+    }
+
+    struct Fields(Seen);
+
+    impl Render for Fields {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let probe = |own| Probe(self.0.clone(), own);
+            let note = |selector: &'static str| {
+                move |_: &mut Window, _: &mut App| {
+                    div().debug_selector(move || selector.into()).child("Note")
+                }
+            };
+            Form::new()
+                .child(
+                    Field::new()
+                        .description_fn(note("description-beside-error"))
+                        .error_fn(note("error"))
+                        .child(probe(None))
+                        .child(probe(Some(false))),
+                )
+                .child(
+                    Field::new()
+                        .description_fn(note("description"))
+                        .child(probe(None))
+                        .child(probe(Some(true))),
+                )
+        }
+    }
+
+    cx.update(crate::init);
+    let seen = Seen::default();
+    let (_, cx) = cx.add_window_view(|_, _| Fields(seen.clone()));
+    seen.borrow_mut().clear();
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx)
+    });
+    assert_eq!(*seen.borrow(), [true, false, false, true]);
+    assert!(cx.debug_bounds("error").is_some());
+    assert!(cx.debug_bounds("description-beside-error").is_none());
+    assert!(cx.debug_bounds("description").is_some());
 }

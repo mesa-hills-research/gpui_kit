@@ -172,6 +172,7 @@ where
         let dom = parse_document(RcDom::default(), ParseOpts::default())
             .from_utf8()
             .read_from(&mut r)?;
+        crate::text::format::nesting::limit_html(&dom.document);
 
         if !self.omit_doctype {
             self.w.write_all(b"<!doctype html>")?;

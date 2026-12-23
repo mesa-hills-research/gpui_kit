@@ -527,7 +527,10 @@ impl<T> Plot for PieChart<T> {
         let value_fn = self.value.as_ref()?;
         let d = self.data.get(state.index)?;
         let value = value_fn(d);
-        let total: f32 = self.data.iter().map(|d| value_fn(d).max(0.)).sum();
+        let values = self.data.iter().map(|d| value_fn(d));
+        let total: f32 = values
+            .filter(|value| value.is_finite() && *value > 0.)
+            .sum();
         let share = if total > 0. { value / total * 100. } else { 0. };
         let name = match self.tooltip_name.as_ref() {
             Some(tooltip_name) => tooltip_name(d),

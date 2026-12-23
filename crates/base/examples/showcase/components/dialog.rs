@@ -67,6 +67,7 @@ impl BaseShowcase {
                             .child(div().mt_3().text_sm().child("Display name"))
                             .child(
                                 InputBase::new("dialog-name")
+                                    .describes_text()
                                     .mt_2()
                                     .w_full()
                                     .h_7()

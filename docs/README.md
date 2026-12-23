@@ -8,6 +8,7 @@ work in progress.
   component taxonomy, state flow, overlay system, and native/WASM integration.
 - [Styling and Motion](STYLING-AND-MOTION.md) explains semantic tokens, typed
   state styles, application-owned presentation, and animation primitives.
+- [Behavior](behavior.md) lists the details of interaction that an application can change or turn off.
 - [Themes](themes.md) explains the theme contrast checker, the theme generator, and the
   contrast rules they apply.
 - [GPUI Shell](gpui-shell.md) describes the scripting runtime built on

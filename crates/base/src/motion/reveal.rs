@@ -3,7 +3,8 @@ use gpui::{
     InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, px, relative, size,
 };
 
-/// A measured, clipped vertical reveal driven by normalized progress.
+/// A measured, clipped vertical reveal driven by normalized progress. At zero its child is measured and not
+/// drawn, so nothing in it can have the focus.
 pub struct MotionReveal {
     id: ElementId,
     progress: f32,
@@ -98,6 +99,10 @@ impl Element for MotionReveal {
         if changed {
             window.request_animation_frame();
         }
+        // Tab and screen readers find what's drawn, however little of it shows.
+        if self.progress == 0. {
+            return;
+        }
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             self.child.prepaint_at(bounds.origin, window, cx);
         });
@@ -113,6 +118,9 @@ impl Element for MotionReveal {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if self.progress == 0. {
+            return;
+        }
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             self.child.paint(window, cx);
         });

@@ -14,6 +14,7 @@ impl BaseShowcase {
             .child(div().h(px(16.)).flex().items_center().child("Rust Editor"))
             .child(
                 InputBase::new("example-editor")
+                    .describes_text()
                     .w_full()
                     .h_32()
                     .px_2()

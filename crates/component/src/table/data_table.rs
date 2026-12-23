@@ -1,3 +1,4 @@
+use crate::styled::is_focus_visible;
 use crate::{
     ActiveTheme, Sizable, Size, ThemeStyled as _,
     actions::{
@@ -10,7 +11,9 @@ use gpui::{
     App, Edges, Entity, Focusable, InteractiveElement, IntoElement, KeyBinding, ParentElement,
     RenderOnce, Styled, Window, div, prelude::FluentBuilder,
 };
+use gpui_base::EdgeScrolling;
 use gpui_base::TestSupportExt as _;
+use gpui_base::behavior::{ContextRows, EdgeScroll, LoadingDelay, Setting};
 
 const CONTEXT: &'static str = "DataTable";
 pub(super) fn init(cx: &mut App) {
@@ -37,6 +40,10 @@ pub(super) struct TableOptions {
     pub(super) bordered: bool,
     /// The cell size of the table.
     pub(super) size: Size,
+    pub(super) context_rows: Setting<ContextRows>,
+    pub(super) loading_delay: Setting<LoadingDelay>,
+    pub(super) edge_scrolling: EdgeScrolling,
+    pub(super) checkboxes: bool,
 }
 
 impl Default for TableOptions {
@@ -46,6 +53,10 @@ impl Default for TableOptions {
             stripe: false,
             bordered: true,
             size: Size::default(),
+            context_rows: Setting::Inherit,
+            loading_delay: Setting::Inherit,
+            edge_scrolling: EdgeScrolling::default(),
+            checkboxes: false,
         }
     }
 }
@@ -116,6 +127,49 @@ where
         self
     }
 
+    /// Sets how many rows stay in sight above and below the selected one when a key moves the
+    /// selection. The default is 2. [`Behavior`](gpui_base::behavior::Behavior) has the default for
+    /// the whole application.
+    pub fn context_rows(mut self, context_rows: impl Into<Setting<ContextRows>>) -> Self {
+        self.options.context_rows = context_rows.into();
+        self
+    }
+
+    /// Sets how long the table waits before it shows that it's loading. The default is 200 ms.
+    /// [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    ///
+    /// Until then the table keeps its rows, and they ignore presses. New rows show as soon as
+    /// they're there, so `stay_for` does nothing here.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.options.loading_delay = loading_delay.into();
+        self
+    }
+
+    /// Sets how the table scrolls while something is dragged near its edges. By default it
+    /// scrolls once the drag has been within 32 px of the edge for 200 ms, at up to 840 px a second.
+    /// [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    ///
+    /// It scrolls sideways for a column that's dragged to another place. It scrolls up and down for
+    /// drags that began in its rows and for files of other applications. Add the other ones with
+    /// [`Self::edge_scroll_for`].
+    pub fn edge_scroll(mut self, edge_scroll: impl Into<Setting<EdgeScroll>>) -> Self {
+        self.options.edge_scrolling.setting = edge_scroll.into();
+        self
+    }
+
+    /// Scrolls the rows for drags of a `T` too, wherever they began.
+    pub fn edge_scroll_for<T: 'static>(mut self) -> Self {
+        self.options.edge_scrolling.add::<T>();
+        self
+    }
+
+    /// Sets whether each row has a checkbox, in a table where several can be chosen. It adds or removes the
+    /// row, so a finger can choose several too. See [`TableState::multiple`].
+    pub fn checkboxes(mut self, checkboxes: bool) -> Self {
+        self.options.checkboxes = checkboxes;
+        self
+    }
+
     /// Set scrollbar visibility.
     pub fn scrollbar_visible(mut self, vertical: bool, horizontal: bool) -> Self {
         self.options.scrollbar_visible = Edges {
@@ -152,7 +206,10 @@ where
             .id("table")
             .test_support()
             .size_full()
-            .key_context(CONTEXT)
+            .key_context(gpui_base::field_context(
+                CONTEXT,
+                focus_handle.is_focused(window),
+            ))
             .track_focus(&focus_handle)
             .on_action(window.listener_for(&self.state, TableState::action_cancel))
             .on_action(window.listener_for(&self.state, TableState::action_select_next))
@@ -163,6 +220,8 @@ where
             .on_action(window.listener_for(&self.state, TableState::action_select_last_column))
             .on_action(window.listener_for(&self.state, TableState::action_select_page_up))
             .on_action(window.listener_for(&self.state, TableState::action_select_page_down))
+            // The application's own bindings come first.
+            .on_key_down(window.listener_for(&self.state, TableState::on_key_down))
             .bg(cx.theme().tokens.table)
             .when(bordered, |this| {
                 this.rounded(cx.theme().radius)
@@ -172,9 +231,8 @@ where
             .child(self.state)
             // Clicking a row focuses the table too, so only keyboard focus
             // shows it, as CSS `:focus-visible` does.
-            .when(
-                focus_handle.is_focused(window) && window.last_input_was_keyboard(),
-                |this| this.focus_ring_style(window, cx),
-            )
+            .when(is_focus_visible(&focus_handle, window, cx), |this| {
+                this.focus_ring_style(window, cx)
+            })
     }
 }

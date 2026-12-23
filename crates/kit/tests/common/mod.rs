@@ -1,5 +1,7 @@
 //! Fixtures use the production window entry point with deterministic test bounds.
 #![allow(dead_code)]
+pub mod scene;
+
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Bounds, Context, Entity, Pixels, Point, Render, Size,
     TestAppContext, Window, WindowBounds, WindowHandle, WindowOptions, base::Root,

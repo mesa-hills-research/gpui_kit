@@ -8,7 +8,7 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use crate::{StateStyle, StyledExt as _, TestSupportExt as _};
+use crate::{StateStyle, StyledExt as _, TestSupportExt as _, enter::FormField};
 
 type ChangeHandler = Rc<dyn Fn(bool, &ClickEvent, &mut Window, &mut App)>;
 
@@ -355,11 +355,13 @@ impl StatefulInteractiveElement for Switch {}
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus_handle = self.focus_handle(window, cx);
+        let is_focused = focus_handle.is_focused(window);
         let checked = self.checked;
         let disabled = self.disabled;
         let style = self.resolved_style();
 
-        self.base
+        let field = self
+            .base
             .test_support()
             .role(Role::Switch)
             .aria_toggled(if checked {
@@ -391,7 +393,8 @@ impl RenderOnce for Switch {
                 },
             )
             .children(self.children)
-            .refine_style(&style)
+            .refine_style(&style);
+        FormField { field, is_focused }
     }
 }
 

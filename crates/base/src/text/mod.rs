@@ -1,4 +1,7 @@
+mod announced;
 mod document;
+#[cfg(test)]
+mod document_rules_tests;
 mod format;
 mod inline;
 mod inline_element;
@@ -6,6 +9,8 @@ mod inline_flow;
 mod inline_object;
 #[cfg(test)]
 mod inline_virtual_tests;
+mod link_hover;
+mod link_target;
 mod markdown_ext;
 mod node;
 #[cfg(test)]

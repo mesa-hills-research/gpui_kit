@@ -7,25 +7,62 @@ use markdown::{
     unist::Point,
 };
 
+use super::nesting::{LimitedSource, limit_markdown};
 use crate::text::{
     document::ParsedDocument,
     markdown_ext::MarkdownParseContext,
     node::{
-        self, BlockNode, CodeBlock, ImageNode, InlineNode, LinkMark, NodeContext, Paragraph,
-        SourceSegment, Span, Table, TableRow, TextMark,
+        self, BlockNode, CodeBlock, ImageNode, InlineNode, LinkDefinition, LinkMark, NodeContext,
+        Paragraph, SourceSegment, Span, Table, TableRow, TextMark,
     },
 };
 
 /// Parse Markdown into a tree of nodes.
 pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument, SharedString> {
     let options = cx.markdown_extensions.parse_options();
-    let mut root =
-        markdown::to_mdast(source, &options).map_err(|e| SharedString::from(e.to_string()))?;
+    let limited = LimitedSource::new(source);
+    let mut root = read(&limited.text, &options)
+        // In a document that grows, only the block at the end is read again, and it may be right with the next
+        // words.
+        .unwrap_or_else(|| Ok(as_text(&limited.text)))?;
+    limited.restore(&mut root);
+    limit_markdown(&mut root);
     let mut prose = options;
     prose.constructs.math_text = false;
     prose.constructs.math_flow = false;
     flatten_unclaimed_math(&mut root, source, &prose, cx);
     Ok(ast_to_document(source, root, cx))
+}
+
+/// Reads `source` with the parser. Returns `None` for the few texts that the parser can't take.
+fn read(source: &str, options: &ParseOptions) -> Option<Result<Node, SharedString>> {
+    let read = std::panic::AssertUnwindSafe(|| markdown::to_mdast(source, options));
+    let root = std::panic::catch_unwind(read).ok()?;
+    Some(root.map_err(|error| error.to_string().into()))
+}
+
+/// A document of one paragraph with `source` as its text.
+fn as_text(source: &str) -> Node {
+    let start = Point::new(1, 1, 0);
+    let last_line = source.rfind('\n').map_or(0, |at| at + 1);
+    let end = Point::new(
+        source.matches('\n').count() + 1,
+        source.len() - last_line + 1,
+        source.len(),
+    );
+    let position = Some(markdown::unist::Position { start, end });
+    let text = Node::Text(mdast::Text {
+        value: source.to_string(),
+        position: position.clone(),
+    });
+    let paragraph = Node::Paragraph(mdast::Paragraph {
+        children: vec![text],
+        position: position.clone(),
+    });
+    Node::Root(mdast::Root {
+        children: vec![paragraph],
+        position,
+    })
 }
 
 /// Reparses unclaimed inline math as Markdown.
@@ -77,7 +114,11 @@ fn reparse_as_prose(node: &Node, source: &str, options: &ParseOptions) -> Option
     if !may_hold_inline_markup(literal) {
         return None;
     }
-    let Ok(Node::Root(mut root)) = markdown::to_mdast(literal, options) else {
+    let limited = LimitedSource::new(literal);
+    let mut prose = read(&limited.text, options)?.ok()?;
+    limited.restore(&mut prose);
+    limit_markdown(&mut prose);
+    let Node::Root(mut root) = prose else {
         return None;
     };
     let [Node::Paragraph(paragraph)] = root.children.as_mut_slice() else {
@@ -156,7 +197,7 @@ fn inline_groups(children: &[Node]) -> Vec<InlineGroup<'_>> {
     groups
 }
 
-fn inline_html_tag(node: &Node) -> Option<(bool, String)> {
+pub(super) fn inline_html_tag(node: &Node) -> Option<(bool, String)> {
     let Node::Html(html) = node else {
         return None;
     };
@@ -176,7 +217,7 @@ fn inline_html_tag(node: &Node) -> Option<(bool, String)> {
     (!name.is_empty()).then_some((closing, name))
 }
 
-fn inline_html_mark(name: &str) -> Option<TextMark> {
+pub(super) fn inline_html_mark(name: &str) -> Option<TextMark> {
     Some(match name {
         "strong" | "b" => TextMark::default().bold(),
         "em" | "i" => TextMark::default().italic(),
@@ -306,6 +347,8 @@ fn merge_children_with_mark(
     mark: TextMark,
     cx: &mut NodeContext,
 ) -> String {
+    let first = paragraph.children.len();
+    let is_link = mark.link.is_some();
     let mut text = String::new();
     let mut merged_text = String::new();
     let mut merged_marks = Vec::new();
@@ -380,6 +423,9 @@ fn merge_children_with_mark(
         merged_source_segments,
         mark,
     );
+    if is_link {
+        paragraph.set_link_text(first);
+    }
     text
 }
 
@@ -877,6 +923,7 @@ fn parse_paragraph(
                 url: "".into(),
                 title: link.label.clone().map(Into::into),
                 identifier: Some(link.identifier.clone().into()),
+                ..Default::default()
             };
 
             text = merge_children_with_mark(
@@ -1137,12 +1184,17 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
             BlockNode::Paragraph(paragraph)
         }
         Node::Definition(def) => {
+            let span = new_span(def.position, cx);
             cx.add_ref(
                 def.identifier.clone().into(),
-                LinkMark {
-                    url: def.url.clone().into(),
-                    identifier: Some(def.identifier.clone().into()),
-                    title: def.title.clone().map(Into::into),
+                LinkDefinition {
+                    start: span.map_or(cx.offset, |span| span.start),
+                    link: LinkMark {
+                        url: def.url.clone().into(),
+                        identifier: Some(def.identifier.clone().into()),
+                        title: def.title.clone().map(Into::into),
+                        ..Default::default()
+                    },
                 },
             );
 
@@ -1150,7 +1202,7 @@ fn ast_to_node(source: &str, value: mdast::Node, cx: &mut NodeContext) -> BlockN
                 identifier: def.identifier.clone().into(),
                 url: def.url.clone().into(),
                 title: def.title.clone().map(|s| s.into()),
-                span: new_span(def.position, cx),
+                span,
             }
         }
         _ => {

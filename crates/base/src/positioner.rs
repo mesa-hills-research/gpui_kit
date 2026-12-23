@@ -6,7 +6,7 @@
 use gpui::{
     Anchor, AnyElement, App, Bounds, Decorations, Display, Edges, Element, GlobalElementId,
     Half as _, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels,
-    Point, Position, Size, Style, Window, point, px,
+    Point, Position, Size, Style, Window, point, px, size,
 };
 
 use crate::Placement;
@@ -61,7 +61,7 @@ pub struct ResolvedPosition {
 /// children.
 pub struct Positioner {
     strategy: Strategy,
-    corner_position: Option<Rc<Cell<Point<Pixels>>>>,
+    trigger_bounds: Option<Rc<Cell<Bounds<Pixels>>>>,
     on_position: Option<Box<dyn Fn(ResolvedPosition)>>,
     margin: Pixels,
     occlude: bool,
@@ -83,7 +83,7 @@ impl Positioner {
                 align: Align::Center,
                 offset: px(0.),
             },
-            corner_position: None,
+            trigger_bounds: None,
             on_position: None,
             margin: px(4.),
             occlude: false,
@@ -99,7 +99,7 @@ impl Positioner {
     pub fn corner(anchor: Anchor, position: Point<Pixels>) -> Self {
         Self {
             strategy: Strategy::Corner { anchor, position },
-            corner_position: None,
+            trigger_bounds: None,
             on_position: None,
             margin: px(4.),
             occlude: false,
@@ -150,9 +150,11 @@ impl Positioner {
         self
     }
 
-    // Read after trigger prepaint so an open popup follows a moving trigger.
-    pub(crate) fn tracked_corner_position(mut self, position: Rc<Cell<Point<Pixels>>>) -> Self {
-        self.corner_position = Some(position);
+    /// Reads the trigger's bounds after its prepaint, so an open popup follows a moving trigger in
+    /// the same frame. Only meaningful for [`Positioner::side`].
+    #[doc(hidden)]
+    pub fn track_trigger(mut self, trigger_bounds: Rc<Cell<Bounds<Pixels>>>) -> Self {
+        self.trigger_bounds = Some(trigger_bounds);
         self
     }
 
@@ -199,6 +201,41 @@ fn frame_insets(decorations: Decorations, client_inset: Pixels) -> Edges<Pixels>
     }
 }
 
+/// Returns the size that a popup above or below `trigger_bounds` can have in the window, on the side
+/// with more room. `gap` and `margin` are what its [`Positioner`] has as `offset` and `margin`.
+#[doc(hidden)]
+pub fn popup_room(
+    trigger_bounds: Bounds<Pixels>,
+    gap: Pixels,
+    margin: Pixels,
+    window: &Window,
+) -> Size<Pixels> {
+    let frame = frame_insets(
+        window.window_decorations(),
+        window.client_inset().unwrap_or(px(0.)),
+    );
+    room(
+        trigger_bounds,
+        gap,
+        window.viewport_size(),
+        frame.map(|inset| *inset + margin),
+    )
+}
+
+fn room(
+    trigger_bounds: Bounds<Pixels>,
+    gap: Pixels,
+    viewport_size: Size<Pixels>,
+    margin: Edges<Pixels>,
+) -> Size<Pixels> {
+    let above = trigger_bounds.top() - margin.top;
+    let below = viewport_size.height - margin.bottom - trigger_bounds.bottom();
+    size(
+        (viewport_size.width - margin.left - margin.right).max(px(0.)),
+        (above.max(below) - gap).max(px(0.)),
+    )
+}
+
 /// Resolves the bounds of a popup of `popup_size`.
 ///
 /// Side placement picks the preferred side when the popup fits, otherwise the
@@ -225,8 +262,13 @@ fn resolve(
             align,
             offset,
         } => {
+            // The popup needs room for the gap as well.
+            let with_gap = Bounds::new(
+                trigger_bounds.origin - point(offset, offset),
+                trigger_bounds.size + Size::new(offset * 2., offset * 2.),
+            );
             let placement =
-                resolve_placement(trigger_bounds, popup_size, viewport_size, margin, placement);
+                resolve_placement(with_gap, popup_size, viewport_size, margin, placement);
             let origin = side_origin(trigger_bounds, popup_size, placement, align, offset);
             ResolvedPosition {
                 bounds: clamp(Bounds::new(origin, popup_size), viewport_size, margin),
@@ -390,17 +432,24 @@ impl Element for Positioner {
             window.client_inset().unwrap_or(px(0.)),
         );
         let mut strategy = self.strategy;
-        if let (Strategy::Corner { position, .. }, Some(tracked)) =
-            (&mut strategy, &self.corner_position)
+        if let (Strategy::Side { trigger_bounds, .. }, Some(tracked)) =
+            (&mut strategy, &self.trigger_bounds)
         {
-            *position = tracked.get();
+            *trigger_bounds = tracked.get();
         }
-        let position = resolve(
+        let mut position = resolve(
             strategy,
             popup_size,
             window.viewport_size(),
             frame.map(|inset| *inset + self.margin),
         );
+        // Text and one-pixel lines blur between two device pixels.
+        let scale = window.scale_factor();
+        position.bounds.origin = position
+            .bounds
+            .origin
+            // Half a pixel rounds down, as in GPUI's own layout.
+            .map(|length| (length * scale - px(0.5)).ceil() / scale);
         if let Some(callback) = &self.on_position {
             callback(position);
         }
@@ -410,10 +459,7 @@ impl Element for Positioner {
             window.insert_hitbox(position.bounds, HitboxBehavior::BlockMouse);
         }
 
-        let offset = position.bounds.origin - bounds.origin;
-        let offset = point(offset.x.round(), offset.y.round());
-
-        window.with_element_offset(offset, |window| {
+        window.with_element_offset(position.bounds.origin - bounds.origin, |window| {
             for child in &mut self.children {
                 child.prepaint(window, cx);
             }
@@ -536,6 +582,25 @@ mod tests {
         assert_eq!(end.bounds.left(), px(260.));
     }
 
+    /// 30 px fit under the trigger, but not with the gap.
+    #[test]
+    fn a_popup_flips_when_there_is_no_room_for_the_gap() {
+        for (offset, expected) in [(0., Placement::Bottom), (8., Placement::Top)] {
+            let position = resolve(
+                Strategy::Side {
+                    trigger_bounds: trigger(200., 340., 40., 20.),
+                    placement: Some(Placement::Bottom),
+                    align: Align::Start,
+                    offset: px(offset),
+                },
+                Size::new(px(40.), px(34.)),
+                viewport(),
+                Edges::all(MARGIN),
+            );
+            assert_eq!(position.placement, Some(expected), "{offset}");
+        }
+    }
+
     #[test]
     fn side_offset_adds_a_gap_between_trigger_and_popup() {
         let position = resolve(
@@ -603,6 +668,21 @@ mod tests {
     /// A popup can reach the margin on a tiled edge because there's no shadow.
     /// Keep the full client inset on untiled edges.
     #[test]
+    fn a_popups_room_is_the_larger_one_without_the_gap_and_the_margins() {
+        let viewport = size(px(300.), px(400.));
+        let trigger = |top: f32| Bounds::new(point(px(20.), px(top)), size(px(100.), px(30.)));
+        let margin = Edges {
+            top: px(8.),
+            right: px(18.),
+            bottom: px(28.),
+            left: px(8.),
+        };
+        let room = |top| room(trigger(top), px(6.), viewport, margin);
+        assert_eq!(room(100.), size(px(274.), px(236.)), "below");
+        assert_eq!(room(300.), size(px(274.), px(286.)), "above");
+    }
+
+    #[test]
     fn frame_insets_apply_the_client_inset_only_on_untiled_edges() {
         let inset = px(20.);
 
@@ -665,6 +745,34 @@ mod tests {
             margin.map(|margin| *margin + inset),
         );
         assert_eq!(untiled.bounds.right(), viewport().width - MARGIN - inset);
+    }
+
+    /// The popup's own place in the layout is a fraction of a pixel off, as in a centered row.
+    #[gpui::test]
+    fn a_popup_lands_on_the_device_pixel_nearest_to_its_place(cx: &mut gpui::TestAppContext) {
+        use gpui::{
+            Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
+            div,
+        };
+
+        struct Harness;
+        impl Render for Harness {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().pl(px(10.3)).pt(px(7.8)).child(
+                    Positioner::corner(Anchor::TopLeft, point(px(50.3), px(20.6)))
+                        .child(div().debug_selector(|| "popup".into()).size(px(20.))),
+                )
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, _| Harness);
+        let scale = cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.scale_factor()
+        });
+        assert_eq!(scale, 2.);
+        let popup = cx.debug_bounds("popup").unwrap();
+        assert_eq!(popup.origin, point(px(50.5), px(20.5)));
     }
 
     // Migrated from the tooltip module when its private positioning logic was

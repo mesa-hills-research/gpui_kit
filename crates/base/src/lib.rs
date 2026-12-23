@@ -8,10 +8,13 @@ mod accordion;
 pub mod actions;
 mod alert_dialog;
 pub mod animation;
+mod annotated;
+mod announcement;
 #[doc(hidden)]
 pub mod async_util;
 mod auto_scroll;
 mod avatar;
+pub mod behavior;
 mod button;
 mod calendar;
 mod checkbox;
@@ -22,17 +25,21 @@ pub mod component_traits;
 mod date_picker;
 mod dialog;
 pub mod dock;
+mod edge_scrolling;
 mod element_ext;
+mod enter;
 mod event;
 mod focus_trap;
 mod geometry;
 mod global_state;
+mod held_button;
 mod history;
 mod hover_card;
 pub mod image_cache;
 mod index_path;
 pub mod ink;
 pub mod input;
+mod key_press;
 mod link;
 mod list_settings;
 #[cfg(all(target_os = "macos", not(test)))]
@@ -42,12 +49,14 @@ pub mod motion;
 mod nav_stack;
 mod number_input;
 mod observe;
+mod open_link;
 mod otp_input;
 mod pagination;
 pub mod plot;
 mod popover;
 mod popup;
 mod positioner;
+mod press_guard;
 mod progress;
 pub mod questionnaire;
 mod radio;
@@ -59,6 +68,7 @@ mod roving_focus;
 mod scroll_bounce;
 mod scrollable_mask;
 mod scrollbar;
+mod search_text;
 mod select;
 mod selectable_text;
 mod sheet;
@@ -89,12 +99,15 @@ pub use alert_dialog::{
     AlertDialog, AlertDialogAction, AlertDialogBackdrop, AlertDialogCancel, AlertDialogClose,
     AlertDialogDescription, AlertDialogPopup, AlertDialogTitle, AlertDialogTrigger,
 };
+#[doc(hidden)]
+pub use annotated::{Annotated, busy, require};
+pub use announcement::{Announce, push_announcement};
 pub use auto_scroll::AutoScroll;
 pub use avatar::{Avatar, AvatarFallback, AvatarImage};
 pub use button::{Button, ButtonStyles};
 pub use calendar::{
-    Calendar, CalendarEvent, CalendarItem, CalendarItemKind, CalendarItemState, CalendarState,
-    CalendarView, Date, IntervalMatcher, Matcher, RangeMatcher,
+    Calendar, CalendarEvent, CalendarItem, CalendarItemKind, CalendarItemState, CalendarRangePart,
+    CalendarState, CalendarView, Date, IntervalMatcher, Matcher, RangeMatcher,
 };
 pub use checkbox::{
     Checkbox, CheckboxIndicator, CheckboxIndicatorStyles, CheckboxState, CheckboxStyles,
@@ -109,18 +122,27 @@ pub use dialog::{
     Dialog, DialogBackdrop, DialogChangeReason, DialogClose, DialogDescription, DialogHandle,
     DialogPopup, DialogTitle, DialogTrigger,
 };
+#[doc(hidden)]
+pub use edge_scrolling::{DragKind, EdgeScrolling, drag_adjusts};
 pub use element_ext::ElementExt;
+pub use enter::FORM_FIELD_CONTEXT;
+#[doc(hidden)]
+pub use enter::{container_context, enter_confirms, field_context, press_by_key};
 pub use event::{InteractiveElementExt, OngoingScrollExt};
 pub use focus_trap::FocusTrapElement;
 #[doc(hidden)]
 pub use focus_trap::active_focus_trap;
 pub use geometry::*;
 pub use global_state::{DeferredPopover, GlobalState};
+#[doc(hidden)]
+pub use held_button::{StepHandler, repeat_while_held};
 pub use history::History;
 pub use hover_card::{HoverCard, HoverCardState};
 pub use image_cache::LruImageCache;
 pub use index_path::IndexPath;
 pub use input::{Editor, Input, InputBase, InputStyles, Textarea};
+#[doc(hidden)]
+pub use key_press::{is_key_repeat, is_key_spent, is_opened_by_key, last_press_was_key, spend_key};
 pub use link::{Link, LinkStyles};
 pub use list_settings::ListSettings;
 #[cfg(all(target_os = "macos", not(test)))]
@@ -143,12 +165,15 @@ pub use number_input::{
     step_value,
 };
 pub use observe::{ObservedElement, TestSupportExt};
+pub use open_link::open_link;
 pub use otp_input::{OtpEvent, OtpInput, OtpState};
 pub use pagination::{Pagination, PaginationItem, PaginationState};
 pub use plot::PlotMotion;
 pub use popover::{Popover, PopoverState};
 pub use popup::{POPUP_PRIORITY, Popup};
-pub use positioner::{Align, Positioner, ResolvedPosition};
+pub use positioner::{Align, Positioner, ResolvedPosition, popup_room};
+#[doc(hidden)]
+pub use press_guard::AppearanceGuard;
 pub use progress::{Progress, ProgressIndicator, ProgressTrack};
 pub use radio::{Radio, RadioStyles};
 pub use radio_group::RadioGroup;
@@ -161,6 +186,8 @@ pub use resizable::{
 #[doc(hidden)]
 pub use resizable::{PANEL_MIN_SIZE, resize_handle};
 pub use root::{Root, RootPlugin};
+#[doc(hidden)]
+pub use root::{TabStep, before_tab, tell_reached_by_tab};
 pub use roving_focus::{RovingFocus, RovingStep};
 pub use scroll_bounce::{ScrollBounce, ScrollBounceMotion};
 pub use scrollable_mask::ScrollableMask;
@@ -168,6 +195,7 @@ pub use scrollbar::{
     Scrollbar, ScrollbarAxis, ScrollbarEntrance, ScrollbarHandle, ScrollbarMode, ScrollbarMotion,
     ScrollbarStyles, ScrollbarThumbStyle, ScrollbarTrackStyle,
 };
+pub use search_text::{text_match_ranges, text_matches, text_prefix_range};
 pub use select::Select;
 pub use selectable_text::SelectableText;
 pub use sheet::Sheet;
@@ -223,7 +251,7 @@ pub use tree::{Tree, TreeEntry, TreeEntryState, TreeEvent, TreeItem, TreeState};
 pub use tree::{init as init_tree, key_context as tree_key_context};
 pub use undo_history::UndoHistory;
 #[doc(hidden)]
-pub use virtual_list::virtual_list;
+pub use virtual_list::{NearItem, virtual_list};
 pub use virtual_list::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
 
 use gpui::App;
@@ -240,6 +268,7 @@ pub const fn is_mobile() -> bool {
 pub fn init(cx: &mut App) {
     let _ = Theme::global_mut(cx);
     GlobalState::init(cx);
+    key_press::init(cx);
     reduce_motion::init(cx);
     dialog::init(cx);
     focus_trap::init(cx);
@@ -248,11 +277,14 @@ pub fn init(cx: &mut App) {
     combobox::init(cx);
     color_picker::init(cx);
     select::init(cx);
+    slider::init(cx);
+    calendar::init(cx);
     number_input::init(cx);
     time_field::init(cx);
     input::init(cx);
     tree::init(cx);
     tabs::init(cx);
+    radio_group::init(cx);
     text::init(cx);
     root::init(cx);
 }

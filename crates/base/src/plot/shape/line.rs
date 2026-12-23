@@ -7,6 +7,8 @@ use gpui::{
 
 use crate::plot::{Curve, PathCache, ShapeKey, origin_point};
 
+use super::runs;
+
 #[allow(clippy::type_complexity)]
 pub struct Line<T> {
     data: Vec<T>,
@@ -52,7 +54,8 @@ impl<T> Line<T> {
         self
     }
 
-    /// Set the x of the Line.
+    /// Set the x of the Line. The line leaves a datum out when `x` or `y` returns `None`, and has a gap there
+    /// when one of them isn't a finite number.
     pub fn x<F>(mut self, x: F) -> Self
     where
         F: Fn(&T) -> Option<f32> + 'static,
@@ -137,8 +140,8 @@ impl<T> Line<T> {
         )
     }
 
-    /// The projected points relative to `origin`, and the dot quads to paint.
-    fn dots(&self, origin: Point<Pixels>) -> (Vec<Point<Pixels>>, Vec<PaintQuad>) {
+    /// The projected points relative to `origin` with `None` for a gap, and the dot quads to paint.
+    fn dots(&self, origin: Point<Pixels>) -> (Vec<Option<Point<Pixels>>>, Vec<PaintQuad>) {
         let mut dots = vec![];
         let mut paint_dots = vec![];
 
@@ -147,6 +150,10 @@ impl<T> Line<T> {
             let y_tick = (self.y)(v);
 
             if let (Some(x), Some(y)) = (x_tick, y_tick) {
+                if !(x.is_finite() && y.is_finite()) {
+                    dots.push(None);
+                    continue;
+                }
                 let pos = origin_point(px(x), px(y), origin);
 
                 if self.dot {
@@ -155,7 +162,7 @@ impl<T> Line<T> {
                     paint_dots.push(self.paint_dot(dot_pos));
                 }
 
-                dots.push(pos);
+                dots.push(Some(pos));
             }
         }
 
@@ -163,16 +170,20 @@ impl<T> Line<T> {
     }
 
     /// The stroke through `dots`.
-    fn build_path(&self, dots: &[Point<Pixels>]) -> Option<Path<Pixels>> {
+    fn build_path(&self, dots: &[Option<Point<Pixels>>]) -> Option<Path<Pixels>> {
         let mut builder = PathBuilder::stroke(self.stroke_width);
-
-        if dots.is_empty() {
-            return None;
+        let mut is_empty = true;
+        for dots in runs(dots) {
+            is_empty = false;
+            self.trace(&dots, &mut builder);
         }
+        (!is_empty).then(|| builder.build().ok()).flatten()
+    }
 
+    /// The stroke through dots without a gap.
+    fn trace(&self, dots: &[Point<Pixels>], builder: &mut PathBuilder) {
         if dots.len() == 1 {
-            builder.move_to(dots[0]);
-            return builder.build().ok();
+            return builder.move_to(dots[0]);
         }
 
         match self.curve {
@@ -209,8 +220,6 @@ impl<T> Line<T> {
                 }
             }
         }
-
-        builder.build().ok()
     }
 
     fn path(&self, bounds: &Bounds<Pixels>) -> (Option<Path<Pixels>>, Vec<PaintQuad>) {
@@ -233,7 +242,10 @@ impl<T> Line<T> {
         let (dots, paint_dots) = self.dots(Point::default());
         let mut key = ShapeKey::new((self.curve, self.stroke_width.as_f32().to_bits()));
         for dot in &dots {
-            key.point(*dot);
+            match dot {
+                Some(dot) => key.point(*dot),
+                None => key.f32(f32::NAN),
+            };
         }
         if let Some(path) = cache.get(key.finish(), bounds.origin, || self.build_path(&dots)) {
             window.paint_path(path, self.stroke);
@@ -286,5 +298,29 @@ mod tests {
 
         let (_, dots) = line_with_dots.path(&bounds);
         assert_eq!(dots.len(), 3);
+    }
+
+    #[test]
+    fn a_line_has_a_gap_where_a_value_is_not_a_number() {
+        for curve in [Curve::Natural, Curve::Linear, Curve::StepAfter] {
+            let bounds = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.)));
+            let line = |values: &[f32]| {
+                let line = Line::new()
+                    .data(values.iter().copied().enumerate())
+                    .x(|(ix, _)| Some(*ix as f32 * 10.))
+                    .y(|(_, value)| Some(*value))
+                    .curve(curve)
+                    .dot();
+                let (path, dots) = line.path(&bounds);
+                (path.map(|path| path.vertices.len()), dots.len())
+            };
+            // Two lines of two points each, with nothing between them.
+            let (both, dots) = line(&[1., 2., f32::NAN, 1., 2.]);
+            let (one, _) = line(&[1., 2.]);
+            assert_eq!(both, one.map(|one| one * 2), "{curve:?}");
+            assert_eq!(dots, 4);
+            assert_eq!(line(&[f32::NAN, 1., 2., f32::INFINITY]).0, one);
+            assert_eq!(line(&[f32::NAN, f32::NEG_INFINITY]), (None, 0));
+        }
     }
 }

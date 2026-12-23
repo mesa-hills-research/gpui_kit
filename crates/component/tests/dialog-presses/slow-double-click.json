@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "A double click slower than the guard, on a system that allows it",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 700, "press": 2, "counts": false},
+    {"at": 780, "release": true}
+  ]
+}

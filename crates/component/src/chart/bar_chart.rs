@@ -19,7 +19,7 @@ use crate::{
 
 use super::{
     AXIS_GAP, ChartAppear, MAX_BAND_WIDTH, TickFormat, TooltipContent, VALUE_AXIS_GAP,
-    build_band_labels, caller_id, format_tick, labeled_items, value_axis_gap,
+    build_band_labels, caller_id, finite, format_tick, labeled_items, value_axis_gap,
 };
 
 /// How much the bars away from the hovered one fade, as a share of their opacity.
@@ -594,7 +594,8 @@ where
         let mut lo = 0.0_f32;
         let mut hi = 0.0_f32;
         for v in &self.data {
-            if let Some(f) = value_fn(v).to_f32() {
+            if let Some(f) = finite(&value_fn(v)) {
+                let f = f as f32;
                 lo = lo.min(f);
                 hi = hi.max(f);
             }
@@ -656,7 +657,7 @@ where
         };
         // The data plus zero, as `value_scale` spans.
         let (lo, hi) = self.data.iter().fold((0.0_f32, 0.0_f32), |(lo, hi), v| {
-            let f = value_fn(v).to_f32().unwrap_or(0.);
+            let f = finite(&value_fn(v)).unwrap_or(0.) as f32;
             (lo.min(f), hi.max(f))
         });
         let steps = (self.value_tick_count - 1) as f32;

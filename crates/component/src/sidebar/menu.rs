@@ -1,3 +1,4 @@
+use crate::styled::is_focus_visible;
 use crate::{
     ActiveTheme as _, Collapsible, Icon, IconName, Placement, Sizable as _, StyledExt,
     actions::{SelectDown, SelectFirst, SelectLast, SelectLeft, SelectRight, SelectUp},
@@ -511,10 +512,9 @@ impl SidebarItem for SidebarMenuItem {
             .filter(|_| !is_disabled)
             .and_then(|item| item.focus.handle(item.ix));
         // Pressing an item focuses it too, but only the keyboard shows a ring.
-        let focus_visible = window.last_input_was_keyboard()
-            && focus_handle
-                .as_ref()
-                .is_some_and(|focus_handle| focus_handle.is_focused(window));
+        let focus_visible = focus_handle
+            .as_ref()
+            .is_some_and(|focus_handle| is_focus_visible(focus_handle, window, cx));
         let item_focus = self.focus.clone().filter(|_| !is_disabled);
 
         div()

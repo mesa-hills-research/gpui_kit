@@ -6,7 +6,9 @@ use gpui_kit::component::{
     command::{Command, CommandGroup, CommandItem, CommandState},
 };
 use gpui_kit::test::{TestSupportExt, TestWindowExt};
-use gpui_kit::{AppContext, Context, Entity, TestAppContext, Window, div, prelude::*, px, size};
+use gpui_kit::{
+    App, AppContext, Context, Entity, TestAppContext, Window, div, prelude::*, px, size,
+};
 
 gpui_kit::actions!(search_test, [Save]);
 
@@ -85,6 +87,137 @@ fn palette(cx: &mut TestAppContext) -> (gpui_kit::WindowHandle<Root>, Entity<Pal
     (window, view)
 }
 
+/// A palette whose commands change while it's open, as those of a search on a server do.
+struct ChangingPalette {
+    state: Entity<CommandState>,
+    commands: Vec<&'static str>,
+    selected: Vec<usize>,
+    confirmed: Vec<&'static str>,
+}
+
+impl Render for ChangingPalette {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (select, confirm) = (cx.entity(), cx.entity());
+        let items = self.commands.iter().copied();
+        Command::new(&self.state)
+            .items(items.map(|label| CommandItem::new().label(label)))
+            .on_select(move |index, _, cx| {
+                select.update(cx, |view, _| view.selected.push(index.row));
+            })
+            .on_confirm(move |index, _, cx| {
+                confirm.update(cx, |view, _| view.confirmed.push(view.commands[index.row]));
+            })
+    }
+}
+
+/// Commands with the same label are told apart by their IDs.
+#[gpui_kit::test]
+fn an_id_tells_commands_with_the_same_label_apart(cx: &mut TestAppContext) {
+    struct Files(Entity<CommandState>, Vec<&'static str>, Vec<&'static str>);
+
+    impl Render for Files {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let view = cx.entity();
+            let items = self.1.iter().copied();
+            Command::new(&self.0)
+                .items(items.map(|path| CommandItem::new().id(path).label("index.ts")))
+                .on_confirm(move |index, _, cx| {
+                    view.update(cx, |view, _| view.2.push(view.1[index.row]));
+                })
+        }
+    }
+
+    cx.update(gpui_kit::init);
+    let (window, view) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
+        let state = cx.new(|cx| CommandState::new(window, cx));
+        cx.new(|_| Files(state, vec!["src", "tests"], vec![]))
+    });
+    let press = |cx: &mut TestAppContext, key: &str| {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.press(key, cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let state = view.read(cx).0.clone();
+        state.update(cx, |state, cx| state.focus(window, cx));
+    })
+    .unwrap();
+    press(cx, "down");
+    view.update(cx, |view, cx| {
+        view.1 = vec!["docs", "lib", "src", "tests"];
+        cx.notify();
+    });
+    cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    press(cx, "enter");
+    view.read_with(cx, |view, _| assert_eq!(view.2, ["tests"]));
+}
+
+/// Enter runs the command that was highlighted, also when others have arrived above it.
+#[gpui_kit::test]
+fn a_command_keeps_the_highlight_when_others_arrive_above_it(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (window, view) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
+        cx.new(|cx| ChangingPalette {
+            state: cx.new(|cx| CommandState::new(window, cx)),
+            commands: vec!["Open", "Close", "Save"],
+            selected: vec![],
+            confirmed: vec![],
+        })
+    });
+    let update = |cx: &mut TestAppContext, act: &dyn Fn(&mut Window, &mut App)| {
+        cx.update_window(window.into(), |_, window, cx| {
+            act(window, cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let press = |cx: &mut TestAppContext, key: &str| {
+        update(cx, &|window, cx| window.press(key, cx));
+    };
+    let show = |cx: &mut TestAppContext, commands: &[&'static str]| {
+        update(cx, &|_, cx| {
+            view.update(cx, |view, cx| {
+                view.commands = commands.to_vec();
+                cx.notify();
+            })
+        });
+    };
+    let confirmed = |cx: &mut TestAppContext| view.update(cx, |view, _| view.confirmed.pop());
+    let state = view.read_with(cx, |view, _| view.state.clone());
+    update(cx, &|window, cx| {
+        state.update(cx, |state, cx| state.focus(window, cx))
+    });
+
+    // Until the user moves the highlight, it's on the first command.
+    show(cx, &["New", "Open", "Close", "Save"]);
+    press(cx, "enter");
+    assert_eq!(confirmed(cx), Some("New"));
+
+    press(cx, "down");
+    press(cx, "down");
+    show(cx, &["Undo", "Redo", "New", "Open", "Close", "Save"]);
+    press(cx, "enter");
+    assert_eq!(confirmed(cx), Some("Close"));
+    view.read_with(cx, |view, _| assert_eq!(view.selected, [1, 2, 4]));
+
+    // It goes along when others leave, too.
+    show(cx, &["Close", "Save"]);
+    press(cx, "enter");
+    assert_eq!(confirmed(cx), Some("Close"));
+
+    // The one that takes the place of a command that's gone has the highlight.
+    press(cx, "down");
+    show(cx, &["Close", "Print"]);
+    press(cx, "enter");
+    assert_eq!(confirmed(cx), Some("Print"));
+}
+
 #[gpui_kit::test]
 fn command_skips_disabled_rows_wraps_and_confirms_original_index(cx: &mut TestAppContext) {
     let (handle, view) = palette(cx);
@@ -152,6 +285,76 @@ fn command_searches_unicode_keywords_and_escape_clears_before_cancel(cx: &mut Te
         assert_eq!(view.read(cx).cancellations, 1);
         assert!(view.read(cx).queries.iter().any(|query| query == "保存"));
     });
+}
+
+/// Home and End belong to the text of the search field. A palette without one goes to its ends.
+#[gpui_kit::test]
+fn home_and_end_go_to_the_ends_of_a_command_without_a_search_field(cx: &mut TestAppContext) {
+    struct Actions(Entity<CommandState>, bool);
+    impl Render for Actions {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let items = ["Off", "Copy", "Paste", "Delete", "Off"];
+            let item = |label| CommandItem::new().label(label).disabled(label == "Off");
+            Command::new(&self.0)
+                .searchable(self.1)
+                .items(items.map(item))
+        }
+    }
+
+    cx.update(gpui_kit::init);
+    for (searchable, end, home) in [(false, 3, 1), (true, 1, 1)] {
+        let (handle, view) = common::open_window(cx, None, |window, cx| {
+            cx.new(|cx| Actions(cx.new(|cx| CommandState::new(window, cx)), searchable))
+        });
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            let state = view.read(cx).0.clone();
+            state.update(cx, |state, cx| state.focus(window, cx));
+            window.render_frame(cx);
+            for (key, expected) in [("end", end), ("home", home)] {
+                window.press(key, cx);
+                let selected = state.read(cx).selected_index();
+                assert_eq!(
+                    selected,
+                    Some(IndexPath::new(expected)),
+                    "{key}, {searchable}"
+                );
+            }
+        })
+        .unwrap();
+    }
+}
+
+/// A person without the letters of a language on the keyboard finds its names too.
+#[gpui_kit::test]
+fn a_command_is_found_without_its_accents(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (handle, view) = common::open_window(cx, None, |window, cx| {
+        cx.new(|cx| ChangingPalette {
+            state: cx.new(|cx| CommandState::new(window, cx)),
+            commands: vec!["Rio", "São Paulo", "Tromsø"],
+            selected: vec![],
+            confirmed: vec![],
+        })
+    });
+    for (query, found) in [("sao", "São Paulo"), ("TROMSO", "Tromsø")] {
+        let state = view.read_with(cx, |view, _| view.state.clone());
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            state.update(cx, |state, cx| {
+                state.focus(window, cx);
+                state.set_query(query, window, cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(state.read(cx).matched_count(), 1, "{query}");
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.confirmed.last(), Some(&found), "{query}");
+        });
+    }
 }
 
 #[gpui_kit::test]

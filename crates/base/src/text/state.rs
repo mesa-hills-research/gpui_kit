@@ -120,7 +120,9 @@ pub struct TextViewState {
     pub(super) code_block_highlighter: Option<std::sync::Arc<CodeBlockHighlighterFn>>,
     pub(super) table_actions: Option<std::sync::Arc<TableActionsFn>>,
     pub(super) image_source: Option<std::sync::Arc<super::text_view::ImageSourceFn>>,
+    remote_images: bool,
     pub(super) link_click_handler: Option<std::sync::Arc<LinkClickHandlerFn>>,
+    pub(super) link_target: Option<Arc<super::link_hover::LinkTargetFn>>,
     pub(super) markdown_extensions: Arc<MarkdownExtensions>,
 
     pub(super) is_selecting: bool,
@@ -367,7 +369,9 @@ impl TextViewState {
             code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
+            link_target: None,
             image_source: None,
+            remote_images: false,
             markdown_extensions: Arc::default(),
             is_selecting: false,
             preserve_inline_selection: false,
@@ -1045,6 +1049,13 @@ impl TextViewState {
     /// `remeasure_items` re-arms the latch and marks the items unmeasured
     /// while keeping their old sizes as hints, so the scrollbar does not
     /// collapse in the frame before the next layout measures the real heights.
+    pub(super) fn set_remote_images(&mut self, remote_images: bool) {
+        if self.remote_images != remote_images {
+            self.remote_images = remote_images;
+            self.invalidate_measured_heights();
+        }
+    }
+
     fn invalidate_measured_heights(&self) {
         let count = self.list_state.item_count();
         if count > 0 {
@@ -1675,7 +1686,9 @@ impl Render for TextViewState {
             code_block_max_lines: self.code_block_max_lines,
             table_actions: self.table_actions.clone(),
             link_click_handler: self.link_click_handler.clone(),
+            link_target: self.link_target.clone(),
             image_source: self.image_source.clone(),
+            remote_images: self.remote_images,
             markdown_extensions: self.markdown_extensions.clone(),
             stream_fade,
             range_highlights: self.range_highlights.clone(),
@@ -1947,6 +1960,7 @@ fn parse_content(
     } else {
         content.document = new_document;
     }
+    content.node_cx.replace_refs(node_cx);
 
     Ok(content)
 }

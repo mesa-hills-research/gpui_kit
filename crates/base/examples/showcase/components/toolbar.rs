@@ -56,6 +56,7 @@ impl BaseShowcase {
                     .child(div().w_px().h_5().bg(example_rgb(0xd4d4d4)))
                     .child(
                         InputBase::new("toolbar-search")
+                            .describes_text()
                             .w_40()
                             .h_7()
                             .px_2()

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "In a short list the zone is a quarter of its height, and the middle never scrolls",
+  "list": {"y": 0, "height": 64},
+  "steps": [
+    {"at": 0, "drag": 16, "expect": {"speed": 0}},
+    {"at": 500, "drag": 48, "expect": {"speed": 0}},
+    {"at": 1000, "drag": 48, "expect": {"speed": 0}},
+    {"at": 1100, "drag": 52, "expect": {"speed": 0}},
+    {"at": 1300, "drag": 52, "expect": {"speed": 210}},
+    {"at": 1400, "drag": 8, "expect": {"speed": 0}},
+    {"at": 1600, "drag": 8, "expect": {"speed": -420}}
+  ]
+}

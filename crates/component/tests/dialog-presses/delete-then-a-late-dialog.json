@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "The dialog that Delete asked for comes late, and Enter answers it at once",
+  "drawn": 400,
+  "steps": [
+    {"at": 0, "key": "delete"},
+    {"at": 60, "key_up": "delete"},
+    {"at": 520, "key": "enter", "counts": true},
+    {"at": 580, "key_up": "enter"}
+  ]
+}

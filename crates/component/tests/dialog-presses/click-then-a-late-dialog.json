@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "A key, then a click, and then a dialog that appears by itself",
+  "drawn": 500,
+  "steps": [
+    {"at": 0, "key": "down"},
+    {"at": 60, "key_up": "down"},
+    {"at": 250, "press": 1},
+    {"at": 330, "release": true},
+    {"at": 620, "key": "enter", "counts": false},
+    {"at": 680, "key_up": "enter"}
+  ]
+}

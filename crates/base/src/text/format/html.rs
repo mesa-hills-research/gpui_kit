@@ -9,6 +9,7 @@ use html5ever::tendril::TendrilSink;
 use html5ever::{LocalName, ParseOpts, local_name, parse_document};
 use markup5ever_rcdom::{Node, NodeData, RcDom};
 
+use super::nesting::limit_html;
 use crate::text::document::ParsedDocument;
 use crate::text::node::{
     self, BlockNode, ImageNode, InlineNode, LinkMark, NodeContext, Paragraph, Table, TableRow,
@@ -67,6 +68,7 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
         .from_utf8()
         .read_from(&mut cursor)
         .map_err(|e| SharedString::from(format!("{:?}", e)))?;
+    limit_html(&dom.document);
 
     let mut paragraph = Paragraph::default();
     // Discard the outer paragraph.
@@ -301,6 +303,8 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &Rc<Node>) {
         paragraph: &mut Paragraph,
         new_mark: Option<TextMark>,
     ) {
+        let first = paragraph.children.len();
+        let is_link = new_mark.as_ref().is_some_and(|mark| mark.link.is_some());
         let mut merged_text = String::new();
         let mut merged_marks = Vec::new();
 
@@ -333,6 +337,9 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &Rc<Node>) {
         }
 
         push_merged(paragraph, merged_text, merged_marks, new_mark.clone());
+        if is_link {
+            paragraph.set_link_text(first);
+        }
     }
 
     match &node.data {
@@ -702,6 +709,25 @@ mod tests {
             String::from_utf8(cleaned).unwrap(),
             "<p>and <em><code>code</code> <i>italic</i></em> text"
         );
+    }
+
+    /// A page has elements around elements that only place them. They don't count as levels.
+    #[test]
+    fn wrappers_take_no_levels() {
+        let mut cx = NodeContext::default();
+        let html = format!(
+            "{}<h2>Notes</h2><p>See <a href=\"https://example.com\">more</a>.</p>{}",
+            "<div> <section><span><div>".repeat(40),
+            "</div></span></section></div>".repeat(40)
+        );
+        let node = super::parse(&html, &mut cx).unwrap();
+        let expected = "## Notes\n\nSee [more](https://example.com).";
+        assert_eq!(node.to_markdown().trim(), expected);
+
+        // One in a line of text still ends the line.
+        let html = "a<div><b>b</b></div><div><span>c</span></div>";
+        let node = super::parse(html, &mut cx).unwrap();
+        assert_eq!(node.to_markdown().trim(), "a\n\n**b**\n\nc");
     }
 
     #[test]

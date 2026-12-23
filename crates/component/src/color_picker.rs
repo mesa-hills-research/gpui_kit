@@ -6,12 +6,15 @@ use gpui::{
 };
 use rust_i18n::t;
 
+use crate::styled::is_focus_visible;
 use gpui_base::{ColorPicker as BaseColorPicker, ColorSwatch};
 pub use gpui_base::{ColorPickerEvent, ColorPickerState};
 
 use crate::{
     ActiveTheme as _, Colorize as _, Icon, Selectable, Sizable, Size, StyleSized, StyledExt as _,
-    ThemeStyled as _, h_flex,
+    ThemeStyled as _,
+    field_context::field,
+    h_flex,
     input::{Input, input_style},
     popover::Popover,
     select::Caret,
@@ -479,9 +482,10 @@ impl RenderOnce for ColorPicker {
         let open = state.is_open();
         let value = state.value();
         let focus_handle = self.state.focus_handle(cx);
-        let focused = focus_handle.is_focused(window);
+        let focused = is_focus_visible(&focus_handle, window, cx);
         let open_state = self.state.clone();
         let popover_state = self.state.clone();
+        let field = field();
 
         BaseColorPicker::new(self.id.clone())
             .when(self.field, |this| this.w_full())
@@ -491,9 +495,11 @@ impl RenderOnce for ColorPicker {
             .when_some(
                 self.accessibility_label
                     .clone()
-                    .or_else(|| self.label.clone()),
+                    .or_else(|| self.label.clone())
+                    .or_else(|| field.label.clone()),
                 |this, label| this.accessibility_label(label),
             )
+            .map(|this| field.describe(this))
             .on_open_change(move |open, _, cx| {
                 open_state.update(cx, |state, cx| state.set_open(open, cx));
             })
@@ -786,7 +792,7 @@ impl ColorPickerButton {
                     .flex_shrink_0()
                     .border_1()
                     .border_color(cx.theme().input)
-                    .rounded(cx.theme().radius / 2.)
+                    .rounded_inside(cx.theme().radius, self.size.input_px() + gpui::px(1.))
                     .map(|this| match self.size {
                         Size::XSmall => this.size_3(),
                         Size::Small => this.size_3p5(),

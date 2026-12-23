@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "A second click that the system counts as a new one, within the guard",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 480, "press": 1, "counts": false},
+    {"at": 560, "release": true}
+  ]
+}

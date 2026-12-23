@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "A menu scrolled by the keyboard keeps the chosen row, whatever moves under the pointer",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 32, "width": 200, "height": 146},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}, "submenu": "recent-files"},
+        {"id": "save", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}},
+        {"id": "save-as", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}},
+        {"id": "close", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}},
+        {"id": "quit", "rect": {"x": 12, "y": 204, "width": 192, "height": 26}},
+        {"id": "help", "rect": {"x": 12, "y": 232, "width": 192, "height": 26}}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 200, "y": 88, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 204, "y": 92, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 204, "y": 120, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 204, "y": 148, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 204, "y": 176, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 204, "y": 204, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 120, "y": 130}, "expect": {"highlight": ["save"]}},
+    {"at": 100, "select": ["quit"], "expect": {"highlight": ["quit"]}},
+    {"at": 116, "layout": [{"id": "file", "rect": {"x": 8, "y": 32, "width": 200, "height": 146}, "rows": [{"id": "new", "rect": {"x": 12, "y": 8, "width": 192, "height": 26}}, {"id": "open", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}}, {"id": "recent", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}, "submenu": "recent-files"}, {"id": "save", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}}, {"id": "save-as", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}}, {"id": "close", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}}, {"id": "quit", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}}, {"id": "help", "rect": {"x": 12, "y": 204, "width": 192, "height": 26}}]}], "expect": {"highlight": ["quit"], "wakeAt": null}},
+    {"at": 200, "move": {"x": 121, "y": 130}, "expect": {"highlight": ["save-as"], "wakeAt": null}}
+  ]
+}

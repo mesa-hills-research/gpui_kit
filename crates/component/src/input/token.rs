@@ -1,6 +1,6 @@
 use super::InlineTokenContext;
 use crate::{
-    ActiveTheme as _, Icon, StyledExt as _,
+    ActiveTheme as _, Icon, StyledExt as _, ThemeStyled as _,
     tooltip::{ManagedTooltipExt as _, Tooltip},
 };
 use gpui::{
@@ -53,7 +53,8 @@ impl RenderOnce for InputToken {
             .px_1()
             .h(self.context.line_height())
             .max_w(self.context.available_width())
-            .rounded(cx.theme().radius)
+            // A token is at least this far inside its field.
+            .rounded_inside(cx.theme().radius, gpui::px(4.))
             .border_1()
             .map(|this| {
                 // Use the translucent selection color for the fill and its

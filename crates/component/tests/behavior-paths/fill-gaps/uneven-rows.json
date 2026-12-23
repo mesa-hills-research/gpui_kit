@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "A separator takes its share of the space on both sides",
+  "menu": {"x": 0, "y": 0, "width": 100, "height": 74},
+  "rows": [{"x": 4, "y": 4, "width": 92, "height": 26}, {"x": 0, "y": 34, "width": 100, "height": 2}, {"x": 4, "y": 40, "width": 92, "height": 30}],
+  "steps": [
+    {"at": 0, "move": {"x": 50, "y": 31}, "expect": {"row": 0}},
+    {"at": 16, "move": {"x": 50, "y": 32}, "expect": {"row": 1}},
+    {"at": 32, "move": {"x": 50, "y": 37}, "expect": {"row": 1}},
+    {"at": 48, "move": {"x": 50, "y": 38}, "expect": {"row": 2}},
+    {"at": 64, "move": {"x": 99, "y": 73}, "expect": {"row": 2}},
+    {"at": 80, "move": {"x": 100, "y": 73}, "expect": {"row": null}}
+  ]
+}

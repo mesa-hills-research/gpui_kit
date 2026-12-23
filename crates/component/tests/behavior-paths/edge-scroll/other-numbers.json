@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "An application's own zone and speed",
+  "edgeScroll": {"zone": 20, "speed": 1000},
+  "list": {"y": 0, "height": 400},
+  "steps": [
+    {"at": 0, "drag": 379, "expect": {"speed": 0}},
+    {"at": 300, "drag": 380, "expect": {"speed": 0}},
+    {"at": 310, "drag": 385, "expect": {"speed": 0}},
+    {"at": 510, "drag": 385, "expect": {"speed": 250}},
+    {"at": 520, "drag": 500, "expect": {"speed": 1000}}
+  ]
+}

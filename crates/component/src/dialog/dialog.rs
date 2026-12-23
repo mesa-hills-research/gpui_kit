@@ -3,19 +3,25 @@ use gpui_base::TestSupportExt as _;
 use std::{rc::Rc, sync::LazyLock, time::Duration};
 
 use gpui::{
-    Action, Anchor, Animation, AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Edges,
-    FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    SharedString, StyleRefinement, Styled, Window, WindowControlArea, anchored, div, hsla, point,
-    prelude::FluentBuilder, px,
+    Action, Anchor, Animation, AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Corners,
+    Edges, Element, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderOnce, SharedString, StyleRefinement, Styled, Window, WindowControlArea, anchored, div,
+    hsla, point, prelude::FluentBuilder, px,
 };
-use gpui_base::{ElementExt as _, TextSelectionScopeId};
+use gpui_base::{
+    ElementExt as _, TextSelectionScopeId,
+    behavior::{PressGuard, Setting},
+};
 use rust_i18n::t;
 
 use crate::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt, TITLE_BAR_HEIGHT, WindowExt as _,
     animation::cubic_bezier,
     button::{Button, ButtonVariant, ButtonVariants as _},
+    concentric_radius,
     dialog::{DialogContent, DialogDispatchAnchor, DialogTitle},
+    frame::{corners_of_part, fills_frame},
+    nested_radius,
     scroll::ScrollableElement as _,
     v_flex,
 };
@@ -210,6 +216,7 @@ pub(crate) struct DialogProps {
     overlay_closable: bool,
     pub(crate) overlay_visible: bool,
     keyboard: bool,
+    press_guard: Setting<PressGuard>,
 }
 
 impl Default for DialogProps {
@@ -223,6 +230,7 @@ impl Default for DialogProps {
             overlay_visible: false,
             close_button: true,
             overlay_closable: true,
+            press_guard: Setting::Inherit,
         }
     }
 }
@@ -259,8 +267,20 @@ impl BaseDialogRoot {
             Self::AlertDialog(root) => Self::AlertDialog(root),
         }
     }
+    fn accessibility_label(self, label: SharedString) -> Self {
+        map_base_root!(self, accessibility_label(label))
+    }
+    fn accessibility_description(self, description: SharedString) -> Self {
+        map_base_root!(self, accessibility_description(description))
+    }
     fn dismiss_below_y(self, value: Pixels) -> Self {
         map_base_root!(self, dismiss_below_y(value))
+    }
+    fn press_guard(self, value: Setting<PressGuard>) -> Self {
+        map_base_root!(self, press_guard(value))
+    }
+    fn opened_by_key(self, value: bool) -> Self {
+        map_base_root!(self, opened_by_key(value))
     }
     fn backdrop(self, element: impl IntoElement) -> Self {
         map_base_root!(self, backdrop(element))
@@ -303,6 +323,9 @@ pub struct Dialog {
     children: Vec<AnyElement>,
     trigger: Option<AnyElement>,
     title: Option<AnyElement>,
+    pub(crate) title_text: Option<SharedString>,
+    accessibility_label: Option<SharedString>,
+    pub(crate) accessibility_description: Option<SharedString>,
     pub(crate) header: Option<AnyElement>,
     pub(crate) footer: Option<AnyElement>,
     pub(crate) content_builder: Option<ContentBuilderFn>,
@@ -314,6 +337,8 @@ pub struct Dialog {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) layer_ix: usize,
     pub(crate) selection_scope: TextSelectionScopeId,
+    /// `None` until the caller or the window says.
+    pub(crate) opened_by_key: Option<bool>,
 }
 
 pub(crate) fn overlay_color(overlay: bool, cx: &App) -> Hsla {
@@ -322,6 +347,17 @@ pub(crate) fn overlay_color(overlay: bool, cx: &App) -> Hsla {
     }
 
     cx.theme().overlay
+}
+
+/// Returns the text of an element that is a string.
+pub(crate) fn element_text<E: Element>(element: &E) -> Option<SharedString> {
+    let element = element as &dyn std::any::Any;
+    let text = element.downcast_ref::<SharedString>().cloned();
+    text.or_else(|| {
+        element
+            .downcast_ref::<&'static str>()
+            .map(|text| (*text).into())
+    })
 }
 
 impl Dialog {
@@ -333,6 +369,9 @@ impl Dialog {
             style: StyleRefinement::default(),
             trigger: None,
             title: None,
+            title_text: None,
+            accessibility_label: None,
+            accessibility_description: None,
             header: None,
             footer: None,
             content_builder: None,
@@ -340,6 +379,7 @@ impl Dialog {
             children: Vec::new(),
             layer_ix: 0,
             selection_scope: TextSelectionScopeId::default(),
+            opened_by_key: None,
             button_props: DialogButtonProps::default(),
         }
     }
@@ -362,8 +402,19 @@ impl Dialog {
     }
 
     /// Sets the title of the dialog.
+    ///
+    /// A screen reader announces it when the dialog opens if it's a string. For anything else, set
+    /// [`Self::accessibility_label`] too.
     pub fn title(mut self, title: impl IntoElement) -> Self {
-        self.title = Some(title.into_any_element());
+        let title = title.into_element();
+        self.title_text = element_text(&title);
+        self.title = Some(title.into_any());
+        self
+    }
+
+    /// Sets the name a screen reader announces when the dialog opens.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -486,6 +537,23 @@ impl Dialog {
         self
     }
 
+    /// Sets how long the dialog ignores presses once it's drawn, or `false` for no time at all.
+    /// The default is 500 ms. See [`PressGuard`].
+    pub fn press_guard(mut self, press_guard: impl Into<Setting<PressGuard>>) -> Self {
+        self.props.press_guard = press_guard.into();
+        self
+    }
+
+    /// Says whether a key opened the dialog, so that Enter answers it at once and not only after
+    /// [`Self::press_guard`].
+    ///
+    /// A dialog opened while the key is handled knows this by itself. Say it if you open the
+    /// dialog later, such as after you asked a server what the key would delete.
+    pub fn opened_by_key(mut self, opened_by_key: bool) -> Self {
+        self.opened_by_key = Some(opened_by_key);
+        self
+    }
+
     pub(crate) fn has_overlay(&self) -> bool {
         self.props.overlay
     }
@@ -493,12 +561,6 @@ impl Dialog {
     pub(crate) fn with_props(mut self, props: DialogProps) -> Self {
         self.props = props;
         self
-    }
-
-    fn defer_close_dialog(window: &mut Window, cx: &mut App) {
-        WindowState::update(window, cx, |root, window, cx| {
-            root.defer_close_dialog(window, cx);
-        });
     }
 }
 
@@ -597,6 +659,23 @@ impl RenderOnce for Dialog {
             paddings.bottom = pb.to_pixels(base_size, rem_size);
         }
 
+        // Without padding, what's in the dialog reaches its border.
+        let is_filled = paddings.left == px(0.) && paddings.right == px(0.);
+        let radius = concentric_radius(cx.theme().radius_lg, px(1.));
+        let inner = |padding| {
+            let is_round = is_filled && padding == px(0.);
+            if is_round { radius } else { px(0.) }
+        };
+        let (top, bottom) = (inner(paddings.top), inner(paddings.bottom));
+        let frame = Corners {
+            top_left: top,
+            top_right: top,
+            bottom_right: bottom,
+            bottom_left: bottom,
+        };
+        let has_heading = self.header.is_some() || self.title.is_some();
+        let (has_children, has_footer) = (!self.children.is_empty(), self.footer.is_some());
+
         // Setting x1 to 1/3 and x2 to 2/3 makes the Bézier curve linear in time
         // along x. This preserves the original motion when `cubic_bezier`
         // solves for x. With CSS timing, Vaul's (0.32, 0.72, 0., 1.) puts much
@@ -631,6 +710,15 @@ impl RenderOnce for Dialog {
                             .close_on_escape(self.props.keyboard)
                             .close_on_backdrop_press(self.props.overlay_closable)
                             .dismiss_below_y(TITLE_BAR_HEIGHT)
+                            .press_guard(self.props.press_guard)
+                            .opened_by_key(self.opened_by_key.unwrap_or(false))
+                            .when_some(
+                                self.accessibility_label.or(self.title_text),
+                                |this, label| this.accessibility_label(label),
+                            )
+                            .when_some(self.accessibility_description, |this, description| {
+                                this.accessibility_description(description)
+                            })
                             .when(self.props.overlay, |this| {
                                 this.backdrop(
                                     div()
@@ -645,13 +733,7 @@ impl RenderOnce for Dialog {
                             .on_ok(move |event, window, cx| on_ok(event, window, cx))
                             .on_cancel(move |event, window, cx| on_cancel(event, window, cx))
                             .on_close(move |event, window, cx| on_close(event, window, cx))
-                            .request_close(move |deferred, window, cx| {
-                                if deferred {
-                                    Self::defer_close_dialog(window, cx);
-                                } else {
-                                    window.close_dialog(cx);
-                                }
-                            })
+                            .request_close(|_, window, cx| window.close_dialog(cx))
                             .popup(
                                 gpui_base::Positioner::corner(
                                     Anchor::TopLeft,
@@ -699,13 +781,22 @@ impl RenderOnce for Dialog {
                                                     )
                                                 })
                                                 .when_some(self.content_builder, |this, builder| {
-                                                    this.child(builder(
+                                                    let content = builder(
                                                         DialogContent::new()
                                                             .gap(paddings.bottom)
                                                             .pl(paddings.left)
                                                             .pr(paddings.right),
                                                         window,
                                                         cx,
+                                                    );
+                                                    let is_last = !has_children && !has_footer;
+                                                    this.child(fills_frame(
+                                                        content,
+                                                        corners_of_part(
+                                                            frame,
+                                                            !has_heading,
+                                                            is_last,
+                                                        ),
                                                     ))
                                                 })
                                                 .when(!self.children.is_empty(), |this| {
@@ -733,6 +824,10 @@ impl RenderOnce for Dialog {
                                         .children(self.props.close_button.then(|| {
                                             let top = (paddings.top - px(10.)).max(px(8.));
                                             let right = (paddings.right - px(10.)).max(px(8.));
+                                            let radius = nested_radius(
+                                                cx.theme().radius_lg,
+                                                top.min(right) + px(1.),
+                                            );
 
                                             gpui_base::DialogClose::new()
                                                 .absolute()
@@ -743,7 +838,9 @@ impl RenderOnce for Dialog {
                                                         .with_base(button)
                                                         .small()
                                                         .ghost()
+                                                        .rounded(radius)
                                                         .icon(IconName::Close)
+                                                        .accessibility_label(t!("Dialog.close"))
                                                 })
                                         }))
                                         .with_animation(

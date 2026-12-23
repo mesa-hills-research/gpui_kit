@@ -1,6 +1,7 @@
 use gpui::{
-    App, Hsla, ImageSource, InteractiveElement, Interactivity, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder,
+    App, ElementId, Hsla, ImageSource, InteractiveElement, Interactivity, IntoElement, ObjectFit,
+    ParentElement as _, RenderOnce, SharedString, StyleRefinement, Styled, StyledImage as _,
+    Window, div, prelude::FluentBuilder,
 };
 use gpui_base::{Avatar as BaseAvatar, AvatarFallback, AvatarImage};
 
@@ -10,9 +11,10 @@ use crate::{
     oklch,
 };
 
-/// An avatar for a user.
+/// A person's picture, or their initials.
 ///
-/// Set the avatar size with [`Sizable`]. See [`avatar_size`] for the size in pixels.
+/// The initials show until the picture has loaded, and stay if it can't be loaded. Set the size with
+/// [`Sizable`]. See [`avatar_size`] for the size in pixels.
 #[derive(IntoElement)]
 pub struct Avatar {
     base: BaseAvatar,
@@ -20,6 +22,7 @@ pub struct Avatar {
     src: Option<ImageSource>,
     name: Option<SharedString>,
     short_name: SharedString,
+    accessibility_label: Option<SharedString>,
     placeholder: Icon,
     size: Size,
 }
@@ -32,24 +35,54 @@ impl Avatar {
             src: None,
             name: None,
             short_name: SharedString::default(),
+            accessibility_label: None,
             placeholder: Icon::new(IconName::User),
             size: Size::Medium,
         }
     }
 
-    /// Set the image source for the avatar.
+    /// The mark of an [`super::AvatarGroup`] for the avatars that it doesn't show.
+    pub(super) fn more(label: impl Into<SharedString>) -> Self {
+        Self {
+            short_name: "⋯".into(),
+            accessibility_label: Some(label.into()),
+            ..Self::new()
+        }
+    }
+
+    /// Set a stable ID, with which assistive technology finds the avatar by its name.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.base.interactivity().element_id = Some(id.into());
+        self
+    }
+
+    /// Give the avatar an ID unless it has one.
+    pub(super) fn or_id(mut self, id: impl Into<ElementId>) -> Self {
+        self.base
+            .interactivity()
+            .element_id
+            .get_or_insert_with(|| id.into());
+        self
+    }
+
+    /// Set the image source for the avatar. A picture that isn't square fills the avatar too.
     pub fn src(mut self, source: impl Into<ImageSource>) -> Self {
         self.src = Some(source.into());
         self
     }
 
-    /// Set the user's name. If `src` is unset, the avatar shows the user's initials.
+    /// Set the person's name. It gives the avatar its initials, their color, and the name that
+    /// assistive technology reads if the avatar has an ID.
     pub fn name(mut self, name: impl Into<SharedString>) -> Self {
         let name: SharedString = name.into();
-        let short: SharedString = extract_text_initials(&name).into();
+        self.short_name = extract_text_initials(&name).into();
+        self.name = (!self.short_name.is_empty()).then_some(name);
+        self
+    }
 
-        self.name = Some(name);
-        self.short_name = short;
+    /// Set what assistive technology reads instead of the name.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -80,22 +113,22 @@ impl InteractiveElement for Avatar {
 }
 
 impl RenderOnce for Avatar {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let corner_radii = self.style.corner_radii.clone();
         let mut inner_style = StyleRefinement::default();
         inner_style.corner_radii = corner_radii;
 
-        let identity = self
-            .name
-            .is_some()
-            .then(|| IdentityColor::new(&self.short_name, cx));
-
+        let image = self
+            .src
+            .map(AvatarImage::new)
+            .filter(|image| image.is_loaded(window, cx));
         // The tinted outline belongs to the initials. An image, or the anonymous
         // placeholder, keeps the neutral border.
-        let border_color = match (identity, &self.src) {
-            (Some(identity), None) => identity.border,
-            _ => cx.theme().border,
-        };
+        let identity = (self.name.is_some() && image.is_none())
+            .then(|| IdentityColor::new(&self.short_name, cx));
+        let border_color = identity.map_or(cx.theme().border, |identity| identity.border);
+        let has_id = self.base.interactivity().element_id.is_some();
+        let label = self.accessibility_label.or(self.name).filter(|_| has_id);
 
         let fallback = AvatarFallback::new()
             .size_full()
@@ -104,18 +137,21 @@ impl RenderOnce for Avatar {
             .justify_center()
             .rounded_full_style(cx)
             .overflow_hidden()
-            .when_none(&identity, |this| {
-                this.text_size(avatar_size(self.size) * 0.6)
-                    .child(self.placeholder)
-            })
             .when_some(identity, |this, identity| {
-                this.bg(identity.background)
-                    .text_color(identity.foreground)
-                    .child(div().avatar_text_size(self.size).child(self.short_name))
+                this.bg(identity.background).text_color(identity.foreground)
+            })
+            .map(|this| {
+                if self.short_name.is_empty() {
+                    this.text_size(avatar_size(self.size) * 0.6)
+                        .child(self.placeholder)
+                } else {
+                    this.child(div().avatar_text_size(self.size).child(self.short_name))
+                }
             })
             .refine_style(&inner_style);
 
         self.base
+            .relative()
             .size(avatar_size(self.size))
             .flex_shrink_0()
             .rounded_full_style(cx)
@@ -125,14 +161,19 @@ impl RenderOnce for Avatar {
             .border_1()
             .border_color(border_color)
             .fallback(fallback)
-            .when_some(self.src, |this, src| {
+            .when_some(image, |this, image| {
                 this.image(
-                    AvatarImage::new(src)
+                    image
+                        // In the flow, a picture that's taller than wide would stick out below.
+                        .absolute()
+                        .inset_0()
                         .size_full()
+                        .object_fit(ObjectFit::Cover)
                         .rounded_full_style(cx)
                         .refine_style(&inner_style),
                 )
             })
+            .when_some(label, |this, label| this.accessibility_label(label))
             .refine_style(&self.style)
     }
 }
@@ -152,12 +193,20 @@ struct IdentityColor {
 }
 
 impl IdentityColor {
-    const HUES: u64 = 12;
+    const HUES: u32 = 12;
     const HUE_STEP: f32 = 360. / Self::HUES as f32;
 
     fn new(short_name: &SharedString, cx: &App) -> Self {
-        let hue = (gpui::hash(short_name) % Self::HUES) as f32 * Self::HUE_STEP;
-        Self::from_hue(hue, cx.theme().is_dark())
+        Self::from_hue(Self::hue(short_name), cx.theme().is_dark())
+    }
+
+    /// The hue of a person. It's the same on every platform and in every version, and Mesa Hills
+    /// Research's React kit works it out in the same way.
+    fn hue(short_name: &str) -> f32 {
+        let step = short_name
+            .chars()
+            .fold(0, |hash, c| (hash * 31 + c as u32) % Self::HUES);
+        step as f32 * Self::HUE_STEP
     }
 
     fn from_hue(hue: f32, is_dark: bool) -> Self {
@@ -186,19 +235,23 @@ impl IdentityColor {
     }
 }
 
+/// The first letters of the first two words, or the first two letters of a single word.
 fn extract_text_initials(text: &str) -> String {
-    let mut result = text
-        .split(" ")
-        .flat_map(|word| word.chars().next().map(|c| c.to_string()))
+    let initials = text
+        .split(' ')
+        .filter_map(|word| word.chars().next())
         .take(2)
-        .collect::<Vec<String>>()
-        .join("");
-
-    if result.len() == 1 {
-        result = text.chars().take(2).collect::<String>();
+        .collect::<String>()
+        .to_uppercase();
+    let mut letters = initials.chars();
+    match (letters.next(), letters.next()) {
+        // A script without capitals needs one letter only.
+        (Some(letter), None) if letter.is_uppercase() || letter.is_numeric() => {
+            let word = text.trim();
+            word.chars().take(2).collect::<String>().to_uppercase()
+        }
+        _ => initials,
     }
-
-    result.to_uppercase()
 }
 
 #[cfg(test)]
@@ -269,6 +322,27 @@ mod tests {
         assert_eq!(extract_text_initials(&"Jason Lee"), "JL".to_string());
         assert_eq!(extract_text_initials(&"Foo Bar Dar"), "FB".to_string());
         assert_eq!(extract_text_initials(&"huacnlee"), "HU".to_string());
+        assert_eq!(extract_text_initials("Élodie"), "ÉL");
+        assert_eq!(extract_text_initials("élodie durand"), "ÉD");
+        assert_eq!(extract_text_initials(" ada"), "AD");
+        assert_eq!(extract_text_initials("7"), "7");
+        assert_eq!(extract_text_initials("李小龙"), "李");
+        assert_eq!(extract_text_initials("李 小龙"), "李小");
+        assert_eq!(extract_text_initials("  "), "");
+    }
+
+    /// The numbers are the React kit's, so a person has one color in both.
+    #[test]
+    fn a_person_has_one_color_everywhere() {
+        for (initials, hue) in [
+            ("AL", 90.),
+            ("JL", 180.),
+            ("GH", 150.),
+            ("ÉL", 210.),
+            ("李", 300.),
+        ] {
+            assert_eq!(IdentityColor::hue(initials), hue, "{initials}");
+        }
     }
 
     #[gpui::test]

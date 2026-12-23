@@ -1,12 +1,12 @@
 pub use crate::component_traits::{Collapsible, Disableable, Selectable};
 pub use crate::sizing::{Sizable, Size, StyleSized};
 use gpui::{
-    App, BoxShadow, Corners, Edges, Hsla, InteractiveElement as _, ParentElement, Pixels,
-    StyleRefinement, Styled, Window, div, hsla, prelude::FluentBuilder as _, px,
+    App, BoxShadow, Corners, Edges, FocusHandle, Hsla, InteractiveElement as _, ParentElement,
+    Pixels, StyleRefinement, Styled, Window, div, hsla, prelude::FluentBuilder as _, px,
 };
 pub use gpui_base::{
     FocusableExt, RoleOverride, StyledExt, box_shadow, concentric_radius, enclosing_radius, h_flex,
-    nested_radius, v_flex,
+    last_press_was_key, nested_radius, v_flex,
 };
 
 use crate::ActiveTheme as _;
@@ -170,6 +170,12 @@ impl<T: Styled + Sized> ThemeStyled for T {
     }
 }
 
+/// Whether a control that has the focus shows it. It does once the user presses a key. A click says
+/// by itself which control it's on, and so does closing a dialog with the mouse.
+pub(crate) fn is_focus_visible(focus_handle: &FocusHandle, window: &Window, cx: &App) -> bool {
+    last_press_was_key(window, cx) && focus_handle.is_focused(window)
+}
+
 fn border_widths(style: &StyleRefinement, rem_size: Pixels) -> Edges<Pixels> {
     let width = |value: Option<gpui::AbsoluteLength>| {
         value.map(|v| v.to_pixels(rem_size)).unwrap_or_default()
@@ -274,6 +280,29 @@ pub(crate) fn focus_style<T: Styled + ParentElement>(
             .right(inset)
             .bottom(inset)
             .border_1()
+            .border_color(color)
+            .refine_style(&corner_radii_refinement(radius)),
+    )
+}
+
+/// Draws the focus ring along the inside of the element's edge, for one that fills its place up to what's
+/// around it.
+pub(crate) fn focus_ring_inside<T: Styled + ParentElement>(
+    mut element: T,
+    window: &Window,
+    cx: &App,
+) -> T {
+    let theme = cx.theme();
+    let (color, width) = match theme.focus_ring && theme.control_depth().is_none() {
+        true => (theme.ring.alpha(FOCUS_RING_OPACITY), FOCUS_RING_WIDTH),
+        false => (theme.ring, px(1.)),
+    };
+    let radius = corner_radii(element.style(), window.rem_size());
+    element.child(
+        div()
+            .absolute()
+            .inset_0()
+            .border(width)
             .border_color(color)
             .refine_style(&corner_radii_refinement(radius)),
     )

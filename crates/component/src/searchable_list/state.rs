@@ -1,11 +1,16 @@
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _, Length,
-    Pixels, StyleRefinement, Subscription, Window,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Length, Pixels,
+    StyleRefinement, Subscription, Window,
 };
 
-use gpui_base::DeferredPopover;
+use gpui_base::{DeferredPopover, TabStep};
 
-use crate::{IndexPath, Size, list::ListState, searchable_list::adapter::SearchableListAdapter};
+use crate::{
+    IndexPath, Size,
+    list::{ListBehavior, ListState},
+    popover::tab_in_popup,
+    searchable_list::adapter::SearchableListAdapter,
+};
 
 use super::delegate::{SearchableListDelegate, SearchableListItem};
 
@@ -18,6 +23,8 @@ where
     <D::Item as SearchableListItem>::Value: PartialEq + Clone,
 {
     pub focus_handle: FocusHandle,
+    /// Around everything in the popup.
+    pub(crate) popup_focus: FocusHandle,
     pub(crate) list: Entity<ListState<SearchableListAdapter<D>>>,
     pub(crate) selection: Vec<(IndexPath, D::Item)>,
     pub(crate) open: bool,
@@ -32,9 +39,12 @@ where
     pub(crate) cleanable: bool,
     pub(crate) placeholder: Option<gpui::SharedString>,
     pub(crate) search_placeholder: Option<gpui::SharedString>,
+    pub(crate) accessibility_label: Option<gpui::SharedString>,
     pub(crate) menu_width: Length,
     pub(crate) menu_max_h: Length,
     pub(crate) disabled: bool,
+    pub(crate) invalid: Option<bool>,
+    pub(crate) behavior: ListBehavior,
     pub(crate) appearance: bool,
     pub(crate) empty: Option<Box<dyn Fn(&mut Window, &App) -> AnyElement + 'static>>,
 
@@ -49,8 +59,8 @@ where
     /// Create a new `SearchableListState`, creating the list entity in the given parent context.
     ///
     /// `on_confirm`, `on_cancel`, and `on_render_empty` are forwarded to the underlying adapter.
-    /// `on_blur` is a function pointer invoked on the parent entity when focus leaves any of the
-    /// list's focus handles.
+    /// `on_blur` is a function pointer invoked on the parent entity when the focus leaves the control
+    /// or the popup.
     #[allow(clippy::too_many_arguments)]
     pub fn new<P: 'static>(
         delegate: D,
@@ -76,8 +86,7 @@ where
         let adapter = SearchableListAdapter::new(delegate, on_confirm, on_cancel, on_render_empty);
         let list = cx.new(|cx| ListState::new(adapter, window, cx).reset_on_cancel(false));
 
-        let list_focus_handle = list.read(cx).focus_handle.clone();
-        let list_search_focus_handle = list.read(cx).query_input.focus_handle(cx);
+        let popup_focus = cx.focus_handle();
 
         let selection = {
             let delegate = &list.read(cx).delegate().delegate;
@@ -102,13 +111,15 @@ where
         });
 
         let _subscriptions = vec![
-            cx.on_blur(&list_focus_handle, window, on_blur),
-            cx.on_blur(&list_search_focus_handle, window, on_blur),
+            cx.on_focus_out(&popup_focus, window, move |parent, _, window, cx| {
+                on_blur(parent, window, cx)
+            }),
             cx.on_blur(&focus_handle, window, on_blur),
         ];
 
         Self {
             focus_handle,
+            popup_focus,
             list,
             selection,
             open: false,
@@ -119,9 +130,12 @@ where
             cleanable: false,
             placeholder: None,
             search_placeholder: None,
+            accessibility_label: None,
             menu_width: Length::Auto,
             menu_max_h: gpui::rems(20.).into(),
             disabled: false,
+            invalid: None,
+            behavior: ListBehavior::default(),
             appearance: true,
             empty: None,
             _subscriptions,
@@ -143,6 +157,16 @@ where
 
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Whether the focus is on the control or on anything in its popup.
+    pub(crate) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus_handle.is_focused(window) || self.popup_focus.contains_focused(window, cx)
+    }
+
+    /// Moves the focus with Tab as long as it stays in the popup. Returns whether it did.
+    pub(crate) fn tab_in_popup(&self, step: TabStep, window: &mut Window, cx: &mut App) -> bool {
+        tab_in_popup(&self.popup_focus, step, window, cx)
     }
 
     pub fn focus_handle(&self) -> &FocusHandle {
@@ -168,7 +192,33 @@ where
         });
     }
 
+    /// The first of the chosen items in the list that can be chosen, in whatever order they were chosen.
+    pub(crate) fn first_chosen(&self, delegate: &D, cx: &App) -> Option<IndexPath> {
+        let is_usable = |(place, chosen): &&(IndexPath, D::Item)| {
+            delegate.item(*place).is_some_and(|item| {
+                item.value() == chosen.value() && delegate.is_item_enabled(*place, item, cx)
+            })
+        };
+        let places = self.selection.iter().filter(is_usable);
+        places
+            .map(|(place, _)| *place)
+            .min_by_key(|place| (place.section, place.row))
+    }
+
     // MARK: Mutation (no cx — callers emit events and notify)
+
+    /// Notes where the chosen items are in `delegate` now, after a search or when the application
+    /// replaced the items. One that isn't there keeps its last place.
+    pub(crate) fn find_selection(&mut self, delegate: &D) {
+        for (place, chosen) in &mut self.selection {
+            let is_there = |item: &D::Item| item.value() == chosen.value();
+            if !delegate.item(*place).is_some_and(is_there)
+                && let Some(found) = delegate.position(chosen.value())
+            {
+                *place = found;
+            }
+        }
+    }
 
     /// Add the index and item to the selection unless already present.
     pub(crate) fn add_by_item(&mut self, index: IndexPath, item: D::Item) {

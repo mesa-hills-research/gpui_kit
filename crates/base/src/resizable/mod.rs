@@ -1,14 +1,16 @@
 use std::ops::Range;
 
 use gpui::{
-    Along, App, Axis, Bounds, Context, ElementId, EventEmitter, IsZero, Pixels, Window, px,
+    Along, Axis, Bounds, Context, ElementId, EventEmitter, IsZero, Pixels, Point, Window, px,
 };
 
 mod panel;
 mod resize_handle;
+mod sizes;
 pub use panel::*;
 #[doc(hidden)]
 pub use resize_handle::*;
+use sizes::{Room, move_handle, reach};
 
 #[doc(hidden)]
 pub const PANEL_MIN_SIZE: Pixels = px(100.);
@@ -35,8 +37,23 @@ pub struct ResizableState {
     axis: Axis,
     panels: Vec<ResizablePanelState>,
     sizes: Vec<Pixels>,
-    resizing_panel_ix: Option<usize>,
+    drag: Option<HandleDrag>,
+    /// Whether a key that's still down moved a handle.
+    is_stepped: bool,
     bounds: Bounds<Pixels>,
+}
+
+/// A press that a handle follows.
+#[derive(Debug, Clone)]
+struct HandleDrag {
+    /// The panel behind the handle.
+    panel_ix: usize,
+    /// Where the press was, along the axis. The handle keeps its distance from the pointer.
+    from: Pixels,
+    /// The sizes from before the press. Each move starts from them, so a panel gets back what it gave.
+    sizes: Vec<Pixels>,
+    /// The panels that showed then. With others, the handle stays where it is.
+    shown: Vec<usize>,
 }
 
 impl Default for ResizableState {
@@ -45,7 +62,8 @@ impl Default for ResizableState {
             axis: Axis::Horizontal,
             panels: vec![],
             sizes: vec![],
-            resizing_panel_ix: None,
+            drag: None,
+            is_stepped: false,
             bounds: Bounds::default(),
         }
     }
@@ -70,20 +88,19 @@ impl ResizableState {
         &mut self,
         ix: usize,
         size: Pixels,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if ix >= self.sizes.len() {
+        let shown = self.shown_panels();
+        let Some(place) = shown.iter().position(|panel_ix| *panel_ix == ix) else {
             return;
-        }
-        if ix + 1 < self.sizes.len() {
-            self.resize_panel_at_handle(ix, size, window, cx);
-        } else if ix > 0 {
-            // Resize the previous sibling to give the last panel the freed
-            // space.
-            let delta = self.sizes[ix] - size;
-            let prev = self.sizes[ix - 1];
-            self.resize_panel_at_handle(ix - 1, prev + delta, window, cx);
+        };
+        let sizes = self.real_sizes();
+        let grown = size - sizes[ix];
+        match shown.get(place + 1) {
+            Some(next) => self.move_handle(*next, &sizes, grown, cx),
+            // The last panel has no handle behind it, so the one in front of it moves.
+            None => self.move_handle(ix, &sizes, -grown, cx),
         }
         self.done_resizing(cx);
     }
@@ -204,6 +221,7 @@ impl ResizableState {
             self.sizes[panel_ix] = size;
             self.panels[panel_ix].size = Some(size);
         }
+        self.panels[panel_ix].is_hidden = false;
         self.panels[panel_ix].bounds = bounds;
         self.panels[panel_ix].size_range = size_range;
         cx.notify();
@@ -213,11 +231,6 @@ impl ResizableState {
     pub fn remove_panel(&mut self, panel_ix: usize, cx: &mut Context<Self>) {
         self.panels.remove(panel_ix);
         self.sizes.remove(panel_ix);
-        if let Some(resizing_panel_ix) = self.resizing_panel_ix {
-            if resizing_panel_ix > panel_ix {
-                self.resizing_panel_ix = Some(resizing_panel_ix - 1);
-            }
-        }
         self.adjust_to_container_size(cx);
     }
 
@@ -243,100 +256,133 @@ impl ResizableState {
     }
 
     pub(crate) fn done_resizing(&mut self, cx: &mut Context<Self>) {
-        self.resizing_panel_ix = None;
+        self.drag = None;
         cx.emit(ResizablePanelEvent::Resized);
     }
 
-    fn panel_size_range(&self, ix: usize) -> Range<Pixels> {
-        let Some(panel) = self.panels.get(ix) else {
-            return PANEL_MIN_SIZE..Pixels::MAX;
-        };
-
-        panel.size_range.clone()
-    }
-
-    fn sync_real_panel_sizes(&mut self, _: &App) {
-        for (i, panel) in self.panels.iter().enumerate() {
-            self.sizes[i] = panel.bounds.size.along(self.axis);
+    /// A panel that's hidden has no size and no handle.
+    pub(crate) fn hide_panel(&mut self, panel_ix: usize) {
+        if let Some(panel) = self.panels.get_mut(panel_ix) {
+            panel.is_hidden = true;
         }
     }
 
-    /// Resize the panel at `ix` by treating `ix` as the drag-handle position
-    /// (the handle that sits between panel `ix` and panel `ix + 1`). Returns
-    /// early on the last panel since there is no handle below it.
-    ///
-    /// This is the worker behind drag interactions and the public
-    /// [`Self::resize_panel`] API.
-    fn resize_panel_at_handle(
+    fn shown_panels(&self) -> Vec<usize> {
+        let panels = self.panels.iter().enumerate();
+        let shown = panels.filter(|(_, panel)| !panel.is_hidden);
+        shown.map(|(ix, _)| ix).collect()
+    }
+
+    /// The sizes that the panels are drawn in. Before the first layout, that's what they're meant to have.
+    fn real_sizes(&self) -> Vec<Pixels> {
+        let panels = self.panels.iter().zip(&self.sizes);
+        let size = |(panel, size): (&ResizablePanelState, &Pixels)| {
+            let drawn = panel.bounds.size.along(self.axis);
+            if drawn.is_zero() { *size } else { drawn }
+        };
+        panels.map(size).collect()
+    }
+
+    /// The panels that show as the handle in front of `panel_ix` finds them, with its place among them.
+    fn rooms(&self, panel_ix: usize, sizes: &[Pixels]) -> Option<(Vec<Room>, usize)> {
+        let shown = self.shown_panels();
+        let handle = shown.iter().position(|ix| *ix == panel_ix)?;
+        if handle == 0 {
+            return None;
+        }
+        let room = |ix: &usize| {
+            let Range { start, end } = self.panels[*ix].size_range.clone();
+            // It's set with the first layout.
+            let is_known = end > start;
+            Room {
+                size: sizes[*ix],
+                least: if is_known { start } else { PANEL_MIN_SIZE },
+                most: if is_known { end } else { Pixels::MAX },
+            }
+        };
+        Some((shown.iter().map(room).collect(), handle))
+    }
+
+    /// Moves the handle in front of `panel_ix` from where it is with `sizes`.
+    fn move_handle(
         &mut self,
-        ix: usize,
-        size: Pixels,
-        _: &mut Window,
+        panel_ix: usize,
+        sizes: &[Pixels],
+        by: Pixels,
         cx: &mut Context<Self>,
     ) {
-        let old_sizes = self.sizes.clone();
-
-        let mut ix = ix;
-        // Only resize the left panels.
-        if ix >= old_sizes.len() - 1 {
+        let Some((rooms, handle)) = self.rooms(panel_ix, sizes) else {
             return;
+        };
+        let moved = move_handle(&rooms, handle, by);
+        for (ix, size) in self.shown_panels().into_iter().zip(moved) {
+            self.sizes[ix] = size;
+            self.panels[ix].size = Some(size);
         }
-        let container_size = self.container_size();
-        self.sync_real_panel_sizes(cx);
-
-        let move_changed = size - old_sizes[ix];
-        if move_changed == px(0.) {
-            return;
-        }
-
-        let size_range = self.panel_size_range(ix);
-        let new_size = size.clamp(size_range.start, size_range.end);
-        let is_expand = move_changed > px(0.);
-
-        let main_ix = ix;
-        let mut new_sizes = old_sizes.clone();
-
-        if is_expand {
-            let mut changed = new_size - old_sizes[ix];
-            new_sizes[ix] = new_size;
-
-            while changed > px(0.) && ix < old_sizes.len() - 1 {
-                ix += 1;
-                let size_range = self.panel_size_range(ix);
-                let available_size = (new_sizes[ix] - size_range.start).max(px(0.));
-                let to_reduce = changed.min(available_size);
-                new_sizes[ix] -= to_reduce;
-                changed -= to_reduce;
-            }
-        } else {
-            let mut changed = new_size - size;
-            new_sizes[ix] = new_size;
-
-            while changed > px(0.) && ix > 0 {
-                ix -= 1;
-                let size_range = self.panel_size_range(ix);
-                let available_size = (new_sizes[ix] - size_range.start).max(px(0.));
-                let to_reduce = changed.min(available_size);
-                changed -= to_reduce;
-                new_sizes[ix] -= to_reduce;
-            }
-
-            new_sizes[main_ix + 1] += old_sizes[main_ix] - size - changed;
-        }
-
-        // If total size exceeds container size, adjust the main panel
-        let total_size: Pixels = new_sizes.iter().map(|s| s.as_f32()).sum::<f32>().into();
-        if total_size > container_size {
-            let overflow = total_size - container_size;
-            new_sizes[main_ix] = (new_sizes[main_ix] - overflow).max(size_range.start);
-        }
-
-        for (i, _) in old_sizes.iter().enumerate() {
-            let size = new_sizes[i];
-            self.panels[i].size = Some(size);
-        }
-        self.sizes = new_sizes;
         cx.notify();
+    }
+
+    /// Where the handle in front of `panel_ix` is, and the ends of its way, in percent of the group.
+    pub(crate) fn handle_reach(&self, panel_ix: usize) -> Option<[f64; 3]> {
+        let (rooms, handle) = self.rooms(panel_ix, &self.real_sizes())?;
+        Some(reach(&rooms, handle))
+    }
+
+    /// Moves a handle with a key or a screen reader. A drag comes first.
+    pub(crate) fn step_handle(&mut self, panel_ix: usize, by: Pixels, cx: &mut Context<Self>) {
+        if self.drag.is_some() {
+            return;
+        }
+        // The last step may not be drawn yet.
+        let before = match self.is_stepped {
+            true => self.sizes.clone(),
+            false => self.real_sizes(),
+        };
+        self.move_handle(panel_ix, &before, by, cx);
+        self.is_stepped |= self.sizes != before;
+    }
+
+    /// The key that moved a handle is up. Returns whether it moved.
+    pub(crate) fn done_stepping(&mut self, cx: &mut Context<Self>) -> bool {
+        let has_moved = std::mem::take(&mut self.is_stepped);
+        if has_moved {
+            self.done_resizing(cx);
+        }
+        has_moved
+    }
+
+    /// Starts a drag with a press at `from`.
+    pub(crate) fn drag_handle(&mut self, panel_ix: usize, from: Point<Pixels>) {
+        self.drag = Some(HandleDrag {
+            panel_ix,
+            from: from.along(self.axis),
+            sizes: self.real_sizes(),
+            shown: self.shown_panels(),
+        });
+    }
+
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    pub(crate) fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let shown = self.shown_panels();
+        let Some(drag) = self.drag.clone().filter(|drag| drag.shown == shown) else {
+            return;
+        };
+        let by = position.along(self.axis) - drag.from;
+        self.move_handle(drag.panel_ix, &drag.sizes, by, cx);
+    }
+
+    /// Ends the drag and puts the panels back. Returns `false` if there's none, or if other panels show by
+    /// now.
+    pub(crate) fn cancel_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        let shown = self.shown_panels();
+        let Some(drag) = self.drag.take_if(|drag| drag.shown == shown) else {
+            return false;
+        };
+        self.move_handle(drag.panel_ix, &drag.sizes, px(0.), cx);
+        true
     }
 
     /// Adjust panel sizes according to the container size.
@@ -370,6 +416,11 @@ impl ResizableState {
             self.sizes[i] = new_size;
             self.panels[i].size = Some(new_size);
         }
+        if let Some(drag) = &mut self.drag {
+            for size in &mut drag.sizes {
+                *size = *size / total_size * container_size;
+            }
+        }
         cx.notify();
     }
 }
@@ -381,6 +432,7 @@ pub(crate) struct ResizablePanelState {
     pub size: Option<Pixels>,
     pub size_range: Range<Pixels>,
     bounds: Bounds<Pixels>,
+    is_hidden: bool,
 }
 
 #[cfg(test)]
@@ -615,8 +667,9 @@ mod tests {
             Modifiers::default(),
         );
 
+        // The press was 2 px beside the line, and the line keeps that distance from the pointer.
         state.read_with(cx, |state, _| {
-            assert_eq!(state.sizes(), &vec![px(220.), px(180.)]);
+            assert_eq!(state.sizes(), &vec![px(222.), px(178.)]);
         });
         assert_eq!(resizes.get(), 1);
     }

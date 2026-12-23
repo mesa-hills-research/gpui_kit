@@ -1,11 +1,11 @@
 //! The script assembles and styles all four parts of a slider:
 //!
-//! * `Slider` supplies the role, announces the value, and handles releases.
-//! * `SliderTrack` handles presses and drags.
+//! * `Slider` supplies the role and announces the value.
+//! * `SliderTrack` handles presses, and follows the pointer until it lets go.
 //! * `SliderIndicator` records the bounds in `on_prepaint` with
 //!   `SliderState::set_bounds`. Base maps pointer positions to values using
 //!   these bounds.
-//! * `SliderThumb` handles its own drag.
+//! * `SliderThumb` handles the presses on it.
 //!
 //! # Positioning the thumb and fill
 //!
@@ -21,9 +21,8 @@
 //!
 //! # Missing indicators
 //!
-//! Without an indicator the bounds stay at `Bounds::default()`.
-//! `update_value_by_position` then divides by zero and produces a `NaN`
-//! percentage. The slider looks usable but cannot move.
+//! Without an indicator the bounds stay at `Bounds::default()`, and the slider
+//! ignores presses. It looks usable but cannot move.
 //! [`warn_without_indicator`] checks the subtree while the description is
 //! still available.
 
@@ -58,9 +57,8 @@ pub(in crate::materialize) fn warn_without_indicator(
     }
     tracing::warn!(
         "this Slider has no SliderIndicator under it, so nothing records the box pointer \
-         positions are measured against: pressing or dragging it divides by a zero-sized box \
-         and leaves the value stuck, with nothing on screen to say so. Nest a SliderIndicator \
-         built from the same state inside the SliderTrack"
+         positions are measured against: pressing or dragging it does nothing, and nothing on \
+         screen says so. Nest a SliderIndicator built from the same state inside the SliderTrack"
     );
 }
 

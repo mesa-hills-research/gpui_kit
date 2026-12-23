@@ -1,8 +1,11 @@
-use crate::{StyledExt as _, input::blink_cursor::BlinkCursor};
+use crate::{
+    FORM_FIELD_CONTEXT, StyledExt as _, TestSupportExt as _, input::blink_cursor::BlinkCursor,
+};
 use gpui::{
     AnyElement, App, AppContext as _, Context, Empty, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement, Render, RenderOnce,
-    SharedString, StyleRefinement, Styled, Subscription, Window, div, prelude::FluentBuilder as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement, Render, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window,
+    div, prelude::FluentBuilder as _,
 };
 
 /// A semantic notification from a one-time-code state.
@@ -165,6 +168,9 @@ impl Render for OtpState {
 pub struct OtpInput {
     state: Entity<OtpState>,
     disabled: bool,
+    accessibility_label: Option<SharedString>,
+    accessibility_description: Option<SharedString>,
+    is_required: bool,
     style: StyleRefinement,
     children: Vec<AnyElement>,
 }
@@ -174,12 +180,32 @@ impl OtpInput {
         Self {
             state: state.clone(),
             disabled: false,
+            accessibility_label: None,
+            accessibility_description: None,
+            is_required: false,
             style: StyleRefinement::default(),
             children: vec![],
         }
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+    /// Sets the name a screen reader announces, such as "Verification code".
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets what a screen reader says after the name and the value, such as a hint.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.accessibility_description = Some(description.into());
+        self
+    }
+
+    /// Tells screen readers whether the field has to have a value.
+    pub fn aria_required(mut self, required: bool) -> Self {
+        self.is_required = required;
         self
     }
 }
@@ -198,6 +224,21 @@ impl RenderOnce for OtpInput {
         let state = self.state;
         div()
             .id(("base-otp-input", state.entity_id()))
+            .test_support()
+            .role(Role::TextInput)
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
+            .when_some(self.accessibility_description, |this, description| {
+                this.aria_description(description)
+            })
+            .map(|this| crate::require(this, self.is_required))
+            .when(!state.read(cx).is_masked(), |this| {
+                this.aria_value(state.read(cx).value().clone())
+            })
+            .when(state.read(cx).focus_handle.is_focused(window), |this| {
+                this.key_context(FORM_FIELD_CONTEXT)
+            })
             .track_focus(&state.read(cx).focus_handle)
             .when(!self.disabled, |this| {
                 this.on_key_down(window.listener_for(&state, OtpState::on_key_down))

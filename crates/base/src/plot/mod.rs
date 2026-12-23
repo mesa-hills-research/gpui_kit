@@ -251,6 +251,10 @@ where
             )
         })
         .collect::<Vec<_>>();
+    let is_number = |p: &Point<Pixels>| p.x.as_f32().is_finite() && p.y.as_f32().is_finite();
+    if !points.iter().all(is_number) {
+        return None;
+    }
     path.add_polygon(points, false);
     path.build().ok()
 }

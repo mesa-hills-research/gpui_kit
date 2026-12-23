@@ -1,14 +1,19 @@
-use crate::{ActiveTheme, LOADING_ANIMATION_MAX_FPS, Sizable, Size, StyledExt, h_flex};
+use crate::{
+    ActiveTheme, LOADING_ANIMATION_MAX_FPS, RoleOverride, Sizable, Size, StyledExt, h_flex,
+};
 use gpui::{
     Animation, AnimationExt as _, App, Background, ElementId, Hsla, IntoElement, IsZero as _,
     ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement,
     Styled, Window, div, ease_in_out, prelude::FluentBuilder, px, relative,
 };
 use gpui_base::{
-    Progress as BaseProgress, ProgressIndicator, ProgressTrack, Transition, transition,
+    Progress as BaseProgress, ProgressIndicator, ProgressTrack, Transition,
+    behavior::{LoadingDelay, Setting},
+    transition,
 };
 use instant::Duration;
 
+use super::loading::{LoadingLook, STILL_START, loading_look};
 use super::segment::{ProgressSegment, clamp_percent, describe_segments, segment_ends};
 
 /// A linear horizontal progress bar element.
@@ -27,8 +32,10 @@ pub struct Progress {
     tick_color: Option<Hsla>,
     accessibility_label: Option<SharedString>,
     accessibility_value: Option<SharedString>,
+    role: RoleOverride,
     size: Size,
     loading: bool,
+    loading_delay: Setting<LoadingDelay>,
 }
 
 impl Progress {
@@ -44,9 +51,11 @@ impl Progress {
             tick_color: None,
             accessibility_label: None,
             accessibility_value: None,
+            role: RoleOverride::Implicit,
             style: StyleRefinement::default(),
             size: Size::default(),
             loading: false,
+            loading_delay: Setting::Inherit,
         }
     }
 
@@ -56,6 +65,14 @@ impl Progress {
     /// sliding animation is shown instead.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Sets when the loading animation shows. By default that's after 200 ms, and then it stays for at
+    /// least 300 ms. Until then the indicator keeps its last value, or stays out of sight if it had
+    /// none. [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.loading_delay = loading_delay.into();
         self
     }
 
@@ -105,6 +122,13 @@ impl Progress {
     /// Set the color of the tick mark. Defaults to the theme's foreground.
     pub fn tick_color(mut self, color: impl Into<Hsla>) -> Self {
         self.tick_color = Some(color.into());
+        self
+    }
+
+    /// Sets what assistive technology takes it for. It's the progress of a task by default. Use
+    /// [`Role::Meter`](gpui::Role::Meter) for an amount, such as how full a disk is.
+    pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
+        self.role = role.into();
         self
     }
 
@@ -167,9 +191,21 @@ impl RenderOnce for Progress {
             .track_color
             .map(Background::from)
             .unwrap_or(bg.opacity(0.2));
-        let value = self.total_value();
+        let look = loading_look(
+            self.id.clone(),
+            self.loading,
+            self.total_value(),
+            self.loading_delay,
+            window,
+            cx,
+        );
+        let value = match look {
+            LoadingLook::Value(value) => value,
+            _ => self.total_value(),
+        };
         let spoken_value = self.spoken_value();
-        let loading = self.loading;
+        let is_busy = self.loading;
+        let loading = look == LoadingLook::Loading;
         let accessibility_label = self.accessibility_label.clone();
         let reduce_motion = cx.reduce_motion();
         let tick = self
@@ -225,12 +261,14 @@ impl RenderOnce for Progress {
         };
 
         BaseProgress::new(self.id)
+            .role(self.role)
             .value(value)
-            .indeterminate(loading)
+            .indeterminate(is_busy)
+            .when(look == LoadingLook::Hidden, |this| this.invisible())
             .when_some(accessibility_label, |this, label| {
                 this.accessibility_label(label)
             })
-            .when_some(spoken_value.filter(|_| !loading), |this, value| {
+            .when_some(spoken_value.filter(|_| !is_busy), |this, value| {
                 this.aria_value(value)
             })
             .w_full()
@@ -295,8 +333,8 @@ impl RenderOnce for Progress {
                                     )
                                     .into_any_element()
                                 } else if loading {
-                                    this.left(relative(0.325))
-                                        .right(relative(0.325))
+                                    this.left(relative(STILL_START))
+                                        .right(relative(STILL_START))
                                         .into_any_element()
                                 } else {
                                     this.w(relative((animated_value / 100.).clamp(0., 1.)))

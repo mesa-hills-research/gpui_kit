@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "The next two rows stay in sight, and the list moves only when they would leave it",
+  "contextRows": 2,
+  "list": {"height":200,"content":308,"rows":[{"y":4,"height":30},{"y":34,"height":30},{"y":64,"height":30},{"y":94,"height":30},{"y":124,"height":30},{"y":154,"height":30},{"y":184,"height":30},{"y":214,"height":30},{"y":244,"height":30},{"y":274,"height":30}]},
+  "steps": [
+    {"at":0,"select":3,"expect":{"top":0}},
+    {"at":33,"select":4,"expect":{"top":14}},
+    {"at":66,"select":5,"expect":{"top":44}},
+    {"at":99,"select":6,"expect":{"top":74}},
+    {"at":132,"select":9,"expect":{"top":108}},
+    {"at":165,"select":8,"expect":{"top":108}},
+    {"at":198,"select":7,"expect":{"top":108}},
+    {"at":231,"select":5,"expect":{"top":94}},
+    {"at":264,"select":1,"expect":{"top":0}}
+  ]
+}

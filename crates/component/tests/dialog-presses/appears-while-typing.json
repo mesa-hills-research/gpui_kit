@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Enter from someone still typing when the dialog appears by itself",
+  "typing": true,
+  "drawn": 250,
+  "steps": [
+    {"at": 0, "key": "o"},
+    {"at": 60, "key_up": "o"},
+    {"at": 140, "key": "k"},
+    {"at": 200, "key_up": "k"},
+    {"at": 330, "key": "enter", "counts": false},
+    {"at": 400, "key_up": "enter"},
+    {"at": 900, "key": "enter", "counts": true},
+    {"at": 960, "key_up": "enter"}
+  ]
+}

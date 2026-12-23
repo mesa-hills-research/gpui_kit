@@ -1,16 +1,16 @@
 use std::rc::Rc;
 
 use crate::{
-    ActiveTheme, Disableable, IconName, RoleOverride, Selectable, Sizable, Size, icon::IconNamed,
-    text::Text, tooltip::ComponentTooltip, v_flex,
+    ActiveTheme, Disableable, IconName, RoleOverride, Selectable, Sizable, Size,
+    field_context::field, icon::IconNamed, text::Text, tooltip::ComponentTooltip, v_flex,
 };
-use crate::{StyleSized as _, StyledExt as _, ThemeStyled as _};
+use crate::{StyleSized as _, StyledExt as _, ThemeStyled as _, styled::is_focus_visible};
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
     RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder as _, px, relative, rems, svg,
 };
-use gpui_base::{CheckboxIndicator, spring};
+use gpui_base::{CheckboxIndicator, CheckboxState, StateStyle, spring};
 
 /// A Checkbox element.
 #[derive(IntoElement)]
@@ -24,6 +24,7 @@ pub struct Checkbox {
     accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
     checked: bool,
+    indeterminate: bool,
     disabled: bool,
     size: Size,
     tab_stop: bool,
@@ -46,6 +47,7 @@ impl Checkbox {
             accessibility_label: None,
             children: Vec::new(),
             checked: false,
+            indeterminate: false,
             disabled: false,
             size: Size::default(),
             on_click: None,
@@ -85,6 +87,13 @@ impl Checkbox {
     /// Set the checked state for the checkbox.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
+        self
+    }
+
+    /// Draws a dash in place of the check, whether it's checked or not. Use it on a checkbox for
+    /// a whole group when only some of the group is checked. A click or Space asks to check it.
+    pub fn indeterminate(mut self, indeterminate: bool) -> Self {
+        self.indeterminate = indeterminate;
         self
     }
 
@@ -174,17 +183,18 @@ impl Sizable for Checkbox {
 pub(crate) fn checkbox_check_icon(
     id: ElementId,
     size: Size,
-    checked: bool,
+    mark: IconName,
+    is_marked: bool,
     disabled: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     // The mark keeps its path while the spring is still fading it out. Guarding
-    // the path on `checked` alone unmounted the glyph the moment the box was
+    // the path on `is_marked` alone unmounted the glyph the moment the box was
     // cleared, so only the fade-in was ever visible.
     let opacity = spring(
         (id, "mark"),
-        if checked { 1. } else { 0. },
+        if is_marked { 1. } else { 0. },
         cx.theme().motion_tokens().spring_control,
         window,
         cx,
@@ -207,14 +217,24 @@ pub(crate) fn checkbox_check_icon(
             _ => this.size_3(),
         })
         .text_color(color)
-        .when(opacity > 0., |this| {
-            this.path(IconName::Check.path()).opacity(opacity)
-        })
+        .when(opacity > 0., |this| this.path(mark.path()).opacity(opacity))
 }
 
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let checked = self.checked;
+        let state = if self.indeterminate {
+            CheckboxState::Indeterminate
+        } else if self.checked {
+            CheckboxState::Checked
+        } else {
+            CheckboxState::Unchecked
+        };
+        let is_marked = state != CheckboxState::Unchecked;
+        let mark = if self.indeterminate {
+            IconName::Minus
+        } else {
+            IconName::Check
+        };
         let has_content = self.label.is_some() || !self.children.is_empty();
         let indicator_size = rems(match self.size {
             Size::XSmall => 0.75,
@@ -225,19 +245,21 @@ impl RenderOnce for Checkbox {
 
         let base = self.base;
         let children = self.children;
+        let field = field();
         let accessibility_label = self
             .accessibility_label
-            .or_else(|| self.label.as_ref().map(|label| label.get_text(cx)));
+            .or_else(|| self.label.as_ref().map(|label| label.get_text(cx)))
+            .or_else(|| field.label.clone());
         let on_click = self.on_click.clone();
         let focus_handle = window
             .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let is_focused = focus_handle.is_focused(window);
+        let is_focused = is_focus_visible(&focus_handle, window, cx);
 
         let unchecked_border = cx.theme().input;
         let checked_color = cx.theme().primary;
-        let disabled_indicator_color = if checked {
+        let disabled_indicator_color = if is_marked {
             checked_color.opacity(0.5)
         } else {
             unchecked_border.opacity(0.5)
@@ -246,7 +268,7 @@ impl RenderOnce for Checkbox {
         let disabled_text_color = cx.theme().muted_foreground;
         let instance_style = self.style.clone();
         base.role(self.role)
-            .checked(checked)
+            .state(state)
             .disabled(self.disabled)
             .styles(|styles| {
                 styles.disabled(|style| {
@@ -261,10 +283,11 @@ impl RenderOnce for Checkbox {
             .when_some(accessibility_label, |this, label| {
                 this.accessibility_label(label)
             })
+            .map(|this| field.describe(this))
             .when_some(on_click, |this, on_click| {
-                this.on_change(move |_, _, window, cx| {
+                this.on_change(move |next, _, window, cx| {
                     window.prevent_default();
-                    on_click(&!checked, window, cx);
+                    on_click(&(next == CheckboxState::Checked), window, cx);
                 })
             })
             .h_flex()
@@ -283,7 +306,7 @@ impl RenderOnce for Checkbox {
             .refine_style(&self.style)
             .child(
                 CheckboxIndicator::new()
-                    .checked(checked)
+                    .state(state)
                     .disabled(self.disabled)
                     .relative()
                     .size(indicator_size)
@@ -292,21 +315,23 @@ impl RenderOnce for Checkbox {
                     .flex_shrink_0()
                     .border_1()
                     .rounded(radius)
-                    .when(!checked, |this| {
+                    .when(!is_marked, |this| {
                         this.bg(cx.theme().input_background())
                             .when(!self.disabled, |this| this.border_color(unchecked_border))
                     })
                     .styles(|styles| {
+                        let marked = |style: StateStyle| {
+                            style
+                                .border_color(checked_color)
+                                .bg(cx.theme().tokens.primary)
+                        };
                         styles
-                            .checked(|style| {
-                                style
-                                    .border_color(checked_color)
-                                    .bg(cx.theme().tokens.primary)
-                            })
+                            .checked(marked)
+                            .indeterminate(marked)
                             .disabled(|style| {
                                 style
                                     .border_color(disabled_indicator_color)
-                                    .when(checked, |style| style.bg(disabled_indicator_color))
+                                    .when(is_marked, |style| style.bg(disabled_indicator_color))
                             })
                     })
                     .when_some(
@@ -316,7 +341,8 @@ impl RenderOnce for Checkbox {
                     .child(checkbox_check_icon(
                         self.id,
                         self.size,
-                        checked,
+                        mark,
+                        is_marked,
                         self.disabled,
                         window,
                         cx,
@@ -352,7 +378,7 @@ impl RenderOnce for Checkbox {
                 // is disabled.
                 window.prevent_default();
             })
-            .map(|this| self.tooltip.apply(this))
+            .map(|this| self.tooltip.apply(this, &focus_handle))
     }
 }
 
@@ -444,6 +470,35 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_click_on_a_mixed_checkbox_asks_to_check_it(cx: &mut TestAppContext) {
+        struct Group {
+            checked: bool,
+            next: Rc<Cell<Option<bool>>>,
+        }
+        impl Render for Group {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let next = self.next.clone();
+                Checkbox::new("group")
+                    .checked(self.checked)
+                    .indeterminate(true)
+                    .on_change(move |checked, _, _| next.set(Some(*checked)))
+            }
+        }
+        cx.update(crate::init);
+        for checked in [false, true] {
+            let next = Rc::new(Cell::new(None));
+            let group_next = next.clone();
+            let (_, cx) = cx.add_window_view(move |_, _| Group {
+                checked,
+                next: group_next,
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.simulate_click(point(px(8.), px(8.)), Modifiers::default());
+            assert_eq!(next.get(), Some(true), "checked: {checked}");
+        }
+    }
+
+    #[gpui::test]
     fn facade_pointer_activation_fires_once_without_moving_focus(cx: &mut TestAppContext) {
         let (cx, clicks, _) = harness(cx, false);
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
@@ -453,24 +508,24 @@ mod tests {
     }
 
     #[gpui::test]
-    fn facade_supports_tab_enter_and_space(cx: &mut TestAppContext) {
+    fn tab_reaches_it_and_space_changes_it(cx: &mut TestAppContext) {
         let (cx, clicks, _) = harness(cx, false);
         cx.update(|window, cx| window.focus_next(cx));
         cx.update(|window, cx| assert!(window.focused(cx).is_some()));
 
         activate_key(cx, "enter");
+        assert_eq!(clicks.get(), 0);
         activate_key(cx, "space");
-
-        assert_eq!(clicks.get(), 2);
+        assert_eq!(clicks.get(), 1);
     }
 
     #[gpui::test]
-    fn facade_disabled_is_inert_and_pointer_activation_bubbles(cx: &mut TestAppContext) {
+    fn a_disabled_one_keeps_a_click_from_its_parent(cx: &mut TestAppContext) {
         let (cx, clicks, parent_clicks) = harness(cx, true);
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
 
         assert_eq!(clicks.get(), 0);
-        assert_eq!(parent_clicks.get(), 1);
+        assert_eq!(parent_clicks.get(), 0);
         cx.update(|window, cx| assert!(window.focused(cx).is_none()));
     }
 

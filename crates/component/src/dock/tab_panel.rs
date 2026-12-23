@@ -456,6 +456,11 @@ impl TabGroupSkin {
 
         TabBar::new("tab-bar")
             .track_scroll(&self.scroll_handle)
+            .edge_scroll(self.shared.edge_scroll.get())
+            .when(droppable, |this| {
+                this.edge_scroll_for::<DragPanel>()
+                    .edge_scroll_for::<AnyDrag>()
+            })
             .when(has_leading, |this| {
                 this.prefix(
                     h_flex()

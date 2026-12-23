@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "A key opens the dialog, and a click soon after is still early",
+  "drawn": 16,
+  "steps": [
+    {"at": 0, "key": "delete", "opens": true},
+    {"at": 60, "key_up": "delete"},
+    {"at": 300, "press": 1, "counts": false},
+    {"at": 370, "release": true},
+    {"at": 900, "press": 1, "counts": true},
+    {"at": 970, "release": true}
+  ]
+}

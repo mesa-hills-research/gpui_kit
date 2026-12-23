@@ -1,3 +1,4 @@
+use gpui_base::Placement;
 use std::rc::Rc;
 
 use gpui::{
@@ -32,13 +33,26 @@ pub trait DropdownMenu: Styled + Selectable + InteractiveElement + IntoElement +
     }
 }
 
-impl DropdownMenu for Button {}
+impl DropdownMenu for Button {
+    fn dropdown_menu_with_anchor(
+        self,
+        anchor: impl Into<Anchor>,
+        f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> DropdownMenuPopover<Self> {
+        let label = self.accessible_name();
+        let mut menu = DropdownMenuPopover::new(self.element_id(), anchor, self, f);
+        menu.label = label;
+        menu
+    }
+}
 
 #[derive(IntoElement)]
 pub struct DropdownMenuPopover<T: Selectable + IntoElement + 'static> {
     id: ElementId,
     anchor: Anchor,
     trigger: T,
+    /// The trigger's name, for the menu.
+    label: Option<SharedString>,
     join: fn(T, Anchor, &App) -> T,
     builder: Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
@@ -61,6 +75,7 @@ where
             id: SharedString::from(format!("dropdown-menu:{:?}", id)).into(),
             anchor: anchor.into(),
             trigger,
+            label: None,
             join: |trigger, anchor, cx| {
                 let trigger = trigger
                     .bg(cx.theme().tokens.popover)
@@ -110,10 +125,13 @@ where
     T: Selectable + IntoElement + 'static,
 {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        TriggerFocus::new(self.id.clone(), move |trigger_focus, width, window, cx| {
-            self.render_popover(trigger_focus, width, window, cx)
-                .into_any_element()
-        })
+        TriggerFocus::new(
+            self.id.clone(),
+            move |trigger_focus, bounds, side, window, cx| {
+                self.render_popover(trigger_focus, bounds, side, window, cx)
+                    .into_any_element()
+            },
+        )
     }
 }
 
@@ -124,29 +142,42 @@ where
     fn render_popover(
         self,
         trigger_focus: FocusHandle,
-        width: gpui::Pixels,
+        bounds: TriggerBounds,
+        side: MenuSide,
         window: &mut Window,
         cx: &mut App,
     ) -> Popover {
         let builder = self.builder.clone();
+        let label = self.label.clone();
         let menu_state =
             window.use_keyed_state(self.id.clone(), cx, |_, _| DropdownMenuState::default());
 
         let anchor = self.anchor;
+        // The corners where the trigger and its menu join, on the side the menu is on.
+        let joined_anchor = match side.get() {
+            Some(side) if side != gpui_base::Popup::side(anchor) => {
+                anchor.other_side_along(side.axis())
+            }
+            _ => anchor,
+        };
         Popover::new(SharedString::from(format!("popover:{}", self.id)))
             .appearance(false)
+            // The menu has its own role.
+            .role(None)
             .overlay_closable(false)
             .trigger_with(move |open, _, cx| {
                 let held = self.trigger.is_open();
                 let trigger = self.trigger.open(open || held);
                 if open && cx.theme().is_connected() {
-                    (self.join)(trigger, anchor, cx).into_any_element()
+                    (self.join)(trigger, joined_anchor, cx).into_any_element()
                 } else {
                     trigger.into_any_element()
                 }
             })
             .anchor(anchor)
-            .when(cx.theme().is_connected(), |this| this.joined(width))
+            .when(cx.theme().is_connected(), |this| {
+                this.joined(bounds.get().size.width).track_side(side)
+            })
             .when_some(self.on_open_change, |this, callback| {
                 this.on_open_change(move |open, window, cx| callback(open, window, cx))
             })
@@ -165,8 +196,11 @@ where
                             builder(menu, window, cx)
                         });
                         menu.update(cx, |menu, cx| {
-                            menu.dropdown_anchor = Some(anchor);
-                            menu.set_trigger_focus(Some(trigger_focus.clone()), cx)
+                            menu.set_trigger_focus(Some(trigger_focus.clone()), cx);
+                            menu.trigger_bounds = bounds.clone();
+                            if menu.accessibility_label.is_none() {
+                                menu.accessibility_label = label.clone();
+                            }
                         });
                         menu_state.update(cx, |state, _| {
                             state.menu = Some(menu.clone());
@@ -201,13 +235,20 @@ where
                     }
                 };
 
-                menu.clone()
+                menu.update(cx, |menu, _| menu.dropdown_anchor = Some(joined_anchor));
+                menu
             })
     }
 }
 
+/// The side of its trigger the open menu is on.
+type MenuSide = Rc<std::cell::Cell<Option<Placement>>>;
+
+/// Where the trigger was in the last frame.
+type TriggerBounds = Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>;
+
 type TriggerFocusBuild =
-    Box<dyn FnOnce(FocusHandle, gpui::Pixels, &mut Window, &mut App) -> AnyElement>;
+    Box<dyn FnOnce(FocusHandle, TriggerBounds, MenuSide, &mut Window, &mut App) -> AnyElement>;
 
 /// Register a focus handle on the trigger's dispatch node without focusing it.
 /// The menu uses the trigger's key contexts for shortcut hints on the frame it
@@ -221,19 +262,21 @@ struct TriggerFocus {
 #[derive(Default)]
 struct TriggerFocusState {
     focus_handle: Option<FocusHandle>,
-    width: Rc<std::cell::Cell<gpui::Pixels>>,
+    bounds: TriggerBounds,
+    side: MenuSide,
 }
 
 struct TriggerFocusFrame {
     focus_handle: FocusHandle,
-    width: Rc<std::cell::Cell<gpui::Pixels>>,
+    bounds: TriggerBounds,
     child: AnyElement,
 }
 
 impl TriggerFocus {
     fn new(
         id: ElementId,
-        build: impl FnOnce(FocusHandle, gpui::Pixels, &mut Window, &mut App) -> AnyElement + 'static,
+        build: impl FnOnce(FocusHandle, TriggerBounds, MenuSide, &mut Window, &mut App) -> AnyElement
+        + 'static,
     ) -> Self {
         Self {
             id,
@@ -269,24 +312,27 @@ impl Element for TriggerFocus {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let (focus_handle, width) =
-            window.with_optional_element_state::<TriggerFocusState, _>(id, |state, _| {
+        let (focus_handle, bounds, side) = window
+            .with_optional_element_state::<TriggerFocusState, _>(id, |state, _| {
                 let mut state = state.flatten().unwrap_or_default();
                 let focus_handle = state
                     .focus_handle
                     .get_or_insert_with(|| cx.focus_handle())
                     .clone();
-                ((focus_handle, state.width.clone()), Some(state))
+                (
+                    (focus_handle, state.bounds.clone(), state.side.clone()),
+                    Some(state),
+                )
             });
         let build = self.build.take().expect("TriggerFocus is laid out once");
-        let mut child = build(focus_handle.clone(), width.get(), window, cx);
+        let mut child = build(focus_handle.clone(), bounds.clone(), side, window, cx);
         let layout_id = child.request_layout(window, cx);
 
         (
             layout_id,
             TriggerFocusFrame {
                 focus_handle,
-                width,
+                bounds,
                 child,
             },
         )
@@ -301,7 +347,7 @@ impl Element for TriggerFocus {
         window: &mut Window,
         cx: &mut App,
     ) {
-        frame.width.set(bounds.size.width);
+        frame.bounds.set(bounds);
         window.set_focus_handle(&frame.focus_handle, cx);
         frame.child.prepaint(window, cx);
     }

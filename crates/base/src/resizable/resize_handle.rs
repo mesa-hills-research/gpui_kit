@@ -1,13 +1,14 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, App, Axis, Element, ElementId, Entity, GlobalElementId, Hitbox, HitboxBehavior,
-    InteractiveElement, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement as _, Pixels, Point, Render, StatefulInteractiveElement, Styled as _, Window,
-    div, prelude::FluentBuilder as _, px,
+    AccessibleAction, AnyElement, App, Axis, Element, ElementId, Entity, FocusHandle,
+    GlobalElementId, Hitbox, HitboxBehavior, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, ParentElement as _,
+    Pixels, Point, Render, Role, SharedString, StatefulInteractiveElement, Styled as _, Window,
+    accesskit::ActionData, div, prelude::FluentBuilder as _, px,
 };
 
-use crate::{AxisExt as _, theme::ActiveTheme as _};
+use crate::{AxisExt as _, TestSupportExt as _, theme::ActiveTheme as _};
 
 pub(crate) const HANDLE_PADDING: Pixels = px(4.);
 pub(crate) const HANDLE_SIZE: Pixels = px(1.);
@@ -36,6 +37,7 @@ pub struct ResizeHandleContext {
     axis: Axis,
     edge: Option<HandleEdge>,
     state: ResizeHandleState,
+    is_focus_visible: bool,
 }
 
 impl ResizeHandleContext {
@@ -58,6 +60,11 @@ impl ResizeHandleContext {
     /// Whether the pointer currently owns this handle.
     pub fn is_active(&self) -> bool {
         self.state.is_active()
+    }
+
+    /// Whether the handle has the focus and shows it, because a key brought it there.
+    pub fn is_focus_visible(&self) -> bool {
+        self.is_focus_visible
     }
 
     /// How far the pointer has gone with this handle.
@@ -131,6 +138,46 @@ pub struct ResizeHandle<T: 'static, E: 'static + Render> {
     edge: Option<HandleEdge>,
     on_drag: Option<Rc<dyn Fn(&Point<Pixels>, &mut Window, &mut App) -> Entity<E>>>,
     appearance: Option<ResizeHandleRenderer>,
+    separator: Option<HandleSeparator>,
+}
+
+/// What lets the keyboard and screen readers move a handle between two panels.
+#[doc(hidden)]
+pub struct HandleSeparator {
+    pub focus_handle: FocusHandle,
+    pub label: SharedString,
+    /// Where it is, and the ends of its way, in percent of the group.
+    pub reach: [f64; 3],
+    pub on_key: Rc<dyn Fn(HandleKey, &mut Window, &mut App)>,
+}
+
+/// What a key or a screen reader does with a handle.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HandleKey {
+    /// To the left or up.
+    Back,
+    /// To the right or down.
+    On,
+    ToStart,
+    ToEnd,
+    /// The key is up again.
+    Released,
+}
+
+impl HandleKey {
+    fn new(event: &KeyDownEvent, axis: Axis) -> Option<Self> {
+        if event.keystroke.modifiers.modified() {
+            return None;
+        }
+        Some(match (event.keystroke.key.as_str(), axis) {
+            ("left", Axis::Horizontal) | ("up", Axis::Vertical) => Self::Back,
+            ("right", Axis::Horizontal) | ("down", Axis::Vertical) => Self::On,
+            ("home", _) => Self::ToStart,
+            ("end", _) => Self::ToEnd,
+            _ => return None,
+        })
+    }
 }
 
 impl<T: 'static, E: 'static + Render> ResizeHandle<T, E> {
@@ -142,6 +189,7 @@ impl<T: 'static, E: 'static + Render> ResizeHandle<T, E> {
             drag_value: None,
             edge: None,
             appearance: None,
+            separator: None,
             axis,
         }
     }
@@ -152,6 +200,13 @@ impl<T: 'static, E: 'static + Render> ResizeHandle<T, E> {
         self
     }
 
+    /// Makes the handle a tab stop that the arrows, Home, and End move, and says where it is.
+    pub fn separator(mut self, separator: HandleSeparator) -> Self {
+        self.separator = Some(separator);
+        self
+    }
+
+    /// Starts a drag with `value`. `f` hears where in the window the press was.
     pub fn on_drag(
         mut self,
         value: T,
@@ -182,6 +237,8 @@ impl<T: 'static, E: 'static + Render> ResizeHandle<T, E> {
 #[derive(Default, Debug, Clone)]
 struct SharedHandleState {
     state: Rc<Cell<ResizeHandleState>>,
+    /// Where the last press was. A drag begins a little later, when the pointer has moved.
+    pressed_at: Rc<Cell<Point<Pixels>>>,
 }
 
 impl SharedHandleState {
@@ -238,19 +295,27 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
         window.with_element_state(id.unwrap(), |state, window| {
             let state: SharedHandleState = state.unwrap_or_default();
 
-            let bg_color = handle_color(&cx.theme(), state.get().is_active());
+            let is_focus_visible = self.separator.as_ref().is_some_and(|separator| {
+                crate::last_press_was_key(window, cx) && separator.focus_handle.is_focused(window)
+            });
+            let bg_color = handle_color(&cx.theme(), state.get().is_active() || is_focus_visible);
 
             let mut el = div()
                 .id(self.id.clone())
+                .test_support()
+                .when_some(self.separator.take(), |this, separator| {
+                    separate(this, axis, separator)
+                })
                 .occlude()
                 .absolute()
                 .flex_shrink_0()
                 .group("handle")
                 .when_some(self.on_drag.clone(), |this, on_drag| {
-                    this.on_drag(
-                        self.drag_value.clone().unwrap(),
-                        move |_, position, window, cx| on_drag(&position, window, cx),
-                    )
+                    let pressed_at = state.pressed_at.clone();
+                    this.on_drag(self.drag_value.clone().unwrap(), move |_, _, window, cx| {
+                        crate::drag_adjusts(cx);
+                        on_drag(&pressed_at.get(), window, cx)
+                    })
                 })
                 .map(|this| match (edge, axis) {
                     // Keep the whole band inside the container. Padding only
@@ -315,6 +380,7 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
                                     axis,
                                     edge,
                                     state: state.get(),
+                                    is_focus_visible,
                                 },
                                 window,
                                 cx,
@@ -381,11 +447,11 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
                 let state = state.clone();
                 let hitbox = hitbox.clone();
                 move |ev: &MouseDownEvent, phase, window, _| {
-                    if phase.bubble()
-                        && hitbox.is_hovered_at(ev.position, window)
-                        && state.set(ResizeHandleState::Pressed)
-                    {
-                        window.refresh();
+                    if phase.bubble() && hitbox.is_hovered_at(ev.position, window) {
+                        state.pressed_at.set(ev.position);
+                        if state.set(ResizeHandleState::Pressed) {
+                            window.refresh();
+                        }
                     }
                 }
             });
@@ -439,6 +505,55 @@ impl<T: 'static, E: 'static + Render> Element for ResizeHandle<T, E> {
             ((), state)
         });
     }
+}
+
+fn separate<D: InteractiveElement + StatefulInteractiveElement>(
+    handle: D,
+    axis: Axis,
+    separator: HandleSeparator,
+) -> D {
+    let HandleSeparator {
+        focus_handle,
+        label,
+        reach: [now, min, max],
+        on_key,
+    } = separator;
+    let (on_down, on_up) = (on_key.clone(), on_key.clone());
+    let step = |key: HandleKey| {
+        let on_key = on_key.clone();
+        move |_: Option<&ActionData>, window: &mut Window, cx: &mut App| {
+            on_key(key, window, cx);
+            on_key(HandleKey::Released, window, cx);
+        }
+    };
+    let (back, on) = (step(HandleKey::Back), step(HandleKey::On));
+    handle
+        .track_focus(&focus_handle)
+        .role(Role::Splitter)
+        .aria_label(label)
+        // The line stands across the way that it moves.
+        .aria_orientation(match axis {
+            Axis::Horizontal => Orientation::Vertical,
+            Axis::Vertical => Orientation::Horizontal,
+        })
+        .aria_numeric_value(now.round())
+        .aria_min_numeric_value(min.round())
+        .aria_max_numeric_value(max.round())
+        .on_a11y_action(AccessibleAction::Decrement, move |data, window, cx| {
+            back(data, window, cx)
+        })
+        .on_a11y_action(AccessibleAction::Increment, move |data, window, cx| {
+            on(data, window, cx)
+        })
+        // The focus stays where the person is working.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .on_key_down(move |event, window, cx| {
+            if let Some(key) = HandleKey::new(event, axis) {
+                cx.stop_propagation();
+                on_down(key, window, cx);
+            }
+        })
+        .on_key_up(move |_, window, cx| on_up(HandleKey::Released, window, cx))
 }
 
 /// Returns the projected handle color if set. Otherwise uses `border` for an

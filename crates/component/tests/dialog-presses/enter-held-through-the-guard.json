@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Enter goes down too early and stays down",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 300, "key": "enter", "counts": false},
+    {"at": 570, "key": "enter", "counts": false},
+    {"at": 603, "key": "enter", "counts": false},
+    {"at": 636, "key": "enter", "counts": false},
+    {"at": 650, "key_up": "enter"},
+    {"at": 800, "key": "enter", "counts": true},
+    {"at": 860, "key_up": "enter"}
+  ]
+}

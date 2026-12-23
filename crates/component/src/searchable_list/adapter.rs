@@ -1,4 +1,7 @@
-use gpui::{AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, Window, div};
+use gpui::{
+    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div,
+};
 
 use crate::{
     ActiveTheme, Disableable as _, Icon, IconName, IndexPath, Sizable as _, Size, StyleSized as _,
@@ -140,6 +143,28 @@ impl<D: SearchableListDelegate + 'static> ListDelegate for SearchableListAdapter
                 .disabled(disabled)
                 .with_size(size)
                 .child(content.into_any_element()),
+        )
+    }
+
+    fn item_text(&self, ix: IndexPath, _: &App) -> Option<SharedString> {
+        Some(self.delegate.item(ix)?.title())
+    }
+
+    fn is_item_enabled(&self, ix: IndexPath, cx: &App) -> bool {
+        self.delegate
+            .item(ix)
+            .is_some_and(|item| self.delegate.is_item_enabled(ix, item, cx))
+    }
+
+    fn item_label(&self, ix: IndexPath, _: &App) -> Option<SharedString> {
+        self.delegate.item(ix).map(|item| item.title())
+    }
+
+    fn is_item_chosen(&self, ix: IndexPath, cx: &App) -> Option<bool> {
+        let item = self.delegate.item(ix)?;
+        Some(
+            self.delegate
+                .is_item_checked(ix, item, &self.selection_snapshot, cx),
         )
     }
 

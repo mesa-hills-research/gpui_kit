@@ -139,16 +139,18 @@ fn controlled_change_callbacks_preserve_activation_and_replace_aliases(cx: &mut 
                     });
                     visual.simulate_event(KeyUpEvent { keystroke });
                 }
-                let expected = match control {
-                    Control::RadioGroup => "0",
-                    _ => "true",
+                let (expected, times) = match control {
+                    // Of the two keys, only Space changes these.
+                    Control::RadioGroup => ("0", 2),
+                    Control::Checkbox | Control::Radio => ("true", 2),
+                    Control::Switch => ("true", 3),
                 };
                 assert_eq!(
                     *requests.borrow(),
                     if disabled {
                         vec![]
                     } else {
-                        vec![expected.to_owned(); 3]
+                        vec![expected.to_owned(); times]
                     },
                     "{control:?}, {callback:?}, disabled={disabled}"
                 );

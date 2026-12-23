@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "The second click of a double click",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 200, "press": 2, "counts": false},
+    {"at": 270, "release": true}
+  ]
+}

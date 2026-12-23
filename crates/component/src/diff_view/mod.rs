@@ -18,6 +18,7 @@ use gpui::{
 use gpui_base::{TestSupportExt as _, input::HighlightStyleResolver as _};
 use rust_i18n::t;
 
+use crate::styled::is_focus_visible;
 use crate::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _, ThemeStyled as _,
     actions::{
@@ -513,12 +514,15 @@ impl RenderOnce for DiffView {
             _ => t!("DiffView.label").into(),
         };
         let empty = state.diff.files().is_empty();
-        let focused = focus_handle.is_focused(window) && window.last_input_was_keyboard();
+        let focused = is_focus_visible(&focus_handle, window, cx);
 
         v_flex()
             .id(("diff-view", self.state.entity_id()))
             .test_support()
-            .key_context(CONTEXT)
+            .key_context(gpui_base::field_context(
+                CONTEXT,
+                focus_handle.is_focused(window),
+            ))
             .track_focus(&focus_handle)
             .role(Role::Group)
             .aria_label(label)

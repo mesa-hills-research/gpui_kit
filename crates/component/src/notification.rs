@@ -6,22 +6,26 @@ use std::{
     time::Duration,
 };
 
+use rust_i18n::t;
+
 use gpui::{
-    Anchor, Animation, AnimationExt, AnyElement, AnyWindowHandle, App, AppContext, ClickEvent,
-    Context, DismissEvent, ElementId, Entity, EventEmitter, FocusHandle, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    AccessibleAction, Anchor, Animation, AnimationExt, AnyElement, AnyWindowHandle, App,
+    AppContext, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter, FocusHandle,
+    Global, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
     StatefulInteractiveElement, StyleRefinement, Styled, Subscription, SystemNotification,
-    SystemNotificationResponse, WeakEntity, Window, WindowId, div, prelude::FluentBuilder, px,
-    relative,
+    SystemNotificationResponse, WeakEntity, Window, WindowId, accesskit::Live, div,
+    prelude::FluentBuilder, px, relative,
 };
 use gpui_base::{
-    Toast as BaseToast, ToastManager, ToastMotion, ToastOptions, ToastStack, ToastStackState,
-    ToastTransitionStatus,
+    AppearanceGuard, Toast as BaseToast, ToastManager, ToastMotion, ToastOptions, ToastStack,
+    ToastStackState, ToastTransitionStatus,
+    behavior::{Behavior, PressGuard, Setting},
 };
 
 use crate::{
     ActiveTheme as _, Edges, Icon, IconName, Sizable as _, StyledExt, TITLE_BAR_HEIGHT,
     animation::cubic_bezier,
+    announced::{announced, lines},
     button::{Button, ButtonVariants as _},
     nested_radius,
     styled::toast_shadow,
@@ -131,6 +135,11 @@ pub struct Notification {
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     on_close: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
     transition_status: ToastTransitionStatus,
+    press_guard: Setting<PressGuard>,
+    /// The guard since a notification with this ID came up.
+    guard: Option<AppearanceGuard>,
+    /// Has the focus while a control in the notification does.
+    focus_scope: Option<FocusHandle>,
 }
 
 impl From<String> for Notification {
@@ -191,6 +200,9 @@ impl Notification {
             on_click: None,
             on_close: None,
             transition_status: ToastTransitionStatus::Starting,
+            press_guard: Setting::Inherit,
+            guard: None,
+            focus_scope: None,
         }
     }
 
@@ -327,6 +339,13 @@ impl Notification {
         self
     }
 
+    /// Sets how long the notification ignores presses once it's drawn, or `false` for no time at all.
+    /// The default is 500 ms. See [`PressGuard`].
+    pub fn press_guard(mut self, press_guard: impl Into<Setting<PressGuard>>) -> Self {
+        self.press_guard = press_guard.into();
+        self
+    }
+
     /// Set the click callback of the notification.
     pub fn on_click(
         mut self,
@@ -425,7 +444,24 @@ impl Render for Notification {
         // The close button sits at `top_1` and `right_1`, inside the card's border.
         let close_radius = nested_radius(cx.theme().radius_lg, window.rem_size() * 0.25 + px(1.));
 
+        // It can come up under the second click of a double click.
+        let press_guard = self.press_guard.resolve(Behavior::global(cx).press_guard);
+        let guard = self.guard.get_or_insert_with(|| AppearanceGuard::new(cx));
+        let guard = guard.cover(press_guard);
+        let focus_scope = self.focus_scope.get_or_insert_with(|| cx.focus_handle());
+        let close_scope = window.use_state(cx, |_, cx| cx.focus_handle());
+        let close_scope = close_scope.read(cx).clone();
+        let spoken = lines([self.title.as_ref(), self.message.as_ref()]);
+        let live = match self.type_ {
+            // Its way out is another animation, which gives its nodes other IDs. A screen reader would say
+            // the text again.
+            _ if closing => Live::Off,
+            Some(NotificationType::Error) => Live::Assertive,
+            _ => Live::Polite,
+        };
+
         BaseToast::new("notification")
+            .track_focus(focus_scope)
             .transition_status(transition_status)
             .h_flex()
             .group("")
@@ -444,7 +480,8 @@ impl Render for Notification {
             .when_some(icon, |this, icon| {
                 this.child(div().absolute().top(px(18.)).left_4().child(icon))
             })
-            .child(
+            .child(announced(
+                "text",
                 v_flex()
                     .flex_1()
                     .overflow_hidden()
@@ -456,27 +493,44 @@ impl Render for Notification {
                         this.child(div().text_sm().child(message))
                     })
                     .when_some(content, |this, content| this.child(content)),
-            )
+                spoken,
+                live,
+            ))
             .when_some(action, |this, action| this.child(action))
             .child(
+                // It can always have the focus, and a screen reader always finds it.
                 div()
+                    .track_focus(&close_scope)
                     .absolute()
                     .top_1()
                     .right_1()
-                    .invisible()
-                    .group_hover("", |this| this.visible())
+                    .opacity(0.)
+                    .group_hover("", |this| this.opacity(1.))
+                    .when(close_scope.contains_focused(window, cx), |this| {
+                        this.opacity(1.)
+                    })
                     .child(
                         Button::new("close")
                             .icon(IconName::Close)
+                            .accessibility_label(t!("Dialog.close"))
                             .ghost()
                             .xsmall()
                             .rounded(close_radius)
+                            // GPUI clicks at a control's place for a screen reader, where another
+                            // notification may lie on this one.
+                            .on_a11y_action(AccessibleAction::Click, {
+                                let note = cx.entity();
+                                move |_, window, cx| {
+                                    note.update(cx, |note, cx| note.dismiss(window, cx));
+                                }
+                            })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.dismiss(window, cx);
                             })),
                     ),
             )
+            .child(guard)
             .when_some(self.on_click.clone(), |this, on_click| {
                 this.on_click(cx.listener(move |view, event, window, cx| {
                     view.dismiss(window, cx);
@@ -719,7 +773,7 @@ impl NotificationList {
         Self {
             notifications: ToastManager::new(ToastMotion::sonner()),
             stacks: Vec::new(),
-            focus_handle: cx.focus_handle().tab_stop(true),
+            focus_handle: cx.focus_handle(),
             autohide_ids: HashSet::new(),
             is_advancing: false,
             _subscriptions: HashMap::new(),
@@ -842,6 +896,10 @@ impl NotificationList {
         let autohide = notification.autohide;
         let window_id = window.window_handle().window_id();
 
+        // One that's updated has been on the screen for a while.
+        let mut notification = notification;
+        let shown = self.notifications.get(&id);
+        notification.guard = shown.and_then(|shown| shown.read(cx).guard.clone());
         let notification = cx.new(|_| notification);
 
         let dismiss_id = id.clone();
@@ -856,7 +914,7 @@ impl NotificationList {
                         .dismiss(&dismiss_id, cx.background_executor().now())
                     {
                         if let Some(note) = view.notifications.get(&dismiss_id) {
-                            note.update(cx, |note, cx| note.begin_close(cx));
+                            view.begin_close(note, window, cx);
                         }
                         SystemNotificationRegistry::dismiss(cx, &dismiss_id, window_id);
                         view.start_advancing(window, cx);
@@ -918,7 +976,7 @@ impl NotificationList {
         }
         for id in changes.ending {
             if let Some(note) = self.notifications.get(&id) {
-                note.update(cx, |note, cx| note.begin_close(cx));
+                self.begin_close(note, window, cx);
             }
         }
         for (id, note) in changes.removed {
@@ -929,6 +987,24 @@ impl NotificationList {
         if changes.changed {
             cx.notify();
         }
+    }
+
+    /// Starts the way out of a notification. If the focus is in it, the focus goes back to where it was.
+    fn begin_close(
+        &self,
+        note: &Entity<Notification>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scope = note.read(cx).focus_scope.clone();
+        if scope.is_some_and(|scope| scope.contains_focused(window, cx)) {
+            let mut stacks = self.stacks.iter().map(|(_, stack)| stack);
+            let stack = stacks.find(|stack| stack.focus_handle.contains_focused(window, cx));
+            if let Some(before) = stack.and_then(|stack| stack.state.focus_before()) {
+                before.focus(window, cx);
+            }
+        }
+        note.update(cx, |note, cx| note.begin_close(cx));
     }
 
     pub(crate) fn close(
@@ -946,7 +1022,7 @@ impl NotificationList {
             .dismiss(&id, cx.background_executor().now())
         {
             if let Some(n) = self.notifications.get(&id) {
-                n.update(cx, |note, cx| note.begin_close(cx))
+                self.begin_close(n, window, cx)
             }
             self.start_advancing(window, cx);
         }
@@ -981,7 +1057,7 @@ impl NotificationList {
                 .notifications
                 .dismiss(&id, cx.background_executor().now())
             {
-                n.update(cx, |note, cx| note.begin_close(cx));
+                self.begin_close(&n, window, cx);
                 self.start_advancing(window, cx);
             }
         }
@@ -995,7 +1071,7 @@ impl NotificationList {
             .dismiss_all(cx.background_executor().now())
         {
             if let Some(note) = self.notifications.get(&id) {
-                note.update(cx, |note, cx| note.begin_close(cx));
+                self.begin_close(note, window, cx);
             }
             self.start_advancing(window, cx);
         }
@@ -1039,7 +1115,7 @@ impl Render for NotificationList {
                             focus_handle: if anchor == placement {
                                 default_focus_handle.clone()
                             } else {
-                                cx.focus_handle().tab_stop(true)
+                                cx.focus_handle()
                             },
                         },
                     ));

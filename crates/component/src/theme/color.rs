@@ -349,23 +349,13 @@ impl Colorize for Hsla {
 
     fn to_hex(&self) -> String {
         let rgb = self.to_rgb();
-
-        if rgb.a < 1. {
-            return format!(
-                "#{:02X}{:02X}{:02X}{:02X}",
-                ((rgb.r * 255.) as u32),
-                ((rgb.g * 255.) as u32),
-                ((rgb.b * 255.) as u32),
-                ((self.a * 255.) as u32)
-            );
+        let channel = |value: f32| (value * 255.).round() as u32;
+        let [r, g, b, a] = [rgb.r, rgb.g, rgb.b, self.a].map(channel);
+        if a < 255 {
+            format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+        } else {
+            format!("#{r:02X}{g:02X}{b:02X}")
         }
-
-        format!(
-            "#{:02X}{:02X}{:02X}",
-            ((rgb.r * 255.) as u32),
-            ((rgb.g * 255.) as u32),
-            ((rgb.b * 255.) as u32)
-        )
     }
 
     fn parse_hex(hex: &str) -> Result<Self> {
@@ -1071,7 +1061,7 @@ mod tests {
 
         assert_eq!(red.mix(blue, 0.5).to_hex(), "#FF00FF");
         assert_eq!(green.mix(red, 0.5).to_hex(), "#FFFF00");
-        assert_eq!(blue.mix(yellow, 0.2).to_hex(), "#0098FF");
+        assert_eq!(blue.mix(yellow, 0.2).to_hex(), "#0099FF");
     }
 
     #[test]
@@ -1153,8 +1143,8 @@ mod tests {
         assert_eq!(format!("{:?}", ColorName::Yellow), "Yellow");
 
         let color = ColorName::Green;
-        assert_eq!(color.scale(500).to_hex(), "#21C55E");
-        assert_eq!(color.scale(1500).to_hex(), "#21C55E");
+        assert_eq!(color.scale(500).to_hex(), "#22C55E");
+        assert_eq!(color.scale(1500).to_hex(), "#22C55E");
 
         for name in ColorName::all().iter() {
             let name1: ColorName = name.to_string().as_str().try_into().unwrap();

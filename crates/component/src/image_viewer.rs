@@ -12,10 +12,12 @@ use gpui::{
     AnimationExt as _, App, Context, Entity, EventEmitter, FocusHandle, Focusable, ImageCacheError,
     ImageSource, InteractiveElement as _, IntoElement, KeyBinding, ObjectFit, ParentElement as _,
     Pixels, Point, Render, RenderOnce, Role, ScrollHandle, SharedString, Size,
-    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, actions, div, img, point,
-    prelude::FluentBuilder as _, px, size,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, accesskit::Live, actions,
+    div, img, point, prelude::FluentBuilder as _, px, size,
 };
-use gpui_base::{FocusTrapElement as _, InteractiveElementExt as _, TestSupportExt as _};
+use gpui_base::{
+    Announce as _, FocusTrapElement as _, InteractiveElementExt as _, TestSupportExt as _,
+};
 use rust_i18n::t;
 
 use crate::{
@@ -276,6 +278,26 @@ impl ImageViewerState {
         format!("{} / {}", self.selected_index + 1, self.items.len()).into()
     }
 
+    /// What a screen reader says when another image shows, such as "Harbor, Image 2 of 5".
+    fn announcement(&self) -> SharedString {
+        let label = self.image_label();
+        let place = self.image_place();
+        if self.items.len() < 2 || label == place {
+            return label;
+        }
+        format!("{label}, {place}").into()
+    }
+
+    /// Where the image shown is among the others, such as "Image 2 of 5".
+    fn image_place(&self) -> SharedString {
+        t!(
+            "ImageViewer.image",
+            current = self.selected_index + 1,
+            total = self.items.len()
+        )
+        .into()
+    }
+
     /// The accessible name of the image shown.
     fn image_label(&self) -> SharedString {
         if self.items.is_empty() {
@@ -284,14 +306,7 @@ impl ImageViewerState {
         let item = self.selected_item();
         item.and_then(|item| item.accessibility_label.clone())
             .or_else(|| item.and_then(|item| item.caption.clone()))
-            .unwrap_or_else(|| {
-                t!(
-                    "ImageViewer.image",
-                    current = self.selected_index + 1,
-                    total = self.items.len()
-                )
-                .into()
-            })
+            .unwrap_or_else(|| self.image_place())
     }
 }
 
@@ -379,6 +394,7 @@ impl RenderOnce for ImageViewer {
         let is_actual_size = state.actual_size;
         let counter = state.counter();
         let image_label = state.image_label();
+        let announcement = state.announcement();
         let item = state.selected_item().cloned();
         let theme = cx.theme();
         let muted = theme.muted_foreground;
@@ -409,7 +425,8 @@ impl RenderOnce for ImageViewer {
                 .id(("image-viewer-image", ix))
                 .with_loading(move || {
                     centered()
-                        .child(Spinner::new().large().color(muted))
+                        // GPUI waits before it draws this.
+                        .child(Spinner::new().loading_delay(false).large().color(muted))
                         .into_any_element()
                 })
                 .with_fallback(move || {
@@ -602,6 +619,7 @@ impl RenderOnce for ImageViewer {
                             .min_h_0()
                             .role(Role::Image)
                             .aria_label(image_label)
+                            .announce(announcement, Live::Polite)
                             .map(|this| {
                                 if is_actual_size {
                                     // At actual size the image may be larger than
@@ -786,6 +804,10 @@ mod tests {
             assert_eq!(state.counter().as_ref(), "3 / 3");
 
             assert_eq!(state.image_label().as_ref(), "image-2.png · 800 × 600");
+            assert_eq!(
+                state.announcement().as_ref(),
+                "image-2.png · 800 × 600, Image 3 of 3"
+            );
             state.set_items(items(2), cx);
             assert_eq!(state.selected_index(), 1);
         });
@@ -807,7 +829,8 @@ mod tests {
             )
         });
         unnamed.read_with(cx, |state, _| {
-            assert_eq!(state.image_label().as_ref(), "Image 2 of 2")
+            assert_eq!(state.image_label().as_ref(), "Image 2 of 2");
+            assert_eq!(state.announcement().as_ref(), "Image 2 of 2");
         });
     }
 }

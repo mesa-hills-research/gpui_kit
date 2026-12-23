@@ -1,6 +1,6 @@
 use crate::{
     ActiveTheme, ElementExt, Placement, WindowExt as _,
-    dialog::{ANIMATION_DURATION, Dialog},
+    dialog::Dialog,
     image_viewer::{ImageViewer, ImageViewerItem, ImageViewerState},
     input::AnyInputState,
     menu::{AltTap, AppMenuBar, FocusAppMenuBar},
@@ -114,7 +114,6 @@ pub(crate) struct WindowState {
     pub(crate) native_menu_overlay: Entity<FallbackMenuOverlay>,
     touch_selection_overlay: Entity<WindowTouchSelectionOverlay>,
     sheet_size: Option<DefiniteLength>,
-    pending_focus_restore: Option<WeakFocusHandle>,
     pub(crate) active_image_viewer: Option<ActiveImageViewer>,
     /// The window menu bar. F10, Alt, and Alt with a letter activate it.
     app_menu_bar: Option<WeakEntity<AppMenuBar>>,
@@ -164,6 +163,7 @@ pub(crate) struct ActiveSheet {
     previous_focused_handle: Option<WeakFocusHandle>,
     placement: Placement,
     selection_scope: TextSelectionScopeId,
+    opened_by_key: bool,
     builder: Rc<dyn Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static>,
 }
 
@@ -173,6 +173,8 @@ pub(crate) struct ActiveDialog {
     /// The previous focused handle before opening the Dialog.
     previous_focused_handle: Option<WeakFocusHandle>,
     selection_scope: TextSelectionScopeId,
+    /// Enter answers a dialog that a key opened at once.
+    opened_by_key: bool,
     builder: Rc<dyn Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static>,
 }
 
@@ -181,12 +183,14 @@ impl ActiveDialog {
         focus_handle: FocusHandle,
         previous_focused_handle: Option<WeakFocusHandle>,
         selection_scope: TextSelectionScopeId,
+        opened_by_key: bool,
         builder: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
     ) -> Self {
         Self {
             focus_handle,
             previous_focused_handle,
             selection_scope,
+            opened_by_key,
             builder: Rc::new(builder),
         }
     }
@@ -204,7 +208,6 @@ impl WindowState {
             native_menu_overlay: cx.new(|_| FallbackMenuOverlay::new()),
             touch_selection_overlay: cx.new(|cx| WindowTouchSelectionOverlay::new(window, cx)),
             sheet_size: None,
-            pending_focus_restore: None,
             active_image_viewer: None,
             app_menu_bar: None,
             alt_tap_pending: false,
@@ -336,6 +339,9 @@ impl WindowState {
             sheet.focus_handle = active_sheet.focus_handle.clone();
             sheet.placement = active_sheet.placement;
             sheet.selection_scope = active_sheet.selection_scope;
+            sheet
+                .opened_by_key
+                .get_or_insert(active_sheet.opened_by_key);
 
             let size = sheet.size;
 
@@ -377,6 +383,9 @@ impl WindowState {
                 // So we keep the focus handle in the `active_dialog`, this is owned by the `WindowState`.
                 dialog.focus_handle = active_dialog.focus_handle.clone();
                 dialog.selection_scope = active_dialog.selection_scope;
+                dialog
+                    .opened_by_key
+                    .get_or_insert(active_dialog.opened_by_key);
 
                 dialog.layer_ix = i;
                 // Find the dialog which one needs to show overlay.
@@ -412,14 +421,9 @@ impl WindowState {
     ) where
         F: Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
     {
-        let mut previous_focused_handle = window.focused(cx).map(|h| h.downgrade());
-
-        // Use pending focus restore if available to maintain correct focus chain
-        // when a new dialog is opened immediately after closing another dialog.
-        if let Some(pending_handle) = self.pending_focus_restore.take() {
-            previous_focused_handle = Some(pending_handle);
-        }
-
+        // Both ask about the control that has the focus, before the dialog takes it.
+        let opened_by_key = gpui_base::is_opened_by_key(window, cx);
+        let previous_focused_handle = window.focused(cx).map(|h| h.downgrade());
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
 
@@ -428,6 +432,7 @@ impl WindowState {
             focus_handle,
             previous_focused_handle,
             selection_scope,
+            opened_by_key,
             build,
         ));
         // A modal confines selection to its content. Clear any background
@@ -478,34 +483,6 @@ impl WindowState {
         cx.notify();
     }
 
-    pub(crate) fn defer_close_dialog(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<'_, WindowState>,
-    ) {
-        if let Some(handle) = self.close_dialog_internal() {
-            let dialogs_count = self.active_dialogs.len();
-
-            // Save for new dialogs opened during animation to maintain focus chain
-            self.pending_focus_restore = Some(handle.downgrade());
-
-            cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(*ANIMATION_DURATION).await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    let current_dialogs_count = this.active_dialogs.len();
-                    // Only restore focus if no new dialogs were opened during animation
-                    if current_dialogs_count == dialogs_count {
-                        window.focus(&handle, cx);
-                    }
-                    this.pending_focus_restore = None;
-                });
-            })
-            .detach();
-        }
-        gpui_base::TextSelection::clear(window, cx);
-        cx.notify();
-    }
-
     pub fn close_all_dialogs(&mut self, window: &mut Window, cx: &mut Context<'_, WindowState>) {
         self.focused_input = None;
         let previous_focused_handle = self
@@ -551,6 +528,7 @@ impl WindowState {
             previous_focused_handle,
             placement,
             selection_scope,
+            opened_by_key: gpui_base::is_opened_by_key(window, cx),
             builder: Rc::new(build),
         });
         // A modal confines selection to its content. Clear any background

@@ -12,6 +12,7 @@
 //! - [`InputGroupText`] displays muted text.
 
 use gpui_base::TestSupportExt as _;
+use gpui_base::behavior::{LoadingDelay, Setting};
 
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement, Interactivity, IntoElement, MouseButton,
@@ -23,9 +24,12 @@ use crate::{
     ActiveTheme as _, Disableable, FocusableExt as _, Icon, Selectable, Sizable, Size,
     StyleSized as _, StyledExt as _, ThemeStyled as _,
     button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
+    element_ext::unwrapped_element,
+    field_context::outside_field,
     h_flex,
     input::{Input, Textarea},
-    v_flex,
+    nested_radius, v_flex,
+    validity::is_invalid,
 };
 
 /// A shared frame around one text control and any number of explicitly aligned addons.
@@ -42,7 +46,7 @@ pub struct InputGroup {
     size: Size,
     disabled: bool,
     readonly: bool,
-    invalid: bool,
+    invalid: Option<bool>,
     focus_ring: bool,
     aria_label: Option<SharedString>,
 }
@@ -57,7 +61,7 @@ impl InputGroup {
             size: Size::default(),
             disabled: false,
             readonly: false,
-            invalid: false,
+            invalid: None,
             focus_ring: true,
             aria_label: None,
         }
@@ -89,7 +93,7 @@ impl InputGroup {
 
     /// Display the caller's validation result. This does not reject text edits.
     pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
+        self.invalid = Some(invalid);
         self
     }
 
@@ -172,7 +176,11 @@ impl RenderOnce for InputGroup {
                 InputGroupAddonAlignment::BlockStart => &mut block_start,
                 InputGroupAddonAlignment::BlockEnd => &mut block_end,
             };
-            target.push(addon.render_in_group(presentation, window, cx));
+            target.push(outside_field(addon.render_in_group(
+                presentation,
+                window,
+                cx,
+            )));
         }
         let control = self
             .control
@@ -181,7 +189,8 @@ impl RenderOnce for InputGroup {
         let focused = focused && self.focus_ring;
         let relief = theme.control_depth().filter(|_| !disabled);
         let ring = focused && relief.is_some() && theme.focus_ring;
-        let appearance = GroupAppearance::new(theme, focused && !ring, disabled, self.invalid);
+        let shows_invalid = is_invalid(self.invalid);
+        let appearance = GroupAppearance::new(theme, focused && !ring, disabled, shows_invalid);
         let radius = theme.radius;
         let foreground = theme.foreground;
         let motion = theme.motion_tokens();
@@ -231,7 +240,7 @@ impl RenderOnce for InputGroup {
             })
             .refine_style(&self.style)
             .when(disabled, |this| this.bg(background).opacity(0.5))
-            .when(self.invalid || (focused && !ring), |this| {
+            .when(shows_invalid || (focused && !ring), |this| {
                 this.border_color(border)
             })
             .when(ring, |this| this.focus_ring_style(window, cx))
@@ -507,6 +516,12 @@ impl InputGroupButton {
         self
     }
 
+    /// Sets when the loading indicator shows. See [`Button::loading_delay`].
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.button = self.button.loading_delay(loading_delay);
+        self
+    }
+
     pub fn outline(mut self) -> Self {
         self.button = self.button.outline();
         self
@@ -579,11 +594,16 @@ impl InputGroupButton {
             .font_medium()
             .border_1()
             .shadow_none()
+            .when(compact, |this| {
+                // The space above it in a group of the size it's for, 24 px in 32 and 32 px in 44.
+                let inset = if self.size == Size::XSmall { 4. } else { 6. };
+                this.rounded(nested_radius(cx.theme().radius, px(inset)))
+            })
             .map(|this| match (self.size, icon_only) {
-                (Size::XSmall, false) => this.h_6().px_2().rounded(cx.theme().radius_tokens().sm),
-                (Size::XSmall, true) => this.size_6().p_0().rounded(cx.theme().radius_tokens().sm),
-                (Size::Small, false) => this.h_8().px_2p5().rounded(cx.theme().radius),
-                (Size::Small, true) => this.size_8().p_0().rounded(cx.theme().radius),
+                (Size::XSmall, false) => this.h_6().px_2(),
+                (Size::XSmall, true) => this.size_6().p_0(),
+                (Size::Small, false) => this.h_8().px_2p5(),
+                (Size::Small, true) => this.size_8().p_0(),
                 _ => this,
             })
             .refine_style(&self.style)
@@ -699,7 +719,7 @@ impl RenderOnce for InputGroupText {
 }
 
 fn addon_child(mut child: AnyElement) -> AnyElement {
-    if button_element::unwrapped_element(&mut child)
+    if unwrapped_element(&mut child)
         .downcast_mut::<ViewElement<Icon>>()
         .is_some()
     {

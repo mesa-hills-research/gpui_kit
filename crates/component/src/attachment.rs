@@ -1,12 +1,12 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    AbsoluteLength, AnyElement, App, Axis, Bounds, ClickEvent, ElementId, Hsla, ImageSource,
-    InteractiveElement as _, IntoElement, MouseButton, ObjectFit, ParentElement, Path, PathBuilder,
-    Pixels, Refineable as _, RenderOnce, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledImage as _, Window, black,
-    canvas, div, img, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px,
-    relative, rems, white,
+    AbsoluteLength, AnyElement, App, Axis, Bounds, ClickEvent, Context, DefiniteLength, Div,
+    ElementId, Entity, FocusHandle, Hsla, ImageSource, InteractiveElement as _, IntoElement,
+    Length, MouseButton, ObjectFit, ParentElement, Path, PathBuilder, Pixels, Refineable as _,
+    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, StyledImage as _, Window, black, canvas, div, img, linear_color_stop, linear_gradient,
+    point, prelude::FluentBuilder as _, px, relative, rems, white,
 };
 use gpui_base::{
     is_mobile,
@@ -15,15 +15,19 @@ use gpui_base::{
 use rust_i18n::t;
 
 use crate::{
-    ActiveTheme as _, Icon, IconName, InteractiveElementExt as _, Sizable, Size, StyledExt as _,
+    ActiveTheme as _, Icon, IconName, InteractiveElementExt as _, RoleOverride, Sizable, Size,
+    StyledExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     concentric_radius, h_flex, nested_radius,
     progress::ProgressCircle,
     shimmer::{ShimmerStyle, ShimmerText},
     spinner::Spinner,
+    styled::{FocusLine, focus_style, is_focus_visible},
     tooltip::Tooltip,
     v_flex,
 };
+
+mod group_focus;
 
 /// The lifecycle status of an attachment.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -76,8 +80,63 @@ impl AttachmentStatus {
 /// A pointer handler for one of the card's built-in controls.
 type ControlHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// A built-in control with the identity its element state is keyed on.
-type Control = (ElementId, ControlHandler);
+/// The control that tries a failed attachment again.
+#[derive(Clone)]
+struct Retry {
+    id: ElementId,
+    on_retry: ControlHandler,
+    /// The name of the attachment.
+    name: Option<SharedString>,
+    /// Whether the description has a link for it. The button in the media slot is then for the pointer only.
+    has_link: bool,
+    state: Option<Entity<AttachmentState>>,
+}
+
+/// What an attachment with an ID keeps between frames.
+struct AttachmentState {
+    open: FocusHandle,
+    retry: FocusHandle,
+    remove: FocusHandle,
+    /// Whether the pointer is on a control inside the card.
+    over_control: bool,
+    /// Whether such a control got the last move of the pointer, which the card gets after it.
+    control_moved: bool,
+}
+
+impl AttachmentState {
+    fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            open: cx.focus_handle(),
+            retry: cx.focus_handle(),
+            remove: cx.focus_handle(),
+            over_control: false,
+            control_moved: false,
+        }
+    }
+}
+
+/// Keeps presses on `control` from opening the attachment under it, and the card from lighting up.
+fn above_card(control: Div, state: Option<Entity<AttachmentState>>) -> Div {
+    control
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .when_some(state, |this, state| {
+            this.on_mouse_move(move |_, _, cx| {
+                state.update(cx, |state, _| state.control_moved = true);
+            })
+        })
+}
+
+/// Returns `text` on one line and in its order, with "\u{fffd}" for a character that would change either.
+fn plain_name(text: &SharedString) -> SharedString {
+    let misleads = |c: char| {
+        c.is_ascii_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    if text.contains(misleads) {
+        text.replace(misleads, "\u{fffd}").into()
+    } else {
+        text.clone()
+    }
+}
 
 /// What the root hands its slots at layout time.
 #[derive(Clone)]
@@ -88,11 +147,13 @@ struct SlotLayout {
     /// Whether the media fills a vertical card flush with its border.
     flush: bool,
     /// The retry control, only while failed and identified.
-    retry: Option<Control>,
+    retry: Option<Retry>,
     /// Upload progress in percent, only while uploading.
     progress: Option<f32>,
-    /// The attachment's identity, keying the progress ring's state.
+    /// The attachment's identity, keying the state of its parts.
     id: Option<ElementId>,
+    /// What assistive technology calls the attachment.
+    name: Option<SharedString>,
 }
 
 /// How far the remove control rides outside the card's upper trailing corner.
@@ -225,6 +286,8 @@ pub struct Attachment {
     on_retry: Option<ControlHandler>,
     progress: Option<f32>,
     tooltip: Option<SharedString>,
+    accessibility_label: Option<SharedString>,
+    state: Option<Entity<AttachmentState>>,
 }
 
 impl Attachment {
@@ -244,21 +307,23 @@ impl Attachment {
             on_retry: None,
             progress: None,
             tooltip: None,
+            accessibility_label: None,
+            state: None,
         }
     }
 
-    /// Sets a stable ID for the built-in controls. These handle clicks on the
-    /// whole card, removal, and retries.
+    /// Sets a stable ID. The built-in controls need it, which handle clicks on the whole card, removal, and
+    /// retries, and so does assistive technology to find the attachment.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
         self
     }
 
-    /// Make the whole card clickable, e.g. to open a preview.
+    /// Make the whole card a button, e.g. to open a preview. Its name is the title, or the
+    /// [`Self::accessibility_label`].
     ///
-    /// The click layer is painted below the actions slot, so action buttons
-    /// stay independently clickable. Click state needs a stable identity, so
-    /// the handler takes effect only together with [`Self::id`].
+    /// The button is below the other controls, so they stay independently clickable. It needs a stable
+    /// identity, so the handler takes effect only together with [`Self::id`].
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -269,9 +334,12 @@ impl Attachment {
 
     /// Show a remove control riding the card's upper trailing corner.
     ///
-    /// The control appears on hover on desktop and stays visible on touch
-    /// platforms. It needs a stable identity, so it takes effect only together
-    /// with [`Self::id`].
+    /// On desktop the control appears while the pointer or the keyboard focus is on the attachment, and on
+    /// touch platforms it stays visible. It needs a stable identity, so it takes effect only together with
+    /// [`Self::id`].
+    ///
+    /// When an attachment of an [`AttachmentGroup`] goes away while its control has the focus, the control of
+    /// the next one gets it.
     pub fn on_remove(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -297,6 +365,7 @@ impl Attachment {
     /// instead of the spinner, a horizontal card draws a thin bar along its
     /// bottom edge, and a typed description gains the percentage.
     pub fn progress(mut self, percent: f32) -> Self {
+        let percent = if percent.is_nan() { 0. } else { percent };
         self.progress = Some(percent.clamp(0., 100.));
         self
     }
@@ -305,6 +374,12 @@ impl Attachment {
     /// failed. It takes effect only together with [`Self::id`].
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.tooltip = Some(text.into());
+        self
+    }
+
+    /// Set what assistive technology calls the attachment instead of the title.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -361,11 +436,44 @@ impl Styled for Attachment {
 impl Attachment {
     /// Offer retry only after failure. The control needs a retry handler and
     /// an ID to key its state.
-    fn retry_control(&self) -> Option<Control> {
+    fn retry_control(&self) -> Option<Retry> {
         if !self.status.is_failed() {
             return None;
         }
-        Some((self.id.clone()?, self.on_retry.clone()?))
+        Some(Retry {
+            id: self.id.clone()?,
+            on_retry: self.on_retry.clone()?,
+            name: self.name(),
+            has_link: self
+                .content
+                .as_ref()
+                .is_some_and(AttachmentContent::has_description),
+            state: self.state.clone(),
+        })
+    }
+
+    fn name(&self) -> Option<SharedString> {
+        self.accessibility_label
+            .clone()
+            .or_else(|| self.content.as_ref()?.title_text())
+    }
+
+    /// Moves the focus from the retry control to another one when it goes away.
+    fn keep_focus(&self, window: &mut Window, cx: &mut App) {
+        let Some(state) = self.state.as_ref().map(|state| state.read(cx)) else {
+            return;
+        };
+        let next = if self.on_click.is_some() {
+            &state.open
+        } else if self.on_remove.is_some() {
+            &state.remove
+        } else {
+            return;
+        };
+        if state.retry.is_focused(window) && self.retry_control().is_none() {
+            let next = next.clone();
+            window.defer(cx, move |window, cx| next.focus(window, cx));
+        }
     }
 
     fn layout_slots(&mut self) {
@@ -380,6 +488,7 @@ impl Attachment {
             // Only uploads report progress. Processing is indeterminate.
             progress: self.progress.filter(|_| self.status.is_uploading()),
             id: self.id.clone(),
+            name: self.name(),
         };
 
         self.media = self.media.take().map(|media| media.layout(layout.clone()));
@@ -390,29 +499,51 @@ impl Attachment {
         self.actions = self
             .actions
             .take()
-            .map(|actions| actions.layout_for_axis(layout.axis));
+            .map(|actions| actions.layout(layout.axis, self.state.clone()));
     }
 }
 
 impl RenderOnce for Attachment {
-    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.state = self
+            .id
+            .clone()
+            .map(|id| window.use_keyed_state((id, "state"), cx, |_, cx| AttachmentState::new(cx)));
+        self.keep_focus(window, cx);
+        self.layout_slots();
+
         let tokens = cx.theme().semantic_tokens();
         let size = self.size;
         let axis = self.axis;
         let status = self.status;
         let has_media = self.media.is_some();
         let has_content = self.content.is_some();
-        let clickable = self.id.is_some() && self.on_click.is_some();
-        let remove = self.id.clone().zip(self.on_remove.take());
-        let tooltip = self.id.clone().zip(self.tooltip.take());
+        let name = self.name();
+        let state = self.state.map(|state| (state.clone(), state.read(cx)));
+        let open = self.id.clone().zip(self.on_click);
+        let remove = self.id.clone().zip(self.on_remove);
+        let tooltip = self.id.clone().zip(self.tooltip);
         let progress_bar = self
             .progress
             .filter(|_| status.is_uploading() && axis == Axis::Horizontal);
         let metrics = card_metrics(size);
         let radius = card_radius(size, cx);
         let flush = axis == Axis::Vertical && !has_content;
-
-        self.layout_slots();
+        let fills_width = matches!(
+            self.style.size.width,
+            Some(Length::Definite(DefiniteLength::Fraction(_)))
+        );
+        let lights_up =
+            open.is_some() && !state.as_ref().is_some_and(|(_, state)| state.over_control);
+        let shows_focus = |handle: fn(&AttachmentState) -> &FocusHandle| {
+            state
+                .as_ref()
+                .is_some_and(|(_, state)| is_focus_visible(handle(state), window, cx))
+        };
+        let open_is_focused = open.is_some() && shows_focus(|state| &state.open);
+        let has_focus = open_is_focused
+            || shows_focus(|state| &state.retry)
+            || shows_focus(|state| &state.remove);
 
         let card = div()
             .relative()
@@ -433,7 +564,7 @@ impl RenderOnce for Attachment {
             // Always register `hover` because a conditional hover style stays
             // cached after the condition becomes false.
             .hover(move |style| {
-                if clickable {
+                if lights_up {
                     style.bg(tokens.colors.muted.opacity(0.5))
                 } else {
                     style
@@ -464,6 +595,22 @@ impl RenderOnce for Attachment {
                     .gap(metrics.gap)
                     .p(metrics.card_padding),
             })
+            .when_some(open.zip(state.as_ref()), |this, ((id, on_click), state)| {
+                // It's painted before the other controls, so their hitboxes stay on top.
+                this.child(open_button(id, name.clone(), on_click, &state.1.open))
+                    .on_mouse_move({
+                        let state = state.0.clone();
+                        move |_, _, cx| {
+                            state.update(cx, |state, cx| {
+                                let over_control = std::mem::take(&mut state.control_moved);
+                                if state.over_control != over_control {
+                                    state.over_control = over_control;
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    })
+            })
             .when_some(self.media, |this, media| this.child(media))
             .when_some(self.content, |this, content| this.child(content))
             // A thin bar along the bottom edge tracks the upload, hugging the
@@ -471,19 +618,11 @@ impl RenderOnce for Attachment {
             .when_some(progress_bar, |this, percent| {
                 this.child(upload_bar(percent, radius, tokens.colors.primary))
             })
-            .when_some(self.id.zip(self.on_click), |this, (id, on_click)| {
-                // The click layer is painted before the actions slot, so the
-                // actions' hitboxes stay on top and their buttons keep working.
-                this.child(
-                    div()
-                        .id(id)
-                        .absolute()
-                        .inset_0()
-                        .on_click(move |event, window, cx| on_click(event, window, cx)),
-                )
-            })
             .when_some(self.actions, |this, actions| this.child(actions))
-            .refine_style(&self.style);
+            .refine_style(&self.style)
+            .when(open_is_focused, |this| {
+                focus_style(this, FocusLine::Edge, window, cx)
+            });
         let card = match tooltip {
             Some((id, text)) => card
                 .id((id, "card"))
@@ -492,33 +631,63 @@ impl RenderOnce for Attachment {
             None => card.into_any_element(),
         };
 
-        let Some((id, on_remove)) = remove else {
+        let Some(((id, on_remove), (entity, state))) = remove.zip(state) else {
             return card;
         };
-        // The remove control rides outside the card, so the card gets a
-        // hover group and room for the overhang.
-        div()
+        let focus_handle = state.remove.clone();
+        group_focus::join_group(&focus_handle, cx);
+        // The remove control rides outside the card. It isn't inside, because the card's border would
+        // be drawn over it.
+        let framed = div()
             .relative()
-            .flex_none()
             .max_w_full()
             .min_w_0()
+            .when(fills_width, |this| this.w_full())
             .group(REMOVE_GROUP)
             .pt(REMOVE_OVERHANG)
             .pr(REMOVE_OVERHANG)
             .child(card)
             .child(
-                div()
+                above_card(div(), Some(entity))
                     .absolute()
                     .top_0()
                     .right_0()
-                    .when(!is_mobile(), |this| {
-                        this.invisible()
-                            .group_hover(REMOVE_GROUP, |this| this.visible())
+                    // An element that isn't `visible` can't get the keyboard focus.
+                    .when(!is_mobile() && !has_focus, |this| {
+                        this.opacity(0.)
+                            .group_hover(REMOVE_GROUP, |this| this.opacity(1.))
                     })
-                    .child(remove_button(id, on_remove, cx)),
-            )
+                    .child(remove_button(id, name, on_remove, &focus_handle, cx)),
+            );
+        // In a column this one is as wide as the column, and the control stays at the card's corner.
+        div()
+            .flex()
+            .flex_none()
+            .max_w_full()
+            .min_w_0()
+            .child(framed)
             .into_any_element()
     }
+}
+
+/// Make the card a button with the size of its interior.
+fn open_button(
+    id: ElementId,
+    name: Option<SharedString>,
+    on_click: ControlHandler,
+    focus_handle: &FocusHandle,
+) -> gpui_base::Button {
+    gpui_base::Button::new(id)
+        .absolute()
+        .inset_0()
+        .track_focus(focus_handle)
+        .when_some(name, |this, name| this.accessibility_label(name))
+        // A press leaves the focus where the person types, as with any button.
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            crate::global_state::GlobalState::suppress_text_selection(cx);
+        })
+        .on_click(move |event, window, cx| on_click(event, window, cx))
 }
 
 /// The upload bar's thickness.
@@ -595,7 +764,13 @@ fn upload_bar_path(bounds: Bounds<Pixels>, percent: f32, radius: Pixels) -> Opti
 ///
 /// Pass the glyph as a child. An icon-only `Button` scales its icon with the
 /// button, but this disc needs a much smaller glyph.
-fn remove_button(id: ElementId, on_remove: ControlHandler, cx: &App) -> Button {
+fn remove_button(
+    id: ElementId,
+    name: Option<SharedString>,
+    on_remove: ControlHandler,
+    focus_handle: &FocusHandle,
+    cx: &App,
+) -> Button {
     let tokens = cx.theme().semantic_tokens();
     Button::new((id, "remove"))
         // The custom variant reduces opacity to 20%. Set the background on this
@@ -606,7 +781,9 @@ fn remove_button(id: ElementId, on_remove: ControlHandler, cx: &App) -> Button {
                 .active(tokens.colors.muted)
                 .foreground(tokens.colors.foreground),
         )
+        .with_focus_handle(focus_handle)
         .accessibility_label(t!("Attachment.Remove"))
+        .when_some(name, |this, name| this.accessibility_description(name))
         .child(
             Icon::new(IconName::Close)
                 .size(px(10.))
@@ -624,11 +801,10 @@ fn remove_button(id: ElementId, on_remove: ControlHandler, cx: &App) -> Button {
 
 /// Draw the retry button over a failed image preview. Use a disc in the surface
 /// color and a refresh glyph in the destructive color.
-fn retry_button(id: ElementId, on_retry: ControlHandler, cx: &App) -> Button {
+fn retry_button(retry: Retry, cx: &App) -> impl IntoElement {
     let tokens = cx.theme().semantic_tokens();
-    Button::new((id, "retry"))
+    let button = Button::new((retry.id.clone(), "retry-media"))
         .ghost()
-        .accessibility_label(t!("Attachment.Retry"))
         .child(
             Icon::new(IconName::RefreshCw)
                 .size(px(12.))
@@ -638,8 +814,31 @@ fn retry_button(id: ElementId, on_retry: ControlHandler, cx: &App) -> Button {
         .p_0()
         .rounded(cx.theme().radius_full())
         .bg(tokens.colors.background)
-        .shadow_sm()
-        .on_click(move |event, window, cx| on_retry(event, window, cx))
+        .shadow_sm();
+    if retry.has_link {
+        let on_retry = retry.on_retry.clone();
+        let button = button
+            .tab_stop(false)
+            .role(RoleOverride::Presentational)
+            .on_click(move |event, window, cx| on_retry(event, window, cx));
+        return above_card(div().child(button), retry.state);
+    }
+    retry.control(button, cx)
+}
+
+impl Retry {
+    /// Make `button` the control for the pointer, the keyboard, and assistive technology.
+    fn control(self, button: Button, cx: &App) -> Div {
+        let on_retry = self.on_retry;
+        let focus_handle = self.state.as_ref().map(|state| &state.read(cx).retry);
+        let button = button
+            .role(Role::Button)
+            .accessibility_label(t!("Attachment.Retry"))
+            .when_some(self.name, |this, name| this.accessibility_description(name))
+            .when_some(focus_handle, |this, handle| this.with_focus_handle(handle))
+            .on_click(move |event, window, cx| on_retry(event, window, cx));
+        above_card(div().child(button), self.state)
+    }
 }
 
 /// The media slot for an attachment.
@@ -654,11 +853,13 @@ pub struct AttachmentMedia {
     axis: Axis,
     /// Whether the media fills a vertical card flush with its border.
     flush: bool,
-    retry: Option<Control>,
+    retry: Option<Retry>,
     /// Upload progress in percent, while uploading.
     progress: Option<f32>,
     /// The attachment's identity, keying the progress ring's state.
     id: Option<ElementId>,
+    /// What assistive technology calls the attachment.
+    name: Option<SharedString>,
     source: Option<ImageSource>,
     children: Vec<AnyElement>,
     overlays: Vec<AnyElement>,
@@ -676,6 +877,7 @@ impl AttachmentMedia {
             retry: None,
             progress: None,
             id: None,
+            name: None,
             source: None,
             children: Vec::new(),
             overlays: Vec::new(),
@@ -713,6 +915,7 @@ impl AttachmentMedia {
         self.retry = layout.retry;
         self.progress = layout.progress;
         self.id = layout.id;
+        self.name = layout.name;
         self
     }
 }
@@ -791,6 +994,9 @@ impl RenderOnce for AttachmentMedia {
             match self.progress {
                 Some(percent) => ProgressCircle::new(ring_id.clone())
                     .value(percent)
+                    .when_some(self.name.clone(), |this, name| {
+                        this.accessibility_label(name)
+                    })
                     .color(color)
                     .size(ring_size)
                     .into_any_element(),
@@ -807,7 +1013,7 @@ impl RenderOnce for AttachmentMedia {
             Some(busy(tokens.colors.primary))
         } else if status.is_failed() {
             Some(match self.retry.clone() {
-                Some((id, on_retry)) => retry_button(id, on_retry, cx).into_any_element(),
+                Some(retry) => retry_button(retry, cx).into_any_element(),
                 None => Icon::new(IconName::Ban).size(glyph_size).into_any_element(),
             })
         } else {
@@ -821,7 +1027,7 @@ impl RenderOnce for AttachmentMedia {
             Some((PROGRESS_SCRIM, busy(white())))
         } else if status.is_failed() {
             let control = match self.retry {
-                Some((id, on_retry)) => retry_button(id, on_retry, cx).into_any_element(),
+                Some(retry) => retry_button(retry, cx).into_any_element(),
                 None => Icon::new(IconName::Ban)
                     .size(glyph_size)
                     .text_color(white())
@@ -901,7 +1107,7 @@ pub struct AttachmentContent {
     style: StyleRefinement,
     vertical_layout: bool,
     status: AttachmentStatus,
-    retry: Option<Control>,
+    retry: Option<Retry>,
     progress: Option<f32>,
     children: Vec<AttachmentContentChild>,
 }
@@ -938,6 +1144,19 @@ impl AttachmentContent {
         self
     }
 
+    fn title_text(&self) -> Option<SharedString> {
+        self.children.iter().find_map(|child| match child {
+            AttachmentContentChild::Title(title) => Some(plain_name(&title.text)),
+            _ => None,
+        })
+    }
+
+    fn has_description(&self) -> bool {
+        self.children
+            .iter()
+            .any(|child| matches!(child, AttachmentContentChild::Description(_)))
+    }
+
     fn layout(mut self, layout: SlotLayout) -> Self {
         let SlotLayout {
             size,
@@ -945,6 +1164,7 @@ impl AttachmentContent {
             axis,
             retry,
             progress,
+            id,
             ..
         } = layout;
         self.vertical_layout = axis == Axis::Vertical;
@@ -952,14 +1172,17 @@ impl AttachmentContent {
         self.retry = retry;
         self.progress = progress;
 
-        for child in &mut self.children {
+        for (ix, child) in self.children.iter_mut().enumerate() {
+            let id = || Some((id.clone()?, SharedString::from(format!("line-{ix}"))).into());
             match child {
                 AttachmentContentChild::Title(title) => {
+                    title.id = id();
                     if title.status.is_none() {
                         title.status = Some(status);
                     }
                 }
                 AttachmentContentChild::Description(description) => {
+                    description.id = id();
                     if description.status.is_none() {
                         description.status = Some(status);
                     }
@@ -1012,7 +1235,7 @@ impl RenderOnce for AttachmentContent {
                 match child {
                     AttachmentContentChild::Title(title) => title.into_any_element(),
                     AttachmentContentChild::Description(mut description) => match retry.take() {
-                        Some((id, on_retry)) => h_flex()
+                        Some(retry) => h_flex()
                             .max_w_full()
                             .min_w_0()
                             .gap_1()
@@ -1023,13 +1246,13 @@ impl RenderOnce for AttachmentContent {
                                     .text_color(tokens.colors.muted_foreground)
                                     .child("·"),
                             )
-                            .child(
-                                Button::new((id, "retry"))
+                            .child({
+                                let button = Button::new((retry.id.clone(), "retry"))
                                     .link()
                                     .xsmall()
-                                    .label(t!("Attachment.Retry"))
-                                    .on_click(move |event, window, cx| on_retry(event, window, cx)),
-                            )
+                                    .label(t!("Attachment.Retry"));
+                                retry.control(button, cx)
+                            })
                             .into_any_element(),
                         None => {
                             if let Some(percent) = progress {
@@ -1047,9 +1270,24 @@ impl RenderOnce for AttachmentContent {
     }
 }
 
-/// A single-line attachment title.
+/// Lets assistive technology read `text`, which `line` draws, if there's an ID to find it by.
+fn readable(line: Div, id: Option<ElementId>, text: SharedString) -> AnyElement {
+    match id {
+        Some(id) => line
+            .id(id)
+            .role(Role::Label)
+            .aria_value(text)
+            .into_any_element(),
+        None => line.into_any_element(),
+    }
+}
+
+/// A single-line attachment title, usually the name of the file.
+///
+/// A character that would reorder the letters of the name or break its line shows as "\u{fffd}".
 #[derive(IntoElement)]
 pub struct AttachmentTitle {
+    id: Option<ElementId>,
     style: StyleRefinement,
     text: SharedString,
     status: Option<AttachmentStatus>,
@@ -1060,6 +1298,7 @@ impl AttachmentTitle {
     /// Create an attachment title.
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
+            id: None,
             style: StyleRefinement::default(),
             text: text.into(),
             status: None,
@@ -1089,8 +1328,9 @@ impl Styled for AttachmentTitle {
 impl RenderOnce for AttachmentTitle {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let loading = self.status.is_some_and(AttachmentStatus::is_in_progress);
+        let text = plain_name(&self.text);
 
-        div()
+        let title = div()
             .max_w_full()
             .min_w_0()
             .truncate()
@@ -1098,21 +1338,24 @@ impl RenderOnce for AttachmentTitle {
             .map(|this| {
                 if loading {
                     this.child(
-                        ShimmerText::new(self.text).when_some(self.shimmer_style, |this, style| {
-                            this.with_shimmer_style(style)
-                        }),
+                        ShimmerText::new(text.clone())
+                            .when_some(self.shimmer_style, |this, style| {
+                                this.with_shimmer_style(style)
+                            }),
                     )
                 } else {
-                    this.child(self.text)
+                    this.child(text.clone())
                 }
             })
-            .refine_style(&self.style)
+            .refine_style(&self.style);
+        readable(title, self.id, text)
     }
 }
 
 /// A single-line attachment description or status message.
 #[derive(IntoElement)]
 pub struct AttachmentDescription {
+    id: Option<ElementId>,
     style: StyleRefinement,
     text: SharedString,
     status: Option<AttachmentStatus>,
@@ -1124,6 +1367,7 @@ impl AttachmentDescription {
     /// Create an attachment description.
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
+            id: None,
             style: StyleRefinement::default(),
             text: text.into(),
             status: None,
@@ -1153,15 +1397,16 @@ impl RenderOnce for AttachmentDescription {
             .then_some(tokens.colors.destructive)
             .unwrap_or(tokens.colors.muted_foreground);
 
-        div()
+        let description = div()
             .max_w_full()
             .min_w_0()
             .truncate()
             .text_size(card_metrics(self.size.unwrap_or_default()).description)
             .line_height(relative(1.25))
             .text_color(color)
-            .child(self.text)
-            .refine_style(&self.style)
+            .child(self.text.clone())
+            .refine_style(&self.style);
+        readable(description, self.id, self.text)
     }
 }
 
@@ -1173,6 +1418,7 @@ impl RenderOnce for AttachmentDescription {
 pub struct AttachmentActions {
     style: StyleRefinement,
     vertical_layout: bool,
+    state: Option<Entity<AttachmentState>>,
     children: Vec<AnyElement>,
 }
 
@@ -1182,12 +1428,14 @@ impl AttachmentActions {
         Self {
             style: StyleRefinement::default(),
             vertical_layout: false,
+            state: None,
             children: Vec::new(),
         }
     }
 
-    fn layout_for_axis(mut self, axis: Axis) -> Self {
+    fn layout(mut self, axis: Axis, state: Option<Entity<AttachmentState>>) -> Self {
         self.vertical_layout = axis == Axis::Vertical;
+        self.state = state;
         self
     }
 }
@@ -1212,7 +1460,7 @@ impl Styled for AttachmentActions {
 
 impl RenderOnce for AttachmentActions {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div()
+        let actions = div()
             .relative()
             .flex()
             .flex_shrink_0()
@@ -1221,13 +1469,11 @@ impl RenderOnce for AttachmentActions {
             .when(self.vertical_layout, |this| {
                 this.absolute().top_3().right_3()
             })
-            // Keep presses on actions and gaps between them from also
-            // triggering the whole card. This matches shadcn's stacking of
-            // actions above the trigger. The buttons run first in the bubble
-            // phase, so their handlers still run.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(self.children)
-            .refine_style(&self.style)
+            .refine_style(&self.style);
+        // The buttons and the gaps between them are above the card. The buttons run first in the bubble
+        // phase, so their handlers still run.
+        above_card(actions, self.state)
     }
 }
 
@@ -1339,12 +1585,18 @@ impl RenderOnce for AttachmentGroup {
             (color, leading, trailing)
         });
 
+        let remove_controls =
+            window.use_keyed_state((id.clone(), "remove-controls"), cx, |_, _| {
+                group_focus::RemoveControls::default()
+            });
         let row = h_flex()
             .id(id)
-            .w_full()
             .min_w_0()
             .gap_3()
             .py_1()
+            // Room for the focus ring of the first and the last attachment, which stay in place.
+            .px_1()
+            .mx(-rems(0.25))
             .overflow_x_scroll()
             .lock_scroll_axis()
             .track_scroll(&handle)
@@ -1379,6 +1631,7 @@ impl RenderOnce for AttachmentGroup {
                 ))
         };
 
+        let row = group_focus::GroupFocus::new(remove_controls, row);
         div().relative().w_full().min_w_0().child(row).when_some(
             fades,
             |this, (color, leading, trailing)| {
@@ -1675,6 +1928,7 @@ mod tests {
             retry: None,
             progress: None,
             id: None,
+            name: None,
         };
         let inherited = AttachmentMedia::new().layout(slot(
             Size::Small,

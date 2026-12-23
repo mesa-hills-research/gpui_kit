@@ -6,13 +6,16 @@ use std::{
 use gpui::{
     Along, AnyElement, App, AppContext, Axis, Bounds, Context, Element, ElementId, Empty, Entity,
     EventEmitter, InteractiveElement as _, IntoElement, IsZero as _, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Render, RenderOnce, Style, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder,
+    ParentElement, Pixels, Render, RenderOnce, SharedString, Style, StyleRefinement, Styled,
+    Subscription, Window, div, prelude::FluentBuilder, px,
 };
 
 use crate::{AxisExt, ElementExt, StyledExt as _, h_flex, resizable::PANEL_MIN_SIZE, v_flex};
 
-use super::{ResizableState, ResizeHandleRenderer, resizable_panel, resize_handle};
+use super::{
+    HandleKey, HandleSeparator, ResizableState, ResizeHandleRenderer, resizable_panel,
+    resize_handle,
+};
 
 pub enum ResizablePanelEvent {
     Resized,
@@ -20,6 +23,9 @@ pub enum ResizablePanelEvent {
 
 #[derive(Clone)]
 pub(crate) struct DragPanel;
+
+type OnResize = Rc<dyn Fn(&Entity<ResizableState>, &mut Window, &mut App)>;
+
 impl Render for DragPanel {
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
         Empty
@@ -34,8 +40,9 @@ pub struct ResizablePanelGroup {
     axis: Axis,
     size: Option<Pixels>,
     children: Vec<ResizablePanel>,
-    on_resize: Rc<dyn Fn(&Entity<ResizableState>, &mut Window, &mut App)>,
+    on_resize: OnResize,
     handle_appearance: Option<ResizeHandleRenderer>,
+    handle_label: SharedString,
 }
 
 impl ResizablePanelGroup {
@@ -49,7 +56,15 @@ impl ResizablePanelGroup {
             size: None,
             on_resize: Rc::new(|_, _, _| {}),
             handle_appearance: None,
+            handle_label: "Resize".into(),
         }
+    }
+
+    /// Sets the name that screen readers announce for the handles between panels without an
+    /// [`accessibility_label`](ResizablePanel::accessibility_label). It's "Resize" by default.
+    pub fn handle_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.handle_label = label.into();
+        self
     }
 
     /// Hand the painted part of every divider in this group to `appearance`.
@@ -90,7 +105,7 @@ impl ResizablePanelGroup {
     where
         I: Into<ResizablePanel>,
     {
-        self.children = panels.into_iter().map(|panel| panel.into()).collect();
+        self.children.extend(panels.into_iter().map(Into::into));
         self
     }
 
@@ -103,7 +118,8 @@ impl ResizablePanelGroup {
         self
     }
 
-    /// Set the callback to be called when the panels are resized.
+    /// Set the callback to be called when the panels are resized. It's called once the user lets go of a
+    /// handle or of the key that moved it.
     ///
     /// ## Callback arguments
     ///
@@ -139,6 +155,23 @@ impl RenderOnce for ResizablePanelGroup {
         let state = self.state.unwrap_or(
             window.use_keyed_state(self.id.clone(), cx, |_, _| ResizableState::default()),
         );
+        // The focus can be anywhere while the mouse drags a handle.
+        window.use_keyed_state(
+            ("resizable-escape", state.entity_id()),
+            cx,
+            |_, cx: &mut Context<Subscription>| {
+                let state = state.downgrade();
+                cx.intercept_keystrokes(move |event, window, cx| {
+                    let state = state.upgrade().filter(|_| event.keystroke.key == "escape");
+                    if state
+                        .is_some_and(|state| state.update(cx, |state, cx| state.cancel_drag(cx)))
+                    {
+                        cx.stop_propagation();
+                        cx.stop_active_drag(window);
+                    }
+                })
+            },
+        );
         let container = if self.axis.is_horizontal() {
             h_flex()
         } else {
@@ -151,6 +184,19 @@ impl RenderOnce for ResizablePanelGroup {
             state.sync_panels_count(self.axis, panels_count, cx);
         });
 
+        // Names each handle after the panel in front of it, or the one behind it.
+        let mut before: Option<Option<SharedString>> = None;
+        let handles: Vec<_> = (self.children.iter())
+            .map(|panel| {
+                if !panel.visible {
+                    return None;
+                }
+                let own = panel.accessibility_label.clone();
+                let front = before.replace(own.clone())?;
+                Some(front.or(own).unwrap_or_else(|| self.handle_label.clone()))
+            })
+            .collect();
+
         container
             .id(self.id)
             .size_full()
@@ -160,18 +206,17 @@ impl RenderOnce for ResizablePanelGroup {
                 Axis::Horizontal => this.h(size),
                 Axis::Vertical => this.w(size),
             })
-            .children(
-                self.children
-                    .into_iter()
-                    .enumerate()
-                    .map(|(ix, mut panel)| {
-                        panel.panel_ix = ix;
-                        panel.axis = self.axis;
-                        panel.state = Some(state.clone());
-                        panel.handle_appearance = self.handle_appearance.clone();
-                        panel
-                    }),
-            )
+            .children(self.children.into_iter().zip(handles).enumerate().map(
+                |(ix, (mut panel, handle))| {
+                    panel.handle = handle;
+                    panel.on_resize = Some(self.on_resize.clone());
+                    panel.panel_ix = ix;
+                    panel.axis = self.axis;
+                    panel.state = Some(state.clone());
+                    panel.handle_appearance = self.handle_appearance.clone();
+                    panel
+                },
+            ))
             .on_prepaint({
                 let state = state.clone();
                 move |bounds, window, cx| {
@@ -201,7 +246,6 @@ impl RenderOnce for ResizablePanelGroup {
             })
             .child(ResizePanelGroupElement {
                 state: state.clone(),
-                axis: self.axis,
                 on_resize: self.on_resize.clone(),
             })
     }
@@ -246,6 +290,10 @@ pub struct ResizablePanel {
     visible: bool,
     style: StyleRefinement,
     handle_appearance: Option<ResizeHandleRenderer>,
+    accessibility_label: Option<SharedString>,
+    /// The name of the handle in front of the panel, if there is one.
+    handle: Option<SharedString>,
+    on_resize: Option<OnResize>,
 }
 
 impl ResizablePanel {
@@ -261,12 +309,21 @@ impl ResizablePanel {
             visible: true,
             style: StyleRefinement::default(),
             handle_appearance: None,
+            accessibility_label: None,
+            handle: None,
+            on_resize: None,
         }
     }
 
     /// Set the visibility of the panel, default is true.
     pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
+        self
+    }
+
+    /// Names the panel, such as "Files". Screen readers announce the handle behind it by this name.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -298,14 +355,27 @@ impl ParentElement for ResizablePanel {
 }
 
 impl RenderOnce for ResizablePanel {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        if !self.visible {
-            return div().id(("resizable-panel", self.panel_ix));
-        }
-
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = self
             .state
             .expect("BUG: The `state` in ResizablePanel should be present.");
+        if !self.visible {
+            state.update(cx, |state, _| state.hide_panel(self.panel_ix));
+            return div().id(("resizable-panel", self.panel_ix));
+        }
+
+        let handle = self.handle.map(|label| {
+            let focus_handle =
+                window.use_keyed_state(("resizable-handle-focus", self.panel_ix), cx, |_, cx| {
+                    cx.focus_handle().tab_index(-1).tab_stop(true)
+                });
+            HandleSeparator {
+                focus_handle: focus_handle.read(cx).clone(),
+                label,
+                reach: (state.read(cx).handle_reach(self.panel_ix)).unwrap_or_default(),
+                on_key: on_handle_key(state.clone(), self.panel_ix, self.on_resize),
+            }
+        });
         let panel_state = state
             .read(cx)
             .panels
@@ -315,6 +385,8 @@ impl RenderOnce for ResizablePanel {
 
         div()
             .id(("resizable-panel", self.panel_ix))
+            // The handle is drawn over the panel, and Tab gets to it first.
+            .when(handle.is_some(), |this| this.tab_group())
             .flex()
             .flex_grow_1()
             .size_full()
@@ -357,18 +429,19 @@ impl RenderOnce for ResizablePanel {
                 }
             })
             .children(self.children)
-            .when(self.panel_ix > 0, |this| {
-                let ix = self.panel_ix - 1;
+            .when_some(handle, |this, separator| {
+                let ix = self.panel_ix;
                 this.child(
-                    resize_handle(("resizable-handle", ix), self.axis)
+                    resize_handle(("resizable-handle", ix - 1), self.axis)
+                        .separator(separator)
                         .when_some(self.handle_appearance.clone(), |handle, appearance| {
                             handle.with_appearance(appearance)
                         })
-                        .on_drag(DragPanel, move |drag_panel, _, _, cx| {
+                        .on_drag(DragPanel, move |drag_panel, from, window, cx| {
                             cx.stop_propagation();
-                            // Set current resizing panel ix
-                            state.update(cx, |state, _| {
-                                state.resizing_panel_ix = Some(ix);
+                            state.update(cx, |state, cx| {
+                                state.drag_handle(ix, *from);
+                                state.drag_to(window.mouse_position(), cx);
                             });
                             cx.new(|_| drag_panel.deref().clone())
                         }),
@@ -377,10 +450,36 @@ impl RenderOnce for ResizablePanel {
     }
 }
 
+/// How far an arrow moves a handle.
+const STEP: Pixels = px(10.);
+
+fn on_handle_key(
+    state: Entity<ResizableState>,
+    panel_ix: usize,
+    on_resize: Option<OnResize>,
+) -> Rc<dyn Fn(HandleKey, &mut Window, &mut App)> {
+    Rc::new(move |key, window, cx| {
+        let by = match key {
+            HandleKey::Back => -STEP,
+            HandleKey::On => STEP,
+            // The panels stop it at the end of its way.
+            HandleKey::ToStart => -Pixels::MAX,
+            HandleKey::ToEnd => Pixels::MAX,
+            HandleKey::Released => {
+                let has_moved = state.update(cx, |state, cx| state.done_stepping(cx));
+                if let Some(on_resize) = on_resize.as_ref().filter(|_| has_moved) {
+                    on_resize(&state, window, cx);
+                }
+                return;
+            }
+        };
+        state.update(cx, |state, cx| state.step_handle(panel_ix, by, cx));
+    })
+}
+
 struct ResizePanelGroupElement {
     state: Entity<ResizableState>,
-    on_resize: Rc<dyn Fn(&Entity<ResizableState>, &mut Window, &mut App)>,
-    axis: Axis,
+    on_resize: OnResize,
 }
 
 impl IntoElement for ResizePanelGroupElement {
@@ -433,50 +532,30 @@ impl Element for ResizePanelGroupElement {
         _: &mut Self::RequestLayoutState,
         _: &mut Self::PrepaintState,
         window: &mut Window,
-        cx: &mut App,
+        _: &mut App,
     ) {
         window.on_mouse_event({
             let state = self.state.clone();
-            let axis = self.axis;
-            let current_ix = state.read(cx).resizing_panel_ix;
-            move |e: &MouseMoveEvent, phase, window, cx| {
-                if !phase.bubble() {
+            let on_resize = self.on_resize.clone();
+            move |event: &MouseMoveEvent, phase, window, cx| {
+                if !phase.bubble() || !state.read(cx).is_dragging() {
                     return;
                 }
-                let Some(ix) = current_ix else { return };
-
-                state.update(cx, |state, cx| {
-                    let panel = state.panels.get(ix).expect("BUG: invalid panel index");
-
-                    match axis {
-                        Axis::Horizontal => state.resize_panel_at_handle(
-                            ix,
-                            e.position.x - panel.bounds.left(),
-                            window,
-                            cx,
-                        ),
-                        Axis::Vertical => state.resize_panel_at_handle(
-                            ix,
-                            e.position.y - panel.bounds.top(),
-                            window,
-                            cx,
-                        ),
-                    }
-                    cx.notify();
-                })
+                // The release went to another window.
+                if event.pressed_button.is_none() {
+                    state.update(cx, |state, cx| state.done_resizing(cx));
+                    return on_resize(&state, window, cx);
+                }
+                state.update(cx, |state, cx| state.drag_to(event.position, cx));
             }
         });
 
         // When any mouse up, stop dragging
         window.on_mouse_event({
             let state = self.state.clone();
-            let current_ix = state.read(cx).resizing_panel_ix;
             let on_resize = self.on_resize.clone();
             move |_: &MouseUpEvent, phase, window, cx| {
-                if current_ix.is_none() {
-                    return;
-                }
-                if phase.bubble() {
+                if phase.bubble() && state.read(cx).is_dragging() {
                     state.update(cx, |state, cx| state.done_resizing(cx));
                     on_resize(&state, window, cx);
                 }

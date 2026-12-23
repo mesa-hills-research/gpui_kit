@@ -7,15 +7,17 @@ use crate::{
     h_flex,
     ink::ink_box,
     select::Caret,
-    styled::{FocusLine, focus_style},
-    tooltip::{ManagedTooltipExt as _, Tooltip},
+    styled::{FocusLine, focus_style, is_focus_visible},
+    tooltip::{Tooltip, control_tooltip},
 };
 use gpui::{
-    AnyElement, App, Background, ClickEvent, Corners, Edges, ElementId, Hsla, InteractiveElement,
-    Interactivity, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledText, Window, div,
-    prelude::FluentBuilder as _, relative, rems, transparent_white,
+    AnyElement, App, Background, ClickEvent, Corners, Edges, ElementId, FocusHandle, Hsla,
+    InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, StyledText, Window,
+    div, prelude::FluentBuilder as _, relative, rems, transparent_white,
 };
+
+use gpui_base::behavior::{Behavior, HoldToRepeat, LoadingDelay, LoadingState, Setting};
 
 /// Use the button's foreground color for the inner focus line. The theme
 /// already ensures it's legible against the fill.
@@ -203,6 +205,7 @@ pub struct Button {
     label: Option<SharedString>,
     /// The name to announce instead of the visible label.
     accessibility_label: Option<SharedString>,
+    provided_focus_handle: Option<FocusHandle>,
     children: Vec<AnyElement>,
     disabled: bool,
     pub(crate) selected: bool,
@@ -210,6 +213,10 @@ pub struct Button {
     /// as it is open. Kept apart from `selected` because the two states mean
     /// different things, even though they paint the same today.
     open: bool,
+    /// Whether something has said if its popup is open.
+    has_popup: bool,
+    has_own_hover: bool,
+    is_active_descendant: bool,
     toggled: Option<bool>,
     role: RoleOverride,
     variant: ButtonVariant,
@@ -234,6 +241,9 @@ pub struct Button {
     on_hover: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
     loading: bool,
     loading_icon: Option<Icon>,
+    loading_delay: Setting<LoadingDelay>,
+    /// Steps while the button is held.
+    stepper: Option<AnyElement>,
     focus_ring_enabled: bool,
     trim_to_ink: bool,
 
@@ -257,10 +267,14 @@ impl Button {
             icon: None,
             label: None,
             accessibility_label: None,
+            provided_focus_handle: None,
             children: Vec::new(),
             disabled: false,
             selected: false,
             open: false,
+            has_popup: false,
+            has_own_hover: false,
+            is_active_descendant: false,
             toggled: None,
             role: RoleOverride::default(),
             variant: ButtonVariant::default(),
@@ -286,12 +300,37 @@ impl Button {
             compact: false,
             outline: false,
             loading_icon: None,
+            loading_delay: Setting::Inherit,
+            stepper: None,
             dropdown_caret: false,
             hover_group: None,
             hover_group_held: false,
             tab_index: 0,
             tab_stop: true,
         }
+    }
+
+    /// Makes the button take steps when it's activated, and again and again while it's held.
+    pub(crate) fn steps(
+        mut self,
+        repeats: Option<HoldToRepeat>,
+        on_step: impl Fn(u32, bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        let on_step = Rc::new(on_step);
+        self.stepper = repeats.map(|numbers| {
+            let on_step = on_step.clone();
+            let on_step = Rc::new(move |steps, window: &mut Window, cx: &mut App| {
+                on_step(steps, false, window, cx)
+            });
+            gpui_base::repeat_while_held(numbers, on_step).into_any_element()
+        });
+        self.on_click(move |event, window, cx| {
+            // The press has stepped already.
+            let is_keyboard = event.is_keyboard();
+            if repeats.is_none() || is_keyboard {
+                on_step(1, is_keyboard, window, cx);
+            }
+        })
     }
 
     /// Uses a behavior primitive supplied by a compound Base control.
@@ -403,6 +442,38 @@ impl Button {
         self
     }
 
+    /// Sets what assistive technology reads after the name, such as the file that a "Remove" button
+    /// removes.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.base = self.base.aria_description(description);
+        self
+    }
+
+    /// Use `focus_handle` instead of one of the button's own.
+    pub(crate) fn with_focus_handle(mut self, focus_handle: &FocusHandle) -> Self {
+        self.provided_focus_handle = Some(focus_handle.clone());
+        self
+    }
+
+    /// The name a screen reader announces. An explicit one comes first, because what a button shows may
+    /// not be what a listener needs to hear. A button with only an icon takes it from its tooltip.
+    pub(crate) fn accessible_name(&self) -> Option<SharedString> {
+        self.accessibility_label
+            .clone()
+            .or_else(|| self.label.clone())
+            .or_else(|| self.tooltip.as_ref().map(|(text, _)| text.clone()))
+    }
+
+    /// Has screen readers announce the button while what's around it has the focus.
+    pub(crate) fn active_descendant(mut self, is_active: bool) -> Self {
+        self.is_active_descendant = is_active;
+        self
+    }
+
+    pub(crate) fn element_id(&self) -> ElementId {
+        self.id.clone()
+    }
+
     /// Set the icon of the button, if the Button have no label, the button well in Icon Button mode.
     pub fn icon(mut self, icon: impl Into<ButtonIcon>) -> Self {
         self.icon = Some(icon.into());
@@ -442,8 +513,18 @@ impl Button {
     }
 
     /// Set true to show the loading indicator.
+    ///
+    /// The button ignores presses at once. The indicator comes after 200 ms, so quick work doesn't
+    /// flicker. See [`Self::loading_delay`].
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Sets when the loading indicator shows. By default that's after 200 ms, and then it stays for
+    /// at least 300 ms. [`Behavior`] has the default for the whole application.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.loading_delay = loading_delay.into();
         self
     }
 
@@ -576,6 +657,7 @@ impl Selectable for Button {
 
     fn open(mut self, open: bool) -> Self {
         self.open = open;
+        self.has_popup = true;
         self
     }
 
@@ -629,14 +711,39 @@ impl ParentElement for Button {
     }
 }
 
+impl StatefulInteractiveElement for Button {}
+
 impl InteractiveElement for Button {
     fn interactivity(&mut self) -> &mut Interactivity {
         self.base.interactivity()
     }
+
+    fn hover(mut self, style: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self {
+        self.has_own_hover = true;
+        self.base = self.base.hover(style);
+        self
+    }
+}
+
+/// What a button keeps between frames.
+struct ButtonState {
+    focus_handle: FocusHandle,
+    loading: LoadingState,
 }
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| ButtonState {
+            focus_handle: cx.focus_handle(),
+            loading: LoadingState::default(),
+        });
+        // Quick work changes nothing about how the button looks.
+        let shows_loading = (self.loading || state.read(cx).loading.is_active())
+            && state.update(cx, |state, cx| {
+                let delay = self.loading_delay;
+                let delay = delay.resolve(Behavior::global(cx).loading_delay);
+                state.loading.shows(self.loading, delay, cx)
+            });
         let style: ButtonVariant = self.variant;
         let interactive = self.interactive();
         let hoverable = self.hoverable();
@@ -644,6 +751,7 @@ impl RenderOnce for Button {
         let selected = self.shows_selected_style();
         let loading = self.loading;
         let tooltip_placement = self.tooltip_placement;
+        let accessibility_label = self.accessible_name();
         let hover_group = self.hover_group;
         let hover_group_held = self.hover_group_held;
         let mut base = self.base;
@@ -656,7 +764,7 @@ impl RenderOnce for Button {
                 && !matches!(style, ButtonVariant::Custom(_))
         });
         let connected = cx.theme().is_connected();
-        let normal_style = if relief.is_some() && loading && !connected {
+        let normal_style = if relief.is_some() && shows_loading && !connected {
             style.active(self.outline, cx)
         } else {
             style.normal(self.outline, cx)
@@ -709,11 +817,10 @@ impl RenderOnce for Button {
             FocusLine::Inside(normal_style.fg.opacity(FOCUS_LINE_OPACITY))
         };
 
-        let focus_handle = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
-        let is_focused = focus_handle.is_focused(window);
+        let focus_handle = self
+            .provided_focus_handle
+            .unwrap_or_else(|| state.read(cx).focus_handle.clone());
+        let is_focused = is_focus_visible(&focus_handle, window, cx);
 
         let rounding = match self.rounded {
             ButtonRounded::Small => cx.theme().radius * 0.5,
@@ -724,6 +831,7 @@ impl RenderOnce for Button {
         };
 
         let root = base
+            .when(self.stepper.is_some(), |this| this.relative())
             .cursor_default()
             .flex()
             .flex_shrink_0()
@@ -794,7 +902,7 @@ impl RenderOnce for Button {
                     .text_color(normal_style.fg)
                     .when(normal_style.underline, |this| this.text_decoration_1())
                     .when_some(relief, |this, relief| {
-                        if loading && !connected {
+                        if shows_loading && !connected {
                             relief.pressed(this)
                         } else if style.is_ghost() {
                             this
@@ -803,7 +911,7 @@ impl RenderOnce for Button {
                         }
                     })
                     // A loading button is not waiting for another click.
-                    .when(interactive, |this| {
+                    .when(interactive || !shows_loading, |this| {
                         this.hover(|this| {
                             let hover_style = style.hovered(self.outline, cx);
                             let this = this
@@ -817,16 +925,18 @@ impl RenderOnce for Button {
                                 _ => this,
                             }
                         })
-                        .active(|this| {
-                            let active_style = style.active(self.outline, cx);
-                            let this = this
-                                .bg(active_style.bg)
-                                .border_color(active_style.border)
-                                .text_color(active_style.fg);
-                            match relief {
-                                Some(relief) => relief.pressed(this),
-                                None => this,
-                            }
+                        .when(interactive, |this| {
+                            this.active(|this| {
+                                let active_style = style.active(self.outline, cx);
+                                let this = this
+                                    .bg(active_style.bg)
+                                    .border_color(active_style.border)
+                                    .text_color(active_style.fg);
+                                match relief {
+                                    Some(relief) => relief.pressed(this),
+                                    None => this,
+                                }
+                            })
                         })
                         .when_some(hover_group, |this, group| {
                             let idle_bg = style.hovered(self.outline, cx).bg.opacity(0.5);
@@ -835,15 +945,14 @@ impl RenderOnce for Button {
                         })
                     })
             })
+            .when(!self.disabled && self.open && !self.has_own_hover, |this| {
+                // GPUI follows the pointer only while there's a hover style. Without one here, a
+                // button whose popup closes would show the hover color it had when it opened.
+                this.hover(|style| style)
+            })
             .line_height(relative(1.25))
             .refine_style(&instance_style);
 
-        // An explicit accessible name takes precedence because visible content
-        // may not be what a listener needs to hear.
-        let accessibility_label = self
-            .accessibility_label
-            .clone()
-            .or_else(|| self.label.clone());
         let content = h_flex()
             .id("label")
             .size_full()
@@ -864,7 +973,7 @@ impl RenderOnce for Button {
             .when_some(self.icon, |this, icon| {
                 this.child(
                     icon.loading_icon(self.loading_icon)
-                        .loading(self.loading)
+                        .loading(shows_loading)
                         .trim_to_ink(trims_content)
                         .with_size(icon_size),
                 )
@@ -897,8 +1006,13 @@ impl RenderOnce for Button {
                     Role::Button
                 }
             }))
+            .when(self.has_popup, |this| this.aria_expanded(self.open))
+            .when(self.is_active_descendant, |this| {
+                this.aria_active_descendant()
+            })
             .selected(selected)
             .disabled(disabled)
+            .busy(loading)
             // Base layers semantic states over the builder chain, so the caller's
             // own style is replayed inside each state to keep it the closest layer.
             .styles(|styles| {
@@ -941,10 +1055,19 @@ impl RenderOnce for Button {
             .tab_index(self.tab_index)
             .tab_stop(self.tab_stop)
             .child(content)
+            .when_some(self.stepper.filter(|_| interactive), |this, stepper| {
+                this.child(stepper)
+            })
             // Fade the entire button so every variant dims equally while
             // loading. Fading `bg`, `border`, and `fg` separately would miss
             // transparent backgrounds on `Ghost`, `Link`, and `Text`.
-            .when(loading && !disabled, |this| this.opacity(0.8))
+            .when(shows_loading && !disabled, |this| this.opacity(0.8))
+            .capture_any_mouse_down(|event, window, _| {
+                // Only the left button presses it or gives it the focus.
+                if event.button != MouseButton::Left {
+                    window.prevent_default();
+                }
+            })
             .when(!disabled, |this| {
                 this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     if loading {
@@ -979,11 +1102,11 @@ impl RenderOnce for Button {
             })
             .map(|this| {
                 if let Some(builder) = self.tooltip_builder {
-                    this.managed_tooltip_with_placement(tooltip_placement, move |window, cx| {
+                    control_tooltip(this, &focus_handle, tooltip_placement, move |window, cx| {
                         builder(window, cx)
                     })
                 } else if let Some((tooltip, action)) = self.tooltip {
-                    this.managed_tooltip_with_placement(tooltip_placement, move |window, cx| {
+                    control_tooltip(this, &focus_handle, tooltip_placement, move |window, cx| {
                         Tooltip::new(tooltip.clone())
                             .when_some(action.clone(), |this, (action, context)| {
                                 this.action(

@@ -5,7 +5,7 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use crate::{StyledExt as _, TestSupportExt as _};
+use crate::{RoleOverride, StyledExt as _, TestSupportExt as _};
 
 /// An unstyled linear progress root with controlled value accessibility.
 #[derive(IntoElement)]
@@ -15,6 +15,7 @@ pub struct Progress {
     value: f32,
     indeterminate: bool,
     accessibility_label: Option<SharedString>,
+    role: RoleOverride,
     children: SmallVec<[AnyElement; 2]>,
 }
 
@@ -26,8 +27,16 @@ impl Progress {
             value: 0.,
             indeterminate: false,
             accessibility_label: None,
+            role: RoleOverride::Implicit,
             children: SmallVec::new(),
         }
+    }
+
+    /// Sets what assistive technology takes it for. It's the progress of a task by default. Use
+    /// [`Role::Meter`] for an amount, such as how full a disk is.
+    pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
+        self.role = role.into();
+        self
     }
 
     /// Sets the controlled percentage value, clamped to `0..=100`.
@@ -70,7 +79,10 @@ impl StatefulInteractiveElement for Progress {}
 impl RenderOnce for Progress {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.base
-            .role(Role::ProgressIndicator)
+            .when_some(
+                self.role.resolve(|| Role::ProgressIndicator),
+                |this, role| this.role(role),
+            )
             .when_some(self.accessibility_label, |this, label| {
                 this.aria_label(label)
             })

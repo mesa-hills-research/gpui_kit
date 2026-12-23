@@ -1,14 +1,17 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, App, Axis, Corners, Edges, ElementId, InteractiveElement, IntoElement,
+    AnyElement, App, Axis, Corners, Edges, ElementId, InteractiveElement, IntoElement, MouseButton,
     ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
     Window, prelude::FluentBuilder as _, relative,
 };
 use gpui_base::{Toggle as BaseToggle, ToggleGroup as BaseToggleGroup};
 use smallvec::{SmallVec, smallvec};
 
-use crate::{ActiveTheme, Disableable, Icon, Sizable, Size, StyledExt, tooltip::ComponentTooltip};
+use crate::{
+    ActiveTheme, Disableable, Icon, Sizable, Size, StyledExt, ThemeStyled as _,
+    styled::is_focus_visible, tooltip::ComponentTooltip,
+};
 
 #[derive(Default, Copy, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToggleVariant {
@@ -40,6 +43,7 @@ pub struct Toggle {
     disabled: bool,
     border_corners: Corners<bool>,
     border_edges: Edges<bool>,
+    label: Option<SharedString>,
     children: SmallVec<[AnyElement; 1]>,
     on_click: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
     tooltip: ComponentTooltip,
@@ -62,6 +66,7 @@ impl Toggle {
                 bottom_right: true,
             },
             border_edges: Edges::all(true),
+            label: None,
             children: smallvec![],
             on_click: None,
             tooltip: ComponentTooltip::default(),
@@ -77,6 +82,7 @@ impl Toggle {
     /// Add a label to the toggle.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         let label: SharedString = label.into();
+        self.label.get_or_insert(label.clone());
         self.children.push(label.into_any_element());
         self
     }
@@ -147,9 +153,14 @@ impl Styled for Toggle {
 }
 
 impl RenderOnce for Toggle {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let checked = self.checked;
         let disabled = self.disabled;
+        let focus_handle = window
+            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let is_focused = is_focus_visible(&focus_handle, window, cx);
         let hoverable = !disabled && !checked;
         let rounding = cx.theme().radius;
         let relief = cx.theme().control_depth().filter(|_| !disabled);
@@ -165,8 +176,11 @@ impl RenderOnce for Toggle {
         BaseToggle::new(self.id)
             .pressed(checked)
             .disabled(disabled)
+            .track_focus(&focus_handle)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when_some(
-                self.tooltip.text.as_ref().map(|(text, _)| text.clone()),
+                self.label
+                    .or_else(|| self.tooltip.text.as_ref().map(|(text, _)| text.clone())),
                 |this, label| this.accessibility_label(label),
             )
             .when_some(self.on_click, |this, on_click| {
@@ -232,8 +246,11 @@ impl RenderOnce for Toggle {
                 })
             })
             .refine_style(&self.style)
+            .when(is_focused && !disabled, |this| {
+                this.focus_ring_style(window, cx)
+            })
             .children(self.children)
-            .map(|this| self.tooltip.apply(this))
+            .map(|this| self.tooltip.apply(this, &focus_handle))
     }
 }
 
@@ -494,11 +511,11 @@ mod tests {
     }
 
     #[gpui::test]
-    fn canonical_pointer_activation_fires_once_and_focuses(cx: &mut TestAppContext) {
+    fn a_click_presses_it_once_and_leaves_the_focus(cx: &mut TestAppContext) {
         let (cx, changes, _) = harness(cx, false);
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
         assert_eq!(changes.borrow().as_slice(), &[true]);
-        cx.update(|window, cx| assert!(window.focused(cx).is_some()));
+        cx.update(|window, cx| assert!(window.focused(cx).is_none()));
     }
 
     #[gpui::test]

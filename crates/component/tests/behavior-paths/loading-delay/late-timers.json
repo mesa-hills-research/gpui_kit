@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Work that ends before a late timer never shows, and work that starts again keeps the spinner",
+  "steps": [
+    {"at": 0, "start": true, "expect": {"visible": false, "wakeAt": 200}},
+    {"at": 250, "stop": true, "expect": {"visible": false, "wakeAt": null}},
+    {"at": 1000, "start": true, "expect": {"visible": false, "wakeAt": 1200}},
+    {"at": 1200, "tick": true, "expect": {"visible": true, "wakeAt": null}},
+    {"at": 1300, "stop": true, "expect": {"visible": true, "wakeAt": 1500}},
+    {"at": 1400, "start": true, "expect": {"visible": true, "wakeAt": null}},
+    {"at": 1700, "stop": true, "expect": {"visible": false, "wakeAt": null}},
+    {"at": 1700, "start": true, "expect": {"visible": false, "wakeAt": 1900}}
+  ]
+}

@@ -91,6 +91,17 @@ impl TextInputState {
             .update(cx, |state, cx| state.focus(window, cx)))
     }
 
+    /// Focuses the text after a press in the frame around it, and puts the caret at the nearest place.
+    pub(crate) fn press_beside(
+        &self,
+        event: &gpui::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        dispatch!(self, |state| state
+            .update(cx, |state, cx| state.press_beside(event, window, cx)))
+    }
+
     pub(crate) fn clean(&self, window: &mut Window, cx: &mut App) {
         dispatch!(self, |state| state
             .update(cx, |state, cx| state.clean(window, cx)))
@@ -212,11 +223,6 @@ impl TextInputState {
         dispatch!(self, |state| super::overlay::render_overlays(
             state, window, cx
         ))
-    }
-
-    pub(crate) fn replace_all(&self, value: String, window: &mut Window, cx: &mut App) {
-        dispatch!(self, |state| state
-            .update(cx, |state, cx| state.replace_all(value, window, cx)))
     }
 
     /// The text element itself, as a child to place in the frame.

@@ -18,7 +18,7 @@ use crate::{
 
 use super::{
     AXIS_GAP, ChartAppear, HOVER_DOT_SIZE, HOVER_HALO_SIZE, PointAxes, TooltipContent, ValueExtent,
-    axis_point_count, build_point_x_labels, caller_id, labeled_items, pinned_plot_mask,
+    axis_point_count, build_point_x_labels, caller_id, finite, labeled_items, pinned_plot_mask,
     point_range, point_value_scale, reveal_mask,
 };
 
@@ -469,7 +469,8 @@ where
                 .data(self.data.iter().enumerate())
                 .x(move |(i, _)| x.tick_at(*i))
                 .y0(height)
-                .y1(move |(_, d)| y.tick(&y_fn(d)))
+                // A value that isn't a number leaves a gap.
+                .y1(move |(_, d)| y.tick(&y_fn(d)).or(Some(f32::NAN)))
                 .stroke(stroke)
                 .curve(curve)
                 .fill(fill)
@@ -564,6 +565,9 @@ where
         let dot_stroke = cx.theme().background;
         let color = |i: usize| *self.strokes.get(i).unwrap_or(&default_color);
 
+        // A series without a value there has no dot.
+        let with_dots = (0..self.y.len()).filter(|i| finite(&(self.y[*i])(d)).is_some());
+
         // The tooltip follows the cursor while the crosshair and dots glide to
         // the data point.
         let tooltip = Tooltip::new(cursor, bounds.size)
@@ -573,7 +577,7 @@ where
                 CrossLine::new(state.cross_line)
                     .height(bounds.size.height.as_f32() - if self.x_axis { AXIS_GAP } else { 0. }),
             )
-            .dots(state.dots.iter().enumerate().map(|(i, p)| {
+            .dots(with_dots.zip(&state.dots).map(|(i, p)| {
                 Dot::new(*p)
                     .size(HOVER_DOT_SIZE)
                     .halo(HOVER_HALO_SIZE)

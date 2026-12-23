@@ -1,24 +1,30 @@
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, Context, DismissEvent, ElementId, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _,
-    Render, RenderOnce, Role, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    Subscription, Window, div, prelude::FluentBuilder as _,
+    Anchor, AnyElement, App, Bounds, Context, DismissEvent, Element, ElementId, EventEmitter,
+    FocusHandle, Focusable, GlobalElementId, InspectorElementId, InteractiveElement as _,
+    IntoElement, KeyBinding, KeyContext, LayoutId, MouseButton, ParentElement as _, Pixels, Render,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled,
+    Subscription, Window, accesskit, div, prelude::FluentBuilder as _,
 };
 
 use crate::{
-    DeferredPopover, GlobalState, Popup, ResolvedPosition, Selectable, StyledExt as _,
+    DeferredPopover, GlobalState, Popup, ResolvedPosition, RoleOverride, Selectable,
+    StyledExt as _,
     actions::{Cancel, Confirm},
+    container_context, enter_confirms, spend_key,
 };
 
 const CONTEXT: &str = "Popover";
+const TRIGGER_CONTEXT: &str = "PopoverTrigger";
+const CONTENT_CONTEXT: &str = "PopoverContent";
 
 pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys(enter_confirms(CONTENT_CONTEXT));
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
-        KeyBinding::new("space", Confirm { secondary: false }, Some(CONTEXT)),
+        KeyBinding::new("enter", Confirm { secondary: false }, Some(TRIGGER_CONTEXT)),
+        KeyBinding::new("space", Confirm { secondary: false }, Some(TRIGGER_CONTEXT)),
     ]);
 }
 
@@ -96,6 +102,7 @@ impl PopoverState {
         if self.open == opening {
             return;
         }
+        spend_key(cx);
         if opening {
             self.previous_focus_handle = window.focused(cx);
         }
@@ -182,6 +189,8 @@ pub struct Popover {
     content: Option<ContentBuilder>,
     mouse_button: MouseButton,
     overlay_closable: bool,
+    role: RoleOverride,
+    accessibility_label: Option<SharedString>,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -200,6 +209,8 @@ impl Popover {
             content: None,
             mouse_button: MouseButton::Left,
             overlay_closable: true,
+            role: RoleOverride::default(),
+            accessibility_label: None,
             on_open_change: None,
         }
     }
@@ -221,6 +232,19 @@ impl Popover {
         callback: impl Fn(ResolvedPosition, gpui::Bounds<gpui::Pixels>) + 'static,
     ) -> Self {
         self.on_position = Some(Box::new(callback));
+        self
+    }
+
+    /// Sets the role of the content, a dialog by default. Pass `None` when the content is one element
+    /// with a role of its own, such as a menu.
+    pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
+        self.role = role.into();
+        self
+    }
+
+    /// Sets the name a screen reader announces when the popover opens.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -260,6 +284,9 @@ impl Popover {
         self
     }
 
+    /// Moves the focus to `handle` when the popover opens, usually that of a list or a field in it. A
+    /// screen reader hears of the focus only if something in the popover tracks the handle and has a
+    /// role.
     pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
         self.tracked_focus_handle = Some(handle.clone());
         self
@@ -298,11 +325,96 @@ impl Styled for Popover {
     }
 }
 
+/// Has the focus of a handle that usually belongs to something inside `element`, such as a list. That
+/// reports the focus to screen readers, and GPUI allows only one element to. So `element` registers
+/// the handle and doesn't track it.
+struct HeldFocus<E> {
+    element: E,
+    focus: Option<FocusHandle>,
+}
+
+impl<E: Element> IntoElement for HeldFocus<E> {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl<E: Element> Element for HeldFocus<E> {
+    type RequestLayoutState = E::RequestLayoutState;
+    type PrepaintState = E::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        self.element.id()
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.element.source_location()
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.element.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        if let Some(focus) = &self.focus {
+            window.set_focus_handle(focus, cx);
+        }
+        self.element
+            .prepaint(id, inspector_id, bounds, request_layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.element.paint(
+            id,
+            inspector_id,
+            bounds,
+            request_layout,
+            prepaint,
+            window,
+            cx,
+        );
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        self.element.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        self.element.write_a11y_info(node);
+    }
+}
+
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| {
             PopoverState::new(self.default_open, cx)
         });
+        let has_own_focus = self.tracked_focus_handle.is_none();
         state.update(cx, |state, cx| {
             state.track_focus(self.tracked_focus_handle);
             state.set_on_open_change(self.on_open_change);
@@ -317,6 +429,9 @@ impl RenderOnce for Popover {
             return div().id("empty").into_any_element();
         };
         let parent_view_id = window.current_view();
+        let mut trigger_context = KeyContext::default();
+        trigger_context.add(CONTEXT);
+        trigger_context.add(TRIGGER_CONTEXT);
         let popup = Popup::new(self.id, trigger(open, window, cx))
             .refine_style(&self.style)
             .anchor(self.anchor)
@@ -324,10 +439,9 @@ impl RenderOnce for Popover {
             .when_some(self.on_position, |this, callback| {
                 this.on_position(callback)
             })
-            .key_context(CONTEXT)
-            .on_action({
+            .on_trigger_confirm(trigger_context, {
                 let state = state.clone();
-                move |_: &Confirm, window, cx| {
+                move |window, cx| {
                     state.update(cx, |state, cx| state.toggle_open(window, cx));
                     cx.notify(parent_view_id);
                 }
@@ -348,15 +462,37 @@ impl RenderOnce for Popover {
             return popup.into_any_element();
         }
 
+        let mut content_context =
+            container_context(CONTENT_CONTEXT, focus_handle.is_focused(window));
+        content_context.add(CONTEXT);
         let content = div()
             .id("content")
             // Use the non-modal dialog role so assistive technology expects the
             // popover to take focus and close on Escape.
-            .role(Role::Dialog)
+            .when_some(self.role.resolve(|| Role::Dialog), |this, role| {
+                this.role(role)
+            })
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
             .occlude()
             .tab_group()
-            .track_focus(&focus_handle)
-            .key_context(CONTEXT)
+            .map(|this| {
+                if has_own_focus {
+                    return this.track_focus(&focus_handle);
+                }
+                let focus_handle = focus_handle.clone();
+                this.on_any_mouse_down(move |_, window, cx| {
+                    if !window.default_prevented() {
+                        focus_handle.focus(window, cx);
+                        window.prevent_default();
+                    }
+                })
+            })
+            .key_context(content_context)
+            // Enter in a field here stops here. A dialog or a list around the popover would confirm
+            // otherwise.
+            .on_action(|_: &Confirm, _, _| {})
             .on_action(window.listener_for(&state, PopoverState::on_action_cancel))
             .when_some(self.content, |this, content| {
                 this.child(state.update(cx, |state, cx| (content)(state, window, cx)))
@@ -370,7 +506,12 @@ impl RenderOnce for Popover {
                     }
                 })
             });
-        popup.content(content).into_any_element()
+        popup
+            .content(HeldFocus {
+                element: content,
+                focus: (!has_own_focus).then_some(focus_handle),
+            })
+            .into_any_element()
     }
 }
 

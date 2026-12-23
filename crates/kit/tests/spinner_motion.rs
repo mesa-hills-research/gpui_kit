@@ -35,6 +35,7 @@ impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.draws.set(self.draws.get() + 1);
         let spinner = Spinner::new()
+            .loading_delay(false)
             .icon(self.icon.clone())
             .with_size(self.size)
             .color(hsla(0., 0., 1., 1.));

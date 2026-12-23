@@ -192,6 +192,7 @@ impl Render for Example {
                             let row = rows.borrow()[ix].1.clone();
                             div().w_full().child(
                                 TextView::new(&row)
+                                    .remote_images(true)
                                     .selectable(true)
                                     .stream_fade(stream_fade)
                                     .when(cap_code_blocks, |view| view.code_block_max_lines(8)),
@@ -211,6 +212,7 @@ impl Render for Example {
                             .size_full()
                             .child(
                                 TextView::new(&self.markdown_state)
+                                    .remote_images(true)
                                     .selectable(true)
                                     .stream_fade(stream_fade)
                                     .when(cap_code_blocks, |view| view.code_block_max_lines(8)),

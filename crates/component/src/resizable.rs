@@ -10,6 +10,8 @@ use gpui::{
     AnyElement, App, Axis, ElementId, IntoElement, ParentElement as _, Pixels, Styled as _, Window,
     deferred, div, prelude::FluentBuilder as _, px,
 };
+use rust_i18n::t;
+
 use gpui_base::{
     ResizeHandleContext, ResizeHandleRenderer, ResizeHandleState, Transition, transition,
 };
@@ -23,14 +25,23 @@ use crate::theme::ActiveTheme as _;
 /// How thick the indicator is across the divider it sits on.
 const INDICATOR_THICKNESS: Pixels = px(3.);
 
+/// How thick the line is while the handle has the keyboard focus.
+const FOCUS_THICKNESS: Pixels = px(3.);
+
 /// Create a [`ResizablePanelGroup`] with horizontal resizing.
 pub fn h_resizable(id: impl Into<ElementId>) -> ResizablePanelGroup {
-    gpui_base::h_resizable(id).with_handle_appearance(resize_handle_appearance())
+    with_handles(gpui_base::h_resizable(id))
 }
 
 /// Create a [`ResizablePanelGroup`] with vertical resizing.
 pub fn v_resizable(id: impl Into<ElementId>) -> ResizablePanelGroup {
-    gpui_base::v_resizable(id).with_handle_appearance(resize_handle_appearance())
+    with_handles(gpui_base::v_resizable(id))
+}
+
+fn with_handles(group: ResizablePanelGroup) -> ResizablePanelGroup {
+    group
+        .handle_label(t!("Resizable.handle"))
+        .with_handle_appearance(resize_handle_appearance())
 }
 
 /// Return the divider renderer for a dock edge or a custom resize handle that
@@ -94,6 +105,15 @@ pub(crate) fn render_resize_handle(
         .map(|line| match axis {
             Axis::Horizontal => line.w(px(1.)).h_full().items_center(),
             _ => line.h(px(1.)).w_full().items_start().justify_center(),
+        })
+        // A key brought the focus here, and the arrows move the line.
+        .when(handle.is_focus_visible(), |line| {
+            let ring = div().absolute().bg(cx.theme().ring);
+            let overhang = (px(1.) - FOCUS_THICKNESS) / 2.;
+            line.relative().child(match axis {
+                Axis::Horizontal => ring.top_0().bottom_0().left(overhang).w(FOCUS_THICKNESS),
+                _ => ring.left_0().right_0().top(overhang).h(FOCUS_THICKNESS),
+            })
         })
         .when(length > px(0.5), |line| {
             let pill = div()

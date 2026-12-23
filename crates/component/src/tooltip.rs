@@ -2,11 +2,12 @@ use crate::root::WindowState;
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    Action, AnyElement, AnyView, App, AppContext, AvailableSpace, Bounds, ContentMask, Context,
-    Element, ElementId, Entity, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, LayoutId, MouseButton, ParentElement, Pixels, Refineable as _, Render,
-    SharedString, StatefulInteractiveElement, Style, StyleRefinement, Styled, Window, div, point,
-    prelude::FluentBuilder, px, transparent_black,
+    AbsoluteLength, Action, AnyElement, AnyView, App, AppContext, AvailableSpace, Bounds,
+    ContentMask, Context, Edges, EdgesRefinement, Element, ElementId, Entity, FocusHandle,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
+    ParentElement, Pixels, Refineable as _, Render, SharedString, StatefulInteractiveElement,
+    Style, StyleRefinement, Styled, Window, div, point, prelude::FluentBuilder, px,
+    transparent_black,
 };
 use gpui_base::{
     Interpolate as _, Sequence, Tooltip as BaseTooltip, TooltipOverlay as BaseTooltipOverlay,
@@ -148,7 +149,8 @@ impl Render for Tooltip {
                     .shadow(Vec::new())
             })
             .map(|this| {
-                this.child(div().map(|this| match self.content {
+                // Text wraps in a tooltip with a `max_w`.
+                this.child(div().min_w_0().map(|this| match self.content {
                     TooltipContext::Text(ref text) => this.child(text.clone()),
                     TooltipContext::Element(ref builder) => this.child(builder(window, cx)),
                 }))
@@ -410,12 +412,13 @@ pub(crate) struct ComponentTooltip {
 }
 
 impl ComponentTooltip {
-    /// Apply this tooltip to a `Stateful<Div>` (or any `ManagedTooltipExt` element).
-    pub fn apply<E: ManagedTooltipExt>(self, el: E) -> E {
+    /// Adds this tooltip to a control. It shows while the pointer rests on `el`, and when Tab or an
+    /// arrow key moves the focus to `focus`.
+    pub fn apply<E: ManagedTooltipExt + Styled>(self, el: E, focus: &FocusHandle) -> E {
         if let Some(builder) = self.builder {
-            el.managed_tooltip(move |window, cx| builder(window, cx))
+            control_tooltip(el, focus, None, move |window, cx| builder(window, cx))
         } else if let Some((text, action)) = self.text {
-            el.managed_tooltip(move |window, cx| {
+            control_tooltip(el, focus, None, move |window, cx| {
                 Tooltip::new(text.clone())
                     .when_some(action.clone(), |this, (action, context)| {
                         this.action(
@@ -456,40 +459,91 @@ pub trait ManagedTooltipExt: StatefulInteractiveElement + crate::ElementExt + Si
 
     /// Show a tooltip with an optional preferred placement. `None` chooses automatically.
     fn managed_tooltip_with_placement(
-        self,
+        mut self,
         preferred_placement: Option<Placement>,
         build_tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
     ) -> Self {
-        let build_tooltip = Rc::new(build_tooltip);
-        let trigger = TooltipTrigger::new();
+        let border = self.interactivity().base_style.border_widths.clone();
+        attach_tooltip(self, None, border, preferred_placement, build_tooltip)
+    }
+}
 
-        self.on_prepaint({
+/// Adds a managed tooltip to a control that keeps its style to itself until it renders. Call it once
+/// the border is set.
+pub(crate) fn control_tooltip<E: ManagedTooltipExt + Styled>(
+    mut control: E,
+    focus: &FocusHandle,
+    preferred_placement: Option<Placement>,
+    build_tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+) -> E {
+    let border = control.style().border_widths.clone();
+    let focus = Some(focus.clone());
+    attach_tooltip(control, focus, border, preferred_placement, build_tooltip)
+}
+
+fn attach_tooltip<E: ManagedTooltipExt>(
+    element: E,
+    focus: Option<FocusHandle>,
+    border: EdgesRefinement<AbsoluteLength>,
+    preferred_placement: Option<Placement>,
+    build_tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+) -> E {
+    let build_tooltip = Rc::new(build_tooltip);
+    let trigger = TooltipTrigger::new();
+    let request = {
+        let trigger = trigger.clone();
+        move || {
+            let build = build_tooltip.clone();
+            let request =
+                BaseTooltipRequest::for_trigger(&trigger, move |window, cx| build(window, cx));
+            match preferred_placement {
+                Some(placement) => request.placement(placement),
+                None => request,
+            }
+        }
+    };
+
+    element
+        .on_prepaint({
             let trigger = trigger.clone();
-            move |bounds, window, _| trigger.prepaint(bounds, window)
-        })
-        .on_hover({
-            let build_tooltip = build_tooltip.clone();
-            move |hovered, window, cx| {
-                if let Some(overlay) = WindowState::tooltip_overlay(window, cx) {
-                    if *hovered {
-                        overlay.update(cx, |o: &mut BaseTooltipOverlay, cx| {
-                            let build = build_tooltip.clone();
-                            let request =
-                                BaseTooltipRequest::for_trigger(&trigger, move |window, cx| {
-                                    build(window, cx)
-                                });
-                            let request = match preferred_placement {
-                                Some(placement) => request.placement(placement),
-                                None => request,
-                            };
-                            o.request_show(request, window, cx);
-                        });
-                    } else {
-                        overlay.update(cx, |o: &mut BaseTooltipOverlay, cx| {
-                            o.request_hide_for(&trigger, window, cx);
+            let request = request.clone();
+            move |bounds, window, cx| {
+                // These are the bounds inside the border, and the tooltip keeps its distance from
+                // the outside.
+                let rem_size = window.rem_size();
+                let width = |edge: Option<AbsoluteLength>| {
+                    edge.map_or(Pixels::ZERO, |width| width.to_pixels(rem_size))
+                };
+                let bounds = bounds.extend(Edges {
+                    top: width(border.top),
+                    right: width(border.right),
+                    bottom: width(border.bottom),
+                    left: width(border.left),
+                });
+                trigger.prepaint(bounds, window);
+                let Some(focus) =
+                    focus.filter(|focus| trigger.is_reached_by_key(focus, window, cx))
+                else {
+                    return;
+                };
+                window.defer(cx, move |window, cx| {
+                    if let Some(overlay) = WindowState::tooltip_overlay(window, cx) {
+                        overlay.update(cx, |overlay, cx| {
+                            overlay.show_for_focus(request(), &focus, window, cx)
                         });
                     }
-                }
+                });
+            }
+        })
+        .on_hover(move |hovered, window, cx| {
+            if let Some(overlay) = WindowState::tooltip_overlay(window, cx) {
+                overlay.update(cx, |overlay: &mut BaseTooltipOverlay, cx| {
+                    if *hovered {
+                        overlay.request_show(request(), window, cx);
+                    } else {
+                        overlay.request_hide_for(&trigger, window, cx);
+                    }
+                });
             }
         })
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -499,7 +553,6 @@ pub trait ManagedTooltipExt: StatefulInteractiveElement + crate::ElementExt + Si
                 });
             }
         })
-    }
 }
 
 impl<E: StatefulInteractiveElement + crate::ElementExt> ManagedTooltipExt for E {}
@@ -595,6 +648,16 @@ mod tests {
         wait(cx, LONG);
         assert!(painted(cx), "a resting pointer shows the tooltip");
         center
+    }
+
+    /// The tooltip's own margin is the space between it and the button, border included.
+    #[gpui::test]
+    fn a_tooltip_starts_at_the_buttons_border(cx: &mut TestAppContext) {
+        let (_, cx) = window(cx);
+        hover_until_shown(cx);
+        let button = cx.debug_bounds("close").unwrap();
+        let tooltip = cx.debug_bounds("tooltip").unwrap();
+        assert_eq!(tooltip.top(), button.bottom());
     }
 
     fn close(page: &Entity<Page>, cx: &mut VisualTestContext) {
@@ -882,6 +945,69 @@ mod tests {
         cx.simulate_mouse_move(center, None, Modifiers::default());
         draw(cx);
         center
+    }
+
+    fn press(key: &str, cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes(key);
+        draw(cx);
+        draw(cx);
+    }
+
+    /// The keyboard has no pointer to rest, so the tooltip doesn't wait.
+    #[gpui::test]
+    fn a_button_that_tab_reaches_shows_its_tooltip(cx: &mut TestAppContext) {
+        let cx = actions(cx, true);
+        // GPUI reports focus changes only in the active window.
+        cx.update(|window, _| window.activate_window());
+        draw(cx);
+        for (key, name) in [("tab", "Edit"), ("tab", "Branch"), ("shift-tab", "Edit")] {
+            press(key, cx);
+            assert!(shows_tooltip_of(name, cx), "{key} reaches {name}");
+        }
+        press("escape", cx);
+        assert!(!painted(cx), "Escape hides it");
+        press("a", cx);
+        assert!(!painted(cx), "and it stays hidden");
+
+        press("tab", cx);
+        assert!(shows_tooltip_of("Branch", cx));
+        cx.update(|window, cx| window.blur(cx));
+        draw(cx);
+        draw(cx);
+        assert!(!painted(cx), "it goes with the focus");
+    }
+
+    #[gpui::test]
+    fn escape_hides_a_tooltip_that_the_pointer_showed(cx: &mut TestAppContext) {
+        let (_, cx) = window(cx);
+        hover_until_shown(cx);
+        press("escape", cx);
+        assert!(!painted(cx));
+        wait(cx, LONG);
+        assert!(!painted(cx), "until the pointer comes again");
+    }
+
+    /// Closing a menu gives the focus back to its button. The user has just used that button, and a
+    /// tooltip would cover what's around it.
+    #[gpui::test]
+    fn the_focus_a_menu_gives_back_shows_no_tooltip(cx: &mut TestAppContext) {
+        let cx = triggers(cx);
+        press("tab", cx);
+        assert!(shows_tooltip_of("menu", cx));
+        for close in ["escape", "enter"] {
+            press("enter", cx);
+            cx.simulate_event(gpui::KeyUpEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            });
+            draw(cx);
+            assert!(cx.debug_bounds("item").is_some(), "the menu opens");
+            assert!(!painted(cx), "its button's tooltip is gone");
+            press("down", cx);
+            press(close, cx);
+            assert!(cx.debug_bounds("item").is_none(), "{close} closes the menu");
+            wait(cx, LONG);
+            assert!(!painted(cx), "after {close}");
+        }
     }
 
     /// GPUI reports the pointer entering the next button before it reports the

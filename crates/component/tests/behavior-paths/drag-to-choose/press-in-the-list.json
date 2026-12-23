@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "A press that begins in the list runs the row it's let go on, however near",
+  "steps": [
+    {"at": 0, "press": {"x": 60, "y": 81}, "in": "list"},
+    {"at": 90, "release": {"x": 60, "y": 85}, "over": "row", "expect": {"answer": "choose"}},
+    {"at": 1000, "press": {"x": 60, "y": 81}, "in": "list"},
+    {"at": 1200, "release": {"x": 300, "y": 300}, "over": "outside", "expect": {"answer": "stay"}},
+    {"at": 2000, "press": {"x": 60, "y": 81}, "in": "list"},
+    {"at": 2200, "release": {"x": 60, "y": 120}, "over": "menu", "expect": {"answer": "stay"}}
+  ]
+}

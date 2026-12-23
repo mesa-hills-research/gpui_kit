@@ -1,5 +1,5 @@
 use gpui_kit::{
-    AppContext, ClipboardItem, Context, Entity, TestAppContext, Window, WindowHandle,
+    AppContext, ClipboardItem, Context, Entity, Focusable, TestAppContext, Window, WindowHandle,
     component::input::{Input, InputEvent, InputState, KeymapPlatform},
     div,
     prelude::*,
@@ -173,8 +173,6 @@ fn blur_splits_typing_without_moving_the_caret(cx: &mut TestAppContext) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("text", cx);
         window.input("ab", cx);
-        // Keyboard focus traversal preserves the caret, isolating blur from
-        // the transaction boundary introduced by clicking inside the text.
         window.press("tab", cx);
         assert_eq!(window.find("other").focused(), Some(true));
         assert_eq!(window.find("text").focused(), Some(false));
@@ -183,7 +181,10 @@ fn blur_splits_typing_without_moving_the_caret(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(blur_count.get(), 1);
     cx.update_window(handle.into(), |_, window, cx| {
-        window.press("shift-tab", cx);
+        // Focus that code gives preserves the caret, isolating blur from the
+        // transaction boundary introduced by clicking inside the text.
+        content.read(cx).text.focus_handle(cx).focus(window, cx);
+        window.render_frame(cx);
         assert_eq!(window.find("text").focused(), Some(true));
         assert_eq!(content.read(cx).text.read(cx).cursor(), 2);
         window.input("cd", cx);

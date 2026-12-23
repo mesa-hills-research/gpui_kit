@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "A list that comes up under the pointer waits for it to move, and a press counts at once",
+  "pointer": {"x": 200, "y": 90},
+  "steps": [
+    {"at": 0, "move": {"x": 200, "y": 90}, "expect": {"takes": false}},
+    {"at": 40, "move": {"x": 200, "y": 94}, "expect": {"takes": false}},
+    {"at": 60, "move": {"x": 203, "y": 93}, "expect": {"takes": true}},
+    {"at": 500, "key": "ArrowDown"},
+    {"at": 700, "press": {"x": 203, "y": 93}, "expect": {"takes": true}},
+    {"at": 710, "move": {"x": 204, "y": 93}, "expect": {"takes": true}}
+  ]
+}

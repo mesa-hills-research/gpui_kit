@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Letters add up within a second, and the same letter goes to the next match",
+  "rows": ["Iceland","India","Ireland","Spain","Sweden","Switzerland"],
+  "current": 0,
+  "steps": [
+    {"at":0,"type":"s","expect":{"row":3}},
+    {"at":200,"type":"w","expect":{"row":4}},
+    {"at":1199,"type":"i","expect":{"row":5}},
+    {"at":2199,"type":"i","expect":{"row":0}},
+    {"at":2400,"type":"i","expect":{"row":1}},
+    {"at":2600,"type":"i","expect":{"row":2}},
+    {"at":2800,"type":"i","expect":{"row":0}},
+    {"at":3000,"type":"x","expect":{"row":0}}
+  ]
+}

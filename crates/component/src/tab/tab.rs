@@ -785,7 +785,7 @@ impl RenderOnce for Tab {
         // A press leaves focus where it is, so a ring only ever marks a tab
         // the keyboard moved to.
         let focus_visible = !self.disabled
-            && window.last_input_was_keyboard()
+            && gpui_base::last_press_was_key(window, cx)
             && self
                 .focus_handle
                 .as_ref()

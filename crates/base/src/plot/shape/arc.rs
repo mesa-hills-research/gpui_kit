@@ -109,6 +109,12 @@ impl Arc {
         if r1 < EPSILON || da.abs() < EPSILON {
             return None;
         }
+        if ![start_angle, end_angle, pad_angle, r0, r1]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return None;
+        }
 
         // Handle pad angle.
         let (a0_outer, a1_outer, a0_inner, a1_inner) = if r0 > EPSILON && pad_angle > 0.0 {

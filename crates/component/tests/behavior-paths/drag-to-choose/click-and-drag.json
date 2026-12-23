@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "A click opens the menu, and a drag to a row chooses it",
+  "steps": [
+    {"at":0,"press":{"x":40,"y":20}},
+    {"at":128,"release":{"x":43,"y":22},"over":"row","expect":{"answer":"stay"}},
+    {"at":1000,"press":{"x":40,"y":20}},
+    {"at":1180,"release":{"x":44,"y":76},"over":"row","expect":{"answer":"choose"}},
+    {"at":2000,"press":{"x":40,"y":20}},
+    {"at":2320,"release":{"x":40,"y":20},"over":"row","expect":{"answer":"stay"}},
+    {"at":3000,"press":{"x":40,"y":20}},
+    {"at":3400,"release":{"x":300,"y":300},"over":"outside","expect":{"answer":"close"}}
+  ]
+}

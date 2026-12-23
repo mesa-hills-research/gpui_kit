@@ -2,33 +2,43 @@ use std::rc::Rc;
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, Weekday};
 use gpui::{
-    App, AppContext, Bounds, ClickEvent, Context, ElementId, Empty, Entity, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
-    ParentElement as _, Pixels, Render, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, Window, deferred, div, prelude::FluentBuilder as _, px,
+    App, AppContext, Bounds, ClickEvent, Context, DispatchPhase, ElementId, Empty, Entity,
+    EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding,
+    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription,
+    WeakEntity, Window, actions, canvas, deferred, div, prelude::FluentBuilder as _,
 };
 use rust_i18n::t;
 
 use crate::ThemeStyled as _;
+use crate::last_press_was_key;
+use crate::popover::tab_in_popup;
 use crate::{
     ActiveTheme, Disableable, Icon, IconName, Sizable, Size, StyleSized as _, StyledExt as _,
-    actions::{Cancel, Confirm},
+    actions::Cancel,
     button::{Button, ButtonVariants as _},
+    field_context::field,
     h_flex,
     input::{Delete, clear_button, input_style},
     v_flex,
+    validity::is_invalid,
 };
 
-use super::calendar::{Calendar, CalendarEvent, CalendarState, Date, Matcher};
+use super::calendar::{Calendar, CalendarState, Date, Matcher, months_width};
 use super::time_field::{
     HourCycle, TimeField, TimeFieldEvent, TimeFieldState, TimePrecision, tabular_figures,
 };
 use gpui_base::{DatePicker as BaseDatePicker, ElementExt as _};
 
 const CONTEXT: &'static str = "DatePicker";
+
+actions!(date_picker, [OpenCalendar]);
+
 pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys(gpui_base::enter_confirms(CONTEXT));
     cx.bind_keys([
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
+        KeyBinding::new("space", OpenCalendar, Some(CONTEXT)),
+        KeyBinding::new("down", OpenCalendar, Some(CONTEXT)),
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
         KeyBinding::new("delete", Delete, Some(CONTEXT)),
         KeyBinding::new("backspace", Delete, Some(CONTEXT)),
@@ -95,12 +105,12 @@ impl DateTime {
         }
     }
 
-    /// Format a complete value, joining a range with ` - `.
+    /// Format a complete value, joining a range with an en dash.
     pub fn format(&self, format: &str) -> Option<SharedString> {
         match self {
             Self::Single(Some(v)) => Some(v.format(format).to_string().into()),
             Self::Range(Some(a), Some(b)) => {
-                Some(format!("{} - {}", a.format(format), b.format(format)).into())
+                Some(format!("{} – {}", a.format(format), b.format(format)).into())
             }
             _ => None,
         }
@@ -151,8 +161,13 @@ impl DateRangePreset {
 /// Use to store the state of the date picker.
 pub struct DatePickerState {
     focus_handle: FocusHandle,
+    /// Around everything in the popup.
+    popup_focus: FocusHandle,
     date: Date,
     open: bool,
+    /// Whether a click on a day has just closed the popup. With a double click, the second one is meant for
+    /// that day too, and not for what's under the pointer now.
+    is_closed_by_click: bool,
     calendar: Entity<CalendarState>,
     date_format: Option<SharedString>,
     number_of_months: usize,
@@ -205,16 +220,18 @@ impl DatePickerState {
         });
         let time_field = cx.new(|cx| TimeFieldState::new(window, cx));
 
+        let popup_focus = cx.focus_handle();
+
         let _subscriptions = vec![
-            cx.subscribe_in(
-                &calendar,
-                window,
-                |this, _, ev: &CalendarEvent, window, cx| match ev {
-                    CalendarEvent::Selected(date) => {
-                        this.select_date(*date, window, cx);
-                    }
-                },
-            ),
+            cx.on_focus_out(&popup_focus, window, |this, _, window, cx| {
+                // It has gone to another control. A window that loses the focus keeps the element that has it.
+                if !this.popup_focus.contains_focused(window, cx)
+                    && !this.focus_handle.is_focused(window)
+                {
+                    this.open = false;
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(
                 &time_field,
                 window,
@@ -229,9 +246,11 @@ impl DatePickerState {
 
         Self {
             focus_handle: cx.focus_handle(),
+            popup_focus,
             date,
             calendar,
             open: false,
+            is_closed_by_click: false,
             date_format: None,
             number_of_months: 1,
             disabled_matcher: None,
@@ -412,7 +431,8 @@ impl DatePickerState {
             self.date = date;
             self.emit_change(cx);
         } else {
-            self.update_date(date, true, window, cx);
+            let is_new = date != self.date;
+            self.update_date(date, is_new, window, cx);
             self.focus_handle.focus(window, cx);
         }
     }
@@ -422,6 +442,7 @@ impl DatePickerState {
         self.calendar.update(cx, |view, cx| {
             view.set_date(date, window, cx);
         });
+        self.focus_back_if_need(window, cx);
         self.open = false;
         if emit {
             cx.emit(DatePickerEvent::Change(self.date_time()));
@@ -444,9 +465,27 @@ impl DatePickerState {
     fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !open {
             self.focus_back_if_need(window, cx);
+        } else if !self.open {
+            let day = self.calendar.update(cx, |calendar, cx| {
+                calendar.start_over();
+                cx.notify();
+                calendar.focus_handle.clone()
+            });
+            day.focus(window, cx);
         }
         self.open = open;
+        self.is_closed_by_click = false;
         cx.notify();
+    }
+
+    /// Opens the popup with a key on the control.
+    fn on_open(&mut self, _: &OpenCalendar, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open || !self.focus_handle.is_focused(window) {
+            return cx.propagate();
+        }
+        // The key is still down, and would choose the day.
+        gpui_base::spend_key(cx);
+        self.set_open(true, window, cx);
     }
 
     fn on_escape(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
@@ -457,6 +496,10 @@ impl DatePickerState {
     }
 
     fn on_delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        // In the popup, the key is for what has the focus there.
+        if !self.focus_handle.is_focused(window) || !self.date.is_some() {
+            return cx.propagate();
+        }
         self.clean(&ClickEvent::default(), window, cx);
     }
 
@@ -480,6 +523,7 @@ impl DatePickerState {
 
     fn clean(&mut self, _: &gpui::ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        self.focus_back_if_need(window, cx);
         let default_time = self.default_time;
         self.set_times(default_time, default_time, window, cx);
         match self.date {
@@ -548,6 +592,7 @@ pub struct DatePicker {
     appearance: bool,
     focus_ring_enabled: bool,
     disabled: bool,
+    accessibility_label: Option<SharedString>,
 }
 
 impl Sizable for DatePicker {
@@ -607,7 +652,15 @@ impl DatePicker {
             appearance: true,
             focus_ring_enabled: true,
             disabled: false,
+            accessibility_label: None,
         }
+    }
+
+    /// Sets the name a screen reader announces. The label of a
+    /// [`Field`](crate::form::Field) around it is the default.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
     }
 
     /// Set the date picker's placeholder. Defaults to `""`.
@@ -662,6 +715,7 @@ impl DatePicker {
             .child(
                 TimeField::new(&state.time_field)
                     .with_id("time")
+                    .accessibility_label(t!("DatePicker.time"))
                     .with_size(size),
             )
     }
@@ -671,12 +725,16 @@ impl RenderOnce for DatePicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         self.state.update(cx, |state, cx| {
             state.sync_children(window, cx);
+            // A picker that's enabled again stays closed.
+            if self.disabled && state.open {
+                state.set_open(false, window, cx);
+            }
         });
-        let month_count = self.number_of_months.max(1) as f32;
 
         // This for keep focus border style, when click on the popup.
         let is_focused = self.focus_handle(cx).contains_focused(window, cx);
         let state = self.state.read(cx);
+        let is_focused = is_focused && (state.open || last_press_was_key(window, cx));
         let show_clean = self.cleanable && state.date.is_some();
         let placeholder = self
             .placeholder
@@ -690,18 +748,48 @@ impl RenderOnce for DatePicker {
         let (bg, fg) = input_style(self.disabled, cx);
 
         let picker_state = self.state.clone();
+        let field = field();
+        let shows_invalid = self.appearance && is_invalid(None);
 
         BaseDatePicker::new(self.id, &state.focus_handle)
             .open(state.open)
             .when(state.date.is_some(), |this| {
                 this.aria_value(display_title.clone())
             })
+            .when_some(
+                self.accessibility_label.or_else(|| field.label.clone()),
+                |this, label| this.aria_label(label),
+            )
+            .map(|this| field.describe(this))
             .disabled(self.disabled)
             .on_open_change(move |open, window, cx| {
                 picker_state.update(cx, |state, cx| state.set_open(open, window, cx));
             })
-            .key_context(CONTEXT)
-            .on_action(window.listener_for(&self.state, DatePickerState::on_delete))
+            .key_context(gpui_base::container_context(
+                CONTEXT,
+                state.focus_handle.is_focused(window),
+            ))
+            .when(!self.disabled, |this| {
+                this.on_action(window.listener_for(&self.state, DatePickerState::on_open))
+                    .when(self.cleanable, |this| {
+                        this.on_action(window.listener_for(&self.state, DatePickerState::on_delete))
+                    })
+            })
+            .when(state.open, |this| {
+                let state = self.state.downgrade();
+                // Past the last control in the popup, Tab goes on from this one.
+                gpui_base::before_tab(this, move |step, window, cx| {
+                    let stays = state.update(cx, |state, cx| {
+                        let stays = tab_in_popup(&state.popup_focus, step, window, cx);
+                        if !stays {
+                            state.focus_handle.focus(window, cx);
+                            state.set_open(false, window, cx);
+                        }
+                        stays
+                    });
+                    stays.unwrap_or_default()
+                })
+            })
             .flex_none()
             .w_full()
             .relative()
@@ -718,10 +806,10 @@ impl RenderOnce for DatePicker {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .when(self.disabled, |this| this.opacity(0.5))
                     .when(self.appearance, |this| {
                         this.bg(bg)
                             .text_color(fg)
-                            .when(self.disabled, |this| this.opacity(0.5))
                             .border_1()
                             .border_color(cx.theme().input)
                             .rounded(cx.theme().radius)
@@ -733,6 +821,7 @@ impl RenderOnce for DatePicker {
                         is_focused && self.appearance && !self.disabled && self.focus_ring_enabled,
                         |this| this.focus_ring_style(window, cx),
                     )
+                    .when(shows_invalid, |this| this.border_color(cx.theme().danger))
                     .input_text_size(self.size)
                     .input_size(self.size)
                     .when(!state.open && !self.disabled, |this| {
@@ -781,13 +870,23 @@ impl RenderOnce for DatePicker {
                             }),
                     ),
             )
+            .when(state.is_closed_by_click, |this| {
+                this.child(second_click_ends_here(self.state.downgrade()))
+            })
             .when(state.open, |this| {
                 this.child(
                     deferred(crate::popover::dropdown_popup(
                         ("date-picker-popup", self.state.entity_id()),
                         state.bounds,
                         div()
+                            .id("calendar-popup")
+                            .role(Role::Dialog)
+                            .aria_label(placeholder)
                             .occlude()
+                            .track_focus(&state.popup_focus)
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default()
+                            })
                             .p_3()
                             .popover_style(cx)
                             .on_mouse_up_out(
@@ -807,7 +906,6 @@ impl RenderOnce for DatePicker {
                                                 Button::new(("preset", i))
                                                     .small()
                                                     .ghost()
-                                                    .tab_stop(false)
                                                     .label(preset.label.clone())
                                                     .on_click(window.listener_for(
                                                         &self.state,
@@ -827,14 +925,22 @@ impl RenderOnce for DatePicker {
                                                     .border_0()
                                                     .rounded_none()
                                                     .p_0()
-                                                    .map(|this| match self.size {
-                                                        Size::Small => {
-                                                            this.w(px(196.) * month_count)
+                                                    .w(months_width(
+                                                        self.size,
+                                                        self.number_of_months,
+                                                    ))
+                                                    .on_pick({
+                                                        let state = self.state.clone();
+                                                        move |date, window, cx| {
+                                                            state.update(cx, |state, cx| {
+                                                                state.select_date(date, window, cx);
+                                                                state.is_closed_by_click = !state
+                                                                    .open
+                                                                    && !last_press_was_key(
+                                                                        window, cx,
+                                                                    );
+                                                            })
                                                         }
-                                                        Size::Large => {
-                                                            this.w(px(280.) * month_count)
-                                                        }
-                                                        _ => this.w(px(224.) * month_count),
                                                     })
                                                     .with_size(self.size),
                                             )
@@ -851,4 +957,28 @@ impl RenderOnce for DatePicker {
                 )
             })
     }
+}
+
+/// Takes the second click of a double click, wherever it lands.
+fn second_click_ends_here(state: WeakEntity<DatePickerState>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                if event.click_count > 1 {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+                _ = state.update(cx, |state, cx| {
+                    state.is_closed_by_click = false;
+                    cx.notify();
+                });
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }

@@ -3,14 +3,22 @@ use gpui::StatefulInteractiveElement as _;
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui::{
-    AnyElement, App, Context, ElementId, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyBinding, MouseButton, ParentElement, Render, RenderOnce, SharedString,
-    StyleRefinement, Styled, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _,
-    uniform_list,
+    AnyElement, App, Axis, Context, ElementId, Entity, EventEmitter, FocusHandle,
+    InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ParentElement, Pixels, Point, Render, RenderOnce, SharedString,
+    StyleRefinement, Styled, UniformListScrollHandle, WeakEntity, Window, canvas, div,
+    prelude::FluentBuilder as _, uniform_list,
 };
 
 use crate::{
+    EdgeScrolling,
     actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp},
+    behavior::{
+        Behavior, ContextRows, EdgeScroll, PointerRest, PointerSlack, Setting, TypeAhead,
+        TypedText, typed_letter,
+    },
+    enter::field_context,
+    key_press::is_key_repeat,
     styled::StyledExt as _,
 };
 
@@ -171,6 +179,7 @@ impl TreeItem {
 pub struct TreeEntryState {
     selected: bool,
     right_clicked: bool,
+    waits_for_pointer: bool,
 }
 
 impl TreeEntryState {
@@ -183,6 +192,13 @@ impl TreeEntryState {
     pub fn is_right_clicked(self) -> bool {
         self.right_clicked
     }
+
+    /// Whether the entry shouldn't show that the pointer is on it. After a key only the selected
+    /// entry is lit, until the pointer moves away from where it lay.
+    #[inline]
+    pub fn waits_for_pointer(self) -> bool {
+        self.waits_for_pointer
+    }
 }
 
 type RenderItem = dyn Fn(usize, &TreeEntry, TreeEntryState, &mut Window, &mut App) -> AnyElement;
@@ -192,6 +208,13 @@ pub struct TreeState {
     focus_handle: FocusHandle,
     entries: Vec<TreeEntry>,
     scroll_handle: UniformListScrollHandle,
+    /// How many entries the list had when it was last drawn.
+    drawn_entries: usize,
+    context_rows: Setting<ContextRows>,
+    pointer_slack: Setting<PointerSlack>,
+    pointer: PointerRest,
+    type_ahead: Setting<TypeAhead>,
+    typed: TypedText,
     selected_ix: Option<usize>,
     right_clicked_ix: Option<usize>,
     render_item: Rc<RenderItem>,
@@ -206,6 +229,12 @@ impl TreeState {
             focus_handle: cx.focus_handle(),
             entries: Vec::new(),
             scroll_handle: UniformListScrollHandle::default(),
+            drawn_entries: 0,
+            context_rows: Setting::Inherit,
+            pointer_slack: Setting::Inherit,
+            pointer: PointerRest::default(),
+            type_ahead: Setting::Inherit,
+            typed: TypedText::default(),
             selected_ix: None,
             right_clicked_ix: None,
             render_item: Rc::new(|_, _, _, _, _| div().into_any_element()),
@@ -416,26 +445,85 @@ impl TreeState {
 
     fn on_action_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
         let mut ix = self.selected_ix.unwrap_or(0);
+        if ix == 0 && is_key_repeat(cx) {
+            return;
+        }
         ix = ix
             .checked_sub(1)
             .unwrap_or_else(|| self.entries.len().saturating_sub(1));
-        self.selected_ix = Some(ix);
-        self.scroll_handle
-            .scroll_to_item(ix, gpui::ScrollStrategy::Top);
-        cx.notify();
+        self.select_by_key(ix, gpui::ScrollStrategy::Top, cx);
     }
 
     fn on_action_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {
         let mut ix = self.selected_ix.unwrap_or(0);
         ix = if ix + 1 < self.entries.len() {
             ix + 1
+        } else if is_key_repeat(cx) {
+            return;
         } else {
             0
         };
+        self.select_by_key(ix, gpui::ScrollStrategy::Bottom, cx);
+    }
+
+    fn waits_for_pointer(&self, cx: &App) -> bool {
+        self.pointer.is_waiting() && self.pointer_slack(cx).is_some()
+    }
+
+    fn pointer_slack(&self, cx: &App) -> Option<PointerSlack> {
+        self.pointer_slack
+            .resolve(Behavior::global(cx).pointer_slack)
+    }
+
+    fn on_pointer_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let was_waiting = self.pointer.is_waiting();
+        if let Some(slack) = self.pointer_slack(cx)
+            && self.pointer.moved(position, slack)
+            && was_waiting
+        {
+            cx.notify();
+        }
+    }
+
+    /// Selects an entry for the keyboard. `strategy` says where the entry goes if it was out of
+    /// sight and the rows around it don't matter.
+    fn select_by_key(&mut self, ix: usize, strategy: gpui::ScrollStrategy, cx: &mut Context<Self>) {
         self.selected_ix = Some(ix);
-        self.scroll_handle
-            .scroll_to_item(ix, gpui::ScrollStrategy::Bottom);
+        self.pointer.key();
+        let context_rows = self.context_rows.resolve(Behavior::global(cx).context_rows);
+        let count = self.entries.len();
+        if !context_rows.is_some_and(|context_rows| {
+            context_rows.scroll_uniform_list(&self.scroll_handle, self.drawn_entries, ix, count)
+        }) {
+            self.scroll_handle.scroll_to_item(ix, strategy);
+        }
         cx.notify();
+    }
+
+    /// Selects the next entry that starts with the letters typed.
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let type_ahead = self.type_ahead.resolve(Behavior::global(cx).type_ahead);
+        let (Some(type_ahead), Some(letter)) = (type_ahead, typed_letter(&event.keystroke)) else {
+            return;
+        };
+        let now = cx.background_executor().now();
+        if !self.focus_handle.is_focused(window)
+            || letter == ' ' && !self.typed.is_searching(now, type_ahead)
+        {
+            return;
+        }
+        let (current, entries) = (self.selected_ix, &self.entries);
+        let label = |ix: usize| {
+            let entry = &entries[ix];
+            (!entry.is_disabled()).then_some(&entry.item.label)
+        };
+        let found = self
+            .typed
+            .type_letter(letter, now, type_ahead, current, entries.len(), label);
+        cx.stop_propagation();
+        if let Some(ix) = found {
+            self.select_by_key(ix, gpui::ScrollStrategy::Nearest, cx);
+        }
     }
 
     fn on_entry_click(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -450,12 +538,15 @@ impl Render for TreeState {
         let render_item = self.render_item.clone();
         uniform_list("entries", self.entries.len(), {
             cx.processor(move |state, visible_range: Range<usize>, window, cx| {
+                state.drawn_entries = state.entries.len();
+                let waits_for_pointer = state.waits_for_pointer(cx);
                 visible_range
                     .map(|ix| {
                         let entry = &state.entries[ix];
                         let entry_state = TreeEntryState {
                             selected: Some(ix) == state.selected_ix,
                             right_clicked: Some(ix) == state.right_clicked_ix,
+                            waits_for_pointer,
                         };
                         div()
                             .id(ix)
@@ -499,6 +590,10 @@ pub struct Tree {
     style: StyleRefinement,
     list_style: StyleRefinement,
     render_item: Rc<RenderItem>,
+    context_rows: Setting<ContextRows>,
+    pointer_slack: Setting<PointerSlack>,
+    type_ahead: Setting<TypeAhead>,
+    edge_scrolling: EdgeScrolling,
 }
 
 impl Tree {
@@ -509,7 +604,57 @@ impl Tree {
             style: StyleRefinement::default(),
             list_style: StyleRefinement::default(),
             render_item: Rc::new(|_, _, _, _, _| div().into_any_element()),
+            context_rows: Setting::Inherit,
+            pointer_slack: Setting::Inherit,
+            type_ahead: Setting::Inherit,
+            edge_scrolling: EdgeScrolling::default(),
         }
+    }
+
+    /// Sets how the tree scrolls while something is dragged near its top or bottom. By default it
+    /// scrolls once the drag has been within 32 px of the edge for 200 ms, at up to 840 px a second.
+    /// [`Behavior`] has the default for the whole application.
+    ///
+    /// It does so for drags that began in the tree and for files of other applications. Add the other
+    /// ones with [`Self::edge_scroll_for`].
+    pub fn edge_scroll(mut self, edge_scroll: impl Into<Setting<EdgeScroll>>) -> Self {
+        self.edge_scrolling.setting = edge_scroll.into();
+        self
+    }
+
+    /// Scrolls the tree for drags of a `T` too, wherever they began.
+    pub fn edge_scroll_for<T: 'static>(mut self) -> Self {
+        self.edge_scrolling.add::<T>();
+        self
+    }
+
+    /// Sets whether letters find an entry by its label, and how long after a letter the next one adds
+    /// to it. The default is 1,000 ms. [`Behavior`] has the default for the whole application.
+    ///
+    /// The application's own bindings of single letters come first.
+    pub fn type_ahead(mut self, type_ahead: impl Into<Setting<TypeAhead>>) -> Self {
+        self.type_ahead = type_ahead.into();
+        self
+    }
+
+    /// Sets how many entries stay in sight on either side of the selected one when a key moves the
+    /// selection. The default is 2. [`Behavior`] has the default for the whole application.
+    pub fn context_rows(mut self, context_rows: impl Into<Setting<ContextRows>>) -> Self {
+        self.context_rows = context_rows.into();
+        self
+    }
+
+    /// Sets how far the pointer has to move after a key before the entry under it shows that it's
+    /// there. The default is 4 px. [`Behavior`] has the default for the whole application.
+    pub fn pointer_slack(mut self, pointer_slack: impl Into<Setting<PointerSlack>>) -> Self {
+        self.pointer_slack = pointer_slack.into();
+        self
+    }
+
+    #[doc(hidden)]
+    pub fn edge_scrolling(mut self, edge_scrolling: EdgeScrolling) -> Self {
+        self.edge_scrolling = edge_scrolling;
+        self
     }
 
     /// Supplies the application-owned content for each visible entry.
@@ -540,22 +685,60 @@ impl RenderOnce for Tree {
         self.state.update(cx, |state, _| {
             state.render_item = self.render_item;
             state.list_style = self.list_style;
+            state.context_rows = self.context_rows;
+            state.pointer_slack = self.pointer_slack;
+            state.type_ahead = self.type_ahead;
         });
+        let handle = self.state.read(cx).scroll_handle.clone();
+        let edge_scroll = self.edge_scrolling.for_list(handle, Axis::Vertical, cx);
 
         div()
             .id(self.id)
             .test_support()
             .role(gpui::Role::Tree)
-            .key_context(CONTEXT)
+            .key_context(field_context(CONTEXT, focus_handle.is_focused(window)))
             .track_focus(&focus_handle)
             .on_action(window.listener_for(&self.state, TreeState::on_action_confirm))
             .on_action(window.listener_for(&self.state, TreeState::on_action_left))
             .on_action(window.listener_for(&self.state, TreeState::on_action_right))
             .on_action(window.listener_for(&self.state, TreeState::on_action_up))
             .on_action(window.listener_for(&self.state, TreeState::on_action_down))
+            .on_key_down(window.listener_for(&self.state, TreeState::on_key_down))
+            .child(follow_pointer(self.state.downgrade()))
             .child(self.state)
+            .children(edge_scroll)
             .refine_style(&self.style)
     }
+}
+
+/// Tells the tree where the pointer goes, outside the tree too.
+fn follow_pointer(state: WeakEntity<TreeState>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            window.on_mouse_event({
+                let state = state.clone();
+                move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase.capture() {
+                        _ = state
+                            .update(cx, |state, cx| state.on_pointer_moved(event.position, cx));
+                    }
+                }
+            });
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                if phase.capture() {
+                    _ = state.update(cx, |state, cx| {
+                        if state.waits_for_pointer(cx) {
+                            cx.notify();
+                        }
+                        state.pointer.pressed(event.position);
+                    });
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 #[cfg(test)]

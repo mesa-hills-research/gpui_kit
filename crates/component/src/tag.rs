@@ -1,4 +1,6 @@
-use crate::{ColorName, Sizable, Size, StyledExt, theme::ActiveTheme as _};
+use crate::{
+    ColorName, Sizable, Size, StyledExt, element_ext::plain_text, theme::ActiveTheme as _,
+};
 use gpui::{
     AbsoluteLength, AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement,
     RenderOnce, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, relative, rems,
@@ -26,6 +28,8 @@ pub enum TagVariant {
 impl TagVariant {
     fn bg(&self, cx: &App) -> Hsla {
         match self {
+            // These two have one shade each.
+            Self::Color(color @ (ColorName::White | ColorName::Black)) => color.scale(500),
             Self::Primary => cx.theme().primary,
             Self::Secondary => cx.theme().secondary,
             Self::Danger => cx.theme().danger,
@@ -45,6 +49,7 @@ impl TagVariant {
 
     fn border(&self, cx: &App) -> Hsla {
         match self {
+            Self::Color(ColorName::White | ColorName::Black) => cx.theme().border,
             Self::Primary => cx.theme().primary,
             Self::Secondary => cx.theme().border,
             Self::Danger => cx.theme().danger,
@@ -106,11 +111,16 @@ impl TagVariant {
                     cx.theme().info_foreground
                 }
             }
+            // Without its background it's a text on the page.
+            Self::Color(ColorName::White | ColorName::Black) if outline => cx.theme().foreground,
+            Self::Color(ColorName::White) => ColorName::Black.scale(500),
+            Self::Color(ColorName::Black) => ColorName::White.scale(500),
             Self::Color(color) => {
                 if cx.theme().is_dark() {
                     color.scale(300)
                 } else {
-                    color.scale(600)
+                    // The first step that's at least 4.5 to 1 on step 50 in every color.
+                    color.scale(700)
                 }
             }
             Self::Custom { foreground, .. } => *foreground,
@@ -252,6 +262,8 @@ impl RenderOnce for Tag {
         div()
             .flex()
             .items_center()
+            .gap_1()
+            .max_w_full()
             .border_1()
             .line_height(relative(1.25))
             .map(|this| match self.size {
@@ -269,6 +281,15 @@ impl RenderOnce for Tag {
             .rounded(rounded)
             .hover(|this| this.opacity(0.9))
             .refine_style(&self.style)
-            .children(self.children)
+            .children(self.children.into_iter().map(shrinkable))
     }
+}
+
+/// Lets a text in a row wrap when the row is too narrow, also inside a long word. Anything else keeps its
+/// width.
+fn shrinkable(mut child: AnyElement) -> AnyElement {
+    if plain_text(&mut child).is_none() {
+        return child;
+    }
+    div().min_w_0().child(child).into_any_element()
 }

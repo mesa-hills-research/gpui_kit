@@ -120,16 +120,21 @@ mod tests {
     }
 
     #[gpui::test]
-    fn motion_id_keeps_closed_content_mounted_for_reversible_reveal(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_global(Theme::default()));
+    fn a_closed_reveal_draws_nothing_and_opens_at_the_height_of_its_content(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            cx.set_global(Theme::default());
+            cx.set_reduce_motion(true);
+        });
 
-        struct MotionHarness;
+        struct MotionHarness(bool);
 
         impl Render for MotionHarness {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
                 Collapsible::new()
                     .motion_id("details-motion")
-                    .open(false)
+                    .open(self.0)
                     .content(
                         div()
                             .debug_selector(|| "motion-content".into())
@@ -138,8 +143,16 @@ mod tests {
             }
         }
 
-        let (_, cx) = cx.add_window_view(|_, _| MotionHarness);
+        let (view, cx) = cx.add_window_view(|_, _| MotionHarness(false));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(cx.debug_bounds("motion-content").is_some());
+        assert!(cx.debug_bounds("motion-content").is_none());
+
+        view.update(cx, |view, cx| {
+            view.0 = true;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let content = cx.debug_bounds("motion-content").expect("the content");
+        assert_eq!(content.size.height, px(10.));
     }
 }

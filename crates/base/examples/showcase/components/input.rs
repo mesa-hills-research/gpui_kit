@@ -14,6 +14,7 @@ impl BaseShowcase {
             .child(div().h(px(16.)).flex().items_center().child("Project name"))
             .child(
                 InputBase::new("example-input")
+                    .describes_text()
                     .w_full()
                     .h_7()
                     .px_2()

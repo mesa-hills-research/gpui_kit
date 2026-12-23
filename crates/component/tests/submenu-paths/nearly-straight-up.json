@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "A move that drifts 1 px towards the submenu for every 4 px up changes rows at once",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 232, "width": 200, "height": 118},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 236, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 264, "width": 192, "height": 26}},
+        {"id": "save", "rect": {"x": 12, "y": 292, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 320, "width": 192, "height": 26}, "submenu": "recent-files"}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 200, "y": 202, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 204, "y": 206, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 204, "y": 234, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 204, "y": 262, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 204, "y": 290, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 204, "y": 318, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 180, "y": 340}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 9, "move": {"x": 181, "y": 336}},
+    {"at": 18, "move": {"x": 182, "y": 332}},
+    {"at": 26, "move": {"x": 183, "y": 328}},
+    {"at": 35, "move": {"x": 184, "y": 324}},
+    {"at": 43, "move": {"x": 185, "y": 320}},
+    {"at": 52, "move": {"x": 186, "y": 316}, "expect": {"highlight": ["save"], "wakeAt": null}},
+    {"at": 60, "move": {"x": 187, "y": 312}, "expect": {"highlight": ["save"]}}
+  ]
+}

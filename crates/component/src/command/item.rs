@@ -1,19 +1,22 @@
 use std::rc::Rc;
 
 use gpui::{Action, AnyElement, App, IntoElement, SharedString, Window};
+use gpui_base::text_matches;
 
 use crate::{Disableable, Icon};
 
 /// A single command in a [`crate::command::Command`] palette.
 ///
 pub struct CommandItem {
+    id: Option<SharedString>,
     label: Option<SharedString>,
     keywords: Vec<SharedString>,
     /// Box the [`Icon`] because it contains a full `StyleRefinement`. Storing
     /// it inline would add kilobytes to every item in the palette's vector.
     pub(crate) icon: Option<Box<Icon>>,
     pub(crate) action: Option<Box<dyn Action>>,
-    pub(crate) checked: bool,
+    /// `None` for a command that isn't one of a choice.
+    pub(crate) checked: Option<bool>,
     disabled: bool,
     pub(crate) content: Option<Rc<CommandItemContent>>,
 }
@@ -21,6 +24,7 @@ pub struct CommandItem {
 impl Clone for CommandItem {
     fn clone(&self) -> Self {
         Self {
+            id: self.id.clone(),
             label: self.label.clone(),
             keywords: self.keywords.clone(),
             icon: self.icon.clone(),
@@ -36,14 +40,22 @@ impl CommandItem {
     /// Create an empty command item.
     pub fn new() -> Self {
         Self {
+            id: None,
             label: None,
             keywords: Vec::new(),
             icon: None,
             action: None,
-            checked: false,
+            checked: None,
             disabled: false,
             content: None,
         }
+    }
+
+    /// Tells this command apart from others with the same label when the list changes, so that the
+    /// highlight stays with it. Without an ID, its Action or its label and keywords do.
+    pub fn id(mut self, id: impl Into<SharedString>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 
     /// Set the label to display and search.
@@ -70,9 +82,10 @@ impl CommandItem {
     /// the row.
     ///
     /// A resolved Action binding takes that slot, so an item with one shows no
-    /// check.
+    /// check. Screen readers announce it either way, and say that an item is
+    /// unchecked when `checked` is `false`.
     pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = checked;
+        self.checked = Some(checked);
         self
     }
 
@@ -108,27 +121,31 @@ impl CommandItem {
         self.disabled
     }
 
-    /// Whether this item matches the search query, ignoring case.
+    /// Whether this item matches the search query, in any case and with or without accents.
     ///
     /// An empty query matches everything.
     pub(crate) fn matches(&self, query: &str) -> bool {
-        if query.is_empty() {
-            return true;
-        }
-
-        let query = query.to_lowercase();
-
-        self.label
-            .as_ref()
-            .is_some_and(|label| label.to_lowercase().contains(&query))
-            || self
-                .keywords
-                .iter()
-                .any(|keyword| keyword.to_lowercase().contains(&query))
+        let mut texts = self.label.iter().chain(&self.keywords);
+        query.is_empty() || texts.any(|text| text_matches(text, query))
     }
 
     pub(crate) fn label_text(&self) -> Option<&SharedString> {
         self.label.as_ref()
+    }
+
+    /// Whether `other` is this command in another version of the list. An ID or an Action tells commands
+    /// apart by itself. Without them, the label and the keywords do.
+    pub(crate) fn is_same_command(&self, other: &Self) -> bool {
+        if self.id.is_some() || other.id.is_some() {
+            return self.id == other.id;
+        }
+        match (&self.action, &other.action) {
+            (Some(action), Some(other)) => action.partial_eq(other.as_ref()),
+            (None, None) => {
+                self.label.is_some() && self.label == other.label && self.keywords == other.keywords
+            }
+            _ => false,
+        }
     }
 
     /// Whether `other` filters and measures exactly like this item, so a
@@ -140,6 +157,7 @@ impl CommandItem {
     pub(crate) fn same_layout(&self, other: &Self) -> bool {
         self.content.is_none()
             && other.content.is_none()
+            && self.id == other.id
             && self.label == other.label
             && self.keywords == other.keywords
             && match (&self.icon, &other.icon) {

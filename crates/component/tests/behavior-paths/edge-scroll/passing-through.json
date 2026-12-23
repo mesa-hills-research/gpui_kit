@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "A drag that leaves the edge, or goes to the other one, waits again",
+  "list": {"y": 100, "height": 320},
+  "steps": [
+    {"at": 0, "drag": 410, "expect": {"speed": 0}},
+    {"at": 150, "drag": 380, "expect": {"speed": 0}},
+    {"at": 180, "drag": 420, "expect": {"speed": 0}},
+    {"at": 370, "drag": 420, "expect": {"speed": 0}},
+    {"at": 380, "drag": 420, "expect": {"speed": 840}},
+    {"at": 390, "drag": 90, "expect": {"speed": 0}},
+    {"at": 589, "drag": 90, "expect": {"speed": 0}},
+    {"at": 590, "drag": 90, "expect": {"speed": -840}}
+  ]
+}

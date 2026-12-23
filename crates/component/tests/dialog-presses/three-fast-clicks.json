@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Three fast clicks, and one after a pause",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 190, "press": 2, "counts": false},
+    {"at": 260, "release": true},
+    {"at": 380, "press": 3, "counts": false},
+    {"at": 450, "release": true},
+    {"at": 1400, "press": 1, "counts": true},
+    {"at": 1480, "release": true}
+  ]
+}

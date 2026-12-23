@@ -468,6 +468,22 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
 
         let scroll_list = list_state.clone();
 
+        // The space beside the rows is the same on both sides, with the line at the outer edge counted.
+        let side = self.side;
+        let widths = &self.style.border_widths;
+        let line = if side.is_left() {
+            widths.right
+        } else {
+            widths.left
+        };
+        let line = line.map_or(px(1.), |width| width.to_pixels(window.rem_size()));
+        let space = window.rem_size() * if layout.icon_collapsed { 0.5 } else { 0.75 };
+        let beside_line = (space - line).max(px(0.));
+        let (left, right) = match side {
+            Side::Left => (space, beside_line),
+            Side::Right => (beside_line, space),
+        };
+
         // Sidebar content renders at its target width immediately. A wrapper
         // div animates clip-width for smooth transitions without re-laying out
         // sidebar content each animation frame.
@@ -496,9 +512,10 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
                     h_flex()
                         .id("header")
                         .pt_3()
-                        .px_3()
+                        .pl(left)
+                        .pr(right)
                         .gap_2()
-                        .when(layout.icon_collapsed, |this| this.pt_2().px_2())
+                        .when(layout.icon_collapsed, |this| this.pt_2())
                         .child(header),
                 )
             })
@@ -507,9 +524,10 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
                     v_flex()
                         .id("inner")
                         .size_full()
-                        .px_3()
+                        .pl(left)
+                        .pr(right)
                         .gap_y_3()
-                        .when(layout.icon_collapsed, |this| this.p_2())
+                        .when(layout.icon_collapsed, |this| this.py_2())
                         .child(
                             list(list_state.clone(), {
                                 move |ix, window, cx| {
@@ -543,9 +561,10 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
                     h_flex()
                         .id("footer")
                         .pb_3()
-                        .px_3()
+                        .pl(left)
+                        .pr(right)
                         .gap_2()
-                        .when(layout.icon_collapsed, |this| this.pt_2().px_2())
+                        .when(layout.icon_collapsed, |this| this.pt_2())
                         .child(footer),
                 )
             });

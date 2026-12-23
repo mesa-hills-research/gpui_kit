@@ -265,7 +265,8 @@ Both `gpui-base` and `gpui-component` expose three purpose-specific forms:
 `gpui-base` provides unstyled controls. `gpui-component` applies its theme and
 sizing rules. `InputBase` is the frame that provides input semantics, state
 styles, accessibility, and a place for application content. It isn't a fourth
-editing control.
+editing control. Call `describes_text` on a frame around text, or a screen reader
+won't hear that the field has the focus.
 
 Existing single-line callers can keep using `Input::new(&Entity<InputState>)`
 in `gpui-component`. `InputState` wraps the engine rather than aliasing it.

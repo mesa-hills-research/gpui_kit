@@ -1,13 +1,16 @@
 use std::{panic::Location, sync::Arc};
 
 use gpui::{
-    AnyElement, App, Axis, Bounds, ClickEvent, Element, ElementId, Entity, FocusHandle, Focusable,
+    AnyElement, App, Axis, Bounds, Element, ElementId, Entity, FocusHandle, Focusable,
     GlobalElementId, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
     MouseButton, ParentElement, Pixels, Point, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
 };
-use gpui_base::spring;
+use gpui_base::{
+    behavior::{Behavior, HoldToRepeat, Setting},
+    spring,
+};
 use rust_i18n::t;
 
 use super::{CONTEXT, scroll_mask::CarouselScrollMask, state::CarouselState};
@@ -128,7 +131,7 @@ impl RenderOnce for Carousel {
             .role(Role::Region)
             .aria_label(self.accessibility_label)
             .track_focus(&focus_handle.tab_stop(true))
-            .key_context(CONTEXT)
+            .key_context(gpui_base::field_context(CONTEXT, is_focused))
             .on_mouse_down(MouseButton::Left, {
                 let state = self.state.clone();
                 move |_, window, cx| {
@@ -614,6 +617,7 @@ pub struct CarouselPrevious {
     style: StyleRefinement,
     accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
+    hold_to_repeat: Setting<HoldToRepeat>,
 }
 
 impl CarouselPrevious {
@@ -625,7 +629,16 @@ impl CarouselPrevious {
             style: StyleRefinement::default(),
             accessibility_label: None,
             children: Vec::new(),
+            hold_to_repeat: Setting::Inherit,
         }
+    }
+
+    /// Sets how the control repeats while it's held. By default it goes to the previous slide at once
+    /// when it's pressed, again after 400 ms, and then every 60 ms. [`Behavior`] has the default for
+    /// the whole application.
+    pub fn hold_to_repeat(mut self, hold_to_repeat: impl Into<Setting<HoldToRepeat>>) -> Self {
+        self.hold_to_repeat = hold_to_repeat.into();
+        self
     }
 
     /// Replaces the generated previous-slide accessibility label and tooltip.
@@ -662,6 +675,7 @@ impl RenderOnce for CarouselPrevious {
             self.style,
             self.accessibility_label,
             self.children,
+            self.hold_to_repeat,
             false,
             cx,
         )
@@ -676,6 +690,7 @@ pub struct CarouselNext {
     style: StyleRefinement,
     accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
+    hold_to_repeat: Setting<HoldToRepeat>,
 }
 
 impl CarouselNext {
@@ -687,7 +702,16 @@ impl CarouselNext {
             style: StyleRefinement::default(),
             accessibility_label: None,
             children: Vec::new(),
+            hold_to_repeat: Setting::Inherit,
         }
+    }
+
+    /// Sets how the control repeats while it's held. By default it goes to the next slide at once
+    /// when it's pressed, again after 400 ms, and then every 60 ms. [`Behavior`] has the default for
+    /// the whole application.
+    pub fn hold_to_repeat(mut self, hold_to_repeat: impl Into<Setting<HoldToRepeat>>) -> Self {
+        self.hold_to_repeat = hold_to_repeat.into();
+        self
     }
 
     /// Replaces the generated next-slide accessibility label and tooltip.
@@ -724,18 +748,21 @@ impl RenderOnce for CarouselNext {
             self.style,
             self.accessibility_label,
             self.children,
+            self.hold_to_repeat,
             true,
             cx,
         )
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn carousel_control(
     state: Entity<CarouselState>,
     size: Size,
     style: StyleRefinement,
     accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
+    hold_to_repeat: Setting<HoldToRepeat>,
     next: bool,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -790,7 +817,10 @@ fn carousel_control(
                     this.top_full().mt_4().left_0().right_0().mx_auto()
                 })
                 .when(!disabled, |this| {
-                    this.on_click(move |event, window, cx| {
+                    let repeats = hold_to_repeat.resolve(Behavior::global(cx).hold_to_repeat);
+                    // Slides have no multiples to stop at.
+                    let repeats = repeats.map(|numbers| numbers.speed_up(false));
+                    this.steps(repeats, move |_, is_keyboard, window, cx| {
                         state.update(cx, |state, cx| {
                             if next {
                                 state.select_next(cx);
@@ -798,7 +828,7 @@ fn carousel_control(
                                 state.select_previous(cx);
                             }
                         });
-                        focus_after_pointer_click(&state, &focus_handle, event, window, cx);
+                        focus_after_pointer_click(&state, &focus_handle, is_keyboard, window, cx);
                     })
                 })
                 .children(children)
@@ -940,7 +970,13 @@ impl RenderOnce for CarouselPaginationItem {
                     state.update(cx, |state, cx| {
                         state.select_index(index, cx);
                     });
-                    focus_after_pointer_click(&state, &focus_handle, event, window, cx);
+                    focus_after_pointer_click(
+                        &state,
+                        &focus_handle,
+                        event.is_keyboard(),
+                        window,
+                        cx,
+                    );
                 })
             })
             .refine_style(&self.style)
@@ -953,11 +989,11 @@ impl RenderOnce for CarouselPaginationItem {
 fn focus_after_pointer_click(
     state: &Entity<CarouselState>,
     focus_handle: &FocusHandle,
-    event: &ClickEvent,
+    is_keyboard: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if event.is_keyboard() || focus_handle.contains_focused(window, cx) {
+    if is_keyboard || focus_handle.contains_focused(window, cx) {
         return;
     }
     state.update(cx, |state, _| state.suppress_focus_ring(true));

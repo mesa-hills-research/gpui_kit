@@ -2,13 +2,13 @@
 //!
 //! Based on the `Input` example from the `gpui` crate.
 //! https://github.com/zed-industries/zed/blob/main/crates/gpui/examples/input.rs
-use gpui::TextAlign;
+use gpui::{AccessibleAction, StatefulInteractiveElement as _, TextAlign, accesskit};
 use gpui::{
     Action, App, AppContext, Bounds, ClipboardItem, Context, Edges, Entity, EntityInputHandler,
-    EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyContext,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    Render, ScrollHandle, ScrollWheelEvent, SharedString, Styled as _, Subscription,
-    UTF16Selection, Window, actions, div, point, prelude::FluentBuilder as _, px,
+    EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
+    ScrollHandle, ScrollWheelEvent, SharedString, Styled as _, Subscription, UTF16Selection,
+    Window, actions, div, point, prelude::FluentBuilder as _, px,
 };
 use ropey::{Rope, RopeSlice};
 use serde::Deserialize;
@@ -32,6 +32,7 @@ use super::{
     kind::InputModeKind,
     mask_pattern::normalize_number_input,
     mode::LayoutMode,
+    pasted_number::number_in,
     smooth_caret::{AppSmoothCaret, CaretMotion, SmoothCaret},
     undo_manager::{EditIntent, UndoManager},
 };
@@ -356,6 +357,8 @@ pub struct InputBaseState<M: InputModeKind> {
     /// or [`Self::set_mask_pattern`]), to let [`super::NumberInput`] only apply
     /// its default mask when the user has not made an explicit choice.
     pub(super) mask_pattern_set: bool,
+    /// See [`Self::set_decimal_comma`].
+    decimal_comma: bool,
     pub(super) placeholder: SharedString,
 
     /// The application renders this diagnostic on pointer hover.
@@ -775,6 +778,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             placeholder: SharedString::default(),
             mask_pattern: MaskPattern::default(),
             mask_pattern_set: false,
+            decimal_comma: false,
             editor_style: InputEditorStyle::default(),
             projected_editor_style: InputEditorStyle::default(),
             diagnostic_popover: None,
@@ -993,6 +997,33 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.reset_scroll_to_start();
 
         cx.notify();
+    }
+
+    /// A screen reader asked for the focus.
+    #[doc(hidden)]
+    pub fn focus_by_request(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.disabled {
+            self.focus(window, cx);
+        }
+    }
+
+    /// A screen reader asked for another value.
+    #[doc(hidden)]
+    pub fn set_value_by_request(
+        &mut self,
+        data: Option<&accesskit::ActionData>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = match data {
+            Some(accesskit::ActionData::Value(value)) => value.to_string(),
+            // For a number input.
+            Some(accesskit::ActionData::NumericValue(value)) => value.to_string(),
+            _ => return,
+        };
+        if self.is_editable() {
+            self.replace_all(value, window, cx);
+        }
     }
 
     /// Perform `f` with the user-facing edit restrictions lifted.
@@ -2544,6 +2575,19 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
     }
 
+    /// Handles a press in the frame around the text. The text takes the focus, and the caret goes to the
+    /// nearest place in it, from where a drag selects.
+    #[doc(hidden)]
+    pub fn press_beside(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus(window, cx);
+        self.on_mouse_down(event, window, cx);
+    }
+
     pub(super) fn on_mouse_up(
         &mut self,
         event: &MouseUpEvent,
@@ -2911,6 +2955,12 @@ impl<M: InputModeKind> InputBaseState<M> {
         let Some(mut new_text) = clipboard.text().filter(|text| !text.is_empty()) else {
             return;
         };
+        if matches!(self.mask_pattern, MaskPattern::Number { .. }) {
+            let Some(number) = self.number_to_paste(&new_text, cx) else {
+                return;
+            };
+            new_text = number;
+        }
         // A paste is one atomic edit, never part of a typing run.
         self.undo_manager.set_pending_intent(EditIntent::Atomic);
 
@@ -2941,6 +2991,24 @@ impl<M: InputModeKind> InputBaseState<M> {
             self.replace_text_in_range_silent(None, &new_text, window, cx);
         }
         self.scroll_to(self.cursor(), None, cx);
+    }
+
+    /// Returns `text` as a number field takes it, or the one number in it. `None` if there isn't exactly one.
+    fn number_to_paste(&self, text: &str, cx: &mut Context<Self>) -> Option<String> {
+        let text = normalize_number_input(text);
+        let mut pasted = self.text.clone();
+        pasted.replace(self.selected_range(), &text);
+        if self.is_valid_input(&pasted.to_string(), cx) {
+            return Some(text.into_owned());
+        }
+        number_in(&text, self.decimal_comma)
+    }
+
+    /// Sets whether a single comma before three digits starts a fraction in a pasted number, as in most of
+    /// Europe. Otherwise it groups the digits.
+    #[doc(hidden)]
+    pub fn set_decimal_comma(&mut self, decimal_comma: bool) {
+        self.decimal_comma = decimal_comma;
     }
 
     /// An unlabeled batch counts as typing if it inserts text at collapsed
@@ -4697,8 +4765,8 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
             self._pending_update = false;
         }
 
-        let mut key_context = KeyContext::default();
-        key_context.add(CONTEXT);
+        let mut key_context =
+            crate::enter::field_context(CONTEXT, self.focus_handle.is_focused(window));
         self.extras.key_context(&mut key_context);
 
         let element = div()
@@ -4842,7 +4910,20 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
         let element = super::keymap::cua::register_actions(element, &entity, window);
         // Actions only one mode handles are registered by that mode, where
         // `Self` is concrete enough to name its own entity type.
-        M::register_actions(element, &entity, window)
+        let element = M::register_actions(element, &entity, window)
+            .on_a11y_action(AccessibleAction::Focus, {
+                let entity = entity.clone();
+                move |_, window, cx| entity.update(cx, |this, cx| this.focus_by_request(window, cx))
+            })
+            .when(self.is_editable(), |this| {
+                this.on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+                    entity.update(cx, |this, cx| this.set_value_by_request(data, window, cx))
+                })
+            });
+        super::announce::Announced {
+            element,
+            part: super::announce::Part::Text,
+        }
     }
 }
 

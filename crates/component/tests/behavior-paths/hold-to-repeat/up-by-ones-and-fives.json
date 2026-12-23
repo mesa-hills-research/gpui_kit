@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "A held button steps at once, waits, and then keeps going until it's let go",
+  "value": 7,
+  "steps": [
+    {"at":0,"press":true,"expect":{"value":8,"wakeAt":400}},
+    {"at":400,"tick":true,"expect":{"value":9,"wakeAt":460}},
+    {"at":520,"tick":true,"expect":{"value":10,"wakeAt":580}},
+    {"at":2000,"tick":true,"expect":{"value":15,"wakeAt":2120}},
+    {"at":2130,"tick":true,"expect":{"value":20,"wakeAt":2250}},
+    {"at":2200,"release":true,"expect":{"value":20,"wakeAt":null}},
+    {"at":3000,"press":true,"touch":true,"expect":{"value":20,"wakeAt":3600}},
+    {"at":3090,"release":true,"expect":{"value":21,"wakeAt":null}}
+  ]
+}

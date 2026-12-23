@@ -153,6 +153,8 @@ pub enum SankeyValueScale {
 
 impl SankeyValueScale {
     fn apply(self, value: f64) -> f64 {
+        // A flow that isn't a number has no width.
+        let value = if value.is_finite() { value } else { 0. };
         match self {
             Self::Linear => value,
             // Guard against tiny negatives from bad data.

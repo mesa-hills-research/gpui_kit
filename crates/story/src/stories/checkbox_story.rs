@@ -109,6 +109,25 @@ impl Render for CheckboxStory {
                     ),
             )
             .child(
+                section("Indeterminate")
+                    .description("The checkbox for a group shows a dash while some of it is checked.")
+                    .w_128()
+                    .v_flex()
+                    .child({
+                        let checked = [self.check1, self.check2];
+                        Checkbox::new("all")
+                            .with_size(self.size)
+                            .checked(checked == [true; 2])
+                            .indeterminate(checked[0] != checked[1])
+                            .label("Product updates and this device")
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.check1 = *checked;
+                                this.check2 = *checked;
+                                cx.notify();
+                            }))
+                    }),
+            )
+            .child(
                 section("Disabled")
                     .description("Both checked and unchecked values remain visible.")
                     .w_128()

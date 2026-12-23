@@ -20,6 +20,8 @@ use crate::{
     GlobalState, TextSelection,
     input::Selection,
     text::TextViewMultiClickKind,
+    text::announced::LinkPlaces,
+    text::link_hover::{LinkAtPoint, LinkHover, LinkTargetFn},
     text::node::CodeBlockHighlights,
     text::node::LinkMark,
     text::range_highlight::{HighlightPaint, RevealAt},
@@ -354,6 +356,12 @@ pub(super) struct Inline {
     /// The start of a pending reveal, when it is in this text.
     reveal: Option<RevealAt>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
+    link_target: Option<Arc<LinkTargetFn>>,
+    /// Tells this text from the others in the document, from one frame to the next.
+    link_hover_id: ElementId,
+    link_hover: Option<LinkHover>,
+    /// Gets the places of the links for a screen reader.
+    link_places: Option<LinkPlaces>,
     /// What this frame's layout was shaped with, to hand the shaped text to
     /// the next frame (see [`RetainedLayout`]).
     retained_key: Option<(Vec<TextRun>, TextStyle, Option<u64>)>,
@@ -640,10 +648,32 @@ impl Inline {
             range_highlights: Vec::new(),
             reveal: None,
             link_click_handler,
+            link_target: None,
+            link_hover_id: ("text-links", Arc::as_ptr(&state) as usize).into(),
+            link_hover: None,
+            link_places: None,
             retained_key: None,
             handed_over: false,
             state,
         }
+    }
+
+    /// See [`crate::text::TextView::link_target`].
+    pub(super) fn link_target(mut self, link_target: Option<Arc<LinkTargetFn>>) -> Self {
+        self.link_target = link_target;
+        self
+    }
+
+    pub(super) fn link_places(mut self, places: Option<LinkPlaces>) -> Self {
+        self.link_places = places;
+        self
+    }
+
+    /// Tells this text from the others in the document. Without it, the text loses the tooltip of a link when
+    /// the document is parsed again.
+    pub(super) fn link_hover_id(mut self, id: impl Into<ElementId>) -> Self {
+        self.link_hover_id = id.into();
+        self
     }
 
     /// Use the resolved style captured by a deferred parent layout.
@@ -765,6 +795,73 @@ impl Inline {
             .iter()
             .find(|(range, _)| range.contains(&offset))
             .map(|(range, _)| range.clone())
+    }
+
+    /// The bounds of `range` on each line that it's on.
+    fn line_bounds(
+        layout: &TextLayout,
+        glyphs: &[GlyphBox],
+        range: Range<usize>,
+    ) -> Vec<Bounds<Pixels>> {
+        let origin = layout.bounds().origin;
+        let line_height = layout.line_height();
+        range_boxes(glyphs, range)
+            .into_iter()
+            .map(|(row, left, right)| {
+                let origin = origin + point(left, line_height * row as f32);
+                Bounds::new(origin, size(right - left, line_height))
+            })
+            .collect()
+    }
+
+    /// Reports where the links are to `places`.
+    fn report_links(&self, places: &LinkPlaces, align: TextAlign) {
+        let layout = self.styled_text.layout();
+        let glyphs = glyph_boxes(layout, align, layout.bounds().size.width);
+        let (state, start) = match &self.selection_source {
+            Some((state, range)) => (state, range.start),
+            None => (&self.state, 0),
+        };
+        for (range, _) in self.links.iter() {
+            let in_source = start + range.start..start + range.end;
+            for bounds in Self::line_bounds(layout, &glyphs, range.clone()) {
+                places.push((Arc::as_ptr(state) as usize, in_source.clone()), bounds);
+            }
+        }
+    }
+
+    /// The link at `position` with its whole range, and the bounds of its line there.
+    fn whole_link_at(
+        layout: &TextLayout,
+        align: TextAlign,
+        links: &[(Range<usize>, LinkMark)],
+        position: Point<Pixels>,
+    ) -> Option<LinkAtPoint> {
+        let offset = layout.index_for_position(position).ok()?;
+        let at = links
+            .iter()
+            .position(|(range, _)| range.contains(&offset))?;
+        let (part, link) = &links[at];
+        // A part in bold is a range of its own.
+        let start = links[..at].iter().rev().fold(part.start, |start, other| {
+            match other.0.end == start && other.1 == *link {
+                true => other.0.start,
+                false => start,
+            }
+        });
+        let end = links[at + 1..].iter().fold(part.end, |end, other| {
+            match other.0.start == end && other.1 == *link {
+                true => other.0.end,
+                false => end,
+            }
+        });
+        let glyphs = glyph_boxes(layout, align, layout.bounds().size.width);
+        let lines = Self::line_bounds(layout, &glyphs, start..end);
+        let line = lines
+            .iter()
+            .find(|line| line.contains(&position))
+            .or(lines.first())?;
+        Some((start..end, *line, link.clone()))
     }
 
     /// Paint selected bounds for debug.
@@ -1209,6 +1306,16 @@ impl Element for Inline {
         self.request_reveal(window);
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        if !self.links.is_empty() {
+            let layout = self.styled_text.layout();
+            let align = window.text_style().text_align;
+            let link_at = |position| Self::whole_link_at(layout, align, &self.links, position);
+            let hover = LinkHover::prepaint(self.link_hover_id.clone(), link_at, window);
+            self.link_hover = Some(hover);
+            if let Some(places) = &self.link_places {
+                self.report_links(places, align);
+            }
+        }
         self.retain_styled_text(window, cx);
         hitbox
     }
@@ -1425,6 +1532,13 @@ impl Element for Inline {
                     }
                 }
             });
+        }
+
+        if let Some(hover) = self.link_hover.take() {
+            let align = window.text_style().text_align;
+            let (layout, links) = (text_layout.clone(), self.links.clone());
+            let link_at = move |position| Self::whole_link_at(&layout, align, &links, position);
+            hover.paint(hitbox, link_at, self.link_target.take(), window, cx);
         }
 
         if !is_selection {
@@ -2769,9 +2883,9 @@ mod retained_layout_tests {
     use std::sync::Arc;
 
     use gpui::{
-        AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-        Styled as _, TestAppContext, TextRun, VisualTestContext, Window, WrappedLineLayout, div,
-        prelude::FluentBuilder as _, px,
+        AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+        Render, SharedString, Styled as _, TestAppContext, TextRun, VisualTestContext, Window,
+        WrappedLineLayout, div, prelude::FluentBuilder as _, px,
     };
 
     use super::RETAINED_LAYOUTS;
@@ -2787,8 +2901,8 @@ mod retained_layout_tests {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div()
                 .w(px(300.))
-                .child(TextView::new(&self.state))
-                .child(TextView::new(&self.state))
+                .child(div().id("text").child(TextView::new(&self.state)))
+                .child(div().id("preview").child(TextView::new(&self.state)))
         }
     }
 

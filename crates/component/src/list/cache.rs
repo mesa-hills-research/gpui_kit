@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{App, Pixels, Size};
 
-use crate::IndexPath;
+use crate::{IndexPath, list::page_from};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowEntry {
@@ -101,73 +101,66 @@ impl RowsCache {
         self.entities.iter().position(RowEntry::is_entry)
     }
 
-    /// Return prev row, if the row is the first in the first section, goes to the last row.
-    ///
-    /// Empty rows section are skipped.
-    pub(crate) fn prev(&self, path: Option<IndexPath>) -> IndexPath {
-        let path = path.unwrap_or_default();
-        let Some(pos) = self.position_of(&path) else {
-            return self
-                .entities
-                .iter()
-                .rfind(|entry| entry.is_entry())
-                .map(|entry| entry.index())
-                .unwrap_or_default();
-        };
-
-        if let Some(path) = self
-            .entities
+    /// Returns the nearest enabled row before `path`, going around to the last one. Without a
+    /// current row that's the last enabled one, and without an enabled row it's `None`.
+    pub(crate) fn prev(
+        &self,
+        path: Option<IndexPath>,
+        is_enabled: impl Fn(IndexPath) -> bool,
+    ) -> Option<IndexPath> {
+        let end = path
+            .and_then(|path| self.position_of(&path))
+            .unwrap_or(self.entities.len());
+        let (before, rest) = self.entities.split_at(end);
+        before
             .iter()
-            .take(pos)
             .rev()
-            .find(|entry| entry.is_entry())
-            .map(|entry| entry.index())
-        {
-            path
-        } else {
-            self.entities
-                .iter()
-                .rfind(|entry| entry.is_entry())
-                .map(|entry| entry.index())
-                .unwrap_or_default()
-        }
+            .chain(rest.iter().rev())
+            .filter(|entry| entry.is_entry())
+            .map(RowEntry::index)
+            .find(|path| is_enabled(*path))
     }
 
-    /// Returns the next row, if the row is the last in the last section, goes to the first row.
-    ///
-    /// Empty rows section are skipped.
-    pub(crate) fn next(&self, path: Option<IndexPath>) -> IndexPath {
-        let Some(mut path) = path else {
-            return IndexPath::default();
-        };
-
-        let Some(pos) = self.position_of(&path) else {
-            return self
-                .entities
-                .iter()
-                .find(|entry| entry.is_entry())
-                .map(|entry| entry.index())
-                .unwrap_or_default();
-        };
-
-        if let Some(next_path) = self
-            .entities
+    /// Returns the nearest enabled row after `path`, going around to the first one. Without a
+    /// current row that's the first enabled one, and without an enabled row it's `None`.
+    pub(crate) fn next(
+        &self,
+        path: Option<IndexPath>,
+        is_enabled: impl Fn(IndexPath) -> bool,
+    ) -> Option<IndexPath> {
+        let start = path
+            .and_then(|path| self.position_of(&path))
+            .map_or(0, |position| position + 1);
+        let (rest, after) = self.entities.split_at(start);
+        after
             .iter()
-            .skip(pos + 1)
-            .find(|entry| entry.is_entry())
-            .map(|entry| entry.index())
-        {
-            path = next_path;
-        } else {
-            path = self
-                .entities
-                .iter()
-                .find(|entry| entry.is_entry())
-                .map(|entry| entry.index())
-                .unwrap_or_default()
-        }
+            .chain(rest)
+            .filter(|entry| entry.is_entry())
+            .map(RowEntry::index)
+            .find(|path| is_enabled(*path))
+    }
 
-        path
+    /// Returns the enabled row that Page Down or Page Up goes to from `path`, in a list of `height`. See
+    /// [`page_from`]. Without a current row, it's counted from the first one.
+    pub(crate) fn page(
+        &self,
+        path: Option<IndexPath>,
+        is_down: bool,
+        height: Pixels,
+        is_enabled: impl Fn(IndexPath) -> bool,
+    ) -> Option<IndexPath> {
+        let from = path.and_then(|path| self.position_of(&path));
+        let from = from.or_else(|| self.first_entry_position())?;
+        let path = |line: usize| self.get(line).filter(RowEntry::is_entry);
+        let line = page_from(
+            from,
+            is_down,
+            height,
+            &self.entries_sizes,
+            |line| path(line).is_some(),
+            |line| path(line).is_some_and(|entry| is_enabled(entry.index())),
+        )?;
+        path(line).map(|entry| entry.index())
     }
 
     pub(crate) fn prepare_if_needed<F>(
@@ -230,6 +223,8 @@ impl RowsCache {
 mod tests {
     use std::rc::Rc;
 
+    use gpui::{px, size};
+
     use crate::{
         IndexPath,
         list::cache::{RowEntry, RowsCache},
@@ -286,57 +281,57 @@ mod tests {
         row_cache.entities = Rc::new(build_entities(&[2, 4, 3]));
 
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(0).section(0))),
-            IndexPath::new(1).section(0)
+            row_cache.next(Some(IndexPath::new(0).section(0)), |_| true),
+            Some(IndexPath::new(1).section(0))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(1).section(0))),
-            IndexPath::new(0).section(1)
+            row_cache.next(Some(IndexPath::new(1).section(0)), |_| true),
+            Some(IndexPath::new(0).section(1))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(0).section(1))),
-            IndexPath::new(1).section(1)
+            row_cache.next(Some(IndexPath::new(0).section(1)), |_| true),
+            Some(IndexPath::new(1).section(1))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(3).section(1))),
-            IndexPath::new(0).section(2)
+            row_cache.next(Some(IndexPath::new(3).section(1)), |_| true),
+            Some(IndexPath::new(0).section(2))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(0).section(2))),
-            IndexPath::new(1).section(2)
+            row_cache.next(Some(IndexPath::new(0).section(2)), |_| true),
+            Some(IndexPath::new(1).section(2))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(1).section(2))),
-            IndexPath::new(2).section(2)
+            row_cache.next(Some(IndexPath::new(1).section(2)), |_| true),
+            Some(IndexPath::new(2).section(2))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(2).section(2))),
-            IndexPath::new(0).section(0)
+            row_cache.next(Some(IndexPath::new(2).section(2)), |_| true),
+            Some(IndexPath::new(0).section(0))
         );
 
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(0).section(0))),
-            IndexPath::new(2).section(2)
+            row_cache.prev(Some(IndexPath::new(0).section(0)), |_| true),
+            Some(IndexPath::new(2).section(2))
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(1).section(0))),
-            IndexPath::new(0).section(0)
+            row_cache.prev(Some(IndexPath::new(1).section(0)), |_| true),
+            Some(IndexPath::new(0).section(0))
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(0).section(1))),
-            IndexPath::new(1).section(0)
+            row_cache.prev(Some(IndexPath::new(0).section(1)), |_| true),
+            Some(IndexPath::new(1).section(0))
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(1).section(1))),
-            IndexPath::new(0).section(1)
+            row_cache.prev(Some(IndexPath::new(1).section(1)), |_| true),
+            Some(IndexPath::new(0).section(1))
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(3).section(1))),
-            IndexPath::new(2).section(1)
+            row_cache.prev(Some(IndexPath::new(3).section(1)), |_| true),
+            Some(IndexPath::new(2).section(1))
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(0).section(2))),
-            IndexPath::new(3).section(1)
+            row_cache.prev(Some(IndexPath::new(0).section(2)), |_| true),
+            Some(IndexPath::new(3).section(1))
         );
     }
 
@@ -349,46 +344,117 @@ mod tests {
 
         // Move forward through the nonempty sections.
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(0).section(0))),
-            IndexPath::new(1).section(0)
+            row_cache.next(Some(IndexPath::new(0).section(0)), |_| true),
+            Some(IndexPath::new(1).section(0))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(1).section(0))),
-            IndexPath::new(0).section(2) // Skip section 1 (empty)
+            row_cache.next(Some(IndexPath::new(1).section(0)), |_| true),
+            Some(IndexPath::new(0).section(2)) // Skip section 1 (empty)
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(0).section(2))),
-            IndexPath::new(1).section(2)
+            row_cache.next(Some(IndexPath::new(0).section(2)), |_| true),
+            Some(IndexPath::new(1).section(2))
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(2).section(2))),
-            IndexPath::new(0).section(4) // Skip section 3 (empty)
+            row_cache.next(Some(IndexPath::new(2).section(2)), |_| true),
+            Some(IndexPath::new(0).section(4)) // Skip section 3 (empty)
         );
         assert_eq!(
-            row_cache.next(Some(IndexPath::new(0).section(4))),
-            IndexPath::new(0).section(0) // Wrap around to first item
+            row_cache.next(Some(IndexPath::new(0).section(4)), |_| true),
+            Some(IndexPath::new(0).section(0)) // Wrap around to first item
         );
 
         // Move backward through the nonempty sections.
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(0).section(0))),
-            IndexPath::new(0).section(4) // Wrap around to last item, skip empty sections
+            row_cache.prev(Some(IndexPath::new(0).section(0)), |_| true),
+            Some(IndexPath::new(0).section(4)) // Wrap around to last item, skip empty sections
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(0).section(2))),
-            IndexPath::new(1).section(0) // Skip section 1 (empty)
+            row_cache.prev(Some(IndexPath::new(0).section(2)), |_| true),
+            Some(IndexPath::new(1).section(0)) // Skip section 1 (empty)
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(0).section(4))),
-            IndexPath::new(2).section(2) // Skip section 3 (empty)
+            row_cache.prev(Some(IndexPath::new(0).section(4)), |_| true),
+            Some(IndexPath::new(2).section(2)) // Skip section 3 (empty)
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(1).section(2))),
-            IndexPath::new(0).section(2)
+            row_cache.prev(Some(IndexPath::new(1).section(2)), |_| true),
+            Some(IndexPath::new(0).section(2))
         );
         assert_eq!(
-            row_cache.prev(Some(IndexPath::new(2).section(2))),
-            IndexPath::new(1).section(2)
+            row_cache.prev(Some(IndexPath::new(2).section(2)), |_| true),
+            Some(IndexPath::new(1).section(2))
         );
+    }
+    #[test]
+    fn a_page_keeps_one_row_in_sight() {
+        let row = |section, row| IndexPath::new(row).section(section);
+        let mut rows = RowsCache::default();
+        rows.entities = Rc::new(build_entities(&[4, 20]));
+        let height = |entry: &RowEntry| match entry {
+            RowEntry::Entry(_) => size(px(0.), px(20.)),
+            RowEntry::SectionHeader(_) => size(px(0.), px(30.)),
+            RowEntry::SectionFooter(_) => size(px(0.), px(0.)),
+        };
+        rows.entries_sizes = Rc::new(rows.entities.iter().map(height).collect());
+        let page = |path, is_down| rows.page(path, is_down, px(100.), |_| true);
+
+        // Five rows fit, so the fifth from here is the last one that still leaves the first in sight.
+        assert_eq!(page(Some(row(1, 3)), true), Some(row(1, 7)));
+        assert_eq!(page(Some(row(1, 7)), false), Some(row(1, 3)));
+        // A label takes its room.
+        assert_eq!(page(Some(row(0, 2)), true), Some(row(1, 0)));
+        assert_eq!(page(Some(row(1, 1)), false), Some(row(0, 3)));
+        // It stops at both ends.
+        assert_eq!(page(Some(row(1, 18)), true), Some(row(1, 19)));
+        assert_eq!(page(Some(row(1, 19)), true), Some(row(1, 19)));
+        assert_eq!(page(Some(row(0, 1)), false), Some(row(0, 0)));
+        // Without a current row, it's counted from the first.
+        assert_eq!(page(None, true), page(Some(row(0, 0)), true));
+        assert_eq!(page(None, false), Some(row(0, 0)));
+        // In a list shorter than its rows, it still goes on.
+        let short = |is_down| rows.page(Some(row(1, 3)), is_down, px(10.), |_| true);
+        assert_eq!(
+            (short(true), short(false)),
+            (Some(row(1, 4)), Some(row(1, 2)))
+        );
+
+        // A disabled row is passed over, in the same direction first.
+        let odd = |path: IndexPath| path.row % 2 == 1;
+        let page = |path, is_down| rows.page(Some(path), is_down, px(100.), odd);
+        assert_eq!(page(row(1, 4), true), Some(row(1, 9)));
+        assert_eq!(page(row(1, 10), false), Some(row(1, 5)));
+        let first = |path: IndexPath| path == row(0, 0);
+        assert_eq!(
+            rows.page(Some(row(0, 0)), true, px(100.), first),
+            Some(row(0, 0))
+        );
+        assert_eq!(rows.page(None, true, px(100.), |_| false), None);
+        assert_eq!(
+            RowsCache::default().page(None, true, px(100.), |_| true),
+            None
+        );
+    }
+
+    #[test]
+    fn prev_and_next_pass_over_disabled_rows() {
+        let row = |section, row| IndexPath::new(row).section(section);
+        let mut row_cache = RowsCache::default();
+        row_cache.entities = Rc::new(build_entities(&[2, 2]));
+
+        let enabled = |path| path == row(0, 1) || path == row(1, 1);
+        assert_eq!(row_cache.next(None, enabled), Some(row(0, 1)));
+        assert_eq!(row_cache.next(Some(row(0, 1)), enabled), Some(row(1, 1)));
+        assert_eq!(row_cache.next(Some(row(1, 1)), enabled), Some(row(0, 1)));
+        assert_eq!(row_cache.prev(None, enabled), Some(row(1, 1)));
+        assert_eq!(row_cache.prev(Some(row(1, 1)), enabled), Some(row(0, 1)));
+        assert_eq!(row_cache.prev(Some(row(0, 1)), enabled), Some(row(1, 1)));
+
+        // The only enabled row stays the current one.
+        let one = |path| path == row(1, 0);
+        assert_eq!(row_cache.next(Some(row(1, 0)), one), Some(row(1, 0)));
+        assert_eq!(row_cache.prev(Some(row(1, 0)), one), Some(row(1, 0)));
+        assert_eq!(row_cache.next(Some(row(1, 0)), |_| false), None);
+        assert_eq!(row_cache.prev(None, |_| false), None);
     }
 }

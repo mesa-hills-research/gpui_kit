@@ -5,9 +5,11 @@ use crate::{
 };
 use gpui::{
     AnimationExt as _, AnyElement, App, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled, StyledText, Window, div, prelude::FluentBuilder as _, px, relative, rems,
+    ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, StyledText, Window, accesskit::Live, div, prelude::FluentBuilder as _,
+    px, relative, rems,
 };
+use gpui_base::Announce as _;
 
 /// The visual treatment used by a [`Marker`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +48,30 @@ enum MarkerChild {
     Icon(MarkerIcon),
     Content(MarkerContent),
     Element(AnyElement),
+}
+
+impl MarkerChild {
+    /// Adds the text to `words` that a screen reader can say.
+    fn read(&mut self, words: &mut Vec<SharedString>) {
+        match self {
+            Self::Icon(_) => {}
+            Self::Content(content) => {
+                words.extend(content.children.iter_mut().filter_map(|child| match child {
+                    MarkerContentChild::Text(text) => Some(text.clone()),
+                    MarkerContentChild::Element(element) => plain_text(element),
+                }))
+            }
+            Self::Element(element) => words.extend(plain_text(element)),
+        }
+    }
+}
+
+/// The text of an element that's only a string.
+fn plain_text(element: &mut AnyElement) -> Option<SharedString> {
+    if let Some(text) = element.downcast_mut::<&'static str>() {
+        return Some(SharedString::from(*text));
+    }
+    element.downcast_mut::<SharedString>().cloned()
 }
 
 /// A compact, composable row for conversation status and system markers.
@@ -95,9 +121,11 @@ impl Marker {
     /// Set the accessibility role announced for this marker.
     ///
     /// A marker is presentational by default. Set [`gpui::Role::Status`] on a
-    /// row that reports streaming or loading progress so assistive technology
-    /// announces its updates. Accessibility nodes need a stable identity, so
-    /// the role takes effect only together with [`Self::id`].
+    /// row that reports streaming or loading progress, and a screen reader says
+    /// its text when it comes and when it changes. With [`gpui::Role::Alert`] it
+    /// interrupts what it's saying. It knows [`MarkerContent::text`] and children
+    /// that are strings. Accessibility nodes need a stable identity, so the role
+    /// takes effect only together with [`Self::id`].
     pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
         self.role = role.into();
         self
@@ -185,7 +213,11 @@ impl Styled for Marker {
 }
 
 impl RenderOnce for Marker {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let mut words = Vec::new();
+        self.children
+            .iter_mut()
+            .for_each(|child| child.read(&mut words));
         let tokens = cx.theme().semantic_tokens();
         let variant = self.variant;
         let alignment = self.resolved_alignment();
@@ -263,10 +295,25 @@ impl RenderOnce for Marker {
         // Set `role` on the stateful element. Accessibility nodes need an
         // element ID for stable identity.
         match (self.id, role) {
-            (Some(id), RoleOverride::Role(role)) => row.id(id).role(role).into_any_element(),
+            (Some(id), RoleOverride::Role(role)) => row
+                .id(id)
+                .role(role)
+                .when_some(live_of(role), |this, live| {
+                    this.announce(words.join(" "), live)
+                })
+                .into_any_element(),
             (Some(id), _) => row.id(id).into_any_element(),
             (None, _) => row.into_any_element(),
         }
+    }
+}
+
+/// How a screen reader says the text of a role that reports something.
+fn live_of(role: Role) -> Option<Live> {
+    match role {
+        Role::Status => Some(Live::Polite),
+        Role::Alert => Some(Live::Assertive),
+        _ => None,
     }
 }
 
@@ -495,6 +542,20 @@ mod tests {
             MarkerContentChild::Element(_)
         ));
         assert!(matches!(&content.children[2], MarkerContentChild::Text(_)));
+    }
+
+    #[test]
+    fn a_marker_knows_its_text() {
+        let mut marker = Marker::new()
+            .icon(MarkerIcon::new().child("icon"))
+            .content(MarkerContent::new().text("Thinking").child(gpui::div()))
+            .child("for 4 s")
+            .child(String::from("so far"));
+        let mut words = Vec::new();
+        for child in &mut marker.children {
+            child.read(&mut words);
+        }
+        assert_eq!(words, ["Thinking", "for 4 s", "so far"]);
     }
 
     #[test]

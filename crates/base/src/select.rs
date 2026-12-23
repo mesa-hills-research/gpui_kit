@@ -2,22 +2,34 @@ use std::rc::Rc;
 
 use gpui::{
     AccessibleAction, AnyElement, App, ElementId, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement, RenderOnce, Role, SharedString,
+    IntoElement, KeyBinding, KeyDownEvent, ParentElement, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder as _,
 };
 
 use crate::actions::{Cancel, Confirm, SelectDown, SelectUp};
-use crate::{StyledExt as _, TestSupportExt as _};
+use crate::{
+    StyledExt as _, TestSupportExt as _,
+    enter::{container_context, enter_confirms},
+    spend_key,
+};
 
 const CONTEXT: &str = "Select";
+/// Added to the key context while the popup is closed. Space opens it then, and is a letter in the
+/// search field of an open one.
+const CLOSED: &str = "closed";
 
 #[doc(hidden)]
 pub fn init(cx: &mut App) {
+    cx.bind_keys(enter_confirms(CONTEXT));
     cx.bind_keys([
         KeyBinding::new("up", SelectUp, Some(CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(CONTEXT)),
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
+        KeyBinding::new(
+            "space",
+            Confirm { secondary: false },
+            Some("Select && closed"),
+        ),
         KeyBinding::new(
             "secondary-enter",
             Confirm { secondary: true },
@@ -29,6 +41,7 @@ pub fn init(cx: &mut App) {
 
 type OpenChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+type KeyDownHandler = Box<dyn Fn(&KeyDownEvent, &mut Window, &mut App)>;
 
 /// An unstyled controlled select root.
 ///
@@ -48,12 +61,15 @@ pub struct Select {
     content_focus_handle: Option<FocusHandle>,
     accessibility_label: Option<SharedString>,
     accessibility_value: Option<SharedString>,
+    accessibility_description: Option<SharedString>,
+    is_required: bool,
     style: StyleRefinement,
     children: Vec<AnyElement>,
     on_open_change: Option<OpenChangeHandler>,
     key_context: &'static str,
     on_dismiss: Option<ActionHandler>,
     on_confirm: Option<ActionHandler>,
+    on_key_down: Option<KeyDownHandler>,
 }
 
 impl Select {
@@ -66,12 +82,15 @@ impl Select {
             content_focus_handle: None,
             accessibility_label: None,
             accessibility_value: None,
+            accessibility_description: None,
+            is_required: false,
             style: StyleRefinement::default(),
             children: Vec::new(),
             on_open_change: None,
             key_context: CONTEXT,
             on_dismiss: None,
             on_confirm: None,
+            on_key_down: None,
         }
     }
 
@@ -113,6 +132,18 @@ impl Select {
         self
     }
 
+    /// Sets what a screen reader says after the name and the value, such as a hint.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.accessibility_description = Some(description.into());
+        self
+    }
+
+    /// Tells screen readers whether an option has to be chosen.
+    pub fn aria_required(mut self, required: bool) -> Self {
+        self.is_required = required;
+        self
+    }
+
     /// Handles requests to update the controlled open state.
     pub fn on_open_change(
         mut self,
@@ -149,6 +180,18 @@ impl Select {
     }
 }
 
+impl Select {
+    /// Hears the keys that no binding took while the select or its list has the focus.
+    #[doc(hidden)]
+    pub fn on_key_down(
+        mut self,
+        handler: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_key_down = Some(Box::new(handler));
+        self
+    }
+}
+
 impl Styled for Select {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -162,9 +205,20 @@ impl ParentElement for Select {
 }
 
 impl RenderOnce for Select {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let open = self.open;
         let disabled = self.disabled;
+        // Enter is for the option while the focus is on the control or its list, and in a search field. On
+        // anything else in the popup, such as a button below the list, it's for that.
+        let handles = [&self.focus_handle, &self.content_focus_handle];
+        let is_focused = handles
+            .into_iter()
+            .flatten()
+            .any(|it| it.is_focused(window));
+        let mut key_context = container_context(self.key_context, is_focused);
+        if !open {
+            key_context.add(CLOSED);
+        }
         let focus_handle = self.focus_handle;
         let content_focus_handle = self.content_focus_handle;
         let on_open_change = self.on_open_change;
@@ -200,7 +254,11 @@ impl RenderOnce for Select {
             .when_some(self.accessibility_value, |this, value| {
                 this.aria_value(value)
             })
-            .key_context(self.key_context)
+            .when_some(self.accessibility_description, |this, description| {
+                this.aria_description(description)
+            })
+            .map(|this| crate::require(this, self.is_required))
+            .key_context(key_context)
             .when_some(
                 focus_handle.clone().filter(|_| !disabled),
                 |this, handle| this.track_focus(&handle.tab_stop(true)),
@@ -244,7 +302,6 @@ impl RenderOnce for Select {
                     if let Some(handle) = content_focus_handle.as_ref() {
                         handle.focus(window, cx);
                     }
-                    cx.propagate();
                 }
             })
             .on_action({
@@ -265,7 +322,6 @@ impl RenderOnce for Select {
                     if let Some(handle) = content_focus_handle.as_ref() {
                         handle.focus(window, cx);
                     }
-                    cx.propagate();
                 }
             })
             .on_action({
@@ -276,7 +332,7 @@ impl RenderOnce for Select {
                         return;
                     }
 
-                    cx.propagate();
+                    spend_key(cx);
                     if open {
                         if let Some(handler) = on_confirm.as_ref() {
                             handler(window, cx);
@@ -299,6 +355,7 @@ impl RenderOnce for Select {
                 cx.stop_propagation();
                 close(window, cx);
             })
+            .when_some(self.on_key_down, |this, handler| this.on_key_down(handler))
             .children(self.children)
             .refine_style(&self.style)
     }

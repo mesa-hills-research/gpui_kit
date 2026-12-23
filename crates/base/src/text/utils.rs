@@ -67,21 +67,76 @@ pub(super) fn list_item_prefix(
 
 /// Decodes a `data:` URL whose mime type names an image format GPUI can
 /// decode. Anything else (another scheme, a non-image body, malformed
-/// base64) yields `None`, and the caller keeps the URL URI-backed so GPUI's
-/// own loader reports the failure.
+/// base64, an SVG that names a file) yields `None`, and the caller keeps the
+/// URL URI-backed so GPUI's own loader reports the failure.
 pub(super) fn data_url_image(url: &str) -> Option<Arc<Image>> {
     let data_url = DataUrl::process(url).ok()?;
     let mime = data_url.mime_type();
     let format = ImageFormat::from_mime_type(&format!("{}/{}", mime.type_, mime.subtype))?;
     let (bytes, _fragment) = data_url.decode_to_vec().ok()?;
+    if format == ImageFormat::Svg && !is_self_contained(&bytes) {
+        return None;
+    }
     Some(Arc::new(Image::from_bytes(format, bytes)))
+}
+
+/// Whether an SVG draws without any other file. An `<image>` in it can name one.
+///
+/// It refuses what it can't be sure of, such as a compressed SVG or one that declares entities, because
+/// an entity can stand for a name.
+fn is_self_contained(svg: &[u8]) -> bool {
+    let Ok(svg) = std::str::from_utf8(svg) else {
+        return false;
+    };
+    let svg = svg.to_ascii_lowercase();
+    if svg.contains("<!doctype") || svg.contains("<!entity") {
+        return false;
+    }
+    // Every `<` counts, also one in a comment, so nothing depends on finding where a comment ends.
+    svg.match_indices('<')
+        .all(|(at, _)| tag_is_self_contained(&svg[at + 1..]))
+}
+
+/// The same for one tag, whose text begins at its name.
+fn tag_is_self_contained(tag: &str) -> bool {
+    let is_name = |c: char| !c.is_whitespace() && !matches!(c, '/' | '>' | '=' | '"' | '\'');
+    let split = |text: &str| text.find(|c| !is_name(c)).unwrap_or(text.len());
+    let local = |name: &str| name.rsplit(':').next().unwrap_or_default().to_owned();
+
+    let (name, mut rest) = tag.split_at(split(tag));
+    if !matches!(local(name).as_str(), "image" | "feimage") {
+        return true;
+    }
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        if rest.starts_with('>') {
+            return true;
+        }
+        let (name, value) = rest.split_at(split(rest));
+        let Some(value) = value.trim_start().strip_prefix('=').map(str::trim_start) else {
+            return false;
+        };
+        let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            return false;
+        };
+        let Some((value, after)) = value[1..].split_once(quote) else {
+            return false;
+        };
+        // The renderer takes a `data:` URL that it can't read for the name of a file. XML has made spaces of
+        // the line breaks and tabs by then, which a URL may have anywhere.
+        let value = value.replace(['\t', '\n', '\r'], " ");
+        if local(name) == "href" && DataUrl::process(&value).is_err() {
+            return false;
+        }
+        rest = after;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use gpui::ImageFormat;
 
-    use crate::text::utils::{data_url_image, list_item_prefix};
+    use crate::text::utils::{data_url_image, is_self_contained, list_item_prefix};
 
     #[test]
     fn test_data_url_image() {
@@ -109,6 +164,39 @@ mod tests {
         assert!(data_url_image("data:text/plain;base64,aGVsbG8=").is_none());
         assert!(data_url_image("data:image/png;base64,not*base64").is_none());
         assert!(data_url_image("data:image/png").is_none());
+    }
+
+    #[test]
+    fn an_svg_draws_without_files() {
+        for svg in [
+            "<svg><image href='/tmp/x.png'/></svg>",
+            "<svg><image xlink:href=\"file:///x.png\"/></svg>",
+            "<svg><image href = '//example.com/a.png'></image></svg>",
+            "<svg><s:image a='>' x:HREF='\\\\host\\a.png'/></svg>",
+            "<svg><image\n\thref='&#47;x'/></svg>",
+            "<svg><image href='data:,x' xlink:href='/x'/></svg>",
+            "<svg><filter><feImage href='/x'/></filter></svg>",
+            "<svg><image href=/x></svg>",
+            "<svg><image href='data:/../../x.png'/></svg>",
+            "<svg><image href='data:x&#44;'/></svg>",
+            "<svg><image href='da\nta:,/../../x.png'/></svg>",
+            "<svg><image href='d\tata:,x'/></svg>",
+            "<svg><image href='/x",
+            "<!DOCTYPE svg [<!ENTITY a '/x'>]><svg><image href='&a;'/></svg>",
+            "<svg><!-- --><image href='/x'/><!-- --></svg>",
+        ] {
+            assert!(!is_self_contained(svg.as_bytes()), "{svg}");
+        }
+        // A compressed one.
+        assert!(!is_self_contained(&[0x1f, 0x8b, 8, 0]));
+        for svg in [
+            "<svg></svg>",
+            "<svg><image href='data:image/png;base64,AA=='/></svg>",
+            "<svg><use href='#a'/><a href='https://example.com'><text>images</text></a></svg>",
+            "<svg><image x='1' y=\"2\" /></svg>",
+        ] {
+            assert!(is_self_contained(svg.as_bytes()), "{svg}");
+        }
     }
 
     #[test]

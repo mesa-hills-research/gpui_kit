@@ -5,7 +5,7 @@ use gpui::{
 
 use crate::{
     ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, Size, StyleSized, StyledExt,
-    ThemeStyled as _, h_flex, sizing::POPUP_ITEM_INSET,
+    ThemeStyled as _, h_flex, list::RowHover, sizing::POPUP_ITEM_INSET,
 };
 
 /// A single row element used inside searchable-list dropdowns (Select, ComboBox, MultiComboBox).
@@ -112,7 +112,10 @@ impl RenderOnce for SearchableListItemElement {
             .list_size(self.size)
             .refine_style(&self.style)
             .when(!self.disabled, |this| {
-                this.when(!self.selected, |this| {
+                // In a list where the highlight follows the pointer, the row under it is the
+                // selected one.
+                let shows_hover = !self.selected && RowHover::current() == RowHover::Auto;
+                this.when(shows_hover, |this| {
                     this.hover(|this| this.bg(cx.theme().accent.opacity(0.7)))
                 })
             })

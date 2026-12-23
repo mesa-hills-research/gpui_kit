@@ -6,14 +6,18 @@ use std::{
 
 use gpui::{
     AnyElement, App, ClickEvent, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, ParentElement, Pixels, RenderOnce, Role, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Window, anchored, deferred, div, point, prelude::FluentBuilder as _,
-    px,
+    MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, anchored, deferred, div,
+    point, prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
 use crate::actions::{Cancel, Confirm};
-use crate::{FocusTrapElement as _, StyledExt as _};
+use crate::behavior::{Behavior, PressGuard, Setting};
+use crate::enter::{is_form_field_focused, presses};
+use crate::key_press::{is_handling_key_down, is_opened_by_key, spend_key};
+use crate::press_guard::Guard;
+use crate::{FocusTrapElement as _, StyledExt as _, container_context, enter_confirms};
 
 const CONTEXT: &str = "Dialog";
 type Decision = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) -> bool>;
@@ -34,6 +38,7 @@ pub enum DialogChangeReason {
 #[derive(Clone)]
 pub struct DialogHandle {
     open: Rc<Cell<bool>>,
+    opened_by_key: Rc<Cell<bool>>,
     on_open_change: Rc<RefCell<Option<OpenChange>>>,
 }
 
@@ -41,6 +46,7 @@ impl DialogHandle {
     pub fn new(open: bool) -> Self {
         Self {
             open: Rc::new(Cell::new(open)),
+            opened_by_key: Rc::new(Cell::new(false)),
             on_open_change: Rc::new(RefCell::new(None)),
         }
     }
@@ -63,6 +69,7 @@ impl DialogHandle {
         if self.open.replace(open) == open {
             return;
         }
+        self.opened_by_key.set(open && is_opened_by_key(window, cx));
         let callback = self.on_open_change.borrow().clone();
         if let Some(callback) = callback {
             callback(open, reason, window, cx);
@@ -87,10 +94,8 @@ fn request_open_change(
 }
 
 pub fn init(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("escape", Cancel, Some(CONTEXT)),
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
-    ]);
+    cx.bind_keys(enter_confirms(CONTEXT));
+    cx.bind_keys([KeyBinding::new("escape", Cancel, Some(CONTEXT))]);
 }
 
 impl Dialog {
@@ -124,7 +129,13 @@ impl Dialog {
 pub struct Dialog {
     style: StyleRefinement,
     focus: FocusHandle,
+    /// Whether the caller supplied `focus`. The default is a new handle on every render.
+    has_own_focus: bool,
+    press_guard: Setting<PressGuard>,
+    opened_by_key: bool,
     role: Role,
+    accessibility_label: Option<SharedString>,
+    accessibility_description: Option<SharedString>,
     layer: usize,
     keyboard: bool,
     overlay_closable: bool,
@@ -142,7 +153,7 @@ pub struct Dialog {
     on_open_change: Option<OpenChange>,
 }
 
-/// Unstyled trigger that owns pointer activation for opening a dialog.
+/// Unstyled trigger that opens a dialog with the pointer or the keyboard.
 #[derive(IntoElement)]
 pub struct DialogTrigger {
     trigger: AnyElement,
@@ -170,17 +181,38 @@ impl DialogTrigger {
 }
 
 impl RenderOnce for DialogTrigger {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                if let Some(handle) = self.handle.as_ref() {
-                    handle.set_open(true, DialogChangeReason::TriggerPress, window, cx);
-                }
-                (self.open)(window, cx);
-                cx.stop_propagation();
-            })
-            .child(self.trigger)
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        dialog_trigger(self.trigger, self.handle, self.open, window, cx)
     }
+}
+
+/// Opens a dialog with a press on `trigger`, or with Enter or Space while it has the focus.
+pub(crate) fn dialog_trigger(
+    trigger: AnyElement,
+    handle: Option<DialogHandle>,
+    on_open: OpenRequest,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::Div {
+    let open = Rc::new(move |window: &mut Window, cx: &mut App| {
+        if let Some(handle) = handle.as_ref() {
+            handle.set_open(true, DialogChangeReason::TriggerPress, window, cx);
+        }
+        on_open(window, cx);
+    });
+    let open_by_key = open.clone();
+    crate::press_by_key(
+        div(),
+        "dialog-trigger-key",
+        window,
+        cx,
+        move |window, cx| open_by_key(window, cx),
+    )
+    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        open(window, cx);
+        cx.stop_propagation();
+    })
+    .child(trigger)
 }
 
 macro_rules! dialog_part {
@@ -411,7 +443,11 @@ impl RenderOnce for DialogClose {
             // focus on its own.
             .child(div().absolute().size_0().track_focus(&anchor))
             .when(self.trigger.is_none(), |this| {
-                this.on_click(move |_, window, cx| Self::activate(&cell, window, cx))
+                let anchor = cell.clone();
+                crate::press_by_key(this, "dialog-close-key", window, cx, move |window, cx| {
+                    Self::activate(&anchor, window, cx)
+                })
+                .on_click(move |_, window, cx| Self::activate(&cell, window, cx))
             })
             .children(self.trigger)
             .children(self.children)
@@ -424,7 +460,12 @@ impl Dialog {
         Self {
             style: StyleRefinement::default(),
             focus: cx.focus_handle(),
+            has_own_focus: false,
+            press_guard: Setting::Inherit,
+            opened_by_key: false,
             role: Role::Dialog,
+            accessibility_label: None,
+            accessibility_description: None,
             layer: 0,
             keyboard: true,
             overlay_closable: true,
@@ -481,6 +522,28 @@ impl Dialog {
         self.overlay_closable = value;
         self
     }
+    /// Sets how long the dialog ignores presses once it's drawn, or `false` for no time at all.
+    /// The default is 500 ms. See [`PressGuard`].
+    pub fn press_guard(mut self, value: impl Into<Setting<PressGuard>>) -> Self {
+        self.press_guard = value.into();
+        self
+    }
+    /// Says that a key opened the dialog, so that Enter can answer it at once.
+    #[doc(hidden)]
+    pub fn opened_by_key(mut self, value: bool) -> Self {
+        self.opened_by_key = value;
+        self
+    }
+    /// Sets the name a screen reader announces when the dialog opens. Use the dialog's title.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+    /// Sets what a screen reader reads after the name.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.accessibility_description = Some(description.into());
+        self
+    }
     pub fn dismiss_below_y(mut self, value: Pixels) -> Self {
         self.dismiss_below_y = value;
         self
@@ -498,6 +561,7 @@ impl Dialog {
     #[doc(hidden)]
     pub fn focus_handle(mut self, value: FocusHandle) -> Self {
         self.focus = value;
+        self.has_own_focus = true;
         self
     }
     #[doc(hidden)]
@@ -522,7 +586,7 @@ impl ParentElement for Dialog {
 }
 
 impl RenderOnce for Dialog {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let open = self
             .handle
             .as_ref()
@@ -530,6 +594,19 @@ impl RenderOnce for Dialog {
         if !open {
             return div().into_any_element();
         }
+        let guard = Guard::new(
+            ("dialog-guard", self.layer),
+            self.has_own_focus.then(|| self.focus.clone()),
+            self.opened_by_key
+                || self
+                    .handle
+                    .as_ref()
+                    .is_some_and(|handle| handle.opened_by_key.get()),
+            self.press_guard.resolve(Behavior::global(cx).press_guard),
+            window,
+            cx,
+        );
+        let (confirm_guard, key_guard) = (guard.clone(), guard.clone());
         let request_close = self.request_close;
         let cancel = self.on_cancel.clone();
         let confirm = self.on_ok.clone();
@@ -560,9 +637,17 @@ impl RenderOnce for Dialog {
                     .items_center()
                     .justify_center()
                     .role(self.role)
+                    .when_some(self.accessibility_label, |this, label| {
+                        this.aria_label(label)
+                    })
+                    .when_some(self.accessibility_description, |this, description| {
+                        this.aria_description(description)
+                    })
                     .track_focus(&self.focus)
                     .focus_trap(format!("dialog-{}", self.layer), &self.focus)
-                    .when(self.keyboard, |this| this.key_context(CONTEXT))
+                    .when(self.keyboard, |this| {
+                        this.key_context(container_context(CONTEXT, self.focus.is_focused(window)))
+                    })
                     .map(|this| {
                         let request_cancel = request_close.clone();
                         let request_confirm = request_close.clone();
@@ -583,6 +668,10 @@ impl RenderOnce for Dialog {
                             }
                         })
                         .on_action(move |_: &Confirm, window, cx| {
+                            if is_handling_key_down(cx) && !confirm_guard.lets_key_in(cx) {
+                                return;
+                            }
+                            spend_key(cx);
                             let event = ClickEvent::default();
                             if confirm(&event, window, cx) {
                                 request_open_change(
@@ -597,6 +686,18 @@ impl RenderOnce for Dialog {
                                 closed(&event, window, cx);
                             }
                         })
+                    })
+                    // A button that has the focus from the start gets Enter and Space as keys.
+                    .capture_key_down(move |event, window, cx| {
+                        if presses(&event.keystroke)
+                            && !is_form_field_focused(window)
+                            && !key_guard.lets_key_in(cx)
+                        {
+                            cx.stop_propagation();
+                        }
+                    })
+                    .when(self.topmost, |this| {
+                        this.child(guard.barrier(dismiss_below_y))
                     })
                     .when_some(self.backdrop, |this, backdrop| {
                         let cancel = self.on_cancel.clone();
@@ -700,6 +801,7 @@ mod tests {
                 let button_focus = self.button_focus.clone();
                 Dialog::new(cx)
                     .handle(self.handle.clone())
+                    .press_guard(false)
                     .focus_handle(self.focus.clone())
                     .on_cancel(move |_, _, _| {
                         attempts.set(attempts.get() + 1);
@@ -845,6 +947,7 @@ mod tests {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 Dialog::new(cx)
                     .handle(self.0.clone())
+                    .press_guard(false)
                     .backdrop(div().absolute().size_full())
                     .popup(DialogPopup::new().size(px(100.)))
             }

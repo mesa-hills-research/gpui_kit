@@ -1,18 +1,25 @@
 use std::sync::Arc;
 
-use crate::{ActiveTheme, AxisExt, StyledExt, ThemeStyled as _};
+use crate::{
+    ActiveTheme, AxisExt, FocusableExt, StyledExt, ThemeStyled as _,
+    field_context::field,
+    styled::{FocusLine, focus_style, is_focus_visible},
+};
 pub use gpui_base::slider::{SliderEvent, SliderScale, SliderState, SliderValue};
 use gpui_base::{Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack, spring};
 
 use gpui::{
-    App, Axis, Background, Corners, DefiniteLength, ElementId, Entity, EntityId, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, RenderOnce,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _, px, relative,
+    App, Axis, Background, Corners, DefiniteLength, ElementId, Entity, EntityId, Hsla, IntoElement,
+    ParentElement as _, Pixels, Rems, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, px, relative,
 };
 
 /// Width of the translucent ring that grows outside a hovered thumb.
 const THUMB_RING_WIDTH: Pixels = px(3.);
+/// The width of the track and of the thumb. The thumb is centred on both the
+/// track and its value.
+const TRACK: Rems = Rems(0.375);
+const THUMB: Rems = Rems(1.);
 /// Opacity of the fully grown thumb ring.
 const THUMB_RING_OPACITY: f32 = 0.5;
 /// The animated hover ring of one thumb.
@@ -22,26 +29,27 @@ struct ThumbRing {
     color: Hsla,
 }
 
-/// Pointer state of one thumb, written by its own listeners and read on the
-/// next frame to size the ring.
+/// Whether the pointer is over one thumb, written by its own listener and read on
+/// the next frame to size the ring.
 #[derive(Default)]
 struct ThumbInteraction {
     hovered: bool,
-    pressed: bool,
-}
-
-impl ThumbInteraction {
-    /// Keep the ring visible while hovering or dragging. Dragging moves the
-    /// thumb under the pointer, so hover alone can drop out for a frame on
-    /// every move and make the ring flicker.
-    fn is_active(&self) -> bool {
-        self.hovered || self.pressed
-    }
 }
 
 impl ThumbRing {
     /// Samples the ring for the `start` or end thumb of the slider `id`.
-    fn new(id: EntityId, start: bool, color: Hsla, window: &mut Window, cx: &mut App) -> Self {
+    ///
+    /// It stays while the thumb `is_held`. A drag moves the thumb under the pointer,
+    /// so hover alone can drop out for a frame on every move and make the ring
+    /// flicker.
+    fn new(
+        id: EntityId,
+        start: bool,
+        is_held: bool,
+        color: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
         let channel = if start { "start" } else { "end" };
         let interaction = window.use_keyed_state(
             ElementId::NamedChild(Arc::new(("slider-thumb-ring", id).into()), channel.into()),
@@ -50,7 +58,7 @@ impl ThumbRing {
         );
         let progress = spring(
             (("slider-thumb-ring", id), channel),
-            if interaction.read(cx).is_active() {
+            if is_held || interaction.read(cx).hovered {
                 1.
             } else {
                 0.
@@ -66,19 +74,6 @@ impl ThumbRing {
             color: color.alpha(THUMB_RING_OPACITY * progress),
         }
     }
-
-    /// Returns a listener that records whether the thumb is being pressed.
-    fn press_listener<E>(&self, pressed: bool) -> impl Fn(&E, &mut Window, &mut App) + use<E> {
-        let interaction = self.interaction.clone();
-        move |_, _, cx| {
-            interaction.update(cx, |interaction, cx| {
-                if interaction.pressed != pressed {
-                    interaction.pressed = pressed;
-                    cx.notify();
-                }
-            });
-        }
-    }
 }
 
 /// A Slider element.
@@ -89,6 +84,8 @@ pub struct Slider {
     style: StyleRefinement,
     disabled: bool,
     reverse: bool,
+    accessibility_label: Option<SharedString>,
+    focus_ring_enabled: bool,
 }
 
 impl Slider {
@@ -100,7 +97,16 @@ impl Slider {
             style: StyleRefinement::default(),
             disabled: false,
             reverse: false,
+            accessibility_label: None,
+            focus_ring_enabled: true,
         }
+    }
+
+    /// Set the name a screen reader announces, usually the text of the label
+    /// beside the slider. Each thumb of a range has this name too.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
     }
 
     /// As a horizontal slider.
@@ -138,6 +144,17 @@ impl Slider {
 impl Styled for Slider {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
+    }
+}
+
+impl FocusableExt for Slider {
+    fn focus_ring(mut self, enabled: bool) -> Self {
+        self.focus_ring_enabled = enabled;
+        self
+    }
+
+    fn is_focus_ring_enabled(&self) -> bool {
+        self.focus_ring_enabled
     }
 }
 
@@ -193,21 +210,37 @@ impl RenderOnce for Slider {
         let relief = cx.theme().control_depth().filter(|_| !self.disabled);
         let ring_color = cx.theme().ring;
         let entity_id = self.state.entity_id();
-        let start_ring = is_range.then(|| ThumbRing::new(entity_id, true, ring_color, window, cx));
-        let end_ring = ThumbRing::new(entity_id, false, ring_color, window, cx);
+        // The pointer has its own ring, so the focus ring is for the keyboard.
+        let focus_visible = |start: bool, window: &Window, cx: &App| {
+            let focus_handle = self.state.read(cx).thumb_focus_handle(start, cx);
+            self.focus_ring_enabled && !self.disabled && is_focus_visible(&focus_handle, window, cx)
+        };
+        let start_focused = is_range && focus_visible(true, window, cx);
+        let end_focused = focus_visible(false, window, cx);
+        let field = field();
+        let label = self.accessibility_label.or(field.label);
+        let ring = |start: bool, window: &mut Window, cx: &mut App| {
+            let is_held = !self.disabled && self.state.read(cx).is_thumb_held(start);
+            ThumbRing::new(entity_id, start, is_held, ring_color, window, cx)
+        };
+        let start_ring = is_range.then(|| ring(true, window, cx));
+        let end_ring = ring(false, window, cx);
 
+        let across = Rems((TRACK.0 - THUMB.0) / 2.);
+        let along = Rems(-THUMB.0 / 2.);
         let thumb = |position: DefiniteLength, start: bool, ring: ThumbRing| {
             SliderThumb::new(&self.state)
                 .axis(axis)
                 .start(start)
                 .disabled(self.disabled)
+                .when_some(label.clone(), |this, label| this.accessibility_label(label))
                 .when(!self.disabled, |this| {
                     this.absolute()
                         .when(axis.is_horizontal(), |this| {
-                            this.top(px(-5.)).left(position).ml(-px(8.))
+                            this.top(across).left(position).ml(along)
                         })
                         .when(axis.is_vertical(), |this| {
-                            this.bottom(position).left(px(-5.)).mb(-px(8.))
+                            this.bottom(position).left(across).mb(along)
                         })
                         .flex()
                         .items_center()
@@ -215,7 +248,7 @@ impl RenderOnce for Slider {
                         .flex_shrink_0()
                         .rounded_full_style(cx)
                         .bg(bar_color.opacity(0.5))
-                        .size_4()
+                        .size(THUMB)
                         .p(px(1.))
                         .on_hover({
                             let interaction = ring.interaction.clone();
@@ -229,11 +262,9 @@ impl RenderOnce for Slider {
                                 });
                             }
                         })
-                        // The base thumb stops propagation on mouse down to own
-                        // the drag, so the press is read in the capture phase.
-                        .capture_any_mouse_down(ring.press_listener(true))
-                        .capture_any_mouse_up(ring.press_listener(false))
-                        .on_mouse_up_out(MouseButton::Left, ring.press_listener(false))
+                        .when(if start { start_focused } else { end_focused }, |this| {
+                            focus_style(this, FocusLine::Outside, window, cx)
+                        })
                         // Offset the ring outward by its width so the inner
                         // edge sits flush against the thumb.
                         .child(
@@ -255,7 +286,7 @@ impl RenderOnce for Slider {
                                 .rounded_full_style(cx)
                                 .bg(thumb_bg)
                                 .when_some(relief, |thumb, relief| {
-                                    if ring.interaction.read(cx).pressed {
+                                    if self.state.read(cx).is_thumb_pressed(start) {
                                         relief.pressed(thumb)
                                     } else {
                                         relief.raised(thumb)
@@ -268,6 +299,10 @@ impl RenderOnce for Slider {
         BaseSlider::new(&self.state)
             .axis(axis)
             .disabled(self.disabled)
+            .when_some(label.clone(), |this, label| this.accessibility_label(label))
+            .when_some(field.description, |this, description| {
+                this.accessibility_description(description)
+            })
             .flex()
             .flex_1()
             .items_center()
@@ -292,8 +327,8 @@ impl RenderOnce for Slider {
                     .child(
                         SliderIndicator::new(&self.state)
                             .relative()
-                            .when(axis.is_horizontal(), |this| this.w_full().h_1p5())
-                            .when(axis.is_vertical(), |this| this.h_full().w_1p5())
+                            .when(axis.is_horizontal(), |this| this.w_full().h(TRACK))
+                            .when(axis.is_vertical(), |this| this.h_full().w(TRACK))
                             .bg(bar_color.opacity(0.2))
                             .when_some(relief, |track, relief| relief.well(track))
                             .active(|this| this.bg(bar_color.opacity(0.4)))
@@ -343,7 +378,7 @@ mod tests {
         cx: &mut TestAppContext,
         disabled: bool,
     ) -> (&mut gpui::VisualTestContext, Entity<SliderState>) {
-        cx.update(crate::theme::init);
+        cx.update(crate::init);
         let state = cx.new(|_| SliderState::new());
         let result = state.clone();
         let (_, cx) = cx.add_window_view(move |_, _| Harness { state, disabled });

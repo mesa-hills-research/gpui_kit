@@ -20,6 +20,10 @@ astroid = "astroid"
 bck = "bck"
 # Correct Italian singular of "command".
 comando = "comando"
+# Italian for "next".
+successivo = "successivo"
+# The language code of Faroese.
+fo = "fo"
 # A deliberately misspelled manifest key: `shell/crates/shell/src/plugin.rs` refuses
 # it by name, and the test that proves it has to contain the misspelling.
 capabilites = "capabilites"

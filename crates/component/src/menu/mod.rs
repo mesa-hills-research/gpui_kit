@@ -3,6 +3,8 @@ use gpui::App;
 mod app_menu_bar;
 mod context_menu;
 mod dropdown_menu;
+mod menu_behavior;
+mod menu_highlight;
 mod menu_item;
 mod popup_menu;
 

@@ -160,7 +160,7 @@ impl RovingFocus {
                 return;
             }
             state.revealed = Some(ix);
-            if !window.last_input_was_keyboard() {
+            if !crate::last_press_was_key(window, cx) {
                 return;
             }
             (state.list_state.clone(), state.container.clone())
@@ -246,6 +246,11 @@ impl RovingFocus {
             scroll_handle.scroll_to_item(ix);
         }
         true
+    }
+
+    /// The item that `step` leads to from item `from`.
+    pub(crate) fn step_from(&self, from: usize, step: RovingStep) -> Option<usize> {
+        step_target(&self.state.borrow().enabled, Some(from), step)
     }
 
     /// Moves focus from the focused item by `step` and returns the item that

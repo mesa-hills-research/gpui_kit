@@ -12,6 +12,7 @@ use gpui::{
 use crate::{
     Decrement, Increment, StyledExt as _,
     actions::{SelectLeft, SelectNextColumn, SelectPrevColumn, SelectRight},
+    enter::field_context,
     input::Delete,
 };
 
@@ -537,6 +538,9 @@ pub struct TimeField {
     id: ElementId,
     state: Entity<TimeFieldState>,
     disabled: bool,
+    accessibility_label: Option<SharedString>,
+    accessibility_description: Option<SharedString>,
+    is_required: bool,
     style: StyleRefinement,
     segment: SegmentRenderer,
 }
@@ -547,6 +551,9 @@ impl TimeField {
             id: id.into(),
             state: state.clone(),
             disabled: false,
+            accessibility_label: None,
+            accessibility_description: None,
+            is_required: false,
             style: StyleRefinement::default(),
             segment: Rc::new(|segment, _, _, _| segment.into_any_element()),
         }
@@ -554,6 +561,24 @@ impl TimeField {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Sets the name a screen reader announces.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets what a screen reader says after the name and the value, such as a hint.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.accessibility_description = Some(description.into());
+        self
+    }
+
+    /// Tells screen readers whether the field has to have a value.
+    pub fn aria_required(mut self, required: bool) -> Self {
+        self.is_required = required;
         self
     }
 
@@ -589,9 +614,16 @@ impl RenderOnce for TimeField {
             .test_support()
             .role(Role::TimeInput)
             .aria_value(SharedString::from(editor.time.format(format).to_string()))
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
+            .when_some(self.accessibility_description, |this, description| {
+                this.aria_description(description)
+            })
+            .map(|this| crate::require(this, self.is_required))
             .track_focus(&focus_handle.clone().tab_stop(!disabled))
             .when(!disabled, |this| {
-                this.key_context(CONTEXT)
+                this.key_context(field_context(CONTEXT, focus_handle.is_focused(window)))
                     .on_action(window.listener_for(&self.state, TimeFieldState::on_increment))
                     .on_action(window.listener_for(&self.state, TimeFieldState::on_decrement))
                     .on_action(window.listener_for(&self.state, TimeFieldState::on_delete))

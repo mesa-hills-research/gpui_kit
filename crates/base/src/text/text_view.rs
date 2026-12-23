@@ -10,12 +10,13 @@ use gpui::{
 
 use crate::StyledExt;
 use crate::text::TextViewFormat;
+use crate::text::link_hover::{LinkTargetFn, LinkTooltip};
 use crate::text::markdown_ext::{MarkdownExtensions, MarkdownNode, MarkdownPlugin};
 use crate::text::node::{CodeBlock, CodeBlockHighlights, TableData};
 use crate::text::range_highlight::{PendingReveal, RevealProgress};
 use crate::text::state::{LineSpan, SelectionFormat, TextViewState};
 use crate::text::stream_fade::TextViewMotion;
-use crate::{GlobalState, TextSelection, text::TextViewStyle};
+use crate::{GlobalState, TextSelection, open_link::open_link, text::TextViewStyle};
 
 /// Type for code block actions generator function.
 pub(crate) type CodeBlockActionsFn =
@@ -30,6 +31,8 @@ pub struct TextViewDefaults {
     style: Option<TextViewStyle>,
     code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     inherit_text_color: bool,
+    link_tooltip: Option<LinkTooltip>,
+    remote_images: bool,
 }
 
 impl Global for TextViewDefaults {}
@@ -86,6 +89,32 @@ impl TextViewDefaults {
         self
     }
 
+    /// Draws a tooltip that says where a link leads, while the pointer rests on a link whose text doesn't say
+    /// it. `overlay` returns the window's tooltips, and `build` draws the target. See
+    /// [`TextView::link_target`].
+    pub fn with_link_tooltip<V: gpui::Render>(
+        mut self,
+        overlay: impl Fn(&Window, &App) -> Option<Entity<crate::TooltipOverlay>> + 'static,
+        build: impl Fn(SharedString, &mut Window, &mut App) -> Entity<V> + 'static,
+    ) -> Self {
+        self.link_tooltip = Some(LinkTooltip {
+            overlay: Rc::new(overlay),
+            build: Rc::new(move |target, window, cx| build(target, window, cx).into()),
+        });
+        self
+    }
+
+    /// Sets whether views load the images that a document names by an address, `false` by default. See
+    /// [`TextView::remote_images`].
+    pub fn with_remote_images(mut self, remote_images: bool) -> Self {
+        self.remote_images = remote_images;
+        self
+    }
+
+    pub(super) fn link_tooltip(&self) -> Option<&LinkTooltip> {
+        self.link_tooltip.as_ref()
+    }
+
     /// Installs these defaults for the whole application.
     pub fn install(self, cx: &mut App) {
         cx.set_global(self);
@@ -104,6 +133,11 @@ impl TextViewDefaults {
     /// Whether text views follow the text color their container sets.
     pub fn inherit_text_color(&self) -> bool {
         self.inherit_text_color
+    }
+
+    /// Whether text views load the images that a document names by an address.
+    pub fn remote_images(&self) -> bool {
+        self.remote_images
     }
 }
 
@@ -136,7 +170,7 @@ pub(crate) fn handle_link_click(
         ClickEvent::Keyboard(_) => true,
         ClickEvent::Touch(click) => !click.long_press,
     } {
-        cx.open_url(&url);
+        open_link(&url, cx);
     }
 }
 
@@ -173,7 +207,9 @@ pub struct TextView {
     code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     table_actions: Option<Arc<TableActionsFn>>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
+    link_target: Option<Arc<LinkTargetFn>>,
     image_source: Option<Arc<ImageSourceFn>>,
+    remote_images: Option<bool>,
     reveal_handler: Option<Rc<RevealHandlerFn>>,
     markdown_extensions: Option<Arc<MarkdownExtensions>>,
     motion: Option<TextViewMotion>,
@@ -205,6 +241,9 @@ impl Styled for TextView {
 
 impl TextView {
     /// Create new TextView with managed state.
+    ///
+    /// Its ID comes from the state. To show one state twice in a window, put an element with an ID around each
+    /// view, or a screen reader gets only the first.
     pub fn new(state: &Entity<TextViewState>) -> Self {
         Self {
             id: ElementId::Name(state.entity_id().to_string().into()),
@@ -222,7 +261,9 @@ impl TextView {
             code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
+            link_target: None,
             image_source: None,
+            remote_images: None,
             reveal_handler: None,
             markdown_extensions: None,
             motion: None,
@@ -252,7 +293,9 @@ impl TextView {
             code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
+            link_target: None,
             image_source: None,
+            remote_images: None,
             reveal_handler: None,
             markdown_extensions: None,
             motion: None,
@@ -278,7 +321,9 @@ impl TextView {
             code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
+            link_target: None,
             image_source: None,
+            remote_images: None,
             reveal_handler: None,
             markdown_extensions: None,
             motion: None,
@@ -290,13 +335,25 @@ impl TextView {
     ///
     /// The view uses the returned source both to render the image and to
     /// measure its intrinsic size. Pending and failed loads don't fall back to
-    /// the document URL. Without an override, Base handles URIs and data URLs
-    /// as usual.
+    /// the document URL. Without an override, Base shows embedded images, and
+    /// others as [`Self::remote_images`] says.
     pub fn image_source<F>(mut self, resolver: F) -> Self
     where
         F: Fn(&gpui::SharedUri) -> gpui::ImageSource + Send + Sync + 'static,
     {
         self.image_source = Some(Arc::new(resolver));
+        self
+    }
+
+    /// Sets whether the view loads the images that the document names by an address. The default is the
+    /// application's, which is `false` without [`TextViewDefaults::with_remote_images`].
+    ///
+    /// Without it, such an image is a link with its description as the text, and showing a document makes no
+    /// requests. Turn it on for documents of your own, or once the person has agreed.
+    ///
+    /// Images in `data:` URLs always show, and [`Self::image_source`] decides about all of them itself.
+    pub fn remote_images(mut self, remote_images: bool) -> Self {
+        self.remote_images = Some(remote_images);
         self
     }
 
@@ -460,12 +517,28 @@ impl TextView {
     /// Handle pointer events on rendered links.
     ///
     /// The handler receives the resolved URL and the original GPUI click event.
-    /// Without a handler, links open through App::open_url.
+    ///
+    /// Without a handler, a click opens `http`, `https`, and `mailto` links with [`App::open_url`] and
+    /// does nothing for any other. A handler gets every link, so check the address before you pass it to the
+    /// system.
     pub fn on_link_click<F>(mut self, handler: F) -> Self
     where
         F: Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static,
     {
         self.link_click_handler = Some(Arc::new(handler));
+        self
+    }
+
+    /// Sets where a link leads, from its URL, for the link's tooltip and for screen readers. `None` says
+    /// nothing.
+    ///
+    /// Without it, a link whose text doesn't already say where it leads shows its URL without `https://`, a
+    /// user name, or a password. Set it if your links have URLs that mean nothing to the reader.
+    pub fn link_target<F>(mut self, target: F) -> Self
+    where
+        F: Fn(&SharedString) -> Option<SharedString> + Send + Sync + 'static,
+    {
+        self.link_target = Some(Arc::new(target));
         self
     }
 
@@ -653,6 +726,34 @@ fn line_safe_clip_bottom(
     (clip < box_bottom - CLIP_EPSILON).then_some(clip)
 }
 
+/// Tells a screen reader how far `list` has scrolled, and lets it scroll on by a page.
+fn announce_scrolling(
+    element: gpui::Stateful<gpui::Div>,
+    list: &gpui::ListState,
+    view: gpui::EntityId,
+) -> gpui::Stateful<gpui::Div> {
+    use gpui::{Role, StatefulInteractiveElement as _, accesskit::Action};
+
+    let scroll = |element: gpui::Stateful<gpui::Div>, action, direction: f32| {
+        let list = list.clone();
+        element.on_a11y_action(action, move |_, _, cx| {
+            let page = list.viewport_bounds().size.height;
+            list.scroll_by(page * 0.9 * direction);
+            cx.notify(view);
+        })
+    };
+    let element = scroll(element.role(Role::ScrollView), Action::ScrollDown, 1.);
+    let list = list.clone();
+    scroll(element, Action::ScrollUp, -1.).a11y_synthetic_children(move |builder| {
+        let node = builder.parent_node();
+        node.set_scroll_y_min(0.);
+        node.set_scroll_y(f64::from(f32::from(
+            -list.scroll_px_offset_for_scrollbar().y,
+        )));
+        node.set_scroll_y_max(f64::from(f32::from(list.max_offset_for_scrollbar().y)));
+    })
+}
+
 impl Element for TextView {
     type RequestLayoutState = TextViewLayoutState;
     type PrepaintState = TextViewPrepaintState;
@@ -730,6 +831,9 @@ impl Element for TextView {
         let foreground = text_view_style.foreground();
         let text_view_style = (*state.read(cx).text_view_style != *text_view_style)
             .then(|| Arc::new(text_view_style.clone()));
+        let remote_images = self
+            .remote_images
+            .unwrap_or(defaults.is_some_and(|defaults| defaults.remote_images));
         let code_block_highlighter = self.code_block_highlighter.clone().or_else(|| {
             defaults
                 .filter(|_| !on_inverted_surface)
@@ -741,7 +845,9 @@ impl Element for TextView {
             state.code_block_highlighter = code_block_highlighter;
             state.table_actions = self.table_actions.clone();
             state.link_click_handler = self.link_click_handler.clone();
+            state.link_target = self.link_target.clone();
             state.image_source = self.image_source.clone();
+            state.set_remote_images(remote_images);
             if let Some(markdown_extensions) = &self.markdown_extensions {
                 state.apply_markdown_extensions(markdown_extensions.clone(), cx);
             }
@@ -775,9 +881,11 @@ impl Element for TextView {
             text_style.line_height_in_pixels(window.rem_size()) * max_lines as f32
         });
 
+        // A click on the text moves the focus here, and Enter still confirms the dialog around it.
+        let key_context = crate::enter::field_context("TextView", focus_handle.is_focused(window));
         let mut el = div()
             .id(("text-view-scroll", state.entity_id()))
-            .key_context("TextView")
+            .key_context(key_context)
             .track_focus(&focus_handle)
             .when(self.scrollable, |this| this.size_full())
             .when_some(max_lines_cap, |this, cap| this.max_h(cap).overflow_hidden())
@@ -793,6 +901,10 @@ impl Element for TextView {
             })
             .on_action(window.listener_for(&state, TextViewState::on_action_select_all))
             .on_action(window.listener_for(&state, TextViewState::on_action_show_context_menu))
+            // Only the blocks in view are in the tree, so a screen reader has to scroll.
+            .when(self.scrollable && window.is_a11y_active(), |this| {
+                announce_scrolling(this, &list_state, state.entity_id())
+            })
             .child(state.clone())
             // Overlay controls must paint after the document, otherwise rich
             // content and selection backgrounds cover the thumb and hitbox.
@@ -1774,9 +1886,8 @@ mod tests {
 
     impl Render for InlineImageTextViewTestRoot {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .w(px(420.))
-                .child(TextView::new(&self.text_view).selectable(true))
+            let text = TextView::new(&self.text_view).selectable(true);
+            div().w(px(420.)).child(text.remote_images(true))
         }
     }
 
@@ -3518,6 +3629,7 @@ mod tests {
                 div().w(px(160.)).child(
                     TextView::new(&self.text_view)
                         .selectable(true)
+                        .remote_images(true)
                         .on_link_click(move |url, event, _, _| {
                             clicks.lock().unwrap().push((url.clone(), event.clone()));
                         }),

@@ -1,3 +1,5 @@
+use gpui::{Pixels, Point};
+
 mod arc;
 mod area;
 mod bar;
@@ -18,3 +20,10 @@ pub use sankey::{
     SankeyValueScale, sankey_link_path,
 };
 pub use stack::{Stack, StackPoint, StackSeries};
+
+/// The points between the gaps.
+fn runs(points: &[Option<Point<Pixels>>]) -> impl Iterator<Item = Vec<Point<Pixels>>> {
+    let runs = points.split(Option::is_none);
+    let runs = runs.map(|run| run.iter().copied().flatten().collect::<Vec<_>>());
+    runs.filter(|run| !run.is_empty())
+}

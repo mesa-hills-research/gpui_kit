@@ -6,6 +6,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
+use gpui_base::behavior::{Behavior, HoldToRepeat, Setting, step_by};
 use gpui_base::{Pagination as BasePagination, PaginationItem as PageItem, PaginationState};
 
 use crate::{
@@ -45,6 +46,7 @@ pub struct Pagination {
     disabled: bool,
     compact: bool,
     visible_pages: usize,
+    hold_to_repeat: Setting<HoldToRepeat>,
     on_click: Option<Rc<dyn Fn(&usize, &mut Window, &mut App)>>,
 }
 
@@ -60,8 +62,19 @@ impl Pagination {
             visible_pages: 5,
             disabled: false,
             compact: false,
+            hold_to_repeat: Setting::Inherit,
             on_click: None,
         }
+    }
+
+    /// Sets how Previous and Next repeat while they're held. By default they go to the next page at
+    /// once when they're pressed, again after 400 ms, and then every 60 ms. After 2 s they go five
+    /// pages at once. [`Behavior`] has the default for the whole application.
+    ///
+    /// The handler hears of every page on the way. Turn this off if a page takes long to load.
+    pub fn hold_to_repeat(mut self, hold_to_repeat: impl Into<Setting<HoldToRepeat>>) -> Self {
+        self.hold_to_repeat = hold_to_repeat.into();
+        self
     }
 
     /// Set the current page number (1-based).
@@ -112,7 +125,7 @@ impl Pagination {
         self
     }
 
-    fn render_nav_button(&self, state: &PaginationState, is_prev: bool) -> Button {
+    fn render_nav_button(&self, state: &PaginationState, is_prev: bool, cx: &App) -> Button {
         let (id, label, icon) = if is_prev {
             ("prev", t!("Pagination.previous"), IconName::ChevronLeft)
         } else {
@@ -143,15 +156,16 @@ impl Pagination {
                         .child(Icon::new(icon)),
                 )
             })
-            .when_some(
-                target_page.filter(|_| state.has_on_change()),
-                |this, target_page| {
-                    let state = state.clone();
-                    this.on_click(move |_, window, cx| {
-                        state.request_page(target_page, window, cx);
-                    })
-                },
-            )
+            .when(target_page.is_some() && state.has_on_change(), |this| {
+                let state = state.clone();
+                let repeats = self.hold_to_repeat;
+                let repeats = repeats.resolve(Behavior::global(cx).hold_to_repeat);
+                this.steps(repeats, move |steps, _, window, cx| {
+                    let page = step_by(state.current_page() as f64, steps, !is_prev);
+                    let page = page.clamp(1., state.total_pages() as f64);
+                    state.request_page(page as usize, window, cx);
+                })
+            })
     }
 }
 
@@ -176,7 +190,7 @@ impl Styled for Pagination {
 }
 
 impl RenderOnce for Pagination {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut state = PaginationState::new(self.current_page, self.total_pages)
             .visible_pages(self.visible_pages)
             .disabled(self.disabled);
@@ -196,7 +210,7 @@ impl RenderOnce for Pagination {
             .gap_1()
             .items_center()
             .refine_style(&self.style)
-            .child(self.render_nav_button(&state, true))
+            .child(self.render_nav_button(&state, true, cx))
             .children({
                 page_numbers.into_iter().map(|item| match item {
                     PageItem::Page(page) => {
@@ -253,7 +267,7 @@ impl RenderOnce for Pagination {
                     .into_any_element(),
                 })
             })
-            .child(self.render_nav_button(&state, false))
+            .child(self.render_nav_button(&state, false, cx))
     }
 }
 

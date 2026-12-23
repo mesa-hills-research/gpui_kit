@@ -1,12 +1,26 @@
 pub(crate) mod cache;
+mod choosing;
+mod chosen_rows;
 mod delegate;
 mod list;
+mod list_behavior;
 mod list_item;
 mod loading;
+mod page;
+mod row_check;
+mod row_hover;
+mod row_pointer;
 mod separator_item;
 
+pub(crate) use choosing::{ChoosesRows, Choosing, takes_modifiers};
+pub(crate) use chosen_rows::Rows;
 pub use delegate::*;
 pub use gpui_base::ListSettings;
 pub use list::*;
+pub(crate) use list_behavior::ListBehavior;
 pub use list_item::*;
+pub(crate) use page::{nearest, page_from};
+pub(crate) use row_check::RowCheck;
+pub(crate) use row_hover::RowHover;
+pub(crate) use row_pointer::{FollowsPointer, RowPointer, follow_pointer};
 pub use separator_item::*;

@@ -2,22 +2,28 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, IntoElement, KeyBinding, ParentElement, RenderOnce,
-    StyleRefinement, Styled, Window, prelude::FluentBuilder as _,
+    SharedString, StyleRefinement, Styled, Window, prelude::FluentBuilder as _,
 };
 
 use crate::{
     Select,
     actions::{Cancel, Confirm, SelectDown, SelectUp},
+    enter::enter_confirms,
     styled::StyledExt as _,
 };
 
 const CONTEXT: &str = "Combobox";
 
 pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys(enter_confirms(CONTEXT));
     cx.bind_keys([
         KeyBinding::new("up", SelectUp, Some(CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(CONTEXT)),
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
+        KeyBinding::new(
+            "space",
+            Confirm { secondary: false },
+            Some("Combobox && closed"),
+        ),
         KeyBinding::new(
             "secondary-enter",
             Confirm { secondary: true },
@@ -41,6 +47,10 @@ pub struct Combobox {
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     content_focus_handle: Option<FocusHandle>,
+    accessibility_label: Option<SharedString>,
+    accessibility_value: Option<SharedString>,
+    accessibility_description: Option<SharedString>,
+    is_required: bool,
     style: StyleRefinement,
     children: Vec<AnyElement>,
     on_open_change: Option<OpenChangeHandler>,
@@ -56,6 +66,10 @@ impl Combobox {
             disabled: false,
             focus_handle: None,
             content_focus_handle: None,
+            accessibility_label: None,
+            accessibility_value: None,
+            accessibility_description: None,
+            is_required: false,
             style: StyleRefinement::default(),
             children: Vec::new(),
             on_open_change: None,
@@ -81,6 +95,31 @@ impl Combobox {
 
     pub fn content_focus_handle(mut self, focus_handle: &FocusHandle) -> Self {
         self.content_focus_handle = Some(focus_handle.clone());
+        self
+    }
+
+    /// Sets the name that screen readers announce for the control.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets the value that screen readers announce. Pass the titles of the chosen options, not the
+    /// search or the highlighted one.
+    pub fn accessibility_value(mut self, value: impl Into<SharedString>) -> Self {
+        self.accessibility_value = Some(value.into());
+        self
+    }
+
+    /// Sets what a screen reader says after the name and the value, such as a hint.
+    pub fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.accessibility_description = Some(description.into());
+        self
+    }
+
+    /// Tells screen readers whether an option has to be chosen.
+    pub fn aria_required(mut self, required: bool) -> Self {
+        self.is_required = required;
         self
     }
 
@@ -131,6 +170,16 @@ impl RenderOnce for Combobox {
             .when_some(self.content_focus_handle, |this, handle| {
                 this.content_focus_handle(&handle)
             })
+            .when_some(self.accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
+            .when_some(self.accessibility_value, |this, value| {
+                this.accessibility_value(value)
+            })
+            .when_some(self.accessibility_description, |this, description| {
+                this.accessibility_description(description)
+            })
+            .aria_required(self.is_required)
             .when_some(self.on_open_change, |this, handler| {
                 this.on_open_change(move |open, window, cx| handler(open, window, cx))
             })

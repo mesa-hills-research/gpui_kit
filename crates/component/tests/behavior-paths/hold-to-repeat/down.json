@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Going down stops at multiples of five too, and past zero",
+  "value": 7,
+  "down": true,
+  "steps": [
+    {"at": 0, "press": true, "expect": {"value": 6, "wakeAt": 400}},
+    {"at": 399, "tick": true, "expect": {"value": 6, "wakeAt": 400}},
+    {"at": 2000, "tick": true, "expect": {"value": 5, "wakeAt": 2120}},
+    {"at": 2120, "tick": true, "expect": {"value": 0, "wakeAt": 2240}},
+    {"at": 2240, "tick": true, "expect": {"value": -5, "wakeAt": 2360}},
+    {"at": 2300, "release": true, "expect": {"value": -5, "wakeAt": null}},
+    {"at": 2360, "tick": true, "expect": {"value": -5, "wakeAt": null}}
+  ]
+}

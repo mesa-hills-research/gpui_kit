@@ -1,4 +1,9 @@
-use gpui::{AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, Task, Window};
+use std::ops::Range;
+
+use gpui::{
+    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Task,
+    Window,
+};
 
 use crate::{
     ActiveTheme as _, Icon, IconName, IndexPath, Selectable, h_flex,
@@ -105,6 +110,9 @@ pub trait ListDelegate: Sized + 'static {
 
     /// Return an element to show while loading. Defaults to the built-in
     /// `Skeleton` view.
+    ///
+    /// The list waits before it shows this, so a `Skeleton` or `Spinner` in it
+    /// shows at once.
     fn render_loading(
         &mut self,
         window: &mut Window,
@@ -128,6 +136,67 @@ pub trait ListDelegate: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) {
+    }
+
+    /// Return the text of the item at the given index, for finding it by its
+    /// first letters. Defaults to `None`.
+    ///
+    /// With text, letters typed while the list itself has the focus go to the
+    /// next item that starts with them. See [`List::type_ahead`](crate::list::List::type_ahead).
+    fn item_text(&self, ix: IndexPath, cx: &App) -> Option<SharedString> {
+        None
+    }
+
+    /// Return whether the item at the given index can be chosen. Defaults to `true`.
+    ///
+    /// The arrow keys pass over a disabled item, and neither a click nor Enter confirms it.
+    /// `render_item` decides how it looks.
+    fn is_item_enabled(&self, ix: IndexPath, cx: &App) -> bool {
+        true
+    }
+
+    /// Return whether the item at the given index is one the user has chosen, for a list that keeps a
+    /// choice, as a Select does. A screen reader announces it as checked. Defaults to `None`.
+    fn is_item_chosen(&self, ix: IndexPath, cx: &App) -> Option<bool> {
+        None
+    }
+
+    /// Return the name of the item at the given index for screen readers, usually its text. Without it,
+    /// they say only which row it is and whether it's selected. Defaults to `None`.
+    fn item_label(&self, ix: IndexPath, cx: &App) -> Option<SharedString> {
+        None
+    }
+
+    /// Return what tells the item at the given index from the others, such as its ID. A list where several
+    /// items can be chosen needs it, because the choice stays with an item when others come or go. Return
+    /// `None` for one that isn't loaded. Defaults to `None`.
+    ///
+    /// See [`ListState::multiple`].
+    fn item_key(&self, ix: IndexPath, cx: &App) -> Option<SharedString> {
+        None
+    }
+
+    /// Store the keys of the items the user has chosen, in a list where they can choose several.
+    ///
+    /// Items chosen as a range are in the list's order. Keys of items that have left the list are gone.
+    fn set_chosen_keys(
+        &mut self,
+        keys: &[SharedString],
+        window: &mut Window,
+        cx: &mut Context<ListState<Self>>,
+    ) {
+    }
+
+    /// Return the keys of the items in `rows`, counted through all sections. The list asks when a range or
+    /// Ctrl+A reaches items that aren't loaded. Without an answer, the range stops in front of them.
+    /// Defaults to `None`.
+    fn load_keys(
+        &mut self,
+        rows: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<ListState<Self>>,
+    ) -> Option<Task<Vec<SharedString>>> {
+        None
     }
 
     /// Confirm the selection when the user clicks an item or presses Enter.

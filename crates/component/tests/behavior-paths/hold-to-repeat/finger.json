@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "A finger that stays steps after 600 ms, and lifting it then adds none",
+  "value": 0,
+  "steps": [
+    {"at": 0, "press": true, "touch": true, "expect": {"value": 0, "wakeAt": 600}},
+    {"at": 600, "tick": true, "expect": {"value": 1, "wakeAt": 660}},
+    {"at": 660, "tick": true, "expect": {"value": 2, "wakeAt": 720}},
+    {"at": 700, "release": true, "expect": {"value": 2, "wakeAt": null}}
+  ]
+}

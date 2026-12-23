@@ -2,25 +2,30 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AccessibleAction, AnyElement, App, DefiniteLength, Edges, ElementId, Entity, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Rems, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, TextAlign, TouchPhase, Window, div,
-    px, relative,
+    AnyElement, App, Corners, DefiniteLength, Div, Edges, ElementId, Entity, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Rems, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, TextAlign, TouchPhase,
+    Window, div, px, relative,
 };
 
 use crate::button::{Button, ButtonRounded, ButtonVariants as _};
+use crate::field_context::{field, outside_field};
+use crate::frame::fills_frame;
 use crate::input::clear_button;
+use crate::loading::shows_loading;
 use crate::native_menu::NativeMenu;
 use crate::spinner::Spinner;
 use crate::touch_selection::{EditMenuItem, TouchSelectionOverlay};
 use crate::{ActiveTheme, Colorize, ThemeStyled as _, v_flex};
+use crate::{Disableable as _, RoleOverride, Selectable, StyledExt, concentric_radius, h_flex};
 use crate::{IconName, Size};
-use crate::{RoleOverride, Selectable, StyledExt, h_flex};
-use crate::{Sizable, StyleSized};
+use crate::{Sizable, StyleSized, validity::is_invalid};
 use gpui_base::InputBase as BaseInput;
+use gpui_base::behavior::{LoadingDelay, Setting};
 use rust_i18n::t;
 
 use super::context_menu::{ContextMenuStyle, ContextMenuTarget, standard_items};
+use super::decimal_comma::has_decimal_comma;
 use super::state::{TextInputState, sync_focused_input_registry};
 use super::{InputContentType, InputState, sync_native_content_type};
 
@@ -106,6 +111,18 @@ pub(crate) fn input_style(disabled: bool, cx: &App) -> (Hsla, Hsla) {
     }
 }
 
+/// A press on `beside`, which sits before or after the text, focuses the text and leaves its caret alone.
+/// A control in it takes its own presses.
+fn focuses_text(beside: Div, state: &TextInputState) -> Div {
+    let state = state.clone();
+    beside.on_any_mouse_down(move |_, window, cx| {
+        if !window.default_prevented() {
+            state.focus(window, cx);
+            window.prevent_default();
+        }
+    })
+}
+
 /// A text input element bind to an [`InputState`].
 #[derive(IntoElement)]
 pub struct Input {
@@ -122,7 +139,9 @@ pub struct Input {
     appearance: bool,
     cleanable: bool,
     mask_toggle: bool,
+    loading_delay: Setting<LoadingDelay>,
     disabled: bool,
+    invalid: Option<bool>,
     readonly: bool,
     bordered: bool,
     focus_bordered: bool,
@@ -257,7 +276,9 @@ impl Input {
             appearance: true,
             cleanable: false,
             mask_toggle: false,
+            loading_delay: Setting::Inherit,
             disabled: false,
+            invalid: None,
             readonly: false,
             bordered: true,
             focus_bordered: true,
@@ -381,6 +402,14 @@ impl Input {
         self
     }
 
+    /// Sets when the spinner of a loading input shows. By default that's after 200 ms, and then it
+    /// stays for at least 300 ms. [`Behavior`](gpui_base::behavior::Behavior) has the default for
+    /// the whole application.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.loading_delay = loading_delay.into();
+        self
+    }
+
     /// Set to enable toggle button for password mask state.
     pub fn mask_toggle(mut self) -> Self {
         self.mask_toggle = true;
@@ -407,6 +436,13 @@ impl Input {
     /// Set to disable the input field.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Sets whether the value is wrong, which gives the control a border in `danger`. By default a
+    /// [`Field`](crate::form::Field) with an error around it says so.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = Some(invalid);
         self
     }
 
@@ -545,7 +581,11 @@ impl Input {
         .into_elements(window, cx)
     }
 
-    fn render_toggle_mask_button(state: &TextInputState, cx: &App) -> impl IntoElement {
+    fn render_toggle_mask_button(
+        state: &TextInputState,
+        disabled: bool,
+        cx: &App,
+    ) -> impl IntoElement {
         let masked = state.presentation(cx).is_masked();
         Button::new("toggle-mask")
             .icon(if masked {
@@ -553,40 +593,28 @@ impl Input {
             } else {
                 IconName::EyeOff
             })
+            .accessibility_label(if masked {
+                t!("Input.Show Password")
+            } else {
+                t!("Input.Hide Password")
+            })
             .xsmall()
             .text()
-            .tab_stop(false)
+            .disabled(disabled)
+            // The frame fades what's beside the text already.
+            .when(disabled, |this| {
+                this.text_color(cx.theme().foreground.opacity(0.9))
+            })
             .on_click({
                 let state = state.clone();
                 move |_, window, cx| state.toggle_masked(window, cx)
             })
     }
 
-    fn handle_accessibility_set_value(
-        state: &TextInputState,
-        data: Option<&gpui::accesskit::ActionData>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(gpui::accesskit::ActionData::Value(value)) = data else {
-            return;
-        };
-        if !state.presentation(cx).is_editable() {
-            return;
-        }
-        state.replace_all(value.to_string(), window, cx);
-    }
-
-    fn handle_accessibility_focus(state: &TextInputState, window: &mut Window, cx: &mut App) {
-        if !state.presentation(cx).is_disabled() {
-            state.focus(window, cx);
-        }
-    }
-
     /// This method must after the refine_style.
     fn render_editor(
         input_state: TextInputState,
-        search_panel: Option<AnyElement>,
+        search_panel: Option<impl IntoElement>,
         _: &Window,
     ) -> impl IntoElement {
         v_flex().size_full().children(search_panel).child(
@@ -719,6 +747,10 @@ impl RenderOnce for Input {
         state.set_disabled(self.disabled, cx);
         state.set_readonly(self.readonly, cx);
         state.set_text_align(text_align, cx);
+        if let TextInputState::Input(state) = &state {
+            let decimal_comma = has_decimal_comma(&crate::locale());
+            state.update(cx, |state, _| state.set_decimal_comma(decimal_comma));
+        }
         let custom = self.context_menu_builder.clone();
         let custom_at = self.context_menu_target_builder.clone();
         let context_menu_style = self.context_menu_style;
@@ -797,7 +829,6 @@ impl RenderOnce for Input {
         let disabled = self.disabled;
         let is_multi_line = presentation.is_multi_line();
         let accessibility_role = accessibility_role(is_multi_line, content_type, self.role);
-        let accessibility_state = state.clone();
         // Tests read the same accessibility value as assistive technology.
         // Avoid materializing the rope in normal builds without a client.
         let accessibility_value = ((window.is_a11y_active() || cfg!(feature = "test-support"))
@@ -835,22 +866,38 @@ impl RenderOnce for Input {
         } else {
             bg
         };
-        let prefix = self.prefix;
-        let suffix = self.suffix;
+        let prefix = self.prefix.map(outside_field);
+        let suffix = self.suffix.map(outside_field);
+        let shows_loading = shows_loading(
+            ("input-loading", state.entity_id()),
+            presentation.is_loading(),
+            self.loading_delay,
+            window,
+            cx,
+        );
         let show_clear_button = self.cleanable
             && presentation.is_editable()
-            && !presentation.is_loading()
+            && !shows_loading
             && state.text(cx).len() > 0
             && !presentation.is_multi_line();
-        let has_suffix =
-            suffix.is_some() || presentation.is_loading() || self.mask_toggle || show_clear_button;
+        let spinner = shows_loading.then(|| {
+            Spinner::new()
+                .loading_delay(false)
+                .color(cx.theme().muted_foreground)
+        });
+        let (spinner, spinner_for_clear) = match self.cleanable {
+            true => (None, spinner),
+            false => (spinner, None),
+        };
+        let has_suffix = suffix.is_some() || shows_loading || self.mask_toggle || show_clear_button;
 
         let placeholder = Some(presentation.placeholder().clone()).filter(|p| !p.is_empty());
 
         // Don't use a mask-derived placeholder ("(___)___-___") as an aria_label fallback.
         let placeholder_is_mask = presentation.mask_placeholder() == placeholder.as_deref();
 
-        let aria_label = match self.aria_label {
+        let field = field();
+        let aria_label = match self.aria_label.or(field.label) {
             Some(label) => Some(label),
             None if placeholder_is_mask => None,
             None => placeholder.clone(),
@@ -863,6 +910,35 @@ impl RenderOnce for Input {
             .control_depth()
             .filter(|_| self.appearance && self.bordered && !disabled);
         let relief_ring = relief.is_some() && cx.theme().focus_ring;
+        let shows_invalid = self.appearance && self.bordered && is_invalid(self.invalid);
+        let focused_border = if shows_invalid {
+            cx.theme().danger
+        } else {
+            cx.theme().ring
+        };
+        let frame_corners = {
+            let radii = &self.style.corner_radii;
+            let rem_size = window.rem_size();
+            let radius = if self.appearance {
+                cx.theme().radius
+            } else {
+                px(0.)
+            };
+            let border = if self.appearance && self.bordered {
+                px(1.)
+            } else {
+                px(0.)
+            };
+            let corner = |own: Option<gpui::AbsoluteLength>| {
+                let outer = own.map_or(radius, |own| own.to_pixels(rem_size));
+                concentric_radius(outer, border)
+            };
+            Corners {
+                top_left: corner(radii.top_left),
+                top_right: corner(radii.top_right),
+                ..Default::default()
+            }
+        };
         BaseInput::new(id)
             .focused(focused)
             .disabled(disabled)
@@ -870,30 +946,42 @@ impl RenderOnce for Input {
             .when(disabled, |this| {
                 this.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
             })
+            .when(!disabled, |this| {
+                let state = state.clone();
+                this.cursor_text()
+                    .on_any_mouse_down(move |event, window, cx| {
+                        // The text and the controls beside it have taken their presses already.
+                        if window.default_prevented() {
+                            return;
+                        }
+                        if event.button == MouseButton::Left {
+                            state.press_beside(event, window, cx);
+                        } else {
+                            state.focus(window, cx);
+                        }
+                        window.prevent_default();
+                    })
+            })
             .styles(|styles| {
                 styles.focused(|style| {
                     style.when(
                         self.appearance && self.bordered && self.focus_bordered && !relief_ring,
-                        |style| style.border_1().border_color(cx.theme().ring),
+                        |style| style.border_1().border_color(focused_border),
                     )
                 })
             })
             .role(accessibility_role)
             .when_some(self.accessibility_id, |this, id| this.accessibility_id(id))
             .when_some(aria_label, |this, label| this.aria_label(label))
+            .when_some(field.description, |this, description| {
+                this.aria_description(description)
+            })
+            .aria_required(field.is_required)
             .when_some(placeholder, |this, placeholder| {
                 this.aria_placeholder(placeholder)
             })
             .when_some(accessibility_value, |this, value| this.aria_value(value))
-            .on_a11y_action(AccessibleAction::Focus, {
-                let state = state.clone();
-                move |_, window, cx| Self::handle_accessibility_focus(&state, window, cx)
-            })
-            .when(presentation.is_editable(), |this| {
-                this.on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
-                    Self::handle_accessibility_set_value(&accessibility_state, data, window, cx);
-                })
-            })
+            .describes_text()
             .flex()
             .size_full()
             .line_height(LINE_HEIGHT)
@@ -915,6 +1003,9 @@ impl RenderOnce for Input {
                     })
             })
             .when_some(relief, |this, relief| relief.field(this, cx.theme()))
+            .when(shows_invalid, |this| {
+                this.border_1().border_color(cx.theme().danger)
+            })
             .items_center()
             .gap(gap_x)
             .when(presentation.is_code_editor(), |this| {
@@ -922,30 +1013,39 @@ impl RenderOnce for Input {
             })
             .refine_style(&self.style)
             .children(prefix.map(|p| {
-                div()
+                focuses_text(div(), &state)
+                    .cursor_default()
                     .when(presentation.is_disabled(), |this| this.opacity(0.5))
                     .child(p)
             }))
             .when(presentation.is_multi_line(), |this| {
-                this.child(Self::render_editor(state.clone(), overlays.search, window))
+                // The find panel fills the frame's top.
+                let search = (overlays.search).map(|search| fills_frame(search, frame_corners));
+                this.child(Self::render_editor(state.clone(), search, window))
             })
             .when(!presentation.is_multi_line(), |this| {
                 this.child(state.clone().into_any_element())
             })
             .when(has_suffix, |this| {
                 this.pr(self.size.input_px()).child(
-                    h_flex()
+                    focuses_text(h_flex(), &state)
                         .id("suffix")
                         .gap(gap_x)
                         .items_center()
                         .cursor_default()
                         .when(presentation.is_disabled(), |this| this.opacity(0.5))
-                        .when(presentation.is_loading(), |this| {
-                            this.child(Spinner::new().color(cx.theme().muted_foreground))
-                        })
+                        .children(spinner)
                         .when(self.mask_toggle, |this| {
-                            this.child(Self::render_toggle_mask_button(&state, cx))
+                            this.child(Self::render_toggle_mask_button(&state, disabled, cx))
                         })
+                        // In the clear button's place and as wide, so nothing beside it moves.
+                        .children(spinner_for_clear.map(|spinner| {
+                            h_flex()
+                                .size_3()
+                                .flex_none()
+                                .justify_center()
+                                .child(spinner)
+                        }))
                         .when(show_clear_button, |this| {
                             this.child(clear_button(cx).on_click({
                                 let state = state.clone();
@@ -1166,12 +1266,12 @@ mod tests {
     }
 
     #[gpui::test]
-    fn editable_input_offers_accessibility_write_action(cx: &mut gpui::TestAppContext) {
+    fn a_screen_reader_reads_and_sets_the_value(cx: &mut gpui::TestAppContext) {
         use crate::ElementExt as _;
         use gpui::{AppContext as _, Element as _, IntoElement as _, Render};
         use std::sync::{Arc, Mutex};
 
-        type EmittedState = Option<(Option<String>, bool)>;
+        type EmittedState = Option<Option<String>>;
 
         struct InputA11yProbe {
             state: Entity<InputState>,
@@ -1192,10 +1292,7 @@ mod tests {
                         let input = Input::new(&state).render(window, cx).into_element();
                         let mut node = gpui::accesskit::Node::new(Role::TextInput);
                         input.write_a11y_info(&mut node);
-                        *emitted.lock().unwrap() = Some((
-                            node.value().map(ToOwned::to_owned),
-                            node.supports_action(AccessibleAction::SetValue),
-                        ));
+                        *emitted.lock().unwrap() = Some(node.value().map(ToOwned::to_owned));
                     })
             }
         }
@@ -1213,13 +1310,13 @@ mod tests {
         // Without an accessibility client, normal builds defer reading the
         // value. The `test-support` feature reads the same value eagerly.
         let expected_value = cfg!(feature = "test-support").then(|| "initial".to_owned());
-        assert_eq!(*captured.lock().unwrap(), Some((expected_value, true)));
+        assert_eq!(*captured.lock().unwrap(), Some(expected_value));
 
         let state = probe.read_with(cx, |probe, _| probe.state.clone());
         let base: TextInputState = state.clone().into();
         cx.update(|window, cx| {
-            Input::handle_accessibility_set_value(&base, None, window, cx);
-            Input::handle_accessibility_focus(&base, window, cx);
+            state.update(cx, |state, cx| state.set_value_by_request(None, window, cx));
+            state.update(cx, |state, cx| state.focus_by_request(window, cx));
             assert!(base.presentation(cx).focus_handle().is_focused(window));
             window.draw(cx).clear(cx);
         });
@@ -1236,7 +1333,9 @@ mod tests {
         });
         let action = gpui::accesskit::ActionData::Value("updated🦀".into());
         cx.update(|window, cx| {
-            Input::handle_accessibility_set_value(&base, Some(&action), window, cx);
+            state.update(cx, |state, cx| {
+                state.set_value_by_request(Some(&action), window, cx)
+            });
         });
         assert_eq!(state.read_with(cx, |state, _| state.value()), "updated🦀");
         assert_eq!(changes.get(), 1);
@@ -1245,13 +1344,15 @@ mod tests {
                 base.set_disabled(disabled, cx);
                 base.set_readonly(!disabled, cx);
                 window.blur(cx);
-                Input::handle_accessibility_focus(&base, window, cx);
+                state.update(cx, |state, cx| state.focus_by_request(window, cx));
                 assert_eq!(
                     base.presentation(cx).focus_handle().is_focused(window),
                     !disabled
                 );
                 let action = gpui::accesskit::ActionData::Value("rejected".into());
-                Input::handle_accessibility_set_value(&base, Some(&action), window, cx);
+                state.update(cx, |state, cx| {
+                    state.set_value_by_request(Some(&action), window, cx)
+                });
             });
             assert_eq!(state.read_with(cx, |state, _| state.value()), "updated🦀");
             assert_eq!(changes.get(), 1);
@@ -1259,18 +1360,20 @@ mod tests {
         cx.update(|window, cx| {
             base.set_disabled(false, cx);
             base.set_readonly(false, cx);
-            Input::handle_accessibility_focus(&base, window, cx);
+            state.update(cx, |state, cx| state.focus_by_request(window, cx));
             window.draw(cx).clear(cx);
             window.dispatch_action(Box::new(super::super::Undo), cx);
         });
         assert_eq!(state.read_with(cx, |state, _| state.value()), "initial");
         cx.update(|window, cx| {
             state.update(cx, |state, cx| state.set_masked(true, window, cx));
-            Input::handle_accessibility_set_value(&base, Some(&action), window, cx);
+            state.update(cx, |state, cx| {
+                state.set_value_by_request(Some(&action), window, cx)
+            });
             window.draw(cx).clear(cx);
         });
         assert_eq!(state.read_with(cx, |state, _| state.value()), "updated🦀");
-        assert_eq!(*captured.lock().unwrap(), Some((None, true)));
+        assert_eq!(*captured.lock().unwrap(), Some(None));
     }
 
     #[gpui::test]
@@ -1290,11 +1393,12 @@ mod tests {
             Probe(cx.new(|cx| crate::input::EditorState::new(window, cx).language("rust")))
         });
         let editor = probe.read_with(cx, |probe, _| probe.0.clone());
-        let state: TextInputState = editor.clone().into();
         let action = gpui::accesskit::ActionData::Value("(".into());
 
         cx.update(|window, cx| {
-            Input::handle_accessibility_set_value(&state, Some(&action), window, cx)
+            editor.update(cx, |editor, cx| {
+                editor.set_value_by_request(Some(&action), window, cx)
+            })
         });
         assert_eq!(editor.read_with(cx, |editor, _| editor.value()), "(");
     }

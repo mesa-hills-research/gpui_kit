@@ -86,7 +86,8 @@ impl<T> RadialLine<T> {
     /// Set the radius accessor of the RadialLine.
     ///
     /// The accessor is called with the datum and its index, and returns the
-    /// distance (in pixels) from the center.
+    /// distance (in pixels) from the center. A datum whose distance isn't a
+    /// finite number is left out, like one without a distance.
     pub fn radius<F>(mut self, radius: F) -> Self
     where
         F: Fn(&T, usize) -> Option<f32> + 'static,
@@ -181,6 +182,9 @@ impl<T> RadialLine<T> {
             .filter_map(|(i, v)| {
                 let angle = (self.angle)(v, i)? - HALF_PI;
                 let radius = (self.radius)(v, i)?;
+                if !(angle.is_finite() && radius.is_finite()) {
+                    return None;
+                }
 
                 Some(point(
                     px(center_x + radius * angle.cos()),

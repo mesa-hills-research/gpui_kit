@@ -22,7 +22,7 @@ pub use style::TextViewStyle;
 #[cfg(feature = "tree-sitter")]
 use std::cell::RefCell;
 
-use gpui::Styled as _;
+use gpui::{AppContext as _, Styled as _, px};
 
 #[cfg(feature = "tree-sitter")]
 use crate::highlighter::LanguageRegistry;
@@ -64,12 +64,23 @@ pub(crate) fn base_text_view_style(theme: &crate::Theme) -> gpui_base::TextViewS
         .with_dark(theme.is_dark())
 }
 
+/// An address wraps at this width.
+const MAX_LINK_TOOLTIP: gpui::Pixels = px(400.);
+
 pub(crate) fn install_text_view_defaults(theme: &crate::Theme, cx: &mut gpui::App) {
     // Component's Root sets the theme foreground, so every container that
     // sets its own text color is one a text view should follow.
     let defaults = gpui_base::TextViewDefaults::new()
         .with_style(base_text_view_style(theme))
-        .with_inherit_text_color(true);
+        .with_inherit_text_color(true)
+        // The application's own choice, which a change of the theme keeps.
+        .with_remote_images(gpui_base::TextViewDefaults::global(cx).remote_images())
+        .with_link_tooltip(
+            crate::root::WindowState::tooltip_overlay,
+            |target, _, cx| {
+                cx.new(|_| crate::tooltip::Tooltip::new(target).max_w(MAX_LINK_TOOLTIP))
+            },
+        );
 
     #[cfg(feature = "tree-sitter")]
     let defaults = defaults.with_shared_code_block_highlighter(component_code_block_highlighter(
@@ -376,6 +387,22 @@ mod tests {
 
         cx.update(|cx| {
             assert!(gpui_base::TextViewDefaults::global(cx).has_code_block_highlighter());
+        });
+    }
+
+    /// The kit installs its defaults again for each theme.
+    #[gpui::test]
+    fn a_new_theme_keeps_the_applications_choice_about_images(cx: &mut gpui::TestAppContext) {
+        use gpui_base::TextViewDefaults;
+
+        cx.update(|cx| {
+            crate::init(cx);
+            assert!(!TextViewDefaults::global(cx).remote_images());
+            TextViewDefaults::global(cx)
+                .with_remote_images(true)
+                .install(cx);
+            Theme::change(crate::theme::ThemeMode::Dark, None, cx);
+            assert!(TextViewDefaults::global(cx).remote_images());
         });
     }
 

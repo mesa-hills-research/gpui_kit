@@ -1,13 +1,16 @@
-use std::{cell::Cell, rc::Rc};
+use std::{any::TypeId, cell::Cell, rc::Rc};
 
 use gpui::{
-    Anchor, AnyElement, App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels, Point,
-    RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, deferred, div,
-    point, px,
+    Anchor, AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, GlobalElementId,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, KeyContext, LayoutId,
+    ParentElement, Pixels, Point, RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled,
+    Window, canvas, deferred, div, px,
 };
 
-use crate::{Positioner, ResolvedPosition, StyledExt as _, prepaint_popup_trigger};
+use crate::{
+    Align, Placement, Positioner, ResolvedPosition, StyledExt as _, actions::Confirm,
+    prepaint_popup_trigger,
+};
 
 /// Distance kept between a popup and the window edge.
 const WINDOW_MARGIN: Pixels = px(8.);
@@ -17,15 +20,18 @@ pub const POPUP_PRIORITY: usize = 100;
 
 #[derive(Default)]
 struct PopupAnchorState {
-    bounds: Bounds<Pixels>,
     captured: bool,
+    /// The side the open popup is on, and the anchor that put it there. It stays there while it
+    /// fits, so a popup whose content shrinks doesn't jump across its trigger.
+    side: Rc<Cell<Option<(Anchor, Placement)>>>,
 }
 
 /// An unstyled trigger and anchored popup host.
 ///
-/// `Popup` owns trigger measurement, anchor-point calculation, first-frame
-/// synchronization, deferred rendering, and window-edge snapping. Callers own
-/// open state, interaction, popup content, appearance, and motion.
+/// `Popup` owns trigger measurement, positioning, first-frame synchronization,
+/// deferred rendering, and window-edge snapping. A popup that doesn't fit on the
+/// anchor's side of the trigger goes to the opposite side if there's more room.
+/// Callers own open state, interaction, popup content, appearance, and motion.
 #[derive(IntoElement)]
 pub struct Popup {
     id: ElementId,
@@ -35,7 +41,14 @@ pub struct Popup {
     offset: Pixels,
     on_position: Option<Box<dyn Fn(ResolvedPosition, Bounds<Pixels>)>>,
     trigger: AnyElement,
+    trigger_keys: Option<TriggerKeys>,
     content: Option<AnyElement>,
+}
+
+/// What the keyboard does on a popup's trigger.
+struct TriggerKeys {
+    context: KeyContext,
+    on_confirm: Box<dyn Fn(&mut Window, &mut App)>,
 }
 
 impl Popup {
@@ -49,6 +62,7 @@ impl Popup {
             offset: px(0.),
             on_position: None,
             trigger: trigger.into_any_element(),
+            trigger_keys: None,
             content: None,
         }
     }
@@ -73,9 +87,29 @@ impl Popup {
         self
     }
 
+    /// Handles [`Confirm`] on the trigger, with `context` for its key bindings. Keys pressed in the
+    /// popup's content don't come here, as they would through the popup's own key context.
+    pub(crate) fn on_trigger_confirm(
+        mut self,
+        context: KeyContext,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.trigger_keys = Some(TriggerKeys {
+            context,
+            on_confirm: Box::new(handler),
+        });
+        self
+    }
+
     pub fn content(mut self, content: impl IntoElement) -> Self {
         self.content = Some(content.into_any_element());
         self
+    }
+
+    /// The side of the trigger that `anchor` asks for.
+    #[doc(hidden)]
+    pub fn side(anchor: Anchor) -> Placement {
+        side_of(anchor).0
     }
 
     pub fn resolved_corner(anchor: Anchor, trigger_bounds: Bounds<Pixels>) -> Point<Pixels> {
@@ -100,17 +134,18 @@ impl Popup {
     }
 }
 
-/// Match the popup's anchor to the opposite edge of the measured trigger.
-fn anchor_position(anchor: Anchor, trigger: Bounds<Pixels>, offset: Pixels) -> Point<Pixels> {
+/// The side of the trigger that `anchor` puts the popup on, and how it lines up there. The popup's
+/// top edge is next to the trigger's bottom edge, for example.
+fn side_of(anchor: Anchor) -> (Placement, Align) {
     match anchor {
-        Anchor::TopLeft => trigger.bottom_left() + point(px(0.), offset),
-        Anchor::TopCenter => trigger.bottom_center() + point(px(0.), offset),
-        Anchor::TopRight => trigger.bottom_right() + point(px(0.), offset),
-        Anchor::BottomLeft => trigger.origin - point(px(0.), offset),
-        Anchor::BottomCenter => trigger.top_center() - point(px(0.), offset),
-        Anchor::BottomRight => trigger.top_right() - point(px(0.), offset),
-        Anchor::LeftCenter => trigger.right_center() + point(offset, px(0.)),
-        Anchor::RightCenter => trigger.left_center() - point(offset, px(0.)),
+        Anchor::TopLeft => (Placement::Bottom, Align::Start),
+        Anchor::TopCenter => (Placement::Bottom, Align::Center),
+        Anchor::TopRight => (Placement::Bottom, Align::End),
+        Anchor::BottomLeft => (Placement::Top, Align::Start),
+        Anchor::BottomCenter => (Placement::Top, Align::Center),
+        Anchor::BottomRight => (Placement::Top, Align::End),
+        Anchor::LeftCenter => (Placement::Right, Align::Center),
+        Anchor::RightCenter => (Placement::Left, Align::Center),
     }
 }
 
@@ -132,37 +167,27 @@ impl RenderOnce for Popup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state =
             window.use_keyed_state((self.id, "anchor"), cx, |_, _| PopupAnchorState::default());
-        let anchor = self.anchor;
-        let trigger_bounds = Rc::new(Cell::new(state.read(cx).bounds));
-        let offset = self.offset;
-        let position = Rc::new(Cell::new(anchor_position(
-            anchor,
-            state.read(cx).bounds,
-            offset,
-        )));
+        let side = state.read(cx).side.clone();
+        let trigger_bounds = Rc::new(Cell::new(Bounds::default()));
 
         let root = self
             .base
             .child(PopupTrigger {
                 open: self.content.is_some(),
                 trigger: self.trigger,
+                keys: self.trigger_keys,
             })
             .child(
                 canvas(
                     {
                         let state = state.clone();
-                        let position = position.clone();
                         let trigger_bounds = trigger_bounds.clone();
                         move |bounds, window, cx| {
                             trigger_bounds.set(bounds);
-                            position.set(anchor_position(anchor, bounds, offset));
-                            let first = state.update(cx, |state, _| {
-                                let first = !state.captured;
-                                state.bounds = bounds;
-                                state.captured = true;
-                                first
+                            let captured = state.update(cx, |state, _| {
+                                std::mem::replace(&mut state.captured, true)
                             });
-                            if first {
+                            if !captured {
                                 window.request_animation_frame();
                             }
                         }
@@ -177,19 +202,28 @@ impl RenderOnce for Popup {
             .refine_style(&self.style);
 
         let Some(content) = self.content else {
+            side.set(None);
             return root;
         };
         if !state.read(cx).captured {
             return root;
         }
 
-        let positioner =
-            Positioner::corner(anchor, position.get()).tracked_corner_position(position);
-        let positioner = if let Some(callback) = self.on_position {
-            positioner.on_position(move |position| callback(position, trigger_bounds.get()))
-        } else {
-            positioner
-        };
+        let anchor = self.anchor;
+        let (preferred, align) = side_of(anchor);
+        let current = side.get().filter(|(from, _)| *from == anchor);
+        let on_position = self.on_position;
+        let positioner = Positioner::side(trigger_bounds.get())
+            .track_trigger(trigger_bounds.clone())
+            .placement(current.map_or(preferred, |(_, side)| side))
+            .align(align)
+            .offset(self.offset)
+            .on_position(move |position| {
+                side.set(position.placement.map(|side| (anchor, side)));
+                if let Some(callback) = &on_position {
+                    callback(position, trigger_bounds.get());
+                }
+            });
         root.child(
             deferred(
                 positioner
@@ -208,6 +242,7 @@ impl RenderOnce for Popup {
 struct PopupTrigger {
     open: bool,
     trigger: AnyElement,
+    keys: Option<TriggerKeys>,
 }
 
 impl IntoElement for PopupTrigger {
@@ -262,6 +297,18 @@ impl Element for PopupTrigger {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if let Some(TriggerKeys {
+            context,
+            on_confirm,
+        }) = self.keys.take()
+        {
+            window.set_key_context(context);
+            window.on_action(TypeId::of::<Confirm>(), move |_, phase, window, cx| {
+                if phase == DispatchPhase::Bubble {
+                    on_confirm(window, cx);
+                }
+            });
+        }
         self.trigger.paint(window, cx);
     }
 }
@@ -303,6 +350,79 @@ mod tests {
                     .size(px(20.)),
             )
         }
+    }
+
+    struct EdgeHarness {
+        top: Pixels,
+        height: Pixels,
+        is_open: bool,
+    }
+
+    impl Render for EdgeHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let popup = Popup::new(
+                "popup",
+                div().debug_selector(|| "trigger".into()).size(px(20.)),
+            )
+            .offset(px(4.));
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .absolute()
+                        .top(self.top)
+                        .left(px(100.))
+                        .child(if self.is_open {
+                            popup.content(
+                                div()
+                                    .debug_selector(|| "content".into())
+                                    .w(px(40.))
+                                    .h(self.height),
+                            )
+                        } else {
+                            popup
+                        }),
+                )
+        }
+    }
+
+    /// The popup opens on the other side when it doesn't fit, and stays there while its content
+    /// shrinks, as when a search leaves fewer results.
+    #[gpui::test]
+    fn a_popup_without_room_opens_on_the_other_side_and_stays(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| EdgeHarness {
+            top: px(100.),
+            height: px(100.),
+            is_open: true,
+        });
+        cx.simulate_resize(gpui::size(px(300.), px(300.)));
+        let mut place = |top: f32, height: f32, is_open: bool| {
+            cx.update(|window, cx| {
+                view.update(cx, |view, cx| {
+                    (view.top, view.height, view.is_open) = (px(top), px(height), is_open);
+                    cx.notify();
+                });
+                window.draw(cx).clear(cx);
+                window.draw(cx).clear(cx);
+            });
+            let trigger = cx.debug_bounds("trigger").unwrap();
+            cx.debug_bounds("content").map(|content| {
+                (
+                    content.top() - trigger.bottom(),
+                    trigger.top() - content.bottom(),
+                )
+            })
+        };
+        let gap = px(4.);
+        let below = |place: Option<(Pixels, Pixels)>| place.is_some_and(|(below, _)| below == gap);
+        let above = |place: Option<(Pixels, Pixels)>| place.is_some_and(|(_, above)| above == gap);
+
+        assert!(below(place(100., 100., true)));
+        assert!(above(place(200., 100., true)));
+        // It would fit below now.
+        assert!(above(place(200., 20., true)));
+        assert!(place(200., 20., false).is_none());
+        assert!(below(place(200., 20., true)));
     }
 
     /// A caller that styles its own surface — a hover card, a dropdown — does

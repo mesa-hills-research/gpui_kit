@@ -3,10 +3,15 @@ use std::rc::Rc;
 use gpui::{
     AlignItems, AnyElement, AnyView, App, Axis, Div, ElementId, InteractiveElement as _,
     IntoElement, ParentElement, Pixels, Rems, RenderOnce, SharedString, StyleRefinement, Styled,
-    Window, div, prelude::FluentBuilder as _, px,
+    Window, accesskit::Live, div, prelude::FluentBuilder as _, px,
 };
 
-use crate::{ActiveTheme as _, AxisExt, Size, StyledExt, h_flex, v_flex};
+use crate::{
+    ActiveTheme as _, AxisExt, Size, StyledExt,
+    announced::announced,
+    field_context::{FieldContext, within_field},
+    h_flex, v_flex,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct FieldProps {
@@ -48,6 +53,16 @@ impl From<AnyView> for FieldBuilder {
     }
 }
 
+impl FieldBuilder {
+    /// The text, if it's nothing more than that.
+    fn text(&self) -> Option<SharedString> {
+        match self {
+            Self::String(text) => Some(text.clone()).filter(|text| !text.is_empty()),
+            Self::Element(_) | Self::View(_) => None,
+        }
+    }
+}
+
 impl RenderOnce for FieldBuilder {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         match self {
@@ -85,6 +100,7 @@ pub struct Field {
     label: Option<FieldBuilder>,
     label_indent: bool,
     description: Option<FieldBuilder>,
+    error: Option<FieldBuilder>,
     /// Controls in the field, such as an `Input` or `Switch`.
     children: Vec<AnyElement>,
     visible: bool,
@@ -104,6 +120,7 @@ impl Field {
             style: StyleRefinement::default(),
             label: None,
             description: None,
+            error: None,
             children: Vec::new(),
             visible: true,
             required: false,
@@ -115,7 +132,8 @@ impl Field {
         }
     }
 
-    /// Sets the label for the form field.
+    /// Sets the label for the form field. Its text also names the control in the field for screen readers,
+    /// if the control has no name of its own.
     pub fn label(mut self, label: impl Into<FieldBuilder>) -> Self {
         self.label = Some(label.into());
         self
@@ -131,7 +149,8 @@ impl Field {
         self
     }
 
-    /// Sets the label for the form field using a function.
+    /// Sets the label for the form field using a function. Name the control yourself, because its field
+    /// can't tell the text of an element.
     pub fn label_fn<F, E>(mut self, label: F) -> Self
     where
         E: IntoElement,
@@ -157,6 +176,30 @@ impl Field {
     {
         self.description = Some(FieldBuilder::Element(Rc::new(move |window, cx| {
             description(window, cx).into_any_element()
+        })));
+        self
+    }
+
+    /// Says what's wrong with the value. It takes the place of the description, and the control in the
+    /// field gets a border in `danger`.
+    ///
+    /// Every control of the kit that takes text, a date, or an option shows the border. For a control of
+    /// your own, draw it yourself.
+    ///
+    /// Screen readers say the text once when it comes up, and again with the control.
+    pub fn error(mut self, error: impl Into<FieldBuilder>) -> Self {
+        self.error = Some(error.into());
+        self
+    }
+
+    /// Says what's wrong with the value using a function. See [`Self::error`].
+    pub fn error_fn<F, E>(mut self, error: F) -> Self
+    where
+        E: IntoElement,
+        F: Fn(&mut Window, &mut App) -> E + 'static,
+    {
+        self.error = Some(FieldBuilder::Element(Rc::new(move |window, cx| {
+            error(window, cx).into_any_element()
         })));
         self
     }
@@ -274,7 +317,21 @@ impl RenderOnce for Field {
             gap / 2.
         };
 
+        let is_invalid = self.error.is_some();
+        let note = self.error.or(self.description);
+        let control = within_field(
+            div().w_full().flex_1().children(self.children),
+            FieldContext {
+                label: self.label.as_ref().and_then(FieldBuilder::text),
+                description: note.as_ref().and_then(FieldBuilder::text),
+                is_invalid,
+                is_required: self.required,
+            },
+        );
+
         v_flex()
+            // What's in the field has IDs of its own, the error included.
+            .id(self.id)
             .flex_1()
             .gap(gap / 2.)
             .col_span(self.col_span)
@@ -285,7 +342,6 @@ impl RenderOnce for Field {
             .child(
                 // This warp for aligning the Label + Input
                 wrap_div(layout)
-                    .id(self.id)
                     .gap(inner_gap)
                     .when_some(self.align_items, |this, align| {
                         this.map(|this| match align {
@@ -325,7 +381,7 @@ impl RenderOnce for Field {
                                 }),
                         )
                     })
-                    .child(div().w_full().flex_1().children(self.children)),
+                    .child(control),
             )
             .child(
                 // Other
@@ -337,13 +393,15 @@ impl RenderOnce for Field {
                             wrap_label(label_width),
                         )
                     })
-                    .when_some(self.description, |this, builder| {
-                        this.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(builder.render(window, cx)),
-                        )
+                    .when_some(note, |this, note| {
+                        let text = note.text();
+                        let note = div().text_xs().child(note.render(window, cx));
+                        if is_invalid {
+                            let error = note.text_color(cx.theme().danger);
+                            this.child(announced("error", error, text, Live::Polite))
+                        } else {
+                            this.child(note.text_color(cx.theme().muted_foreground))
+                        }
                     }),
             )
     }

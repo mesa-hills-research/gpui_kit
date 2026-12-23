@@ -23,7 +23,7 @@ use crate::{
     },
 };
 
-use super::{ChartAppear, HOVER_DOT_SIZE, HOVER_HALO_SIZE, TooltipContent, caller_id};
+use super::{ChartAppear, HOVER_DOT_SIZE, HOVER_HALO_SIZE, TooltipContent, caller_id, finite};
 
 const HALF_PI: f32 = PI / 2.;
 
@@ -660,10 +660,13 @@ where
 
         // A radar chart has no Cartesian axis for a crosshair to follow. Use
         // dots to mark the vertices of the dimension under the cursor.
+        // A series without a value there has no dot.
+        let values = self.values.iter().enumerate();
+        let with_dots = values.filter(|(_, value_fn)| finite(&value_fn(d)).is_some());
         let tooltip =
             Tooltip::new(cursor, bounds.size)
                 .gap(px(8.))
-                .dots(state.dots.iter().enumerate().map(|(i, p)| {
+                .dots(with_dots.zip(&state.dots).map(|((i, _), p)| {
                     Dot::new(*p)
                         .size(HOVER_DOT_SIZE)
                         .halo(HOVER_HALO_SIZE)

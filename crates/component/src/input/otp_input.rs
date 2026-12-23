@@ -1,11 +1,13 @@
 use gpui::{
     AnyElement, App, Entity, Focusable, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, RenderOnce, Styled as _, Window, div, prelude::FluentBuilder,
+    ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, prelude::FluentBuilder,
 };
 
 use super::input::input_style;
 use super::state::sync_focused_input_registry;
 use crate::StyleSized as _;
+use crate::field_context::field;
+use crate::validity::is_invalid;
 use crate::{ActiveTheme, Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_base::OtpInput as BaseOtpInput;
 pub use gpui_base::{OtpEvent, OtpState};
@@ -25,6 +27,7 @@ pub struct OtpInput {
     size: Size,
     focus_ring_enabled: bool,
     disabled: bool,
+    aria_label: Option<SharedString>,
 }
 
 impl OtpInput {
@@ -36,7 +39,14 @@ impl OtpInput {
             size: Size::Medium,
             focus_ring_enabled: true,
             disabled: false,
+            aria_label: None,
         }
+    }
+
+    /// Set the name a screen reader announces, such as "Verification code".
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
+        self
     }
 
     /// Set number of groups in the OTP Input.
@@ -92,6 +102,7 @@ impl RenderOnce for OtpInput {
         }
 
         let (bg, fg) = input_style(self.disabled, cx);
+        let shows_invalid = is_invalid(None);
 
         for ix in 0..state.len() {
             let c = state.value().chars().nth(ix);
@@ -111,6 +122,7 @@ impl RenderOnce for OtpInput {
                     .text_color(fg)
                     .when(self.disabled, |this| this.opacity(0.5))
                     .when(focus_visible, |this| this.border_color(cx.theme().ring))
+                    .when(shows_invalid, |this| this.border_color(cx.theme().danger))
                     .items_center()
                     .justify_center()
                     .rounded(cx.theme().radius)
@@ -157,8 +169,16 @@ impl RenderOnce for OtpInput {
             );
         }
 
+        let field = field();
         BaseOtpInput::new(&self.state)
             .disabled(self.disabled)
+            .when_some(self.aria_label.or(field.label), |this, label| {
+                this.accessibility_label(label)
+            })
+            .when_some(field.description, |this, description| {
+                this.accessibility_description(description)
+            })
+            .aria_required(field.is_required)
             .child(
                 v_flex()
                     .id(("otp-input", self.state.entity_id()))

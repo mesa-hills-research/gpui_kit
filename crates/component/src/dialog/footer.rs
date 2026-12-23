@@ -6,6 +6,7 @@ use gpui::{
 use crate::{
     ActiveTheme as _, StyledExt as _,
     button::Button,
+    concentric_radius,
     dialog::{Confirm, DialogDispatchAnchor},
     h_flex,
 };
@@ -52,7 +53,8 @@ impl RenderOnce for DialogFooter {
             .gap_2()
             .justify_end()
             .line_height(relative(1.25))
-            .rounded_b(cx.theme().radius_lg)
+            // Inside the dialog's border.
+            .rounded_b(concentric_radius(cx.theme().radius_lg, gpui::px(1.)))
             .refine_style(&self.style)
             .children(self.children)
     }
@@ -122,13 +124,13 @@ impl ParentElement for DialogAction {
 impl RenderOnce for DialogAction {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let anchor = DialogDispatchAnchor::new("dialog-action-anchor", window, cx);
-        div()
-            .size_full()
-            .id("dialog-action")
-            .child(anchor.element())
-            .on_click(move |_, window, cx| {
-                anchor.dispatch(&Confirm { secondary: false }, window, cx)
-            })
+        let element = anchor.element();
+        let confirm = move |window: &mut Window, cx: &mut App| {
+            anchor.dispatch(&Confirm { secondary: false }, window, cx)
+        };
+        let part = div().size_full().id("dialog-action").child(element);
+        gpui_base::press_by_key(part, "dialog-action-key", window, cx, confirm.clone())
+            .on_click(move |_, window, cx| confirm(window, cx))
             .children(self.children)
     }
 }

@@ -2,6 +2,7 @@ use gpui::App;
 use std::ops::Deref;
 use std::sync::LazyLock;
 
+mod announced;
 mod component_traits;
 mod element_ext;
 pub mod global_state;
@@ -44,8 +45,11 @@ pub mod dialog;
 pub mod diff_view;
 pub mod dock;
 pub mod empty;
+mod field_context;
+mod filled_gaps;
 pub mod font_picker;
 pub mod form;
+mod frame;
 pub mod group_box;
 pub mod highlighter;
 pub mod history;
@@ -56,6 +60,7 @@ pub mod kbd;
 pub mod label;
 pub mod link;
 pub mod list;
+mod loading;
 pub mod marker;
 pub mod menu;
 pub mod message;
@@ -70,6 +75,7 @@ pub mod questionnaire;
 pub mod radio;
 pub mod rating;
 pub mod resizable;
+mod scoped;
 pub mod scroll;
 pub mod searchable_list;
 pub mod select;
@@ -93,12 +99,14 @@ pub mod theme;
 pub mod toolbar;
 pub mod tooltip;
 pub mod tree;
+mod validity;
 
 pub use crate::Disableable;
 pub use element_ext::*;
 pub use global_state::GlobalState;
 pub use gpui_base::Root;
 pub use gpui_base::animation;
+pub use gpui_base::behavior;
 pub use gpui_base::ink;
 #[doc(hidden)]
 pub(crate) use gpui_base::resize_handle;
@@ -143,6 +151,7 @@ pub fn init(cx: &mut App) {
     input::init(cx);
     text::init(cx);
     image_viewer::init(cx);
+    message_scroller::init(cx);
     diff_view::init(cx);
     date_picker::init(cx);
     dock::init(cx);
@@ -177,4 +186,38 @@ pub fn set_locale(locale: &str) {
 pub(crate) fn measure_enable() -> bool {
     static MEASURE_ENABLED: LazyLock<bool> = LazyLock::new(gpui_base::measurement_enabled);
     *MEASURE_ENABLED
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::Path};
+
+    use rust_i18n::t;
+
+    /// Collects the keys of the texts that the sources in `folder` ask for.
+    fn text_keys(folder: &Path, keys: &mut Vec<String>) {
+        let used = regex::Regex::new(r#"\bt!\(\s*"([^"]+)""#).unwrap();
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                text_keys(&path, keys);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let source = fs::read_to_string(&path).unwrap();
+                keys.extend(used.captures_iter(&source).map(|key| key[1].to_owned()));
+            }
+        }
+    }
+
+    /// Without a text, the key itself would show.
+    #[test]
+    fn every_text_that_the_source_names_exists() {
+        let mut keys = Vec::new();
+        text_keys(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut keys,
+        );
+        assert!(keys.len() > 100, "{} keys", keys.len());
+        keys.retain(|key| t!(key.as_str(), locale = "en") == key.as_str());
+        assert!(keys.is_empty(), "no text for {keys:?}");
+    }
 }

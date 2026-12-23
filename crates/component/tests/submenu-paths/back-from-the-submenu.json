@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "A pointer that comes back from the submenu highlights the first row it reaches at once",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 32, "width": 200, "height": 174},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}, "submenu": "recent-files"},
+        {"id": "save", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}},
+        {"id": "save-as", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}},
+        {"id": "close", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 214, "y": 88, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 218, "y": 92, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 218, "y": 120, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 218, "y": 148, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 218, "y": 176, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 218, "y": 204, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 170, "y": 104}, "expect": {"highlight": ["recent"]}},
+    {"at": 16, "move": {"x": 190, "y": 108}, "expect": {"highlight": ["recent"]}},
+    {"at": 32, "move": {"x": 211, "y": 114}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 48, "move": {"x": 216, "y": 130}, "expect": {"highlight": ["recent"]}},
+    {"at": 64, "move": {"x": 214, "y": 138}, "expect": {"highlight": ["recent"]}},
+    {"at": 600, "move": {"x": 212, "y": 138}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 616, "move": {"x": 203, "y": 139}, "expect": {"highlight": ["save"], "wakeAt": null}}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Delete opens the dialog, and Enter answers it at once",
+  "drawn": 16,
+  "steps": [
+    {"at": 0, "key": "delete", "opens": true},
+    {"at": 60, "key_up": "delete"},
+    {"at": 120, "key": "enter", "counts": true},
+    {"at": 180, "key_up": "enter"}
+  ]
+}

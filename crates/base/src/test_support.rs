@@ -21,6 +21,9 @@ pub struct ElementSnapshot {
     checked: Option<bool>,
     indeterminate: Option<bool>,
     selected: Option<bool>,
+    active: bool,
+    position_in_set: Option<usize>,
+    size_of_set: Option<usize>,
     expanded: Option<bool>,
     value: Option<SharedString>,
     bounds: Bounds<Pixels>,
@@ -29,6 +32,7 @@ pub struct ElementSnapshot {
     focus_action: bool,
     disabled: Option<bool>,
     label: Option<SharedString>,
+    description: Option<SharedString>,
 }
 impl fmt::Debug for ElementSnapshot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -49,6 +53,9 @@ impl fmt::Debug for ElementSnapshot {
             .field("checked", &self.checked)
             .field("indeterminate", &self.indeterminate)
             .field("selected", &self.selected)
+            .field("active", &self.active)
+            .field("position_in_set", &self.position_in_set)
+            .field("size_of_set", &self.size_of_set)
             .field("expanded", &self.expanded)
             .field("value", &self.value)
             .field("bounds", &self.bounds)
@@ -57,6 +64,7 @@ impl fmt::Debug for ElementSnapshot {
             .field("focus_action", &self.focus_action)
             .field("disabled", &self.disabled)
             .field("label", &self.label)
+            .field("description", &self.description)
             .finish()
     }
 }
@@ -76,6 +84,19 @@ impl ElementSnapshot {
     }
     pub fn selected(&self) -> Option<bool> {
         self.selected
+    }
+    /// Whether screen readers take the element for the focused one, although the keyboard focus is on what's
+    /// around it. The highlighted row of a menu is.
+    pub fn active(&self) -> bool {
+        self.active
+    }
+    /// The place of a row among the others, from 1.
+    pub fn position_in_set(&self) -> Option<usize> {
+        self.position_in_set
+    }
+    /// How many rows there are, with those that aren't drawn.
+    pub fn size_of_set(&self) -> Option<usize> {
+        self.size_of_set
     }
     pub fn expanded(&self) -> Option<bool> {
         self.expanded
@@ -111,6 +132,10 @@ impl ElementSnapshot {
     /// The accessibility label may differ from the visible text.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
+    }
+    /// What a screen reader says after the name and the value, such as a hint.
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
     }
 }
 
@@ -238,6 +263,7 @@ pub fn registered_paths(window: &Window) -> String {
 pub struct Observed<E> {
     inner: E,
     focus: Option<FocusHandle>,
+    active: bool,
 }
 impl<E: Element> Observed<E> {
     /// Repeated observation keeps one registration and the same native identity.
@@ -254,6 +280,7 @@ impl<E: Element> Observed<E> {
         Observed {
             inner: self.inner.id(id),
             focus: self.focus,
+            active: self.active,
         }
     }
 
@@ -262,7 +289,11 @@ impl<E: Element> Observed<E> {
             Element::id(&inner).is_some(),
             "test_support requires an existing ElementId"
         );
-        Self { inner, focus: None }
+        Self {
+            inner,
+            focus: None,
+            active: false,
+        }
     }
 }
 impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> IntoElement for Observed<E> {
@@ -309,6 +340,9 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
             checked: toggled.map(|value| value == gpui::accesskit::Toggled::True),
             indeterminate: toggled.map(|value| value == gpui::accesskit::Toggled::Mixed),
             selected: node.is_selected(),
+            active: self.active,
+            position_in_set: node.position_in_set(),
+            size_of_set: node.size_of_set(),
             expanded: node.is_expanded(),
             value: node.value().map(|value| value.to_owned().into()),
             bounds,
@@ -317,6 +351,7 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
             focus_action: node.supports_action(gpui::accesskit::Action::Focus),
             disabled: node.is_disabled().then_some(true),
             label: node.label().map(|label| label.to_owned().into()),
+            description: node.description().map(|text| text.to_owned().into()),
         };
         let registration =
             window.with_element_state(global_id, |state: Option<Rc<Registration>>, window| {
@@ -419,4 +454,9 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + gpui::Par
 impl<E: Element<PrepaintState = Option<Hitbox>> + gpui::StatefulInteractiveElement>
     gpui::StatefulInteractiveElement for Observed<E>
 {
+    fn aria_active_descendant(mut self) -> Self {
+        self.active = true;
+        self.inner = self.inner.aria_active_descendant();
+        self
+    }
 }

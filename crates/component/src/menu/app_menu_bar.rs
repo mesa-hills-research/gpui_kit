@@ -1,19 +1,25 @@
+use std::{cell::Cell, rc::Rc};
+
 use gpui_base::TestSupportExt as _;
+use rust_i18n::t;
 
 use crate::{
-    InteractiveElementExt as _, Selectable, Sizable,
+    ElementExt as _, InteractiveElementExt as _, Selectable, Sizable,
     actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight},
     button::{Button, ButtonVariants},
     global_state::GlobalState,
     h_flex,
-    menu::PopupMenu,
+    menu::{PopupMenu, menu_behavior::MenuBehavior},
 };
 use gpui::{
-    App, AppContext as _, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Focusable,
-    HighlightStyle, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, MouseButton,
-    OwnedMenu, ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled,
-    StyledText, Subscription, UnderlineStyle, Window, actions, anchored, canvas, deferred, div,
-    prelude::FluentBuilder, px,
+    App, AppContext as _, Bounds, ClickEvent, Context, DismissEvent, Entity, FocusHandle,
+    Focusable, HighlightStyle, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent,
+    MouseButton, OwnedMenu, ParentElement, Pixels, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, StyledText, Subscription, UnderlineStyle, Window, actions,
+    anchored, canvas, deferred, div, prelude::FluentBuilder, px,
+};
+use gpui_base::behavior::{
+    ContextRows, DragToChoose, FillGaps, PointerSlack, Setting, SubmenuCone, TypeAhead,
 };
 
 const CONTEXT: &str = "AppMenuBar";
@@ -33,13 +39,18 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
+    cx.bind_keys(gpui_base::enter_confirms(CONTEXT));
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
         KeyBinding::new("left", SelectLeft, Some(CONTEXT)),
         KeyBinding::new("right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(CONTEXT)),
-        KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
-        KeyBinding::new("space", Confirm { secondary: false }, Some(CONTEXT)),
+        // Tab reaches a title as a button, which Enter and Space press by themselves.
+        KeyBinding::new(
+            "space",
+            Confirm { secondary: false },
+            Some("AppMenuBar && focused"),
+        ),
     ]);
     // macOS keeps its menus in the system menu bar.
     if !cfg!(target_os = "macos") {
@@ -70,8 +81,11 @@ pub struct AppMenuBar {
     /// The byte offset and lowercase letter of each access key in the menu
     /// name.
     mnemonics: Vec<Option<(usize, char)>>,
+    /// What the bar's menus say about their behavior.
+    behavior: MenuBehavior,
     /// Whether Alt is held, so the access keys are underlined.
     alt_held: bool,
+    accessibility_label: Option<SharedString>,
     /// Ends keyboard mode when focus moves out of the bar and its menus.
     _focus_out: Option<Subscription>,
 }
@@ -107,12 +121,25 @@ impl AppMenuBar {
                 focus_handle: cx.focus_handle(),
                 highlighted_index: None,
                 mnemonics: Vec::new(),
+                behavior: MenuBehavior::default(),
                 alt_held: false,
+                accessibility_label: None,
                 _focus_out: None,
             };
             this.reload(cx);
             this
         })
+    }
+
+    /// Sets the name that screen readers announce for the bar. By default it's "Application", as in
+    /// Windows.
+    pub fn set_accessibility_label(
+        &mut self,
+        label: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.accessibility_label = Some(label.into());
+        cx.notify();
     }
 
     /// Reload the menus from the app.
@@ -132,6 +159,72 @@ impl AppMenuBar {
         self.selected_index = None;
         self.highlighted_index = None;
         self.action_context = None;
+        cx.notify();
+    }
+
+    /// Sets how the bar's menus treat a pointer on its way to an open submenu. See
+    /// [`PopupMenu::submenu_cone`].
+    pub fn set_submenu_cone(
+        &mut self,
+        submenu_cone: impl Into<Setting<SubmenuCone>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.behavior.submenu_cone = submenu_cone.into();
+        cx.notify();
+    }
+
+    /// Sets how many items of a menu that scrolls stay in sight on either side of the highlighted
+    /// one. See [`PopupMenu::context_rows`].
+    pub fn set_context_rows(
+        &mut self,
+        context_rows: impl Into<Setting<ContextRows>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.behavior.context_rows = context_rows.into();
+        cx.notify();
+    }
+
+    /// Sets whether the space beside an item of the bar's menus belongs to the item. See
+    /// [`PopupMenu::fill_gaps`].
+    pub fn set_fill_gaps(
+        &mut self,
+        fill_gaps: impl Into<Setting<FillGaps>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.behavior.fill_gaps = fill_gaps.into();
+        cx.notify();
+    }
+
+    /// Sets how far the pointer has to move after a key before it takes the highlight of a menu. See
+    /// [`PopupMenu::pointer_slack`].
+    pub fn set_pointer_slack(
+        &mut self,
+        pointer_slack: impl Into<Setting<PointerSlack>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.behavior.pointer_slack = pointer_slack.into();
+        cx.notify();
+    }
+
+    /// Sets whether letters find an item of the bar's menus by its label. See
+    /// [`PopupMenu::type_ahead`].
+    pub fn set_type_ahead(
+        &mut self,
+        type_ahead: impl Into<Setting<TypeAhead>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.behavior.type_ahead = type_ahead.into();
+        cx.notify();
+    }
+
+    /// Sets whether a press can open a menu of the bar, move to an item, and run it by letting go. See
+    /// [`PopupMenu::drag_to_choose`].
+    pub fn set_drag_to_choose(
+        &mut self,
+        drag_to_choose: impl Into<Setting<DragToChoose>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.behavior.drag_to_choose = drag_to_choose.into();
         cx.notify();
     }
 
@@ -208,7 +301,7 @@ impl AppMenuBar {
             return;
         }
         self.highlighted_index = None;
-        self.selected_index = None;
+        self.set_open_index(None, cx);
         self.action_context = None;
         cx.notify();
     }
@@ -220,6 +313,7 @@ impl AppMenuBar {
     }
 
     fn on_open_highlighted(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        gpui_base::spend_key(cx);
         self.open_highlighted(window, cx);
     }
 
@@ -231,6 +325,22 @@ impl AppMenuBar {
         if let Some(ix) = self.highlighted_index.take() {
             self.set_selected_index(Some(ix), window, cx);
         }
+    }
+
+    /// Go from the title at `ix`, which has the focus as a button, to the one
+    /// `step` further along.
+    fn move_from_title(
+        &mut self,
+        ix: usize,
+        step: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.action_context = window.focused(cx);
+        self.focus_handle.focus(window, cx);
+        let count = self.menus.len() as isize;
+        self.highlighted_index = Some((ix as isize + step).rem_euclid(count) as usize);
+        cx.notify();
     }
 
     /// Open the focused title's menu with its access key.
@@ -308,8 +418,19 @@ impl AppMenuBar {
             }
         }
 
-        self.selected_index = ix;
+        self.set_open_index(ix, cx);
         cx.notify();
+    }
+
+    fn set_open_index(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
+        let closed = self.selected_index.filter(|closed| ix != Some(*closed));
+        self.selected_index = ix;
+        if let Some(closed) = closed.and_then(|closed| self.menus.get(closed)) {
+            // The menu may be what asked for the change, so it's being updated
+            // here.
+            let closed = closed.downgrade();
+            cx.defer(move |cx| _ = closed.update(cx, |menu, cx| menu.reset_popup_menu(cx)));
+        }
     }
 
     #[inline]
@@ -339,7 +460,14 @@ impl Render for AppMenuBar {
             .test_support()
             .track_focus(&self.focus_handle)
             .role(Role::MenuBar)
-            .key_context(CONTEXT)
+            .aria_label(match &self.accessibility_label {
+                Some(label) => label.clone(),
+                None => t!("Menu.bar").into(),
+            })
+            .key_context(gpui_base::container_context(
+                CONTEXT,
+                self.focus_handle.is_focused(window),
+            ))
             .on_action(cx.listener(Self::on_move_left))
             .on_action(cx.listener(Self::on_move_right))
             .on_action(cx.listener(Self::on_move_down))
@@ -365,6 +493,8 @@ pub(super) struct AppMenu {
     /// the menu bar's key contexts even when focus is elsewhere or nothing has
     /// focus.
     trigger_focus: FocusHandle,
+    /// Where the title is.
+    title_bounds: Rc<Cell<Bounds<Pixels>>>,
 
     _subscription: Option<Subscription>,
 }
@@ -384,6 +514,7 @@ impl AppMenu {
             menu: menu.clone(),
             popup_menu: None,
             trigger_focus: cx.focus_handle(),
+            title_bounds: Rc::default(),
             _subscription: None,
         })
     }
@@ -398,7 +529,8 @@ impl AppMenu {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<PopupMenu> {
-        let action_context = self.menu_bar.read(cx).action_context.clone();
+        let bar = self.menu_bar.read(cx);
+        let (action_context, behavior) = (bar.action_context.clone(), bar.behavior);
         let popup_menu = match self.popup_menu.as_ref() {
             None => {
                 let items = self.menu.items.clone();
@@ -407,6 +539,7 @@ impl AppMenu {
                 });
                 let trigger_focus = self.trigger_focus.clone();
                 popup_menu.update(cx, |menu, cx| {
+                    menu.accessibility_label = Some(self.name.clone());
                     menu.set_action_context(action_context.clone(), cx);
                     menu.set_trigger_focus(Some(trigger_focus), cx);
                 });
@@ -424,12 +557,24 @@ impl AppMenu {
             }
         };
 
+        popup_menu.update(cx, |menu, _| {
+            menu.behavior = behavior;
+            menu.trigger_bounds = self.title_bounds.clone();
+        });
+
         let focus_handle = popup_menu.read(cx).focus_handle(cx);
         if !focus_handle.contains_focused(window, cx) {
             focus_handle.focus(window, cx);
         }
 
         popup_menu
+    }
+
+    /// Forgets which item was highlighted once the menu has closed.
+    fn reset_popup_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some(popup_menu) = &self.popup_menu {
+            popup_menu.update(cx, |menu, cx| menu.reset(cx));
+        }
     }
 
     fn handle_dismiss(
@@ -457,6 +602,20 @@ impl AppMenu {
         }
 
         self.toggle(window, cx);
+    }
+
+    /// Down opens the menu of a title that Tab reached, and Left and Right go to
+    /// the titles beside it.
+    fn on_title_key(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu_bar.read(cx).is_active() {
+            cx.propagate();
+        } else if step == 0 {
+            self.toggle(window, cx);
+        } else {
+            let ix = self.ix;
+            self.menu_bar
+                .update(cx, |bar, cx| bar.move_from_title(ix, step, window, cx));
+        }
     }
 
     fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -488,13 +647,25 @@ impl Render for AppMenu {
         let is_open = self.is_open(cx);
         let bar = self.menu_bar.read(cx);
         let is_highlighted = bar.highlighted_index == Some(self.ix);
+        let is_announced = is_highlighted && bar.focus_handle.is_focused(window);
         let show_mnemonic = bar.alt_held || bar.is_active();
         let mnemonic = bar.mnemonics.get(self.ix).copied().flatten();
 
         let trigger_focus = self.trigger_focus.clone();
+        let title_bounds = self.title_bounds.clone();
         div()
             .id(self.ix)
             .relative()
+            .on_prepaint(move |bounds, _, _| title_bounds.set(bounds))
+            .on_action(
+                cx.listener(|this, _: &SelectDown, window, cx| this.on_title_key(0, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectLeft, window, cx| this.on_title_key(-1, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectRight, window, cx| this.on_title_key(1, window, cx)),
+            )
             // Registers the handle on this path without making the title
             // focusable.
             .child(
@@ -507,6 +678,7 @@ impl Render for AppMenu {
             )
             .child(
                 Button::new("menu")
+                    .role(Role::MenuItem)
                     .small()
                     .py_0p5()
                     .compact()
@@ -531,6 +703,8 @@ impl Render for AppMenu {
                         None => this.label(self.name.clone()),
                     })
                     .selected(is_highlighted)
+                    // The bar has the focus while the arrow keys go through its titles.
+                    .active_descendant(is_announced)
                     .open(is_open)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -798,7 +972,9 @@ mod tests {
                     focus_handle: cx.focus_handle(),
                     highlighted_index: None,
                     mnemonics: Vec::new(),
+                    behavior: MenuBehavior::default(),
                     alt_held: false,
+                    accessibility_label: None,
                     _focus_out: None,
                 }),
                 first_focus,

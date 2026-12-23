@@ -1,16 +1,16 @@
 use std::rc::Rc;
 
 use crate::{
-    ActiveTheme, AxisExt, Sizable, Size, StyledExt, checkbox::checkbox_check_icon, h_flex,
-    text::Text, tooltip::ComponentTooltip, v_flex,
+    ActiveTheme, AxisExt, IconName, Sizable, Size, StyledExt, checkbox::checkbox_check_icon,
+    field_context::field, h_flex, text::Text, tooltip::ComponentTooltip, v_flex,
 };
-use crate::{StyleSized as _, ThemeStyled as _};
+use crate::{StyleSized as _, ThemeStyled as _, styled::is_focus_visible};
 use gpui::{
-    AnyElement, App, Axis, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+    AnyElement, App, Axis, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder, relative, rems,
 };
-use gpui_base::{Radio as BaseRadio, RadioGroup as BaseRadioGroup};
+use gpui_base::{Radio as BaseRadio, RadioGroup as BaseRadioGroup, RovingFocus};
 
 /// A Radio element.
 ///
@@ -34,6 +34,8 @@ pub struct Radio {
     position_in_set: Option<usize>,
     size_of_set: Option<usize>,
     focus_ring_enabled: bool,
+    /// The handle that a group's roving focus gives this radio.
+    focus_handle: Option<FocusHandle>,
 }
 
 impl Radio {
@@ -56,6 +58,7 @@ impl Radio {
             tooltip: ComponentTooltip::default(),
             position_in_set: None,
             size_of_set: None,
+            focus_handle: None,
             focus_ring_enabled: true,
         }
     }
@@ -172,11 +175,13 @@ impl RenderOnce for Radio {
             Size::Large => 1.125,
             _ => 1.,
         });
-        let focus_handle = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
-        let is_focused = focus_handle.is_focused(window);
+        let focus_handle = self.focus_handle.clone().unwrap_or_else(|| {
+            window
+                .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+        });
+        let is_focused = is_focus_visible(&focus_handle, window, cx);
         let disabled = self.disabled;
         let accessibility_label = self
             .accessibility_label
@@ -242,13 +247,20 @@ impl RenderOnce for Radio {
                         |this, relief| relief.well(this),
                     )
                     .child(checkbox_check_icon(
-                        self.id, self.size, checked, disabled, window, cx,
+                        self.id,
+                        self.size,
+                        IconName::Check,
+                        checked,
+                        disabled,
+                        window,
+                        cx,
                     )),
             )
             .when(!self.children.is_empty() || self.label.is_some(), |this| {
                 this.child(
                     v_flex()
-                        .w_full()
+                        .flex_1()
+                        .min_w_0()
                         .line_height(relative(1.25))
                         .gap_1()
                         .when_some(self.label, |this, label| {
@@ -273,11 +285,13 @@ impl RenderOnce for Radio {
                     on_click(&next, window, cx);
                 })
             })
-            .map(|this| self.tooltip.apply(this))
+            .map(|this| self.tooltip.apply(this, &focus_handle))
     }
 }
 
 /// A Radio group element.
+///
+/// Tab reaches the chosen radio, or the first one if none is, and the arrow keys choose another.
 #[derive(IntoElement)]
 pub struct RadioGroup {
     id: ElementId,
@@ -286,6 +300,7 @@ pub struct RadioGroup {
     layout: Axis,
     selected_index: Option<usize>,
     disabled: bool,
+    accessibility_label: Option<SharedString>,
     on_click: Option<Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>>,
 }
 
@@ -299,6 +314,7 @@ impl RadioGroup {
             layout: Axis::Vertical,
             selected_index: None,
             disabled: false,
+            accessibility_label: None,
             radios: vec![],
         }
     }
@@ -333,6 +349,13 @@ impl RadioGroup {
     /// the last handler replaces the first.
     pub fn on_change(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Sets the name a screen reader announces for the group. The label of a
+    /// [`Field`](crate::form::Field) around it is the default.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -386,7 +409,7 @@ impl From<String> for Radio {
 }
 
 impl RenderOnce for RadioGroup {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let on_click = self.on_click;
         let disabled = self.disabled;
         let selected_ix = self.selected_index;
@@ -398,8 +421,26 @@ impl RenderOnce for RadioGroup {
         };
 
         let total = self.radios.len();
+        let focus = RovingFocus::keyed(format!("{}-radio-focus", self.id), window, cx);
+        focus.set_items(
+            self.radios.iter().map(|radio| !disabled && !radio.disabled),
+            selected_ix,
+            cx,
+        );
+        let on_choose = on_click.clone();
+        let field = field();
         BaseRadioGroup::new(self.id)
             .axis(self.layout)
+            .when_some(
+                self.accessibility_label.or_else(|| field.label.clone()),
+                |this, label| this.aria_label(label),
+            )
+            .map(|this| field.describe(this))
+            .roving_focus(&focus, move |ix, window, cx| {
+                if let Some(on_choose) = on_choose.as_ref().filter(|_| selected_ix != Some(ix)) {
+                    on_choose(&ix, window, cx);
+                }
+            })
             .refine_style(&self.style)
             .child(
                 base.gap_3()
@@ -409,6 +450,8 @@ impl RenderOnce for RadioGroup {
                         radio.id = ix.into();
                         radio.position_in_set = Some(ix + 1);
                         radio.size_of_set = Some(total);
+                        radio.focus_handle = focus.handle(ix);
+                        radio.tab_stop &= focus.tab_stop_index() == Some(ix);
                         let item_disabled = radio.disabled;
                         radio
                             .disabled(disabled || item_disabled)

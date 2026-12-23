@@ -1,6 +1,7 @@
 mod clear_button;
 mod content_type;
 mod context_menu;
+mod decimal_comma;
 mod input;
 mod token;
 pub use gpui_base::input::{

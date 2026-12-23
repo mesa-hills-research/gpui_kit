@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "A double click inside the dialog, as on a word in a field",
+  "drawn": 96,
+  "steps": [
+    {"at": 0, "press": 1},
+    {"at": 80, "release": true, "opens": true},
+    {"at": 1200, "press": 1, "counts": true},
+    {"at": 1270, "release": true},
+    {"at": 1400, "press": 2, "counts": true},
+    {"at": 1470, "release": true}
+  ]
+}

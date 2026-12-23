@@ -1,12 +1,14 @@
 use gpui::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
-    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, ElementId, IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
+    prelude::FluentBuilder as _, rems,
 };
 use smallvec::SmallVec;
 
+use gpui_base::behavior::{Behavior, FillGaps, Setting};
 use gpui_base::{Toolbar as BaseToolbar, ToolbarGroup as BaseToolbarGroup};
 
-use crate::{ActiveTheme as _, Sizable, Size, StyleSized as _, StyledExt as _};
+use crate::{ActiveTheme as _, Sizable, Size, StyleSized as _, StyledExt as _, filled_gaps};
 
 enum ToolbarItem {
     Sized(Box<dyn FnOnce(Size, Option<(bool, bool)>) -> AnyElement>),
@@ -49,6 +51,7 @@ pub struct ToolbarGroup {
     style: StyleRefinement,
     size: Size,
     label: Option<SharedString>,
+    fill_gaps: Setting<FillGaps>,
     children: SmallVec<[ToolbarItem; 4]>,
 }
 
@@ -59,8 +62,16 @@ impl ToolbarGroup {
             style: StyleRefinement::default(),
             size: Size::Small,
             label: None,
+            fill_gaps: Setting::Inherit,
             children: SmallVec::new(),
         }
+    }
+
+    /// Sets whether the space between two controls and the padding around them belong to the nearest
+    /// control. By default they do. [`Behavior`] has the default for the whole application.
+    pub fn fill_gaps(mut self, fill_gaps: impl Into<Setting<FillGaps>>) -> Self {
+        self.fill_gaps = fill_gaps.into();
+        self
     }
 
     /// Sets the accessible name announced for the group.
@@ -116,17 +127,43 @@ impl Sizable for ToolbarGroup {
 }
 
 impl RenderOnce for ToolbarGroup {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
         let count = self.children.len();
         let joined = count > 1 && cx.theme().is_connected();
+        let filler = gap_filler(self.fill_gaps, size, count, window, cx);
         BaseToolbarGroup::new(self.id)
             .when_some(self.label, |this, label| this.label(label))
+            .when_some(filler, |this, (row, filler)| {
+                this.relative().track_scroll(&row).child(filler)
+            })
             .children(self.children.into_iter().enumerate().map(|(index, item)| {
                 item.into_element(size, joined.then_some((index == 0, index + 1 == count)))
             }))
             .refine_style(&self.style)
     }
+}
+
+/// Gives the space beside the controls of a toolbar or a group to them. Returns the handle for the
+/// element with the controls, and its first child.
+fn gap_filler(
+    fill_gaps: Setting<FillGaps>,
+    size: Size,
+    count: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(ScrollHandle, AnyElement)> {
+    fill_gaps.resolve(Behavior::global(cx).fill_gaps)?;
+    let row = window.use_state(cx, |_, _| ScrollHandle::new());
+    let row = row.read(cx).clone();
+    // The padding is as wide as the gap between two controls.
+    let reach = match size {
+        Size::XSmall | Size::Small => rems(0.25),
+        _ => rems(0.5),
+    };
+    let reach = reach.to_pixels(window.rem_size());
+    let filler = filled_gaps::fill_gaps(&row, 1..count + 1, Pixels::ZERO, reach).into_any_element();
+    Some((row, filler))
 }
 
 /// A transparent horizontal container for commands in a window, pane, or
@@ -161,6 +198,7 @@ pub struct Toolbar {
     style: StyleRefinement,
     size: Size,
     disabled: bool,
+    fill_gaps: Setting<FillGaps>,
     items: SmallVec<[ToolbarItem; 4]>,
 }
 
@@ -172,8 +210,16 @@ impl Toolbar {
             style: StyleRefinement::default(),
             size: Size::Small,
             disabled: false,
+            fill_gaps: Setting::Inherit,
             items: SmallVec::new(),
         }
+    }
+
+    /// Sets whether the space between two controls and the padding around them belong to the nearest
+    /// control. By default they do. A [`ToolbarGroup`] has a setting of its own. [`Behavior`] has the default for the whole application.
+    pub fn fill_gaps(mut self, fill_gaps: impl Into<Setting<FillGaps>>) -> Self {
+        self.fill_gaps = fill_gaps.into();
+        self
     }
 
     /// Disable the toolbar's roving keyboard navigation.
@@ -241,8 +287,9 @@ impl Sizable for Toolbar {
 }
 
 impl RenderOnce for Toolbar {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
+        let filler = gap_filler(self.fill_gaps, size, self.items.len(), window, cx);
         let items = self
             .items
             .into_iter()
@@ -257,6 +304,9 @@ impl RenderOnce for Toolbar {
                 Size::XSmall => this.h_7().p_1().gap_1().text_xs(),
                 Size::Small => this.h_8().p_1().gap_1().text_sm(),
                 _ => this.h_12().p_2().gap_2().text_sm(),
+            })
+            .when_some(filler, |this, (row, filler)| {
+                this.relative().track_scroll(&row).child(filler)
             })
             .refine_style(&self.style)
             .children(items)

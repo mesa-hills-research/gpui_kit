@@ -180,6 +180,11 @@ impl ValueExtent {
     }
 }
 
+/// The number that a chart places, or `None` for a value that isn't a finite one. It leaves a gap.
+pub(crate) fn finite<V: PlotValue>(value: &V) -> Option<f64> {
+    value.to_f64().filter(|value| value.is_finite())
+}
+
 /// The y scale of a point chart, from `height` less the bottom `padding` up to
 /// the top `padding`.
 ///
@@ -200,8 +205,10 @@ where
     };
     let (lo, hi) = domain
         .iter()
-        .filter_map(|v| v.to_f64())
-        .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        .filter_map(finite)
+        .map(|v| (v, v))
+        .reduce(|(lo, hi), (v, _)| (lo.min(v), hi.max(v)))
+        .unwrap_or_default();
     let extent = ValueExtent {
         lo,
         hi,
@@ -334,8 +341,11 @@ impl<T: 'static> TooltipContent<T> {
     }
 
     /// Format the value in row `ix` using the caller's formatter or the raw
-    /// number.
+    /// number. A dash stands for a value that isn't a number.
     fn value_text(&self, d: &T, ix: usize, value: f64) -> SharedString {
+        if !value.is_finite() {
+            return "–".into();
+        }
         match self.value.as_ref() {
             Some(text) => text(d, ix, value),
             None => format!("{}", value).into(),
@@ -367,7 +377,7 @@ impl<T: 'static> TooltipContent<T> {
         };
         for (ix, (swatch, name, value)) in rows()?.into_iter().enumerate() {
             tooltip = tooltip.row(swatch, name, self.value_text(d, ix, value));
-            if let Some(color) = self.value_color.as_ref() {
+            if let Some(color) = self.value_color.as_ref().filter(|_| value.is_finite()) {
                 tooltip = tooltip.value_color(color(d, ix, value));
             }
         }
@@ -798,6 +808,13 @@ mod tests {
         let (_, extent) = point_value_scale([0.], Some((100., 200.)), 100., (0., 0.));
         assert_eq!(extent.value_at(0.), 200.);
         assert_eq!(extent.position_of(150.), Some(50.));
+
+        // Values that aren't numbers leave the axis as it is.
+        let values = [f64::NAN, 10., f64::INFINITY, 20.];
+        let (_, extent) = point_value_scale(values, None, 100., (0., 0.));
+        assert_eq!((extent.value_at(100.), extent.value_at(0.)), (0., 20.));
+        let (_, extent) = point_value_scale([1.], Some((f64::NAN, f64::NAN)), 100., (0., 0.));
+        assert_eq!(extent.value_at(0.), 0.);
     }
 
     /// Tests the tooltip's default title and raw number. Custom text can
@@ -816,6 +833,7 @@ mod tests {
         content.set_value(|_, _, value| format!("${value:.2}").into());
         assert_eq!(content.title_text(&3., None), Some("Day 3".into()));
         assert_eq!(content.value_text(&3., 0, 1234.5).as_ref(), "$1234.50");
+        assert_eq!(content.value_text(&3., 0, f64::NAN).as_ref(), "–");
     }
 
     /// Tests the value text and color callbacks for each series. Both receive
@@ -847,6 +865,72 @@ mod tests {
                 ("1: -1".into(), Some(red()))
             ]
         );
+    }
+
+    /// Draws every chart with values that aren't numbers, and moves the mouse over all of it.
+    #[gpui::test]
+    fn values_that_are_not_numbers_leave_gaps(cx: &mut TestAppContext) {
+        use gpui::{
+            Context, IntoElement, MouseMoveEvent, ParentElement as _, Render, Styled as _, Window,
+        };
+
+        use super::{AreaChart, BarChart, CandlestickChart, LineChart, RadarChart, SankeyChart};
+        use crate::plot::shape::SankeyLink;
+
+        struct Charts([f64; 5]);
+        impl Render for Charts {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let items = || self.0.into_iter().enumerate();
+                let name = |(ix, _): &(usize, f64)| SharedString::from(ix.to_string());
+                let value = |(_, value): &(usize, f64)| *value;
+                let flow = |(ix, value): (usize, f64)| SankeyLink::new(ix, ix + 1, value);
+                let lines = [LineChart::natural, LineChart::linear, LineChart::step_after];
+                let place = || div().w(px(200.)).h(px(40.));
+                div()
+                    .children(lines.map(|curve| {
+                        let chart = LineChart::new(items()).x(name).y(value).y_axis(true).dot();
+                        place().child(curve(chart).id("line").appear(false))
+                    }))
+                    .child(place().child({
+                        let chart = AreaChart::new(items()).x(name).y(|_| 2.).y(value);
+                        chart.y_axis(true).appear(false)
+                    }))
+                    .child(place().child({
+                        let chart = BarChart::new(items()).band(name).value(value);
+                        chart.value_axis(true).label(name).appear(false)
+                    }))
+                    .child(place().child({
+                        let chart = CandlestickChart::new(items()).x(name).open(|_| 1.);
+                        chart.high(value).low(value).close(value).appear(false)
+                    }))
+                    .child(place().child({
+                        let chart = PieChart::new(items()).value(|(_, value)| *value as f32);
+                        chart.label(name).appear(false)
+                    }))
+                    .child(place().child({
+                        let chart = RadarChart::new(items()).value(|_| 2.).value(value);
+                        chart.dot().appear(false)
+                    }))
+                    .child(place().child(SankeyChart::new(0..6, items().map(flow))))
+            }
+        }
+
+        cx.update(crate::init);
+        for values in [
+            [1., f64::NAN, 3., f64::INFINITY, 2.],
+            [f64::NEG_INFINITY, 1., 2., 3., f64::NAN],
+            [f64::NAN; 5],
+        ] {
+            let (_, cx) = cx.add_window_view(|_, _| Charts(values));
+            for y in (0..360).step_by(20) {
+                for x in (0..200).step_by(20) {
+                    cx.simulate_event(MouseMoveEvent {
+                        position: point(px(x as f32), px(y as f32)),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
     }
 
     /// Without a title of the chart's or the caller's, the tooltip has none, as a

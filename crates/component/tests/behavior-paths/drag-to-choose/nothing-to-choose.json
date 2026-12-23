@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "A drag that ends on the trigger, or on a row that can't be chosen or isn't lit, leaves the menu open",
+  "steps": [
+    {"at": 0, "press": {"x": 40, "y": 20}},
+    {"at": 400, "release": {"x": 90, "y": 24}, "over": "trigger", "expect": {"answer": "stay"}},
+    {"at": 1000, "press": {"x": 40, "y": 20}},
+    {"at": 1400, "release": {"x": 44, "y": 76}, "over": "menu", "expect": {"answer": "stay"}}
+  ]
+}

@@ -1,4 +1,9 @@
-use crate::{ActiveTheme, Disableable, Icon, Selectable, Sizable as _, StyledExt, h_flex};
+use crate::{
+    ActiveTheme, Disableable, Icon, Selectable, Sizable as _, StyledExt,
+    checkbox::Checkbox,
+    h_flex,
+    list::{RowCheck, RowHover},
+};
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement, Interactivity, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, RenderOnce, SharedString, Stateful,
@@ -190,6 +195,8 @@ impl RenderOnce for ListItem {
         let is_active = self.confirmed || self.selected || self.secondary_selected;
 
         let is_selectable = !(self.disabled || self.mode.is_separator());
+        let hover = RowHover::current();
+        let check = RowCheck::take();
 
         // The outline is an absolute child, so it has to repeat the item's own radius.
         let mut outline_style = StyleRefinement::default();
@@ -225,11 +232,14 @@ impl RenderOnce for ListItem {
                     // Register `hover` unconditionally, a conditional registration
                     // leaves a stale hover style behind when the item turns active.
                     .hover(|this| {
-                        if is_active {
+                        if is_active || hover != RowHover::Auto {
                             this
                         } else {
                             this.bg(cx.theme().tokens.list_hover)
                         }
+                    })
+                    .when(hover == RowHover::On && !is_active, |this| {
+                        this.bg(cx.theme().tokens.list_hover)
                     })
             })
             .when(!is_selectable, |this| {
@@ -241,6 +251,19 @@ impl RenderOnce for ListItem {
                     .items_center()
                     .justify_between()
                     .gap_x_1()
+                    .when_some(check, |this, check| {
+                        this.gap_x_2().child(
+                            Checkbox::new("choose")
+                                .checked(check.is_chosen)
+                                .disabled(!is_selectable)
+                                // The list has the focus, and its keys choose too.
+                                .tab_stop(false)
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    (check.on_click)(window, cx);
+                                }),
+                        )
+                    })
                     .child(div().w_full().children(self.children))
                     .when_some(self.check_icon, |this, icon| {
                         this.child(
@@ -254,7 +277,7 @@ impl RenderOnce for ListItem {
                     }),
             )
             .when_some(self.suffix, |this, suffix| this.child(suffix(window, cx)))
-            .when(is_selectable && self.selected, |this| {
+            .when(self.selected && !self.mode.is_separator(), |this| {
                 let bg = if cx.theme().list.active_highlight {
                     cx.theme().list_active
                 } else {

@@ -12,7 +12,10 @@ use gpui::{
 };
 
 use super::{
-    InlineElement, TextViewMultiClickKind, inline::point_in_text_selection, state::LineSpan,
+    InlineElement, TextViewMultiClickKind, announced,
+    inline::point_in_text_selection,
+    link_hover::{LinkHover, LinkTargetFn, whole_link_at},
+    state::LineSpan,
 };
 use crate::GlobalState;
 
@@ -161,6 +164,8 @@ pub(super) struct InlineObject {
     content_measured: bool,
     link: Option<super::node::LinkMark>,
     link_click_handler: Option<Arc<super::text_view::LinkClickHandlerFn>>,
+    link_target: Option<Arc<LinkTargetFn>>,
+    link_hover: Option<LinkHover>,
 }
 
 impl InlineObject {
@@ -168,9 +173,11 @@ impl InlineObject {
         mut self,
         link: Option<super::node::LinkMark>,
         handler: Option<Arc<super::text_view::LinkClickHandlerFn>>,
+        target: Option<Arc<LinkTargetFn>>,
     ) -> Self {
         self.link = link;
         self.link_click_handler = handler;
+        self.link_target = target;
         self
     }
 
@@ -196,6 +203,8 @@ impl InlineObject {
             content_measured,
             link: None,
             link_click_handler: None,
+            link_target: None,
+            link_hover: None,
         }
     }
 }
@@ -218,13 +227,33 @@ impl Element for InlineObject {
     }
 
     fn a11y_role(&self) -> Option<Role> {
-        Some(Role::GenericContainer)
+        Some(match self.link {
+            Some(_) => Role::Link,
+            None => Role::GenericContainer,
+        })
     }
 
     fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
-        node.set_role(Role::GenericContainer);
-        node.set_label(self.accessibility_label.as_ref());
-        node.set_read_only();
+        if let Some(link) = &self.link {
+            let label = &self.accessibility_label;
+            announced::describe_link(node, label, link, self.link_target.as_deref());
+        }
+    }
+
+    /// A screen reader passes over the container itself, so an object that tells nothing gets its name as text.
+    fn a11y_synthetic_children(
+        &mut self,
+        _: &mut Self::PrepaintState,
+        builder: &mut gpui::A11ySubtreeBuilder,
+    ) {
+        let is_silent = self.link.is_none() && builder.parent_node().children().is_empty();
+        if is_silent && !self.accessibility_label.is_empty() {
+            let mut node = announced::text_node(&self.accessibility_label);
+            if let Some(bounds) = builder.parent_node().bounds() {
+                node.set_bounds(bounds);
+            }
+            builder.push_child(builder.synthetic_node_id("text"), node);
+        }
     }
 
     fn request_layout(
@@ -258,6 +287,10 @@ impl Element for InlineObject {
         cx: &mut App,
     ) -> Hitbox {
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        self.link_hover = self
+            .link
+            .clone()
+            .map(|link| LinkHover::prepaint("link".into(), whole_link_at(bounds, link), window));
         if self.content_measured {
             self.content.prepaint_at(bounds.origin, window, cx);
         } else {
@@ -329,6 +362,12 @@ impl Element for InlineObject {
         if selected {
             let color = view.as_ref().unwrap().read(cx).text_view_style.selection();
             window.paint_quad(gpui::fill(bounds, color));
+        }
+        if let Some(hover) = self.link_hover.take()
+            && let Some(link) = self.link.clone()
+        {
+            let link_at = whole_link_at(bounds, link);
+            hover.paint(hitbox, link_at, self.link_target.take(), window, cx);
         }
         if let Some(link) = self.link.clone() {
             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
@@ -481,10 +520,7 @@ mod tests {
                 Bounds::default(),
                 Bounds::default(),
             );
-            let mut accessible = gpui::accesskit::Node::new(Role::Unknown);
-            object.write_a11y_info(&mut accessible);
-            assert_eq!(accessible.role(), Role::GenericContainer);
-            assert_eq!(accessible.label(), Some("Member profile"));
+            assert_eq!(object.a11y_role(), Some(Role::GenericContainer));
         });
     }
 }

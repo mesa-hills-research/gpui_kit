@@ -74,6 +74,7 @@ impl Render for Example {
                         )
                         .child(
                             html(self.input_state.read(cx).value())
+                                .remote_images(true)
                                 .px_5()
                                 .scrollable(true)
                                 .selectable(true)

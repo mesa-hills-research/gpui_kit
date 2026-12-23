@@ -1,21 +1,23 @@
 use gpui::{
-    Anchor, Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Div, ElementId,
-    FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement, PathBuilder,
-    Pixels, Point, RenderOnce, Stateful, StyleRefinement, Styled, Window, canvas, point,
-    prelude::FluentBuilder as _, px,
+    Anchor, Animation, AnimationExt as _, AnyElement, App, Bounds, Context, DefiniteLength, Div,
+    ElementId, FocusHandle, InteractiveElement as _, IntoElement, Length, MouseButton,
+    ParentElement, PathBuilder, Pixels, Point, RenderOnce, SharedString, Stateful, StyleRefinement,
+    Styled, Window, canvas, point, prelude::FluentBuilder as _, px,
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use crate::{ActiveTheme as _, ThemeStyled as _};
 use crate::{
-    Selectable, StyledExt as _,
+    RoleOverride, Selectable, Size, StyledExt as _,
     animation::ease_out_cubic,
+    field_context::outside_field,
     styled::{popover_ring, popover_shadow},
     v_flex,
 };
 use gpui_base::Placement;
 use gpui_base::Popover as BasePopover;
 pub use gpui_base::PopoverState;
+use gpui_base::TabStep;
 
 pub(crate) fn init(_: &mut App) {}
 
@@ -32,12 +34,67 @@ const DROPDOWN_ENTER_DURATION: Duration = Duration::from_millis(150);
 /// the default root size.
 const DROPDOWN_ENTER_OFFSET: Pixels = px(-8.);
 
-fn dropdown_positioner(bounds: Bounds<Pixels>) -> gpui_base::Positioner {
+/// The least space between a popover and the window's edge.
+const WINDOW_MARGIN: Pixels = px(8.);
+
+/// Moves the focus with Tab as long as it stays in the popup. Returns whether it did.
+pub(crate) fn tab_in_popup(
+    popup_focus: &FocusHandle,
+    step: TabStep,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let before = window.focused(cx);
+    step.go(window, cx);
+    let stays = popup_focus.contains_focused(window, cx);
+    if stays {
+        gpui_base::tell_reached_by_tab(before, window, cx);
+    }
+    stays
+}
+
+/// The space between a dropdown and its trigger.
+fn dropdown_gap(cx: &App) -> Pixels {
+    // A joined panel touches the trigger, on either side of it.
+    if cx.theme().is_connected() {
+        px(0.)
+    } else {
+        px(6.)
+    }
+}
+
+/// Limits the greatest height `max` of a list in a dropdown, so that the dropdown neither covers its
+/// trigger nor leaves the window. `rest` is the height of the dropdown's other parts. One row always
+/// shows, if need be over the trigger.
+pub(crate) fn dropdown_list_height(
+    max: Length,
+    trigger: Bounds<Pixels>,
+    rest: Pixels,
+    size: Size,
+    window: &Window,
+    cx: &App,
+) -> Length {
+    let room = gpui_base::popup_room(trigger, dropdown_gap(cx), WINDOW_MARGIN, window).height;
+    let row = match size {
+        Size::Large => 3.,
+        _ => 2.5,
+    };
+    let room = (room - rest).max(window.rem_size() * row);
+    match max {
+        Length::Auto => room.into(),
+        Length::Definite(DefiniteLength::Absolute(max)) => {
+            max.to_pixels(window.rem_size()).min(room).into()
+        }
+        Length::Definite(DefiniteLength::Fraction(_)) => max,
+    }
+}
+
+fn dropdown_positioner(bounds: Bounds<Pixels>, cx: &App) -> gpui_base::Positioner {
     gpui_base::Positioner::side(bounds)
         .placement(gpui_base::Placement::Bottom)
         .align(gpui_base::Align::Start)
-        .offset(px(6.))
-        .margin(px(8.))
+        .offset(dropdown_gap(cx))
+        .margin(WINDOW_MARGIN)
 }
 
 /// Positions a dropdown surface under its trigger and animates it in.
@@ -83,15 +140,14 @@ pub(crate) fn dropdown_popup(
     surface: impl IntoElement + Styled + 'static,
     cx: &App,
 ) -> gpui_base::Positioner {
-    // A joined panel must touch the trigger even if the positioner flips it above.
     if cx.theme().is_connected() {
-        return dropdown_positioner(bounds).offset(px(0.)).child(surface);
+        return dropdown_positioner(bounds, cx).child(outside_field(surface));
     }
     let travel: f32 = DROPDOWN_ENTER_OFFSET.into();
     // Read this now because the animation outlives `cx`.
     let ring = popover_ring(cx);
 
-    dropdown_positioner(bounds).child(surface.with_animation(
+    dropdown_positioner(bounds, cx).child(outside_field(surface.with_animation(
         id,
         Animation::new(DROPDOWN_ENTER_DURATION).with_easing(ease_out_cubic),
         move |surface, delta| {
@@ -100,7 +156,7 @@ pub(crate) fn dropdown_popup(
                 .opacity(delta)
                 .shadow(popover_shadow(ring, delta * delta * delta))
         },
-    ))
+    )))
 }
 
 /// A popover element that can be triggered by a button or any other element.
@@ -112,6 +168,8 @@ pub struct Popover {
     offset: Option<Pixels>,
     arrow: bool,
     joined: bool,
+    /// Where to keep the side the open popover is on.
+    side: Option<Rc<Cell<Option<Placement>>>>,
     default_open: bool,
     open: Option<bool>,
     tracked_focus_handle: Option<FocusHandle>,
@@ -129,6 +187,8 @@ pub struct Popover {
     mouse_button: MouseButton,
     appearance: bool,
     overlay_closable: bool,
+    role: RoleOverride,
+    accessibility_label: Option<SharedString>,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
 }
 
@@ -142,6 +202,7 @@ impl Popover {
             offset: None,
             arrow: false,
             joined: false,
+            side: None,
             trigger: None,
             trigger_style: None,
             content: None,
@@ -150,6 +211,8 @@ impl Popover {
             mouse_button: MouseButton::Left,
             appearance: true,
             overlay_closable: true,
+            role: RoleOverride::default(),
+            accessibility_label: None,
             default_open: false,
             open: None,
             on_open_change: None,
@@ -160,15 +223,15 @@ impl Popover {
     ///
     /// The anchor is a corner of the popover, not the trigger. `TopLeft` opens
     /// below the trigger and aligns the left edges. `BottomRight` opens above
-    /// it and aligns the right edges. Legacy anchoring clamps the position
-    /// without flipping.
+    /// it and aligns the right edges. A popover that doesn't fit there opens on
+    /// the opposite side if there's more room.
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = anchor.into();
         self
     }
 
     /// Sets the gap between the trigger and the surface or arrow tip. Defaults
-    /// to 0.25rem. Preserves the anchor without enabling automatic flipping.
+    /// to 0.25rem.
     pub fn offset(mut self, offset: impl Into<Pixels>) -> Self {
         self.offset = Some(offset.into());
         self
@@ -191,6 +254,13 @@ impl Popover {
     pub(crate) fn joined(mut self, trigger_width: Pixels) -> Self {
         self.joined = true;
         self.offset(px(0.)).min_w(trigger_width)
+    }
+
+    /// Keeps the side the popover is on in `side`, and draws the window again
+    /// when it changes.
+    pub(crate) fn track_side(mut self, side: Rc<Cell<Option<Placement>>>) -> Self {
+        self.side = Some(side);
+        self
     }
 
     /// Set the trigger element of the popover.
@@ -255,6 +325,18 @@ impl Popover {
         self
     }
 
+    /// Sets the name a screen reader announces when the popover opens.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets the role of the content. `None` is for content that has its own, such as a menu.
+    pub(crate) fn role(mut self, role: impl Into<RoleOverride>) -> Self {
+        self.role = role.into();
+        self
+    }
+
     /// Set whether clicking outside the popover will dismiss it, default is `true`.
     pub fn overlay_closable(mut self, closable: bool) -> Self {
         self.overlay_closable = closable;
@@ -290,7 +372,8 @@ impl Popover {
     /// Bind the focus handle to receive focus when the popover is opened.
     /// If you not set this, a new focus handle will be created for the popover to
     ///
-    /// If popover is opened, the focus will be moved to the focus handle.
+    /// If popover is opened, the focus will be moved to the focus handle. A screen reader hears of it
+    /// only if something in the popover tracks the handle and has a role, as a list or a field does.
     pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
         self.tracked_focus_handle = Some(handle.clone());
         self
@@ -355,16 +438,35 @@ impl RenderOnce for Popover {
         let children = self.children;
         let content = self.content;
         let trigger_style = self.trigger_style;
+        let side = self.side;
+        let tracks_side = side.is_some();
+        let side_changed = Rc::new(Cell::new(false));
+        let redraws = side_changed.clone();
 
         BasePopover::new(self.id)
             .anchor(self.anchor)
             .offset(offset)
-            .on_position(move |position, trigger| resolved.set(Some((position, trigger))))
+            .on_position(move |position, trigger| {
+                resolved.set(position.placement.map(|side| (side, trigger)));
+                if let Some(side) = &side
+                    && side.replace(position.placement) != position.placement
+                {
+                    side_changed.set(true);
+                }
+            })
             .mouse_button(self.mouse_button)
             .default_open(self.default_open)
             .overlay_closable(self.overlay_closable)
+            .role(self.role)
+            .when_some(self.accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
             .content(move |state, window, cx| {
-                v_flex()
+                // A long line wraps before it leaves the window.
+                let max_width =
+                    gpui_base::popup_room(Bounds::default(), px(0.), WINDOW_MARGIN, window).width;
+                let content = v_flex()
+                    .max_w(max_width)
                     .id("content")
                     .occlude()
                     .tab_group()
@@ -374,15 +476,29 @@ impl RenderOnce for Popover {
                     })
                     .children(children)
                     .refine_style(&style)
+                    .when(tracks_side, |this| {
+                        this.child(
+                            canvas(
+                                |_, _, _| {},
+                                move |_, _, window, _| {
+                                    if redraws.get() {
+                                        window.on_next_frame(|window, _| window.refresh());
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .size_0(),
+                        )
+                    })
                     .when(arrow || joined, |this| {
                         this.child(
                             canvas(
                                 |_, _, _| {},
                                 move |bounds, _, window, _| {
-                                    let Some((_, trigger)) = arrow_position.get() else {
+                                    let Some((side, trigger)) = arrow_position.get() else {
                                         return;
                                     };
-                                    let (side, target) = arrow_anchor(anchor, trigger);
+                                    let target = arrow_target(anchor, side, trigger);
                                     if joined {
                                         window.paint_quad(gpui::fill(
                                             dropdown_join(bounds, trigger, side),
@@ -423,7 +539,8 @@ impl RenderOnce for Popover {
                             .inset_0()
                             .size_full(),
                         )
-                    })
+                    });
+                outside_field(content)
             })
             .when_some(self.trigger, |this, trigger| this.trigger_with(trigger))
             .when_some(trigger_style, |this, style| this.refine_style(&style))
@@ -470,16 +587,17 @@ fn dropdown_join(
 }
 
 /// The arrow follows the named anchor instead of always aiming at trigger center.
-fn arrow_anchor(anchor: Anchor, trigger: Bounds<Pixels>) -> (Placement, Point<Pixels>) {
-    match anchor {
-        Anchor::TopLeft => (Placement::Bottom, trigger.bottom_left()),
-        Anchor::TopCenter => (Placement::Bottom, trigger.bottom_center()),
-        Anchor::TopRight => (Placement::Bottom, trigger.bottom_right()),
-        Anchor::BottomLeft => (Placement::Top, trigger.origin),
-        Anchor::BottomCenter => (Placement::Top, trigger.top_center()),
-        Anchor::BottomRight => (Placement::Top, trigger.top_right()),
-        Anchor::LeftCenter => (Placement::Right, trigger.right_center()),
-        Anchor::RightCenter => (Placement::Left, trigger.left_center()),
+fn arrow_target(anchor: Anchor, side: Placement, trigger: Bounds<Pixels>) -> Point<Pixels> {
+    let x = match anchor {
+        Anchor::TopLeft | Anchor::BottomLeft => trigger.left(),
+        Anchor::TopRight | Anchor::BottomRight => trigger.right(),
+        _ => trigger.center().x,
+    };
+    match side {
+        Placement::Bottom => point(x, trigger.bottom()),
+        Placement::Top => point(x, trigger.top()),
+        Placement::Right => trigger.right_center(),
+        Placement::Left => trigger.left_center(),
     }
 }
 
@@ -808,7 +926,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn anchor_does_not_flip_when_offset_or_arrow_is_enabled(cx: &mut gpui::TestAppContext) {
+    fn a_popover_without_room_flips_with_its_gap_and_arrow(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init);
         let (_, window) = cx.add_window_view(|_, _| AnchorHarness {
             anchor: Anchor::BottomCenter,
@@ -818,10 +936,10 @@ mod tests {
         });
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.update(|window, cx| window.draw(cx).clear(cx));
-        // Clamp to the window margin instead of flipping below the trigger.
+        // 8px above the trigger can't hold it. Below, it keeps the 12px gap and the 6px arrow.
         assert_eq!(
             window.debug_bounds("positioned-content").unwrap().top(),
-            px(8.)
+            px(66.)
         );
     }
 
@@ -870,7 +988,7 @@ mod tests {
                 point(px(120.), px(130.)),
             ),
         ] {
-            assert_eq!(arrow_anchor(anchor, trigger), (side, target));
+            assert_eq!(arrow_target(anchor, side, trigger), target);
         }
     }
 

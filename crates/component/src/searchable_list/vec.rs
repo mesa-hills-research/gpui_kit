@@ -1,5 +1,7 @@
 use gpui::{App, SharedString, Task, Window};
 
+use gpui_base::text_matches;
+
 use crate::IndexPath;
 
 use super::delegate::{SearchableListDelegate, SearchableListItem};
@@ -218,8 +220,7 @@ impl<I: SearchableListItem> SearchableGroup<I> {
             .map(|(ix, _)| ix)
             .collect();
 
-        (!rows.is_empty() || self.title.to_lowercase().contains(&query.to_lowercase()))
-            .then_some(rows)
+        (!rows.is_empty() || text_matches(&self.title, query)).then_some(rows)
     }
 }
 
@@ -329,6 +330,17 @@ mod tests {
             _ = groups.perform_search("nuts", window, cx);
             assert_eq!(groups.sections_count(cx), 1);
             assert_eq!(groups.items_count(0), 0);
+
+            // So does one without its accents.
+            let mut cities = SearchableVec::new(vec![
+                SearchableGroup::new("España").items(["Málaga", "Sevilla"]),
+                SearchableGroup::new("Norge").items(["Tromsø", "Bodø"]),
+            ]);
+            for (query, sections, rows) in [("malaga", 1, 1), ("espana", 1, 0), ("ODO", 1, 1)] {
+                _ = cities.perform_search(query, window, cx);
+                assert_eq!(cities.sections_count(cx), sections, "{query}");
+                assert_eq!(cities.items_count(0), rows, "{query}");
+            }
 
             _ = groups.perform_search("b", window, cx);
             assert_eq!(groups.sections_count(cx), 2);

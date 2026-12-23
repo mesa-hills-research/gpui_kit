@@ -2,9 +2,10 @@ use std::{rc::Rc, time::Duration};
 
 use gpui::{
     App, ClipboardItem, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled,
+    Window, accesskit::Live, div, prelude::FluentBuilder,
 };
-use gpui_base::{Transition, transition};
+use gpui_base::{Announce as _, Transition, transition};
 use rust_i18n::t;
 
 use crate::{
@@ -19,7 +20,8 @@ const COPIED_HOLD: Duration = Duration::from_secs(1);
 /// An element that provides clipboard copy functionality.
 ///
 /// A click copies the value, and the copy icon cross-fades to a check mark in
-/// the theme's success color, holds for a second, then fades back.
+/// the theme's success color, holds for a second, then fades back. A screen
+/// reader says "Copied".
 #[derive(IntoElement)]
 pub struct Clipboard {
     id: ElementId,
@@ -152,7 +154,7 @@ impl RenderOnce for Clipboard {
                     .when_some(self.tooltip_text, |this, text| this.tooltip(text))
                     .accessibility_label(
                         self.accessibility_label
-                            .unwrap_or_else(|| t!("Copy").into()),
+                            .unwrap_or_else(|| t!("Input.Copy").into()),
                     )
                     .when(!copied, |this| {
                         this.on_click({
@@ -187,6 +189,14 @@ impl RenderOnce for Clipboard {
                         })
                     }),
             )
+            .when(copied, |this| {
+                this.child(
+                    div()
+                        .id((self.id.clone(), "said"))
+                        .role(Role::Status)
+                        .announce(t!("Clipboard.copied"), Live::Polite),
+                )
+            })
             // Over the button, as large as it, and the pointer still reaches
             // the button.
             .when(check > 0., |this| {

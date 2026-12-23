@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "name": "In the space between a menu and its submenu, the pointer is still on its way",
+  "menus": [
+    {
+      "id": "file",
+      "rect": {"x": 8, "y": 32, "width": 200, "height": 174},
+      "rows": [
+        {"id": "new", "rect": {"x": 12, "y": 36, "width": 192, "height": 26}},
+        {"id": "open", "rect": {"x": 12, "y": 64, "width": 192, "height": 26}},
+        {"id": "recent", "rect": {"x": 12, "y": 92, "width": 192, "height": 26}, "submenu": "recent-files"},
+        {"id": "save", "rect": {"x": 12, "y": 120, "width": 192, "height": 26}},
+        {"id": "save-as", "rect": {"x": 12, "y": 148, "width": 192, "height": 26}},
+        {"id": "close", "rect": {"x": 12, "y": 176, "width": 192, "height": 26}}
+      ]
+    },
+    {
+      "id": "recent-files",
+      "rect": {"x": 214, "y": 88, "width": 180, "height": 146},
+      "rows": [
+        {"id": "notes", "rect": {"x": 218, "y": 92, "width": 172, "height": 26}},
+        {"id": "budget", "rect": {"x": 218, "y": 120, "width": 172, "height": 26}},
+        {"id": "plan", "rect": {"x": 218, "y": 148, "width": 172, "height": 26}},
+        {"id": "draft", "rect": {"x": 218, "y": 176, "width": 172, "height": 26}},
+        {"id": "photo", "rect": {"x": 218, "y": 204, "width": 172, "height": 26}}
+      ]
+    }
+  ],
+  "steps": [
+    {"at": 0, "move": {"x": 150, "y": 100}, "expect": {"highlight": ["recent"]}},
+    {"at": 16, "move": {"x": 166, "y": 107}},
+    {"at": 32, "move": {"x": 182, "y": 114}},
+    {"at": 48, "move": {"x": 197, "y": 122}, "expect": {"highlight": ["recent"], "wakeAt": 348}},
+    {"at": 64, "move": {"x": 209, "y": 127}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 80, "move": {"x": 203, "y": 128}, "expect": {"highlight": ["recent"], "wakeAt": 364}},
+    {"at": 96, "move": {"x": 210, "y": 129}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 112, "move": {"x": 203, "y": 129}, "expect": {"highlight": ["recent"], "wakeAt": 364}},
+    {"at": 128, "move": {"x": 213, "y": 131}, "expect": {"highlight": ["recent"]}},
+    {"at": 144, "move": {"x": 216, "y": 132}, "expect": {"highlight": ["recent"], "wakeAt": null}},
+    {"at": 160, "move": {"x": 222, "y": 134}, "expect": {"highlight": ["recent", "budget"]}}
+  ]
+}

@@ -5,10 +5,11 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, AnyView, App, Bounds, Context, Div, Element, ElementId, GlobalElementId,
-    HitboxBehavior, HitboxId, InspectorElementId, InteractiveElement, IntoElement, LayoutId,
-    ParentElement, Pixels, Render, RenderOnce, Role, Stateful, StatefulInteractiveElement, Styled,
-    Task, WeakEntity, Window, deferred, div, prelude::FluentBuilder as _, px,
+    AnyElement, AnyView, App, Bounds, Context, Div, Element, ElementId, FocusHandle,
+    GlobalElementId, HitboxBehavior, HitboxId, InspectorElementId, InteractiveElement, IntoElement,
+    LayoutId, ParentElement, Pixels, Render, RenderOnce, Role, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Task, WeakEntity, Window, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{Placement, Positioner};
@@ -81,11 +82,12 @@ pub struct TooltipTrigger(Rc<RefCell<Option<Rc<TriggerState>>>>);
 /// trigger element is drawn.
 #[derive(Default)]
 struct TriggerState {
-    bounds: Cell<Bounds<Pixels>>,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
     hitbox: Cell<Option<HitboxId>>,
     prepainted: Cell<bool>,
     /// Drawn inside the trigger of an open popup, as of its last prepaint.
     in_open_popup_trigger: Cell<bool>,
+    is_focused: Cell<bool>,
 }
 
 thread_local! {
@@ -138,18 +140,50 @@ impl TooltipTrigger {
                 (state.clone(), state)
             })
         });
-        // A view cached by GPUI replays this hitbox without prepainting the
-        // trigger again, which is how a reused trigger is still found.
-        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        state.bounds.set(bounds);
-        state.hitbox.set(Some(hitbox.id));
-        state.prepainted.set(true);
-        state.in_open_popup_trigger.set(IN_OPEN_POPUP_TRIGGER.get());
+        state.prepaint(bounds, window);
         *self.0.borrow_mut() = Some(state);
+    }
+
+    /// A trigger at `bounds` for something that isn't an element, such as a link in a text. Whoever keeps it
+    /// between frames calls [`Self::prepaint_kept`] on it.
+    pub(crate) fn at(bounds: Bounds<Pixels>) -> Self {
+        let state = TriggerState::default();
+        state.bounds.set(bounds);
+        Self(Rc::new(RefCell::new(Some(Rc::new(state)))))
+    }
+
+    /// As [`Self::prepaint`], for a trigger made by [`Self::at`].
+    pub(crate) fn prepaint_kept(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+        if let Some(state) = self.0.borrow().as_ref() {
+            state.prepaint(bounds, window);
+        }
+    }
+
+    /// Returns whether Tab or an arrow key has moved the focus to `focus` since the last frame, for
+    /// [`TooltipOverlay::show_for_focus`]. Call it on every frame, after [`Self::prepaint`]. The focus
+    /// that a dialog or a menu gives back when it closes doesn't count.
+    pub fn is_reached_by_key(&self, focus: &FocusHandle, window: &Window, cx: &App) -> bool {
+        let is_focused = focus.is_focused(window);
+        let was_focused = self
+            .0
+            .borrow()
+            .as_ref()
+            .is_none_or(|state| state.is_focused.replace(is_focused));
+        is_focused && !was_focused && crate::key_press::is_moving_focus(window, cx)
     }
 }
 
 impl TriggerState {
+    fn prepaint(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+        // A view cached by GPUI replays this hitbox without prepainting the
+        // trigger again, which is how a reused trigger is still found.
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        self.bounds.set(bounds);
+        self.hitbox.set(Some(hitbox.id));
+        self.prepainted.set(true);
+        self.in_open_popup_trigger.set(IN_OPEN_POPUP_TRIGGER.get());
+    }
+
     /// Returns whether the trigger is in this frame. Call once during paint
     /// because the check consumes the mark left by prepaint.
     fn in_frame(&self, window: &Window) -> bool {
@@ -240,6 +274,8 @@ pub enum TooltipTransition {
 
 /// Per-window tooltip provider and overlay.
 ///
+/// Escape hides the tooltip and goes on to whatever else it closes.
+///
 /// Show requests are ignored on iOS and Android, where touch input must not
 /// open hover tooltips. This does not control GPUI's native `.tooltip()` API.
 pub struct TooltipOverlay {
@@ -254,6 +290,10 @@ pub struct TooltipOverlay {
     is_switching: bool,
     show_task: Option<Task<()>>,
     hide_task: Option<Task<()>>,
+    /// Hides the tooltip on Escape while it's up.
+    escape: Option<Subscription>,
+    /// Hides a tooltip that the focus showed when the focus leaves its trigger.
+    blur: Option<Subscription>,
     renderer: TooltipRenderer,
 }
 
@@ -270,6 +310,8 @@ impl TooltipOverlay {
             is_switching: false,
             show_task: None,
             hide_task: None,
+            escape: None,
+            blur: None,
             renderer: Rc::new(|view, _, _, _| div().child(view).into_any_element()),
         }
     }
@@ -344,11 +386,47 @@ impl TooltipOverlay {
     /// Shows `content`, replacing the tooltip that is up.
     fn show(&mut self, content: TooltipRequest, cx: &mut Context<Self>) {
         content.begin_showing();
+        self.blur = None;
+        if self.escape.is_none() {
+            let overlay = cx.weak_entity();
+            self.escape = Some(cx.intercept_keystrokes(move |event, _, cx| {
+                if event.keystroke.key == "escape" {
+                    overlay.update(cx, |overlay, cx| overlay.hide(cx)).ok();
+                }
+            }));
+        }
         self.previous_bounds = self.content.as_ref().map(|shown| shown.trigger_bounds);
         self.is_switching = self.previous_bounds.is_some();
         self.content = Some(content);
         self.animation_epoch += 1;
         cx.notify();
+    }
+
+    /// Shows `content` at once, for a trigger that [`TooltipTrigger::is_reached_by_key`]. It hides
+    /// when the focus leaves `focus`.
+    pub fn show_for_focus(
+        &mut self,
+        content: TooltipRequest,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let in_open_popup_trigger =
+            |trigger: &Rc<TriggerState>| trigger.in_open_popup_trigger.get();
+        if !self.enabled || content.trigger.as_ref().is_some_and(in_open_popup_trigger) {
+            return;
+        }
+        self.next_epoch();
+        self.show_task = None;
+        self.hide_task = None;
+        let is_shown = self
+            .content
+            .as_ref()
+            .is_some_and(|shown| shown.same_trigger(&content));
+        if !is_shown {
+            self.show(content, cx);
+        }
+        self.blur = Some(cx.on_blur(focus, window, |overlay, _, cx| overlay.hide(cx)));
     }
 
     /// Hides the tooltip after the grace period, as [`Self::request_hide`]
@@ -388,10 +466,7 @@ impl TooltipOverlay {
             cx.background_executor().timer(GRACE_PERIOD).await;
             let _ = this.update_in(cx, |this, _, cx| {
                 if this.epoch == epoch {
-                    this.content = None;
-                    this.previous_bounds = None;
-                    this.had_recent_tooltip = false;
-                    cx.notify();
+                    this.hide(cx);
                 }
             });
         }));
@@ -410,6 +485,8 @@ impl TooltipOverlay {
         self.is_switching = false;
         self.show_task = None;
         self.hide_task = None;
+        self.escape = None;
+        self.blur = None;
         if changed {
             cx.notify();
         }
@@ -453,6 +530,11 @@ impl Render for TooltipOverlay {
         };
         let rendered = (self.renderer)(view, transition, window, cx);
         let positioned = TooltipPositioner::new(content.trigger_bounds)
+            .when_some(content.trigger.as_ref(), |mut this, trigger| {
+                // Tab can scroll the trigger into view once the tooltip is up.
+                this.0 = this.0.track_trigger(trigger.bounds.clone());
+                this
+            })
             .when_some(content.preferred_placement, |this, placement| {
                 this.placement(placement)
             })

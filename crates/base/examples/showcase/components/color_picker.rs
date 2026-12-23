@@ -98,6 +98,7 @@ impl BaseShowcase {
             .child(swatches)
             .child(
                 InputBase::new("color-hex-input")
+                    .describes_text()
                     .w_full()
                     .h_7()
                     .px_2()

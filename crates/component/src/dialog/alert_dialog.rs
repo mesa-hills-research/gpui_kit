@@ -1,13 +1,16 @@
 use gpui::{
-    AnyElement, App, ClickEvent, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
-    StyleRefinement, Styled, Window, prelude::FluentBuilder as _,
+    AnyElement, App, ClickEvent, Element as _, IntoElement, ParentElement, Pixels, RenderOnce,
+    SharedString, StyleRefinement, Styled, Window, prelude::FluentBuilder as _,
 };
+
+use gpui_base::behavior::{PressGuard, Setting};
 
 use crate::{
     StyledExt as _, WindowExt as _,
     button::ButtonVariant,
     dialog::{
         Dialog, DialogButtonProps, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+        dialog::element_text,
     },
     h_flex, v_flex,
 };
@@ -165,18 +168,32 @@ impl AlertDialog {
     }
 
     /// Sets the title of the alert dialog.
+    ///
+    /// A screen reader announces it when the dialog opens if it's a string. For anything else, set
+    /// [`Self::accessibility_label`] too.
     #[track_caller]
     pub fn title(mut self, title: impl IntoElement) -> Self {
         self.debug_assert_no_trigger();
-        self.title = Some(title.into_any_element());
+        let title = title.into_element();
+        self.base.title_text = element_text(&title);
+        self.title = Some(title.into_any());
         self
     }
 
-    /// Sets the description of the alert dialog.
+    /// Sets the name a screen reader announces when the dialog opens.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.base = self.base.accessibility_label(label);
+        self
+    }
+
+    /// Sets the description of the alert dialog. A screen reader reads it after the title if it's a
+    /// string.
     #[track_caller]
     pub fn description(mut self, description: impl IntoElement) -> Self {
         self.debug_assert_no_trigger();
-        self.description = Some(description.into_any_element());
+        let description = description.into_element();
+        self.base.accessibility_description = element_text(&description);
+        self.description = Some(description.into_any());
         self
     }
 
@@ -257,6 +274,23 @@ impl AlertDialog {
     /// Set whether Esc closes the dialog. Defaults to `true`.
     pub fn keyboard(mut self, keyboard: bool) -> Self {
         self.base = self.base.keyboard(keyboard);
+        self
+    }
+
+    /// Sets how long the dialog ignores presses once it's drawn, or `false` for no time at all.
+    /// The default is 500 ms. See [`PressGuard`].
+    pub fn press_guard(mut self, press_guard: impl Into<Setting<PressGuard>>) -> Self {
+        self.base = self.base.press_guard(press_guard);
+        self
+    }
+
+    /// Says whether a key opened the dialog, so that Enter answers it at once and not only after
+    /// [`Self::press_guard`].
+    ///
+    /// A dialog opened while the key is handled knows this by itself. Say it if you open the
+    /// dialog later, such as after you asked a server what the key would delete.
+    pub fn opened_by_key(mut self, opened_by_key: bool) -> Self {
+        self.base = self.base.opened_by_key(opened_by_key);
         self
     }
 

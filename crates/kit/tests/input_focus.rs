@@ -13,6 +13,17 @@ use gpui_kit::{
     test::TestWindowExt,
 };
 
+// On a Mac, Home and End scroll.
+const LINE_START: &str = if cfg!(target_os = "macos") {
+    "cmd-left"
+} else {
+    "home"
+};
+const LINE_END: &str = if cfg!(target_os = "macos") {
+    "cmd-right"
+} else {
+    "end"
+};
 const INPUT_IDS: [&str; 3] = ["first", "second", "third"];
 
 struct InputFocus {
@@ -124,6 +135,8 @@ fn reverse_tab_cycles_three_inputs_with_passive_addons(cx: &mut TestAppContext) 
             for destination in destinations {
                 press(handle, key, cx);
                 assert_focus(handle, &view, destination, cx);
+                // Tab selected the text.
+                press(handle, LINE_END, cx);
                 cx.update_window(handle.into(), |_, window, cx| window.input("x", cx))
                     .unwrap();
                 cx.run_until_parked();
@@ -165,6 +178,7 @@ fn tab_cycles_keep_prefix_and_suffix_buttons_focused(cx: &mut TestAppContext) {
                 press(handle, "enter", cx);
                 assert_focus(handle, &view, destination, cx);
             } else {
+                press(handle, LINE_END, cx);
                 cx.update_window(handle.into(), |_, window, cx| window.input("x", cx))
                     .unwrap();
                 cx.run_until_parked();
@@ -314,4 +328,213 @@ fn textarea_body_click_focuses_editor_and_supports_editing(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn editor_body_click_focuses_editor_and_supports_editing(cx: &mut TestAppContext) {
     exercise_multiline_body_focus(cx, true);
+}
+
+/// A name, a fixed value, and notes, each with text in it.
+struct FilledFields {
+    name: Entity<InputState>,
+    fixed: Entity<InputState>,
+    notes: Entity<TextareaState>,
+}
+
+impl Render for FilledFields {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .p_4()
+            .gap_4()
+            .child(Button::new("before").label("Before"))
+            .child(Input::new(&self.name).id("name").w_96())
+            .child(Input::new(&self.fixed).id("fixed").w_96().readonly(true))
+            .child(Textarea::new(&self.notes).w_96().h(px(80.)))
+    }
+}
+
+fn open_filled(cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<FilledFields>) {
+    cx.update(gpui_kit::init);
+    common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
+        cx.new(|cx| FilledFields {
+            name: cx.new(|cx| InputState::new(window, cx).default_value("Ada")),
+            fixed: cx.new(|cx| InputState::new(window, cx).default_value("A-17")),
+            notes: cx.new(|cx| TextareaState::new(window, cx).default_value("Two\nlines")),
+        })
+    })
+}
+
+/// The selected bytes of the name, the fixed value, and the notes.
+fn selections(view: &Entity<FilledFields>, cx: &mut TestAppContext) -> [std::ops::Range<usize>; 3] {
+    cx.read(|cx| {
+        let view = view.read(cx);
+        [
+            view.name.read(cx).selected_range(),
+            view.fixed.read(cx).selected_range(),
+            view.notes.read(cx).selected_range(),
+        ]
+    })
+}
+
+#[gpui_kit::test]
+fn tab_selects_the_text_of_a_field_with_one_line(cx: &mut TestAppContext) {
+    let (handle, view) = open_filled(cx);
+    let caret = selections(&view, cx);
+    // Nothing has the focus yet, and Tab goes to the button first.
+    press(handle, "tab", cx);
+    press(handle, "tab", cx);
+    assert_eq!(
+        selections(&view, cx),
+        [0..3, caret[1].clone(), caret[2].clone()]
+    );
+    press(handle, "tab", cx);
+    assert_eq!(selections(&view, cx), [0..3, 0..4, caret[2].clone()]);
+    // Notes keep their caret, since one key more would replace all of them.
+    press(handle, "tab", cx);
+    assert_eq!(selections(&view, cx), [0..3, 0..4, caret[2].clone()]);
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(view.read(cx).notes.focus_handle(cx).is_focused(window));
+        view.read(cx).fixed.focus_handle(cx).focus(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    press(handle, "right", cx);
+    press(handle, "shift-tab", cx);
+    assert_eq!(selections(&view, cx)[..2], [0..3, 4..4]);
+    cx.update_window(handle.into(), |_, window, cx| window.input("Grace", cx))
+        .unwrap();
+    cx.read(|cx| assert_eq!(view.read(cx).name.read(cx).value(), "Grace"));
+}
+
+#[gpui_kit::test]
+fn only_tab_selects_the_text(cx: &mut TestAppContext) {
+    let (handle, view) = open_filled(cx);
+    cx.update_window(handle.into(), |_, window, cx| window.click("name", cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert!(selections(&view, cx)[0].is_empty());
+
+    // Code moves the focus away and back, as a dialog does.
+    press(handle, LINE_START, cx);
+    press(handle, "shift-right", cx);
+    for _ in 0..2 {
+        cx.update_window(handle.into(), |_, window, cx| {
+            let view = view.read(cx);
+            let (fixed, name) = (view.fixed.focus_handle(cx), view.name.focus_handle(cx));
+            fixed.focus(window, cx);
+            window.render_frame(cx);
+            name.focus(window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(selections(&view, cx)[0], 0..1);
+        // Neither does Tab that went elsewhere just before.
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.press("shift-tab", cx);
+            let name = view.read(cx).name.focus_handle(cx);
+            name.focus(window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(selections(&view, cx)[0], 0..1);
+    }
+}
+
+/// Tab goes around in a dialog. With one field in it the focus stays there, and so does the caret.
+#[gpui_kit::test]
+fn tab_that_stays_in_a_field_leaves_its_caret(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (handle, state) = common::open_window(cx, Some(size(px(640.), px(480.))), |window, cx| {
+        cx.new(|cx| {
+            let state = cx.new(|cx| InputState::new(window, cx).default_value("Ada"));
+            OneField(state)
+        })
+    });
+    struct OneField(Entity<InputState>);
+    impl Render for OneField {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(Input::new(&self.0).id("name").w_96())
+        }
+    }
+    cx.update_window(handle.into(), |_, window, cx| window.click("name", cx))
+        .unwrap();
+    press(handle, LINE_START, cx);
+    press(handle, "tab", cx);
+    cx.read(|cx| assert_eq!(state.read(cx).0.read(cx).selected_range(), 0..0));
+}
+
+#[gpui_kit::test]
+fn a_press_beside_the_text_focuses_it(cx: &mut TestAppContext) {
+    let (handle, view) = open_inputs(cx, true);
+    for (id, x) in [
+        ("first", 20.),
+        ("first", 380.),
+        ("second", 5.),
+        ("third", 20.),
+    ] {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.click_at(id, point(px(x), px(16.)), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_focus(handle, &view, id, cx);
+        cx.update_window(handle.into(), |_, window, cx| window.input("x", cx))
+            .unwrap();
+    }
+    cx.read(|cx| {
+        let values = view.read(cx).inputs.each_ref();
+        let values = values.map(|input| input.read(cx).value().to_string());
+        assert_eq!(values, ["xx", "x", "x"]);
+    });
+    // The buttons keep their presses.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("prefix-button", cx);
+        window.click("suffix-button", cx);
+        assert_eq!(view.read(cx).prefix_clicks, 1);
+        assert_eq!(view.read(cx).suffix_clicks, 1);
+    })
+    .unwrap();
+    assert_focus(handle, &view, "third", cx);
+}
+
+#[gpui_kit::test]
+fn a_press_in_the_padding_puts_the_caret_at_the_nearest_place(cx: &mut TestAppContext) {
+    let (handle, view) = open_filled(cx);
+    let click = |x: f32, cx: &mut TestAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.click_at("name", point(px(x), px(2.)), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        selections(&view, cx)[0].clone()
+    };
+    assert_eq!(click(381., cx), 3..3);
+    assert_eq!(click(3., cx), 0..0);
+    // A drag goes on from there.
+    cx.update_window(handle.into(), |_, window, cx| {
+        let from = window.find("name").bounds().origin;
+        window.drag(
+            from + point(px(3.), px(16.)),
+            from + point(px(200.), px(16.)),
+            cx,
+        );
+    })
+    .unwrap();
+    assert_eq!(selections(&view, cx)[0], 0..3);
+}
+
+/// A press before the text of a field with a caret in it leaves the caret there.
+#[gpui_kit::test]
+fn a_press_on_a_prefix_leaves_the_caret(cx: &mut TestAppContext) {
+    let (handle, view) = open_inputs(cx, false);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("first", cx);
+        window.input("abc", cx);
+        window.press("left", cx);
+        window.click("second", cx);
+        window.click_at("first", point(px(20.), px(16.)), cx);
+        window.input("-", cx);
+        assert_eq!(view.read(cx).inputs[0].read(cx).value(), "ab-c");
+    })
+    .unwrap();
 }

@@ -487,7 +487,8 @@ mod tests {
             view.0 = true;
             cx.notify();
         });
-        assert_eq!(content_height(cx), Some(px(60.)));
+        // The first frame has no room for the content yet.
+        assert_eq!(content_height(cx), None);
         for _ in 0..100 {
             cx.executor().advance_clock(Duration::from_millis(16));
             assert_eq!(content_height(cx), Some(px(60.)));

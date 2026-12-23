@@ -50,7 +50,7 @@ fn test_input_group_builder(cx: &mut TestAppContext) {
             group.control.as_ref().unwrap().state().entity_id(),
             textarea.entity_id()
         );
-        assert!(group.disabled && group.invalid);
+        assert!(group.disabled && group.invalid == Some(true));
         assert_eq!(group.size, Size::Small);
         assert_eq!(group.addons[0].children.len(), 2);
         assert_eq!(

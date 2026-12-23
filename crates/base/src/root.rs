@@ -1,16 +1,28 @@
 //! Window roots and presentation-layer plugins.
+use crate::focus_trap::trap_around;
 use crate::input::Copy;
 use crate::text_selection::TextSelectionFocus;
-use crate::{StyledExt, TextSelectionLayer};
+use crate::{GlobalState, StyledExt, TextSelectionLayer};
 use gpui::{
-    AnyElement, AnyView, App, AppContext, ClipboardItem, Context, Div, Entity, Global,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, Stateful, StyleRefinement,
-    Styled, Subscription, Window, actions, div,
+    AnyElement, AnyView, App, AppContext, ClipboardItem, Context, Div, Entity, FocusHandle, Global,
+    InteractiveElement, IntoElement, KeyBinding, Keystroke, MouseDownEvent, MouseUpEvent,
+    ParentElement, Render, Stateful, StyleRefinement, Styled, Subscription, Window, actions,
+    canvas, div,
 };
 use std::{any::TypeId, rc::Rc};
 
 actions!(root, [Tab, TabPrev]);
-const CONTEXT: &str = "Root";
+
+/// Goes to a control that Tab or Shift-Tab has just moved the focus to. A text field of one line selects its
+/// text then, which it doesn't when code gives it the focus.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = root, no_json, no_register)]
+pub(crate) struct ReachedByTab {
+    /// What had the focus before.
+    pub(crate) from: Option<FocusHandle>,
+}
+
+pub(crate) const CONTEXT: &str = "Root";
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
@@ -21,6 +33,64 @@ pub(crate) fn init(cx: &mut App) {
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-c", Copy, Some(CONTEXT)),
     ]);
+}
+
+/// Which way Tab goes.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TabStep {
+    Next,
+    /// With Shift.
+    Previous,
+}
+
+impl TabStep {
+    /// Moves the focus as the key does. What gets it hears of that from [`tell_reached_by_tab`] alone.
+    #[doc(hidden)]
+    pub fn go(self, window: &mut Window, cx: &mut App) {
+        // A trap with nothing in it that takes the focus must not hang the key.
+        const MAX_ATTEMPTS: usize = 100;
+
+        let step = match self {
+            Self::Next => Window::focus_next,
+            Self::Previous => Window::focus_prev,
+        };
+        let before = window.focused(cx);
+        let trap = crate::active_focus_trap(window, cx);
+        step(window, cx);
+        let Some(trap) = trap else {
+            return;
+        };
+        // Go around to the trap's other end, or back to where the focus was.
+        for _ in 0..MAX_ATTEMPTS {
+            if trap.contains_focused(window, cx) || window.focused(cx) == before {
+                break;
+            }
+            step(window, cx);
+        }
+    }
+}
+
+/// Calls `on_tab` for Tab and Shift+Tab. When it returns `false`, the key then moves the focus from where it
+/// is by then.
+#[doc(hidden)]
+pub fn before_tab<E: InteractiveElement>(
+    element: E,
+    on_tab: impl Fn(TabStep, &mut Window, &mut App) -> bool + 'static,
+) -> E {
+    let on_tab = Rc::new(on_tab);
+    let on_shift_tab = on_tab.clone();
+    element
+        .on_action(move |_: &Tab, window, cx| {
+            if !on_tab(TabStep::Next, window, cx) {
+                cx.propagate();
+            }
+        })
+        .on_action(move |_: &TabPrev, window, cx| {
+            if !on_shift_tab(TabStep::Previous, window, cx) {
+                cx.propagate();
+            }
+        })
 }
 
 /// A presentation layer's retained, per-window facilities.
@@ -97,6 +167,8 @@ pub struct Root {
     /// Reads the system's reduced-motion preference again when the window
     /// becomes active. See [`crate::apply_system_reduce_motion`].
     _activation: Subscription,
+    /// A key is released where nothing hears of it once nothing has the focus.
+    _focus_lost: Subscription,
 }
 
 impl Root {
@@ -161,6 +233,20 @@ impl Root {
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             if window.is_window_active() {
                 crate::apply_system_reduce_motion(cx);
+            } else {
+                // Enter's release goes to another window from here on.
+                crate::key_press::release_keys(cx);
+            }
+        });
+        let focus_lost = cx.on_focus_lost(window, |_, window, cx| {
+            // The control with the focus went away or was disabled. In a dialog, the keys go on in the
+            // dialog, or it wouldn't hear Escape.
+            let around = window.focus_lost_restore_target(cx);
+            if let Some(trap) = around.and_then(|around| trap_around(&around, window, cx)) {
+                crate::key_press::spend_key(cx);
+                trap.focus(window, cx);
+            } else {
+                crate::key_press::release_keys(cx);
             }
         });
         Self {
@@ -171,6 +257,7 @@ impl Root {
                 .map(|(_, build)| build(window, cx))
                 .collect(),
             _activation: activation,
+            _focus_lost: focus_lost,
         }
     }
 
@@ -205,73 +292,11 @@ impl Root {
         root.update(cx, |root, cx| f(root, window, cx))
     }
     fn on_action_tab(&mut self, _: &Tab, window: &mut Window, cx: &mut Context<Self>) {
-        // Check if we're inside a focus trap
-        if let Some(container_focus_handle) = crate::active_focus_trap(window, cx) {
-            // We're in a focus trap - try to focus next, then check if we're still inside
-            let before_focus = window.focused(cx);
-
-            // Try normal focus navigation
-            window.focus_next(cx);
-
-            // Check if we're still in the trap
-            if !container_focus_handle.contains_focused(window, cx) {
-                // We jumped out of the trap - need to cycle back to the beginning
-                // Find the first focusable element in the trap by continuing to focus_next
-                let mut attempts = 0;
-                const MAX_ATTEMPTS: usize = 100; // Prevent infinite loop
-
-                while !container_focus_handle.contains_focused(window, cx)
-                    && attempts < MAX_ATTEMPTS
-                {
-                    window.focus_next(cx);
-                    attempts += 1;
-
-                    // If we cycled back to where we started, restore original focus
-                    if window.focused(cx) == before_focus {
-                        break;
-                    }
-                }
-            }
-            return;
-        }
-
-        // Normal tab navigation
-        window.focus_next(cx);
+        focus_by_tab(TabStep::Next, window, cx);
     }
 
     fn on_action_tab_prev(&mut self, _: &TabPrev, window: &mut Window, cx: &mut Context<Self>) {
-        // Check if we're inside a focus trap
-        if let Some(container_focus_handle) = crate::active_focus_trap(window, cx) {
-            // We're in a focus trap - try to focus previous, then check if we're still inside
-            let before_focus = window.focused(cx);
-
-            // Try normal focus navigation
-            window.focus_prev(cx);
-
-            // Check if we're still in the trap
-            if !container_focus_handle.contains_focused(window, cx) {
-                // We jumped out of the trap - need to cycle back to the end
-                // Find the last focusable element in the trap by continuing to focus_prev
-                let mut attempts = 0;
-                const MAX_ATTEMPTS: usize = 100; // Prevent infinite loop
-
-                while !container_focus_handle.contains_focused(window, cx)
-                    && attempts < MAX_ATTEMPTS
-                {
-                    window.focus_prev(cx);
-                    attempts += 1;
-
-                    // If we cycled back to where we started, restore original focus
-                    if window.focused(cx) == before_focus {
-                        break;
-                    }
-                }
-            }
-            return;
-        }
-
-        // Normal tab navigation
-        window.focus_prev(cx);
+        focus_by_tab(TabStep::Previous, window, cx);
     }
 
     fn on_action_copy(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
@@ -310,6 +335,46 @@ impl Root {
         crate::TextSelection::select_all_in_menu_target(window, cx);
     }
 }
+
+/// Tab goes to the window's first control, and Shift-Tab to its last, when nothing has the focus. A
+/// key goes to no element then, so the bindings of [`Root`] don't see it.
+pub(crate) fn focus_first(keystroke: &Keystroke, window: &mut Window, cx: &mut App) {
+    let modifiers = keystroke.modifiers;
+    if keystroke.key != "tab"
+        || modifiers.control
+        || modifiers.alt
+        || modifiers.platform
+        || window.root::<Root>().flatten().is_none()
+    {
+        return;
+    }
+    if modifiers.shift {
+        focus_by_tab(TabStep::Previous, window, cx);
+    } else {
+        focus_by_tab(TabStep::Next, window, cx);
+    }
+}
+
+/// Moves the focus by `step`, and stays inside a focus trap that has it.
+fn focus_by_tab(step: TabStep, window: &mut Window, cx: &mut App) {
+    let before = window.focused(cx);
+    step.go(window, cx);
+    if window.focused(cx) != before {
+        tell_reached_by_tab(before, window, cx);
+    }
+}
+
+/// Tells what has the focus that Tab moved it there from `from`, so a text field selects its text. Call it
+/// in the handler of a Tab action that moves the focus itself.
+#[doc(hidden)]
+pub fn tell_reached_by_tab(from: Option<FocusHandle>, window: &mut Window, cx: &mut App) {
+    if let Some(focused) = window.focused(cx) {
+        focused.dispatch_action(&ReachedByTab { from }, window, cx);
+        // Where nothing took it, the action leaves the key that's under way free to go on.
+        cx.stop_propagation();
+    }
+}
+
 impl Styled for Root {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -323,6 +388,7 @@ impl Render for Root {
         let mut content = div()
             .id("root")
             .key_context(CONTEXT)
+            .capture_key_up(|event, _, cx| crate::key_press::on_key_up(event, cx))
             .on_action(cx.listener(Self::on_action_tab))
             .on_action(cx.listener(Self::on_action_tab_prev))
             .on_action(cx.listener(Self::on_action_copy))
@@ -330,6 +396,27 @@ impl Render for Root {
             .on_action(cx.listener(Self::on_action_select_all_text))
             .relative()
             .size_full()
+            // Hears a press on a popup too, which would hide it from a listener of this element.
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    |_, _, window, _| {
+                        window.on_mouse_event(|event: &MouseDownEvent, phase, window, cx| {
+                            if phase.capture() {
+                                crate::key_press::on_mouse_down(window, cx);
+                                GlobalState::on_mouse_down(event, cx);
+                            }
+                        });
+                        window.on_mouse_event(|_: &MouseUpEvent, phase, _, cx| {
+                            if phase.capture() {
+                                GlobalState::on_mouse_up(cx);
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
             .child(TextSelectionLayer)
             // Before the content, which takes the keys back from it.
             .child(TextSelectionFocus)

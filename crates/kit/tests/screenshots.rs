@@ -34,14 +34,46 @@ use gpui_kit::{
 };
 use gpui_screenshot::{Goldens, Screenshot, ScreenshotApp, Tolerance};
 
+#[path = "screenshots/calendar.rs"]
+mod calendar;
+#[path = "screenshots/chat.rs"]
+mod chat;
+#[path = "screenshots/checkbox.rs"]
+mod checkbox;
+#[path = "screenshots/command_rows.rs"]
+mod command_rows;
 #[path = "screenshots/concentric_radii.rs"]
 mod concentric_radii;
+#[path = "screenshots/field_buttons.rs"]
+mod field_buttons;
+#[path = "screenshots/focus.rs"]
+mod focus;
+#[path = "screenshots/inline.rs"]
+mod inline;
 #[path = "screenshots/line_numbers.rs"]
 mod line_numbers;
+#[path = "screenshots/links.rs"]
+mod links;
+#[path = "screenshots/list_choice.rs"]
+mod list_choice;
+#[path = "screenshots/relief.rs"]
+mod relief;
+#[path = "screenshots/resizable.rs"]
+mod resizable;
+#[path = "screenshots/row_edges.rs"]
+mod row_edges;
 #[path = "screenshots/segmented_tabs.rs"]
 mod segmented_tabs;
 #[path = "screenshots/settings.rs"]
 mod settings;
+#[path = "screenshots/still.rs"]
+mod still;
+#[path = "screenshots/submenu_pointer.rs"]
+mod submenu_pointer;
+#[path = "screenshots/table_choice.rs"]
+mod table_choice;
+#[path = "screenshots/table_lines.rs"]
+mod table_lines;
 #[path = "screenshots/table_spacing.rs"]
 mod table_spacing;
 #[path = "screenshots/tentative_text.rs"]
@@ -595,7 +627,8 @@ impl Render for Buttons {
                             .outline()
                             .icon(IconName::Inbox)
                             .label("Saving")
-                            .loading(true),
+                            .loading(true)
+                            .loading_delay(false),
                     ),
             )
     }
@@ -755,10 +788,8 @@ fn menu(mode: ThemeMode) -> Screenshot {
         menu.read(cx).focus_handle(cx).focus(window, cx);
         Menu { menu }
     });
-    act(&mut app, window, |window, cx| {
-        window.press("down", cx);
-        window.press("down", cx);
-    });
+    // The first key passes over the label.
+    act(&mut app, window, |window, cx| window.press("down", cx));
     app.capture(window).unwrap()
 }
 

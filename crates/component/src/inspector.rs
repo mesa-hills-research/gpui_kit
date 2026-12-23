@@ -551,7 +551,10 @@ fn render_inspector(
                             .text_sm()
                             .child(
                                 Link::new("source-location")
-                                    .href(format!("file://{}", source_location))
+                                    .on_click({
+                                        let url = format!("file://{source_location}");
+                                        move |_, _, cx| cx.open_url(&url)
+                                    })
                                     .child(source_location.clone())
                                     .flex_1()
                                     .overflow_x_hidden(),

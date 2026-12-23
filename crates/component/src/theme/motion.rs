@@ -86,13 +86,19 @@ mod tests {
         fn loading_indicators_draw_at_a_capped_frame_rate(cx: &mut TestAppContext) {
             cx.update(crate::init);
             let indicators: [(&str, fn() -> AnyElement); 5] = [
-                ("Skeleton", || Skeleton::new().into_any_element()),
+                ("Skeleton", || {
+                    Skeleton::new().loading_delay(false).into_any_element()
+                }),
                 ("Progress", || {
-                    Progress::new("progress").loading(true).into_any_element()
+                    Progress::new("progress")
+                        .loading(true)
+                        .loading_delay(false)
+                        .into_any_element()
                 }),
                 ("ProgressCircle", || {
                     ProgressCircle::new("circle")
                         .loading(true)
+                        .loading_delay(false)
                         .into_any_element()
                 }),
                 ("ShimmerText", || {
@@ -127,9 +133,11 @@ mod tests {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
                 self.renders.set(self.renders.get() + 1);
                 div().size_full().children((0..self.shown).map(|ix| {
-                    div()
-                        .id(ix)
-                        .child(Spinner::new().max_fps(LOADING_ANIMATION_MAX_FPS))
+                    div().id(ix).child(
+                        Spinner::new()
+                            .loading_delay(false)
+                            .max_fps(LOADING_ANIMATION_MAX_FPS),
+                    )
                 }))
             }
         }

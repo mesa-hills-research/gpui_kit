@@ -1,12 +1,18 @@
 use gpui_base::TestSupportExt as _;
 use std::{rc::Rc, time::Duration};
 
+use rust_i18n::t;
+
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, DefiniteLength, DismissEvent, Edges,
     EventEmitter, FocusHandle, InteractiveElement as _, IntoElement, ParentElement, Pixels,
     RenderOnce, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_base::{ElementExt as _, Sheet as BaseSheet, TextSelectionScopeId, actions::Cancel};
+use gpui_base::{
+    ElementExt as _, Sheet as BaseSheet, TextSelectionScopeId,
+    actions::Cancel,
+    behavior::{PressGuard, Setting},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +59,8 @@ pub struct Sheet {
     overlay: bool,
     overlay_closable: bool,
     transition_duration: Option<Duration>,
+    press_guard: Setting<PressGuard>,
+    pub(crate) opened_by_key: Option<bool>,
 }
 
 impl Sheet {
@@ -71,6 +79,8 @@ impl Sheet {
             overlay: true,
             overlay_closable: true,
             transition_duration: None,
+            press_guard: Setting::Inherit,
+            opened_by_key: None,
             on_close: Rc::new(|_, _, _| {}),
         }
     }
@@ -118,6 +128,23 @@ impl Sheet {
     /// motion shows it in place whatever the duration.
     pub fn transition_duration(mut self, duration: Duration) -> Self {
         self.transition_duration = Some(duration);
+        self
+    }
+
+    /// Sets how long the sheet ignores presses once it's drawn, or `false` for no time at all.
+    /// The default is 500 ms. See [`PressGuard`].
+    pub fn press_guard(mut self, press_guard: impl Into<Setting<PressGuard>>) -> Self {
+        self.press_guard = press_guard.into();
+        self
+    }
+
+    /// Says whether a key opened the sheet, so that Enter counts at once and not only after
+    /// [`Self::press_guard`].
+    ///
+    /// A sheet opened while the key is handled knows this by itself. Say it if you open the sheet
+    /// later.
+    pub fn opened_by_key(mut self, opened_by_key: bool) -> Self {
+        self.opened_by_key = Some(opened_by_key);
         self
     }
 
@@ -214,6 +241,7 @@ impl RenderOnce for Sheet {
                             .small()
                             .ghost()
                             .icon(IconName::Close)
+                            .accessibility_label(t!("Dialog.close"))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(Cancel), cx);
                             }),
@@ -269,6 +297,8 @@ impl RenderOnce for Sheet {
             .w(size.width)
             .h(size.height)
             .focus_handle(self.focus_handle)
+            .press_guard(self.press_guard)
+            .opened_by_key(self.opened_by_key.unwrap_or(false))
             .overlay_interactive(self.overlay)
             .overlay_closable(self.overlay && self.overlay_closable)
             .request_close(|window, cx| window.close_sheet(cx))

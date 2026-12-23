@@ -1,10 +1,11 @@
+use std::cell::Cell;
 use std::rc::{Rc, Weak};
 #[cfg(not(target_family = "wasm"))]
 use std::time::Instant;
 #[cfg(target_family = "wasm")]
 use web_time::Instant;
 
-use gpui::{App, Entity, Global, OwnedMenu};
+use gpui::{App, Entity, Global, MouseButton, MouseDownEvent, OwnedMenu, Pixels, Point};
 
 use crate::text::TextViewState;
 
@@ -25,6 +26,8 @@ pub struct GlobalState {
     /// Time of the last touch down. Controls use it to distinguish taps from
     /// mouse presses because both arrive as mouse events.
     last_touch: Option<Instant>,
+    held_mouse_button: Cell<Option<(MouseButton, Point<Pixels>)>>,
+    pub(crate) keys: crate::key_press::KeyPresses,
 }
 
 impl Global for GlobalState {}
@@ -38,6 +41,8 @@ impl GlobalState {
             text_view_state_stack: Vec::new(),
             selection_document_order: 1,
             last_touch: None,
+            held_mouse_button: Cell::new(None),
+            keys: Default::default(),
         }
     }
 
@@ -54,6 +59,23 @@ impl GlobalState {
         cx.try_global::<Self>()
             .and_then(|state| state.last_touch)
             .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1))
+    }
+
+    /// The mouse button that went down last and where, until it's released. A popup that opens
+    /// meanwhile was opened by that press. This needs a [`Root`](crate::Root) in the window.
+    #[doc(hidden)]
+    pub fn held_mouse_button(cx: &App) -> Option<(MouseButton, Point<Pixels>)> {
+        cx.try_global::<Self>()?.held_mouse_button.get()
+    }
+
+    pub(crate) fn on_mouse_down(event: &MouseDownEvent, cx: &App) {
+        let button = &Self::global(cx).held_mouse_button;
+        button.set(Some((event.button, event.position)));
+    }
+
+    /// Forgets the button after everything else has heard of the release.
+    pub(crate) fn on_mouse_up(cx: &mut App) {
+        cx.defer(|cx| Self::global(cx).held_mouse_button.set(None));
     }
 
     /// Ensures that the Base global exists.

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "A letter finds a row with or without its accent, and an accent finds a plain letter",
+  "rows": ["Rio", "Éland", "Zürich", "İzmir", "Espoo", "Ørsted", "Straße"],
+  "current": 0,
+  "steps": [
+    {"at": 0, "type": "e", "expect": {"row": 1}},
+    {"at": 200, "type": "é", "expect": {"row": 4}},
+    {"at": 2000, "type": "z", "expect": {"row": 2}},
+    {"at": 2200, "type": "u", "expect": {"row": 2}},
+    {"at": 2400, "type": "r", "expect": {"row": 2}},
+    {"at": 4000, "type": "I", "expect": {"row": 3}},
+    {"at": 6000, "type": "o", "expect": {"row": 5}}
+  ]
+}

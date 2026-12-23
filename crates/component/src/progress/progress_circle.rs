@@ -1,4 +1,4 @@
-use crate::{ActiveTheme, LOADING_ANIMATION_MAX_FPS, Sizable, Size, StyledExt};
+use crate::{ActiveTheme, LOADING_ANIMATION_MAX_FPS, RoleOverride, Sizable, Size, StyledExt};
 use gpui::Bounds;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -6,10 +6,15 @@ use gpui::{
     ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled, Window, canvas, ease_in_out, px, relative,
 };
-use gpui_base::{Progress as BaseProgress, Transition, transition};
+use gpui_base::{
+    Progress as BaseProgress, Transition,
+    behavior::{LoadingDelay, Setting},
+    transition,
+};
 use instant::Duration;
 use std::f32::consts::TAU;
 
+use super::loading::{LoadingLook, STILL_START, loading_look};
 use super::segment::{ProgressSegment, clamp_percent, describe_segments, segment_ends};
 use crate::plot::shape::{Arc, ArcData};
 
@@ -30,9 +35,11 @@ pub struct ProgressCircle {
     tick_color: Option<Hsla>,
     accessibility_label: Option<SharedString>,
     accessibility_value: Option<SharedString>,
+    role: RoleOverride,
     size: Size,
     children: Vec<AnyElement>,
     loading: bool,
+    loading_delay: Setting<LoadingDelay>,
 }
 
 /// One arc to paint, from `start` to `end` in percent of the ring.
@@ -69,10 +76,12 @@ impl ProgressCircle {
             tick_color: None,
             accessibility_label: None,
             accessibility_value: None,
+            role: RoleOverride::Implicit,
             style: StyleRefinement::default(),
             size: Size::default(),
             children: Vec::new(),
             loading: false,
+            loading_delay: Setting::Inherit,
         }
     }
 
@@ -82,6 +91,14 @@ impl ProgressCircle {
     /// rotating arc animation is shown instead.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Sets when the loading animation shows. By default that's after 200 ms, and then it stays for at
+    /// least 300 ms. Until then the indicator keeps its last value, or stays out of sight if it had
+    /// none. [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    pub fn loading_delay(mut self, loading_delay: impl Into<Setting<LoadingDelay>>) -> Self {
+        self.loading_delay = loading_delay.into();
         self
     }
 
@@ -137,6 +154,13 @@ impl ProgressCircle {
     /// Set the color of the tick mark. Defaults to the theme's foreground.
     pub fn tick_color(mut self, color: impl Into<Hsla>) -> Self {
         self.tick_color = Some(color.into());
+        self
+    }
+
+    /// Sets what assistive technology takes it for. It's the progress of a task by default. Use
+    /// [`Role::Meter`](gpui::Role::Meter) for an amount, such as how full a disk is.
+    pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
+        self.role = role.into();
         self
     }
 
@@ -281,9 +305,22 @@ impl ParentElement for ProgressCircle {
 
 impl RenderOnce for ProgressCircle {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let value = self.total_value();
+        let look = loading_look(
+            self.id.clone(),
+            self.loading,
+            self.total_value(),
+            self.loading_delay,
+            window,
+            cx,
+        );
+        let value = match look {
+            LoadingLook::Value(value) => value,
+            _ => self.total_value(),
+        };
         let spoken_value = self.spoken_value();
-        let loading = self.loading;
+        let is_busy = self.loading;
+        let loading = look == LoadingLook::Loading;
+        let reduce_motion = cx.reduce_motion();
         let accessibility_label = self.accessibility_label.clone();
         let motion = cx.theme().motion_tokens();
         let policy = Transition::new(motion.duration_normal).easing(motion.easing_move.clone());
@@ -332,12 +369,14 @@ impl RenderOnce for ProgressCircle {
         };
 
         BaseProgress::new(self.id.clone())
+            .role(self.role)
             .value(value)
-            .indeterminate(loading)
+            .indeterminate(is_busy)
+            .when(look == LoadingLook::Hidden, |this| this.invisible())
             .when_some(accessibility_label, |this, label| {
                 this.accessibility_label(label)
             })
-            .when_some(spoken_value.filter(|_| !loading), |this, value| {
+            .when_some(spoken_value.filter(|_| !is_busy), |this, value| {
                 this.aria_value(value)
             })
             .flex()
@@ -354,7 +393,19 @@ impl RenderOnce for ProgressCircle {
             .refine_style(&self.style)
             .children(self.children)
             .map(|this| {
-                if loading {
+                let part = move |start, end| {
+                    Self::render_ring(RingPaint {
+                        arcs: vec![RingArc { start, end, color }],
+                        track,
+                        stroke_width: self.stroke_width,
+                        tick: None,
+                        separate: false,
+                    })
+                };
+                if loading && reduce_motion {
+                    this.child(part(STILL_START * 100., 100. - STILL_START * 100.))
+                        .into_any_element()
+                } else if loading {
                     this.with_animation(
                         "progress-circle-loading",
                         Animation::new(Duration::from_secs(1))
@@ -363,13 +414,7 @@ impl RenderOnce for ProgressCircle {
                         move |this, delta| {
                             let end = ease_in_out(delta) * 100.;
                             let start = ease_in_out(((delta - 0.5) / 0.5).clamp(0., 1.)) * 100.;
-                            this.child(Self::render_ring(RingPaint {
-                                arcs: vec![RingArc { start, end, color }],
-                                track,
-                                stroke_width: paint.stroke_width,
-                                tick: None,
-                                separate: false,
-                            }))
+                            this.child(part(start, end))
                         },
                     )
                     .into_any_element()

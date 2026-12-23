@@ -27,6 +27,7 @@ mod test_support;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString, WeakEntity, Window, actions};
+use gpui_base::behavior::{EdgeScroll, Setting};
 
 /// Every panel implements this behavior trait and [`Panel`]. We re-export the
 /// behavior trait as `BasePanel` because `Panel` extends it to define how the
@@ -80,6 +81,7 @@ pub(crate) struct SkinShared {
     panel_style: Cell<PanelStyle>,
     toggle_button_visible: Cell<bool>,
     close_button_visible: Cell<bool>,
+    edge_scroll: Cell<Setting<EdgeScroll>>,
     /// The dock being resized, if any. Only one resize handle can be dragged at
     /// a time.
     resizing_dock: Cell<Option<DockPlacement>>,
@@ -158,6 +160,7 @@ impl DockSkin {
                 panel_style: Cell::new(PanelStyle::default()),
                 toggle_button_visible: Cell::new(true),
                 close_button_visible: Cell::new(false),
+                edge_scroll: Cell::new(Setting::Inherit),
                 resizing_dock: Cell::new(None),
             }),
         })
@@ -192,6 +195,14 @@ impl DockSkin {
     /// button.
     pub fn set_close_button_visible(&self, visible: bool, cx: &mut App) {
         self.shared.close_button_visible.set(visible);
+        self.shared.notify(cx);
+    }
+
+    /// Sets how a tab bar scrolls while a panel is dragged near one of its ends. By default it scrolls
+    /// once the drag has been within 32 px of the end for 200 ms, at up to 840 px a second.
+    /// [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
+    pub fn set_edge_scroll(&self, edge_scroll: impl Into<Setting<EdgeScroll>>, cx: &mut App) {
+        self.shared.edge_scroll.set(edge_scroll.into());
         self.shared.notify(cx);
     }
 }
