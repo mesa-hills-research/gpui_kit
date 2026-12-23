@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "A click that wanders 3.6 px is a click",
+  "source": "Bogazici University Mouse Dynamics Dataset, version 2, user17, session_1160632842718569622650268",
+  "touch": false,
+  "steps": [
+    {"at":0,"move":{"x":100,"y":40},"expect":{"kind":"press"}},
+    {"at":24,"move":{"x":101,"y":40},"expect":{"kind":"press"}},
+    {"at":42,"move":{"x":102,"y":40},"expect":{"kind":"press"}},
+    {"at":65,"move":{"x":103,"y":40},"expect":{"kind":"press"}},
+    {"at":92,"move":{"x":103,"y":41},"expect":{"kind":"press"}},
+    {"at":128,"move":{"x":103,"y":42},"expect":{"kind":"press"}},
+    {"at":140,"move":{"x":105,"y":40},"expect":{"kind":"drag"}}
+  ]
+}

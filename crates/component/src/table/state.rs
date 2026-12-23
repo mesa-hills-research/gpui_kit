@@ -1877,6 +1877,10 @@ where
                                 cx.new(|_| drag.clone())
                             },
                         )
+                        .map(|mut this| {
+                            self.options.drag_distance.give_to(&mut this, cx);
+                            this
+                        })
                     })
                     .map(|this| {
                         // Draw the insertion indicator on the left edge of the gap
@@ -2242,6 +2246,7 @@ where
             let need_render_border = is_selected || !is_last_row || !is_filled;
 
             let mut tr = self.delegate.render_tr(row_ix, window, cx);
+            self.options.drag_distance.give_to(&mut tr, cx);
             let style = tr.style().clone();
 
             tr.test_support()

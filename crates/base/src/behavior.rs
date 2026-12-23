@@ -11,6 +11,7 @@
 //! ```
 
 mod context_rows;
+mod drag_distance;
 mod drag_to_choose;
 mod edge_scroll;
 mod fill_gaps;
@@ -29,6 +30,7 @@ use gpui::{App, Global, Pixels, px};
 pub use context_rows::ContextRows;
 #[doc(hidden)]
 pub use context_rows::{RowSpan, RowsView};
+pub use drag_distance::DragDistance;
 pub use drag_to_choose::DragToChoose;
 #[doc(hidden)]
 pub use drag_to_choose::{ListPress, Over, Release};
@@ -250,6 +252,8 @@ pub struct Behavior {
     pub hold_to_repeat: Setting<HoldToRepeat>,
     /// How a list scrolls while something is dragged near its edges.
     pub edge_scroll: Setting<EdgeScroll>,
+    /// How far the pointer has to move before a press becomes a drag.
+    pub drag_distance: Setting<DragDistance>,
 }
 
 impl Global for Behavior {}

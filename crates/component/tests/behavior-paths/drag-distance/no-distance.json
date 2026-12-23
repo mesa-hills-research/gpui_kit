@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "With a distance of 0, the first move is a drag",
+  "dragDistance": 0,
+  "steps": [
+    {"at": 0, "move": {"x": 100, "y": 100}, "expect": {"kind": "press"}},
+    {"at": 10, "move": {"x": 100, "y": 100}, "expect": {"kind": "press"}},
+    {"at": 20, "move": {"x": 101, "y": 100}, "expect": {"kind": "drag"}}
+  ]
+}

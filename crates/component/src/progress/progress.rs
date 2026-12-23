@@ -286,14 +286,15 @@ impl RenderOnce for Progress {
             )
             .map(|this| {
                 if !segment_widths.is_empty() && !loading {
-                    // Segments sit in one clipped row, so only the bar's own
-                    // ends are rounded.
+                    // Segments sit in one row that's clipped to the bar's round
+                    // ends.
                     this.child(
                         h_flex()
                             .absolute()
                             .size_full()
                             .gap_px()
                             .overflow_hidden()
+                            .clip_rounded()
                             .rounded(radius)
                             .refine_style(&inner_style)
                             .children(segment_widths.into_iter().map(|(width, color)| {

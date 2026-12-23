@@ -17,6 +17,7 @@ or turn it off for one component or for the whole application.
 | [`drag_to_choose`](#drag-to-choose) | On | |
 | [`hold_to_repeat`](#hold-to-repeat) | On | `delay` 400 ms, `every` 60 ms, `speed_up` |
 | [`edge_scroll`](#edge-scrolling) | On | `zone` 32 px, `speed` 840 px a second |
+| [`drag_distance`](#drag-distance) | 4 px | The distance |
 
 A component takes a setting through a method with the setting's name. `Behavior` holds the settings of
 the whole application.
@@ -216,3 +217,18 @@ List::new(&tasks).edge_scroll_for::<DraggedTask>()
 
 A slider or a resize handle of the kit in a row scrolls nothing. If you drag such a control of your own in a
 row, turn this off for the list. Selecting text scrolls with speeds of its own.
+
+## Drag distance
+
+A hand moves the mouse a little during a click. A press becomes a drag only when the pointer has moved
+more than 4 px, and letting go before that is a click. In recordings of 14 people, 2.1% of quick clicks
+moved more than 2 px, and 1.0% more than 4.
+
+When it's off, a drag begins after 2 px, and those clicks do nothing.
+
+Used by `ListItem`, `Tab`, the columns and rows of a `DataTable`, and the tabs of a `DockArea`
+(`DockSkin::set_drag_distance`). A `Tree`'s entries are `ListItem`s. Sliders and resize handles have no
+click to lose and start after 2 px, whatever the setting.
+
+For an element of your own, call GPUI's `drag_distance` after `on_drag`. Without it, the distance is 4 px
+if the element can be clicked and 2 px if it can't. GPUI starts no drag by a finger.

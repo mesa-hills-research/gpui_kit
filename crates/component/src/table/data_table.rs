@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_base::EdgeScrolling;
 use gpui_base::TestSupportExt as _;
-use gpui_base::behavior::{ContextRows, EdgeScroll, LoadingDelay, Setting};
+use gpui_base::behavior::{ContextRows, DragDistance, EdgeScroll, LoadingDelay, Setting};
 
 const CONTEXT: &'static str = "DataTable";
 pub(super) fn init(cx: &mut App) {
@@ -43,6 +43,7 @@ pub(super) struct TableOptions {
     pub(super) context_rows: Setting<ContextRows>,
     pub(super) loading_delay: Setting<LoadingDelay>,
     pub(super) edge_scrolling: EdgeScrolling,
+    pub(super) drag_distance: Setting<DragDistance>,
     pub(super) checkboxes: bool,
 }
 
@@ -56,6 +57,7 @@ impl Default for TableOptions {
             context_rows: Setting::Inherit,
             loading_delay: Setting::Inherit,
             edge_scrolling: EdgeScrolling::default(),
+            drag_distance: Setting::Inherit,
             checkboxes: false,
         }
     }
@@ -160,6 +162,14 @@ where
     /// Scrolls the rows for drags of a `T` too, wherever they began.
     pub fn edge_scroll_for<T: 'static>(mut self) -> Self {
         self.options.edge_scrolling.add::<T>();
+        self
+    }
+
+    /// Sets how far the pointer has to move before a press on a column or a row becomes a drag. The default is
+    /// 4 px, and letting go before that is a click. [`Behavior`](gpui_base::behavior::Behavior) has the
+    /// default for the whole application.
+    pub fn drag_distance(mut self, drag_distance: impl Into<Setting<DragDistance>>) -> Self {
+        self.options.drag_distance = drag_distance.into();
         self
     }
 

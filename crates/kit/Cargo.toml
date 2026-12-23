@@ -198,6 +198,14 @@ name = "accessibility"
 required-features = ["test-support", "component"]
 
 [[test]]
+name = "document_accessibility"
+required-features = ["test-support", "component"]
+
+[[test]]
+name = "chat_accessibility"
+required-features = ["test-support", "component"]
+
+[[test]]
 name = "dialog_presses"
 required-features = ["test-support", "component"]
 

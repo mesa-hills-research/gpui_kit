@@ -69,7 +69,7 @@ smallvec.workspace = true
 smol.workspace = true
 # Check SVG images for file references before GPUI renders them. Use the
 # same version of `usvg` as GPUI.
-usvg = { version = "0.46", default-features = false }
+usvg = { version = "0.51", default-features = false }
 tracing.workspace = true
 
 [dev-dependencies]

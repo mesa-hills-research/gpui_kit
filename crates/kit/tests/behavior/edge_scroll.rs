@@ -1,10 +1,11 @@
 use super::*;
 
 use gpui_kit::component::{
-    behavior::EdgeScroll,
+    behavior::{DragDistance, EdgeScroll},
     dock::{DockArea, DockLayout, DockSkin, Panel, PanelEvent, panel_handle},
     slider::{Slider, SliderState},
     tab::{Tab, TabBar},
+    table::TableEvent,
 };
 use gpui_kit::{
     Axis, Div, EventEmitter, ExternalPaths, FileDropEvent, FocusHandle, PlatformInput,
@@ -13,7 +14,7 @@ use gpui_kit::{
 
 /// What scrolls.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Place {
+pub(super) enum Place {
     List,
     Tree,
     TableRows,
@@ -22,7 +23,7 @@ enum Place {
     Dock,
 }
 
-const PLACES: [Place; 6] = [
+pub(super) const PLACES: [Place; 6] = [
     Place::List,
     Place::Tree,
     Place::TableRows,
@@ -79,6 +80,8 @@ fn draggable<E: StatefulInteractiveElement>(row: E, ix: usize, dropped: &Dropped
 
 struct Draggable {
     dropped: Dropped,
+    clicks: Rc<Cell<usize>>,
+    drag_distance: Setting<DragDistance>,
     fixed: usize,
     slider: Option<Entity<SliderState>>,
 }
@@ -96,12 +99,16 @@ impl ListDelegate for Draggable {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
-        let row = ListItem::new(ix.row);
+        let row = ListItem::new(ix.row).drag_distance(self.drag_distance);
         let row = match &self.slider {
             Some(slider) if ix.row == 6 => row.child(Slider::new(slider)),
             _ => row.child(label(ix.row)),
         };
         Some(draggable(row, ix.row, &self.dropped))
+    }
+
+    fn confirm(&mut self, _: bool, _: &mut Window, _: &mut Context<ListState<Self>>) {
+        self.clicks.set(self.clicks.get() + 1);
     }
 
     fn set_selected_index(
@@ -189,11 +196,21 @@ impl Render for TestPanel {
     }
 }
 
-struct Lists {
+/// What the components themselves say.
+#[derive(Clone, Copy, Default)]
+pub(super) struct OwnDrag {
+    pub(super) edge_scroll: Setting<EdgeScroll>,
+    pub(super) drag_distance: Setting<DragDistance>,
+    /// How many columns of the table are fixed.
+    pub(super) fixed: usize,
+}
+
+pub(super) struct Lists {
     place: Place,
-    own: Setting<EdgeScroll>,
+    own: OwnDrag,
     takes_foreign: bool,
     dropped: Dropped,
+    pub(super) clicks: Rc<Cell<usize>>,
     list: Entity<ListState<Draggable>>,
     tree: Entity<TreeState>,
     table: Entity<TableState<Draggable>>,
@@ -203,7 +220,8 @@ struct Lists {
 
 impl Render for Lists {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let (own, dropped) = (self.own, self.dropped.clone());
+        let (own, distance) = (self.own.edge_scroll, self.own.drag_distance);
+        let (dropped, clicks) = (self.dropped.clone(), self.clicks.clone());
         let takes_foreign = self.takes_foreign;
         let content = match self.place {
             Place::List => List::new(&self.list)
@@ -211,21 +229,26 @@ impl Render for Lists {
                 .when(takes_foreign, |list| list.edge_scroll_for::<Foreign>())
                 .into_any_element(),
             Place::Tree => Tree::new(&self.tree, move |ix, entry, _, _, _| {
-                let row = ListItem::new(ix).child(entry.item().label.clone());
-                draggable(row, ix, &dropped)
+                let row = ListItem::new(ix).drag_distance(distance);
+                draggable(row.child(entry.item().label.clone()), ix, &dropped)
             })
             .edge_scroll(own)
             .when(takes_foreign, |tree| tree.edge_scroll_for::<Foreign>())
             .into_any_element(),
             Place::TableRows | Place::TableColumns => DataTable::new(&self.table)
                 .edge_scroll(own)
+                .drag_distance(distance)
                 .when(takes_foreign, |table| table.edge_scroll_for::<Foreign>())
                 .into_any_element(),
             Place::Tabs => TabBar::new("tabs")
                 .track_scroll(&self.tabs)
                 .edge_scroll(own)
                 .when(takes_foreign, |tabs| tabs.edge_scroll_for::<Foreign>())
-                .children((0..COUNT).map(|ix| draggable(Tab::new().label(label(ix)), ix, &dropped)))
+                .children((0..COUNT).map(|ix| {
+                    let tab = Tab::new().label(label(ix)).drag_distance(distance);
+                    draggable(tab, ix, &dropped)
+                }))
+                .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
                 .into_any_element(),
             Place::Dock => self.dock.clone().into_any_element(),
         };
@@ -247,25 +270,24 @@ impl Render for Lists {
     }
 }
 
-struct Hand<'a> {
-    cx: &'a mut TestAppContext,
+pub(super) struct Hand<'a> {
+    pub(super) cx: &'a mut TestAppContext,
     window: AnyWindowHandle,
-    lists: Entity<Lists>,
+    pub(super) lists: Entity<Lists>,
     place: Place,
     pointer: Point<Pixels>,
 }
 
 impl<'a> Hand<'a> {
-    fn open(cx: &'a mut TestAppContext, place: Place, own: Setting<EdgeScroll>) -> Self {
-        Self::open_with(cx, place, own, 0)
+    pub(super) fn open(cx: &'a mut TestAppContext, place: Place, own: Setting<EdgeScroll>) -> Self {
+        let own = OwnDrag {
+            edge_scroll: own,
+            ..Default::default()
+        };
+        Self::open_with(cx, place, own)
     }
 
-    fn open_with(
-        cx: &'a mut TestAppContext,
-        place: Place,
-        own: Setting<EdgeScroll>,
-        fixed: usize,
-    ) -> Self {
+    pub(super) fn open_with(cx: &'a mut TestAppContext, place: Place, own: OwnDrag) -> Self {
         cx.update(|cx| {
             if cx.try_global::<gpui_kit::component::Theme>().is_none() {
                 gpui_kit::init(cx);
@@ -274,29 +296,44 @@ impl<'a> Hand<'a> {
         let (window, lists) =
             common::open_window(cx, Some(size(px(600.), px(600.))), |window, cx| {
                 let dropped = Dropped::default();
+                let clicks: Rc<Cell<usize>> = Rc::default();
                 let (dock, dock_skin) = DockSkin::dock_area("dock", None, window, cx);
                 let panels = (0..COUNT).fold(DockLayout::tabs(), |tabs, ix| {
                     let panel = cx.new(|cx| TestPanel(cx.focus_handle(), ix));
                     tabs.panel_view(panel_handle(panel), cx)
                 });
                 dock.update(cx, |dock, cx| dock.set_center(panels, window, cx));
-                dock_skin.set_edge_scroll(own, cx);
+                dock_skin.set_edge_scroll(own.edge_scroll, cx);
+                dock_skin.set_drag_distance(own.drag_distance, cx);
                 let slider = cx.new(|_| SliderState::new());
                 let rows = |slider| Draggable {
                     dropped: Rc::clone(&dropped),
-                    fixed,
+                    clicks: Rc::clone(&clicks),
+                    drag_distance: own.drag_distance,
+                    fixed: own.fixed,
                     slider,
                 };
                 let entry = |ix| TreeItem::new(ix_id(ix), label(ix));
+                let table = cx.new(|cx| TableState::new(rows(None), window, cx));
+                let on_table = Rc::clone(&clicks);
+                cx.subscribe(&table, move |_, event: &TableEvent, _| {
+                    let is_click = matches!(
+                        event,
+                        TableEvent::SelectRow(_) | TableEvent::SelectColumn(_)
+                    );
+                    on_table.set(on_table.get() + usize::from(is_click));
+                })
+                .detach();
                 cx.new(|cx| Lists {
                     place,
                     own,
                     takes_foreign: false,
+                    clicks: Rc::clone(&clicks),
                     list: cx.new(|cx| ListState::new(rows(Some(slider)), window, cx)),
                     tree: cx.new(|cx| {
                         TreeState::new(cx).items((0..COUNT).map(entry).collect::<Vec<_>>())
                     }),
-                    table: cx.new(|cx| TableState::new(rows(None), window, cx)),
+                    table,
                     tabs: ScrollHandle::new(),
                     dock,
                     dropped: Rc::clone(&dropped),
@@ -314,7 +351,7 @@ impl<'a> Hand<'a> {
         hand
     }
 
-    fn update<R>(&mut self, f: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+    pub(super) fn update<R>(&mut self, f: impl FnOnce(&mut Window, &mut App) -> R) -> R {
         self.cx
             .update_window(self.window, |_, window, cx| f(window, cx))
             .unwrap()
@@ -327,7 +364,7 @@ impl<'a> Hand<'a> {
     }
 
     /// Lets the time pass, with a frame every 10 ms. Returns how many frames something asked for.
-    fn wait(&mut self, ms: u64) -> usize {
+    pub(super) fn wait(&mut self, ms: u64) -> usize {
         let mut asked = 0;
         for _ in 0..ms / 10 {
             self.cx
@@ -357,7 +394,7 @@ impl<'a> Hand<'a> {
         self.send(moved.to_platform_input());
     }
 
-    fn drag_to(&mut self, to: Point<Pixels>) {
+    pub(super) fn drag_to(&mut self, to: Point<Pixels>) {
         let from = self.pointer;
         for step in 1..=4 {
             let at = from + (to - from) * (step as f32 / 4.);
@@ -365,7 +402,7 @@ impl<'a> Hand<'a> {
         }
     }
 
-    fn press(&mut self, position: Point<Pixels>) {
+    pub(super) fn press(&mut self, position: Point<Pixels>) {
         self.move_to(position, None);
         let pressed = MouseDownEvent {
             button: MouseButton::Left,
@@ -376,7 +413,7 @@ impl<'a> Hand<'a> {
         self.send(pressed.to_platform_input());
     }
 
-    fn release(&mut self) {
+    pub(super) fn release(&mut self) {
         let released = MouseUpEvent {
             button: MouseButton::Left,
             position: self.pointer,
@@ -387,7 +424,7 @@ impl<'a> Hand<'a> {
     }
 
     /// A place in the list, `along` px after its start.
-    fn at(&mut self, along: f32) -> Point<Pixels> {
+    pub(super) fn at(&mut self, along: f32) -> Point<Pixels> {
         let frame = self.update(|window, _| window.find("frame").bounds());
         let is_table = matches!(self.place, Place::TableRows);
         let across = if self.place.axis() == Axis::Vertical {
@@ -430,6 +467,10 @@ impl<'a> Hand<'a> {
             };
             -f32::from(offset)
         })
+    }
+
+    pub(super) fn clicks(&mut self) -> usize {
+        self.lists.read_with(self.cx, |lists, _| lists.clicks.get())
     }
 
     fn dropped(&mut self) -> Option<(usize, usize)> {
@@ -650,7 +691,11 @@ fn a_drag_scrolls_past_the_end_but_not_beside_the_list(cx: &mut TestAppContext) 
 /// A fixed column moves only among the fixed ones.
 #[gpui_kit::test]
 fn a_fixed_column_scrolls_nothing(cx: &mut TestAppContext) {
-    let mut hand = Hand::open_with(cx, Place::TableColumns, Setting::Inherit, 2);
+    let own = OwnDrag {
+        fixed: 2,
+        ..Default::default()
+    };
+    let mut hand = Hand::open_with(cx, Place::TableColumns, own);
     let (fixed, near_end) = (hand.at(30.), hand.at(299.));
     hand.press(fixed);
     hand.drag_to(near_end);

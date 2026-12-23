@@ -1242,6 +1242,7 @@ impl RenderOnce for AttachmentContent {
                             .child(description)
                             .child(
                                 div()
+                                    .aria_reads_text(false)
                                     .text_xs()
                                     .text_color(tokens.colors.muted_foreground)
                                     .child("·"),

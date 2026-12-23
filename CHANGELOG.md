@@ -42,6 +42,8 @@ Each release publishes six crates together at one version, and they pin each oth
   and a `DataTable`, the columns of a `DataTable`, and the tabs of a `TabBar` and a `DockArea`.
   `edge_scroll` changes the zone and the speed or turns it off. If a list takes drags that begin
   elsewhere, name their type with `edge_scroll_for`.
+- A press on a list item, a tab, or a table's column or row becomes a drag after 4 px instead of 2, so
+  fewer clicks are lost. `drag_distance` changes the distance.
 - `TreeEntryState::waits_for_pointer` says when an entry you draw yourself shouldn't show that the
   pointer is on it.
 - `gpui_base::Button::busy` tells a screen reader that a button is waiting. Windows announces it.
@@ -64,6 +66,10 @@ Each release publishes six crates together at one version, and they pin each oth
   `Select`, or `Combobox`, as it did for an `InputGroup`.
 - A slider's thumb goes to the step it's on while it's dragged. Before, it stayed with the pointer between
   two steps. `SliderEvent::Change` comes only when the value changes.
+- A screen reader reads the plain text of an application, such as `div().child("Hello")`. Before, only text
+  in a control with a name was read. Set `aria_reads_text(false)` on an element whose text it shouldn't get.
+- A `Progress` with segments and a `UsageBar` have round ends, as other bars do.
+- On macOS, a dialog that Cmd-Enter opened takes Enter at once, and one that's held does nothing more.
 - The days between the first and the last day of a range in a `Calendar` are one straight band. Each had
   corners of its own, which left dips between them. An item you draw yourself finds its place in the range
   with `CalendarItemState::part_of_range`, and `CalendarItem::backdrop` draws behind its label.

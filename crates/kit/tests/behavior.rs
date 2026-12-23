@@ -5,6 +5,8 @@
 mod common;
 #[path = "behavior/context_rows.rs"]
 mod context_rows;
+#[path = "behavior/drag_distance.rs"]
+mod drag_distance;
 #[path = "behavior/drag_to_choose.rs"]
 mod drag_to_choose;
 #[path = "behavior/edge_scroll.rs"]

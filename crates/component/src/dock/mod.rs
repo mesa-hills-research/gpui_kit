@@ -27,7 +27,7 @@ mod test_support;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString, WeakEntity, Window, actions};
-use gpui_base::behavior::{EdgeScroll, Setting};
+use gpui_base::behavior::{DragDistance, EdgeScroll, Setting};
 
 /// Every panel implements this behavior trait and [`Panel`]. We re-export the
 /// behavior trait as `BasePanel` because `Panel` extends it to define how the
@@ -82,6 +82,7 @@ pub(crate) struct SkinShared {
     toggle_button_visible: Cell<bool>,
     close_button_visible: Cell<bool>,
     edge_scroll: Cell<Setting<EdgeScroll>>,
+    drag_distance: Cell<Setting<DragDistance>>,
     /// The dock being resized, if any. Only one resize handle can be dragged at
     /// a time.
     resizing_dock: Cell<Option<DockPlacement>>,
@@ -161,6 +162,7 @@ impl DockSkin {
                 toggle_button_visible: Cell::new(true),
                 close_button_visible: Cell::new(false),
                 edge_scroll: Cell::new(Setting::Inherit),
+                drag_distance: Cell::new(Setting::Inherit),
                 resizing_dock: Cell::new(None),
             }),
         })
@@ -203,6 +205,14 @@ impl DockSkin {
     /// [`Behavior`](gpui_base::behavior::Behavior) has the default for the whole application.
     pub fn set_edge_scroll(&self, edge_scroll: impl Into<Setting<EdgeScroll>>, cx: &mut App) {
         self.shared.edge_scroll.set(edge_scroll.into());
+        self.shared.notify(cx);
+    }
+
+    /// Sets how far the pointer has to move before a press on a tab becomes a drag. The default is
+    /// 4 px, and letting go before that is a click. [`Behavior`](gpui_base::behavior::Behavior) has the
+    /// default for the whole application.
+    pub fn set_drag_distance(&self, drag_distance: impl Into<Setting<DragDistance>>, cx: &mut App) {
+        self.shared.drag_distance.set(drag_distance.into());
         self.shared.notify(cx);
     }
 }

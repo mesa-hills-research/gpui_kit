@@ -885,6 +885,8 @@ impl Element for TextView {
         let key_context = crate::enter::field_context("TextView", focus_handle.is_focused(window));
         let mut el = div()
             .id(("text-view-scroll", state.entity_id()))
+            // The blocks tell about their text themselves.
+            .aria_reads_text(false)
             .key_context(key_context)
             .track_focus(&focus_handle)
             .when(self.scrollable, |this| this.size_full())

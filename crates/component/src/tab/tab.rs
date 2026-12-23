@@ -12,6 +12,7 @@ use gpui::{
     FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
     SharedString, StatefulInteractiveElement, Styled, Window, div, px, relative,
 };
+use gpui_base::behavior::{DragDistance, Setting};
 
 /// Tab variants.
 #[derive(Debug, Clone, Default, Copy, PartialEq, Eq, Hash)]
@@ -549,6 +550,7 @@ pub struct Tab {
     /// The handle the [`super::TabBar`]'s roving focus gives this tab.
     pub(super) focus_handle: Option<FocusHandle>,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+    drag_distance: Setting<DragDistance>,
 }
 
 impl From<&'static str> for Tab {
@@ -603,6 +605,7 @@ impl Default for Tab {
             max_width: None,
             focus_handle: None,
             on_click: None,
+            drag_distance: Setting::Inherit,
         }
     }
 }
@@ -683,6 +686,14 @@ impl Tab {
         self
     }
 
+    /// Sets how far the pointer has to move before a press on the tab becomes a drag. The default is
+    /// 4 px, and letting go before that is a click. [`Behavior`](gpui_base::behavior::Behavior) has the
+    /// default for the whole application.
+    pub fn drag_distance(mut self, drag_distance: impl Into<Setting<DragDistance>>) -> Self {
+        self.drag_distance = drag_distance.into();
+        self
+    }
+
     /// Set the click handler for the tab.
     pub fn on_click(
         mut self,
@@ -751,7 +762,8 @@ impl Sizable for Tab {
 }
 
 impl RenderOnce for Tab {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.drag_distance.give_to(&mut self.base, cx);
         let mut normal_style = self.variant.normal(cx);
         let mut selected_style = self.variant.selected(cx);
         let mut disabled_style = self.variant.disabled(self.selected, cx);

@@ -222,8 +222,9 @@ impl LruImageCache {
         }
 
         let image = image.clone();
-        let svg_renderer = cx.svg_renderer();
         let limit = self.ledger.max_bytes;
+        // GPUI would hold the picture to the application's limit.
+        let svg_renderer = cx.svg_renderer().with_max_image_bytes(limit);
         let this = self.this.clone();
         let task = cx.spawn(async move |cx| {
             let result = cx

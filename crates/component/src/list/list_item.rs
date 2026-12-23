@@ -10,6 +10,7 @@ use gpui::{
     StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
 };
 use gpui_base::TestSupportExt as _;
+use gpui_base::behavior::{DragDistance, Setting};
 use smallvec::SmallVec;
 use std::collections::HashMap;
 
@@ -44,6 +45,7 @@ pub struct ListItem {
     suffix: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
     children: SmallVec<[AnyElement; 2]>,
     accessibility_label: Option<SharedString>,
+    drag_distance: Setting<DragDistance>,
 }
 
 impl ListItem {
@@ -64,7 +66,16 @@ impl ListItem {
             suffix: None,
             children: SmallVec::new(),
             accessibility_label: None,
+            drag_distance: Setting::Inherit,
         }
+    }
+
+    /// Sets how far the pointer has to move before a press on the item becomes a drag. The default is
+    /// 4 px, and letting go before that is a click. [`Behavior`](gpui_base::behavior::Behavior) has the
+    /// default for the whole application.
+    pub fn drag_distance(mut self, drag_distance: impl Into<Setting<DragDistance>>) -> Self {
+        self.drag_distance = drag_distance.into();
+        self
     }
 
     /// Set this list item to as a separator, it not able to be selected.
@@ -190,7 +201,8 @@ impl InteractiveElement for ListItem {
 impl StatefulInteractiveElement for ListItem {}
 
 impl RenderOnce for ListItem {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.drag_distance.give_to(&mut self.base, cx);
         let accessibility_label = self.accessibility_label;
         let is_active = self.confirmed || self.selected || self.secondary_selected;
 

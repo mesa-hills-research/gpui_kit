@@ -2,8 +2,8 @@
 //!
 //! One press of Enter or Space does one thing. If the key is still down when the thing it did moves
 //! the focus, its repeats would go on to answer a dialog, run an item of a menu, or press the button
-//! that has the focus next. GPUI can't tell a repeat from a new press everywhere, because X11 sends
-//! both as key-down events, so this goes by the release.
+//! that has the focus next. X11 sends a repeat as it sends a press, so this goes by the release, and by
+//! what the event says where a release can go missing.
 
 use std::{
     cell::{Cell, RefCell},
@@ -48,10 +48,11 @@ enum Key {
 
 pub(crate) struct KeyPresses {
     is_followed: Cell<bool>,
-    /// Whether a key's release can go missing because of Cmd.
+    /// Whether the release of a key can go missing because of Cmd. Where it can, an event says whether it's a
+    /// repeat.
     loses_releases: Cell<bool>,
-    /// Whether the last key was Enter or Space with Cmd. Once Cmd is up, it repeats as if without.
-    may_be_held: Cell<bool>,
+    /// Whether that may have happened to the key that went down last.
+    is_release_lost: Cell<bool>,
     handling: Cell<Handling>,
     /// When a key that gives a command last went down.
     last_command: Cell<Option<Instant>>,
@@ -73,7 +74,7 @@ impl Default for KeyPresses {
             is_followed: Cell::default(),
             // A browser may run on a Mac.
             loses_releases: Cell::new(cfg!(any(target_os = "macos", target_family = "wasm"))),
-            may_be_held: Cell::default(),
+            is_release_lost: Cell::default(),
             handling: Cell::default(),
             last_command: Cell::default(),
             held: RefCell::default(),
@@ -123,18 +124,23 @@ pub(crate) fn init(cx: &mut App) {
         let has_root = |context: &gpui::KeyContext| context.contains(crate::root::CONTEXT);
         let hears_releases = event.context_stack.iter().any(has_root);
         let name = &event.keystroke.key;
-        // The release of a key isn't reported while Cmd is held. Without it, the key would count as
-        // held, and the next press would do nothing.
-        let is_lost = keys.loses_releases.get() && event.keystroke.modifiers.platform;
-        keys.may_be_held.set(is_lost && keys.key(name).is_some());
         let held = keys
             .held
-            .replace((hears_releases && !is_lost).then(|| (name.clone(), now)));
-        keys.is_repeat.set(held.is_some_and(|(held, seen)| {
+            .replace(hears_releases.then(|| (name.clone(), now)));
+        let is_still_down = held.is_some_and(|(held, seen)| {
             held == *name && now.duration_since(seen) < LONGEST_REPEAT_DELAY
-        }));
-        if is_lost {
-            return release_keys(cx);
+        });
+        // The release of a key isn't reported while Cmd is held. Once Cmd is up, the key repeats as if
+        // without it.
+        let was_lost = keys.is_release_lost.get();
+        let is_lost = keys.loses_releases.get() && event.keystroke.modifiers.platform;
+        keys.is_release_lost
+            .set(is_lost || was_lost && event.is_held);
+        if was_lost && !event.is_held {
+            keys.is_repeat.set(false);
+            keys.release(name);
+        } else {
+            keys.is_repeat.set(event.is_held || is_still_down);
         }
         // Only the last key that went down repeats, so these can't be repeating any more.
         for other in ["enter", "space"] {
@@ -236,10 +242,6 @@ pub fn is_opened_by_key(window: &Window, cx: &App) -> bool {
     let Some(state) = cx.try_global::<GlobalState>() else {
         return false;
     };
-    if state.keys.may_be_held.get() {
-        // Its repeats would answer the dialog at once.
-        return false;
-    }
     let now = cx.background_executor().now();
     let is_recent = |last: Instant| now.duration_since(last) < LATE_DIALOG;
     state.keys.handling.get() != Handling::Nothing
@@ -365,24 +367,37 @@ mod tests {
     }
 
     fn key_down(cx: &mut VisualTestContext, key: &str) {
+        send_key(cx, key, false);
+    }
+
+    fn send_key(cx: &mut VisualTestContext, key: &str, is_held: bool) {
         cx.simulate_event(gpui::KeyDownEvent {
             keystroke: Keystroke::parse(key).unwrap(),
-            is_held: false,
+            is_held,
             prefer_character_input: false,
         });
     }
 
-    /// macOS doesn't report the release of Enter while Cmd is held.
+    /// macOS doesn't report the release of Enter while Cmd is held, but it says what's a repeat.
     #[gpui::test]
     fn a_press_after_cmd_enter_counts_without_a_release(cx: &mut TestAppContext) {
         let (cx, sent) = composer(cx, true);
-        // Enter may still be down once Cmd is up, so a dialog waits before it takes Enter.
         key_down(cx, "cmd-enter");
-        assert_eq!(*sent.borrow(), [false]);
+        assert_eq!(*sent.borrow(), [true]);
+        // Cmd comes up first, and Enter goes on without it.
+        for key in ["cmd-enter", "enter", "enter"] {
+            send_key(cx, key, true);
+            assert_eq!(*sent.borrow(), [true], "a held Enter does one thing");
+        }
         key_down(cx, "enter");
-        assert_eq!(*sent.borrow(), [false, true]);
-        key_down(cx, "enter");
-        assert_eq!(sent.borrow().len(), 2, "a held Enter still does one thing");
+        assert_eq!(*sent.borrow(), [true, true]);
+        cx.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse("enter").unwrap(),
+        });
+        // Twice in a row with Cmd.
+        key_down(cx, "cmd-enter");
+        key_down(cx, "cmd-enter");
+        assert_eq!(sent.borrow().len(), 4);
     }
 
     #[gpui::test]

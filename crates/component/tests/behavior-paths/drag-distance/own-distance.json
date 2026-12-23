@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "An application's own distance, and a drag that comes back to where it began",
+  "dragDistance": 10,
+  "steps": [
+    {"at": 0, "move": {"x": 100, "y": 100}, "expect": {"kind": "press"}},
+    {"at": 20, "move": {"x": 108, "y": 106}, "expect": {"kind": "press"}},
+    {"at": 30, "move": {"x": 100, "y": 100}, "expect": {"kind": "press"}},
+    {"at": 40, "move": {"x": 92, "y": 93}, "expect": {"kind": "drag"}},
+    {"at": 60, "move": {"x": 100, "y": 100}, "expect": {"kind": "drag"}}
+  ]
+}

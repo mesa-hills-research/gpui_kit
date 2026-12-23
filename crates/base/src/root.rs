@@ -388,6 +388,8 @@ impl Render for Root {
         let mut content = div()
             .id("root")
             .key_context(CONTEXT)
+            // A screen reader gets the plain text of the whole application.
+            .aria_reads_text(true)
             .capture_key_up(|event, _, cx| crate::key_press::on_key_up(event, cx))
             .on_action(cx.listener(Self::on_action_tab))
             .on_action(cx.listener(Self::on_action_tab_prev))

@@ -488,6 +488,7 @@ impl TabGroupSkin {
 
                         Tab::new()
                             .ix(ix)
+                            .drag_distance(self.shared.drag_distance.get())
                             .tab_bar_prefix(has_leading)
                             .map(|this| match handle.and_then(|handle| handle.tab_name(cx)) {
                                 Some(tab_name) => this.child(tab_name),

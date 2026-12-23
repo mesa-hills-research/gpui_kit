@@ -165,3 +165,12 @@ How fast a list scrolls while something is dragged near its edges.
 `edgeScroll` has `zone` and `speed`. `list` has where the list begins (`y`) and its `height`. Each step has
 `drag`, where the drag is. It expects `speed`, which is below zero toward the start of the list. For tabs
 and columns, the same goes from left to right.
+
+## drag-distance
+
+A press becomes a drag once the pointer has moved more than `dragDistance` px from where it went down, in a
+straight line. It stays a drag if the pointer comes back.
+
+Each step has `move`, where the pointer is. The first one is where the button went down. It expects
+`kind`, `press` or `drag`. `touch` says whether it's a finger. No file has one yet, because GPUI starts no
+drag by a finger.
